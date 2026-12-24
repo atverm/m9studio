@@ -1,0 +1,89 @@
+MODULE LayoutTest ;
+
+(* LayoutTest FILE replays what the LCL did (test/lcl/oracle.lpr says
+   how FILE is written) and holds Layout to every number.            *)
+
+IMPORT Io ;
+IMPORT Fmt ;
+IMPORT Text ;
+IMPORT Layout ;
+
+VAR
+  pool : POOL ;
+  lines : SLICE OF STR ;
+  items : SLICE OF Layout.Item ;
+  w, h, forms, places, bad, badForms, i, k, n, before : I64 ;
+
+PROCEDURE Num (RO f: SLICE OF STR ; i: I64) : I64 RAISES ValueRange =
+BEGIN
+  RETURN Io.ParseI64 (f[i])
+END Num ;
+
+PROCEDURE Read (VAR it: Layout.Item ; RO line: STR) RAISES ValueRange =
+VAR
+  f : SLICE OF STR ;
+  a : I64 ;
+BEGIN
+  f := Text.Fields (line, ' ') ;
+  Layout.Place (it, Num (f, 1), Num (f, 4), Num (f, 5), Num (f, 6), Num (f, 7)) ;
+  Layout.Dock (it, Layout.Align (Num (f, 2))) ;
+  a := Num (f, 3) ;
+  Layout.Anchor (it, a MOD 2 = 1, a DIV 2 MOD 2 = 1, a DIV 4 MOD 2 = 1, a DIV 8 = 1) ;
+  Layout.Space (it, Num (f, 8), Num (f, 9), Num (f, 10), Num (f, 11)) ;
+  Layout.Limit (it, Num (f, 12), Num (f, 13), Num (f, 14), Num (f, 15))
+END Read ;
+
+PROCEDURE Show (r: Layout.Rect) : STR =
+BEGIN
+  RETURN Fmt.I64Str (r.x) + ' ' + Fmt.I64Str (r.y) + ' ' + Fmt.I64Str (r.w) + ' ' + Fmt.I64Str (r.h)
+END Show ;
+
+PROCEDURE Compare (at: I64) =
+VAR
+  k : I64 ;
+  got : STR ;
+BEGIN
+  FOR k := 0 TO LEN (items) - 1 DO
+    places := places + 1 ;
+    got := 'r ' + Show (items[k].at) ;
+    IF NOT Text.Eq (got, lines[at + 1 + k]) THEN
+      bad := bad + 1 ;
+      IF bad <= 12 THEN
+        Io.WriteLine ('form ' + Fmt.I64Str (forms) + ', ' + lines[at] + ', control ' + Fmt.I64Str (k + 1)
+                      + ' (' + NAME (items[k].align) + '): ' + got + ', the LCL ' + lines[at + 1 + k])
+      END
+    END
+  END
+END Compare ;
+
+VAR
+  f : SLICE OF STR ;
+
+BEGIN
+  lines := Text.Split (Io.ReadFile (Io.Arg (pool, 1)), 0AC) ;
+  i := 0 ;
+  WHILE i < LEN (lines) DO
+    f := Text.Fields (lines[i], ' ') ;
+    IF LEN (f) = 0 OR Text.Eq (f[0], 'left') THEN
+      i := i + 1
+    ELSIF Text.Eq (f[0], 'form') THEN
+      forms := forms + 1 ;
+      n := Num (f, 1) ; w := Num (f, 2) ; h := Num (f, 3) ;
+      items := NEW (pool, Layout.Item, n) ;
+      FOR k := 0 TO n - 1 DO Read (items[k], lines[i + 1 + k]) END ;
+      i := i + 1 + n
+    ELSE
+      before := bad ;
+      Layout.Arrange (items, w, h, Num (f, 1), Num (f, 2)) ;
+      Compare (i) ;
+      IF bad > before THEN badForms := badForms + 1 END ;
+      i := i + 1 + n
+    END
+  END ;
+  Io.WriteLine ('LayoutTest: ' + Fmt.I64Str (forms) + ' forms, ' + Fmt.I64Str (places) + ' places, '
+                + Fmt.I64Str (bad) + ' not where the LCL puts them') ;
+  IF bad > 0 OR places = 0 THEN Io.Halt (1) END
+EXCEPT
+| ValueRange : Io.ErrLine ('LayoutTest: a line that does not read') ; Io.Halt (2)
+| Io.IOError (p) : Io.ErrLine ('LayoutTest: cannot read ' + p) ; Io.Halt (2)
+END LayoutTest.

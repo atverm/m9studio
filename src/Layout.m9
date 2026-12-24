@@ -1,0 +1,342 @@
+DEFINITION MODULE Layout ;
+
+(* Layout places the controls of a form, by the rules of the LCL's
+   Align, Anchors, BorderSpacing and Constraints, for the desktop and
+   the page alike.  It touches no window: rectangles in, rectangles
+   out.
+
+   The rules were read in the LCL's TWinControl.AlignControls (Lazarus
+   3.0) and are held to what the LCL itself does: test/lcl/oracle.lpr
+   records it over random forms, and LayoutTest replays them.
+
+   Within one parent, the controls are placed in this order: all Top,
+   all Bottom, all Left, all Right, all Client, then the rest.  Each
+   aligned control takes its edge of what the ones before it left.
+   Among Tops the highest comes first, among Bottoms the lowest, and so
+   on.  Of two at the same place, the later one in the form goes first,
+   as in the LCL.  Border spaces that meet are not added: the larger
+   one counts.
+
+   A control with Align None keeps its distance to each edge it is
+   anchored to.  Anchored to both sides it stretches; to neither, its
+   centre keeps its share of the way across.                         *)
+
+TYPE
+  Align = (None, Top, Bottom, Left, Right, Client) ;
+
+  Rect = RECORD x, y, w, h : I64 END ;
+
+  Edges = RECORD left, top, right, bottom : I64 END ;
+
+  Item = RECORD
+    parent : I64 ;               (* 0 is the window, k is items[k - 1] *)
+    align : Align ;
+    toLeft, toTop, toRight, toBottom : BOOL ;    (* Anchors, for Align None *)
+    space : Edges ;              (* BorderSpacing, Around added in *)
+    minW, minH : I64 ;           (* Constraints; 0 is no limit *)
+    maxW, maxH : I64 ;
+    drawn : Rect ;               (* where the form file puts it *)
+    at : Rect ;                  (* where it is now, in its parent *)
+  END ;
+
+PROCEDURE Place (VAR it: Item ; parent, x, y, w, h: I64) ;
+  (* Place starts an item: in parent, drawn at x, y with size w, h,
+     anchored to the left and the top, as a new control is in Lazarus.
+     It is drawn at the size its parent has in the form file. *)
+
+PROCEDURE Dock (VAR it: Item ; align: Align) ;
+PROCEDURE Anchor (VAR it: Item ; toLeft, toTop, toRight, toBottom: BOOL) ;
+PROCEDURE Space (VAR it: Item ; left, top, right, bottom: I64) ;
+PROCEDURE Limit (VAR it: Item ; minW, minH, maxW, maxH: I64) ;
+  (* Dock, Anchor, Space and Limit set Align, Anchors, BorderSpacing and
+     Constraints. *)
+
+PROCEDURE Arrange (VAR items: SLICE OF Item ; drawnW, drawnH, w, h: I64) ;
+  (* Arrange sets every item's `at' for a window whose inside is w by h
+     and was drawn drawnW by drawnH.  A parent stands before its
+     children. *)
+
+END Layout.
+
+
+IMPLEMENTATION MODULE Layout ;
+
+PROCEDURE Place (VAR it: Item ; parent, x, y, w, h: I64) =
+BEGIN
+  it.parent := parent ;
+  it.align := Align.None ;
+  Anchor (it, TRUE, TRUE, FALSE, FALSE) ;
+  Space (it, 0, 0, 0, 0) ;
+  Limit (it, 0, 0, 0, 0) ;
+  it.drawn := Rect (x, y, w, h) ;
+  it.at := it.drawn
+END Place ;
+
+PROCEDURE Dock (VAR it: Item ; align: Align) =
+BEGIN
+  it.align := align
+END Dock ;
+
+PROCEDURE Anchor (VAR it: Item ; toLeft, toTop, toRight, toBottom: BOOL) =
+BEGIN
+  it.toLeft := toLeft ;
+  it.toTop := toTop ;
+  it.toRight := toRight ;
+  it.toBottom := toBottom
+END Anchor ;
+
+PROCEDURE Space (VAR it: Item ; left, top, right, bottom: I64) =
+BEGIN
+  it.space := Edges (left, top, right, bottom)
+END Space ;
+
+PROCEDURE Limit (VAR it: Item ; minW, minH, maxW, maxH: I64) =
+BEGIN
+  it.minW := minW ;
+  it.minH := minH ;
+  it.maxW := maxW ;
+  it.maxH := maxH
+END Limit ;
+
+PROCEDURE Min (a, b: I64) : I64 =
+BEGIN
+  IF a < b THEN RETURN a END ;
+  RETURN b
+END Min ;
+
+PROCEDURE Max (a, b: I64) : I64 =
+BEGIN
+  IF a > b THEN RETURN a END ;
+  RETURN b
+END Max ;
+
+(* v within the limits; a most below the least does not count *)
+PROCEDURE Within (v, least, most: I64) : I64 =
+VAR
+  r : I64 ;
+BEGIN
+  r := v ;
+  IF most >= least AND most > 0 AND r > most THEN r := most END ;
+  RETURN Max (r, least)
+END Within ;
+
+(* what is free of the parent, by its edges, and the border space already
+   kept clear along each edge *)
+TYPE
+  Free = RECORD
+    l, t, r, b : I64 ;
+    kept : Edges ;
+  END ;
+
+(* Keep widens the space kept clear along each edge to s, where s is the
+   larger.  What is free does not become less than nothing: it closes on
+   its middle. *)
+PROCEDURE Keep (VAR f: Free ; s: Edges) =
+VAR
+  mid : I64 ;
+BEGIN
+  IF f.kept.left < s.left THEN f.l := f.l + s.left - f.kept.left ; f.kept.left := s.left END ;
+  IF f.kept.right < s.right THEN f.r := f.r - (s.right - f.kept.right) ; f.kept.right := s.right END ;
+  IF f.kept.top < s.top THEN f.t := f.t + s.top - f.kept.top ; f.kept.top := s.top END ;
+  IF f.kept.bottom < s.bottom THEN f.b := f.b - (s.bottom - f.kept.bottom) ; f.kept.bottom := s.bottom END ;
+  IF f.r < f.l THEN
+    mid := Half (f.l + f.r) ;
+    f.kept.left := f.kept.left - (f.l - mid) ;
+    f.kept.right := f.kept.right - (mid - f.r) ;
+    f.l := mid ;
+    f.r := mid
+  END ;
+  IF f.b < f.t THEN
+    mid := Half (f.t + f.b) ;
+    f.kept.top := f.kept.top - (f.t - mid) ;
+    f.kept.bottom := f.kept.bottom - (mid - f.b) ;
+    f.t := mid ;
+    f.b := mid
+  END
+END Keep ;
+
+(* half of v, towards zero, as Pascal's div *)
+PROCEDURE Half (v: I64) : I64 =
+BEGIN
+  IF v < 0 THEN RETURN -(-v DIV 2) END ;
+  RETURN v DIV 2
+END Half ;
+
+(* a times b over c, to the nearest, halves away from zero; c > 0 *)
+PROCEDURE Scaled (a, b, c: I64) : I64 =
+VAR
+  p : I64 ;
+BEGIN
+  p := a * b ;
+  IF p < 0 THEN RETURN -((-p + c DIV 2) DIV c) END ;
+  RETURN (p + c DIV 2) DIV c
+END Scaled ;
+
+(* one axis of a control that is not aligned: its place and size, from
+   where it was drawn (p, n) in a parent drawn `drawn' and now `now' *)
+PROCEDURE Float (first, last: BOOL ; p, n, drawn, now, size, least, most: I64 ;
+                 VAR at, len: I64) =
+VAR
+  far : I64 ;
+BEGIN
+  len := Within (size, least, most) ;
+  far := now - (drawn - (p + n)) ;
+  IF first THEN
+    at := p ;
+    IF last THEN len := Within (far - p, least, most) END
+  ELSIF last THEN
+    at := far - len
+  ELSIF drawn > 0 THEN
+    at := Scaled (now, Half (p + p + n), drawn) - len DIV 2
+  ELSE
+    at := p
+  END ;
+  len := Within (Max (len, 0), least, most)
+END Float ;
+
+(* Put places one control in what is free, and takes its part of it.
+   overLeft: a control its Constraints make wider than its room hangs
+   out on the left, not on the right.  So it is inside a parent aligned
+   Right, because the LCL looks at the wrong Align there (Align for
+   AAlign, in DoPosition).  A form should look here as it does there. *)
+PROCEDURE Put (VAR it: Item ; VAR f: Free ; overLeft: BOOL ; drawnW, drawnH, w, h: I64) : BOOL =
+VAR
+  g : Free ;
+  r : Rect ;
+  moved : BOOL ;
+BEGIN
+  g := f ;
+  Keep (g, it.space) ;
+  r := it.at ;
+  CASE it.align OF
+  | None :
+      Float (it.toLeft, it.toRight, it.drawn.x, it.drawn.w, drawnW, w, it.at.w, it.minW, it.maxW, r.x, r.w) ;
+      Float (it.toTop, it.toBottom, it.drawn.y, it.drawn.h, drawnH, h, it.at.h, it.minH, it.maxH, r.y, r.h)
+  | Top :
+      r := Rect (g.l, g.t, Within (g.r - g.l, it.minW, it.maxW), Within (it.at.h, it.minH, it.maxH)) ;
+      f.t := Min (r.y + r.h, f.b) ;
+      f.kept.top := 0 ;
+      Keep (f, Edges (0, it.space.bottom, 0, 0))
+  | Bottom :
+      r.h := Within (it.at.h, it.minH, it.maxH) ;
+      r := Rect (g.l, g.b - r.h, Within (g.r - g.l, it.minW, it.maxW), r.h) ;
+      f.b := Max (r.y, f.t) ;
+      f.kept.bottom := 0 ;
+      Keep (f, Edges (0, 0, 0, it.space.top))
+  | Left :
+      r := Rect (g.l, g.t, Within (it.at.w, it.minW, it.maxW), Within (g.b - g.t, it.minH, it.maxH)) ;
+      f.l := Min (r.x + r.w, f.r) ;
+      f.kept.left := 0 ;
+      Keep (f, Edges (it.space.right, 0, 0, 0))
+  | Right :
+      r.w := Within (it.at.w, it.minW, it.maxW) ;
+      r := Rect (g.r - r.w, g.t, r.w, Within (g.b - g.t, it.minH, it.maxH)) ;
+      f.r := Max (r.x, f.l) ;
+      f.kept.right := 0 ;
+      Keep (f, Edges (0, 0, it.space.left, 0))
+  | Client :
+      r := Rect (g.l, g.t, Within (g.r - g.l, it.minW, it.maxW), Within (g.b - g.t, it.minH, it.maxH))
+  END ;
+  IF overLeft THEN
+    CASE it.align OF
+    | Top, Bottom, Client : r.x := g.r - r.w
+    | None, Left, Right :
+    END
+  END ;
+  moved := r.x # it.at.x OR r.y # it.at.y OR r.w # it.at.w OR r.h # it.at.h ;
+  it.at := r ;
+  RETURN moved
+END Put ;
+
+(* whether a goes before b, a standing later in the form and both aligned
+   to al: by where they are, then by where they were drawn *)
+PROCEDURE Before (RO a, b: Item ; al: Align) : BOOL =
+VAR
+  p, q, i, j : I64 ;
+BEGIN
+  CASE al OF
+  | Top : p := a.at.y ; q := b.at.y ; i := a.drawn.y ; j := b.drawn.y
+  | Left : p := a.at.x ; q := b.at.x ; i := a.drawn.x ; j := b.drawn.x
+  | Bottom :
+      p := -(a.at.y + a.at.h) ; q := -(b.at.y + b.at.h) ;
+      i := -(a.drawn.y + a.drawn.h) ; j := -(b.drawn.y + b.drawn.h)
+  | Right :
+      p := -(a.at.x + a.at.w) ; q := -(b.at.x + b.at.w) ;
+      i := -(a.drawn.x + a.drawn.w) ; j := -(b.drawn.x + b.drawn.w)
+  | None, Client : RETURN FALSE
+  END ;
+  IF p # q THEN RETURN p < q END ;
+  RETURN i <= j
+END Before ;
+
+(* the controls of one parent, once; TRUE when one moved *)
+PROCEDURE Pass (VAR items: SLICE OF Item ; parent: I64 ; overLeft: BOOL ; drawnW, drawnH, w, h: I64 ;
+                VAR order: SLICE OF I64) : BOOL =
+CONST
+  Aligned = 5 ;
+VAR
+  f : Free ;
+  al : Align ;
+  k, i, n, x : I64 ;
+  moved : BOOL ;
+BEGIN
+  f.l := 0 ; f.t := 0 ; f.r := w ; f.b := h ;
+  f.kept := Edges (0, 0, 0, 0) ;
+  moved := FALSE ;
+  FOR k := 1 TO Aligned + 1 DO
+    (* Top, Bottom, Left, Right, Client, and None last *)
+    al := Align.None ;
+    IF k = 1 THEN al := Align.Top ELSIF k = 2 THEN al := Align.Bottom
+    ELSIF k = 3 THEN al := Align.Left ELSIF k = 4 THEN al := Align.Right
+    ELSIF k = 5 THEN al := Align.Client END ;
+    n := 0 ;
+    FOR i := 0 TO LEN (items) - 1 DO
+      IF items[i].parent = parent AND items[i].align = al THEN
+        x := n ;
+        WHILE x > 0 AND Before (items[i], items[order[x - 1]], al) DO
+          order[x] := order[x - 1] ;
+          x := x - 1
+        END ;
+        order[x] := i ;
+        n := n + 1
+      END
+    END ;
+    FOR x := 0 TO n - 1 DO
+      IF Put (items[order[x]], f, overLeft, drawnW, drawnH, w, h) THEN
+        moved := TRUE
+      END
+    END
+  END ;
+  RETURN moved
+END Pass ;
+
+PROCEDURE Children (VAR items: SLICE OF Item ; parent, drawnW, drawnH, w, h: I64) =
+VAR
+  scratch : POOL ;
+  order : SLICE OF I64 ;
+  tries : I64 ;
+  overLeft : BOOL ;
+BEGIN
+  overLeft := FALSE ;
+  IF parent > 0 THEN overLeft := items[parent - 1].align = Align.Right END ;
+  order := NEW (scratch, I64, LEN (items)) ;
+  (* a pass can change what the next one sorts by, so it is repeated
+     until nothing moves; the LCL stops after as many tries as there
+     are controls, and so does this *)
+  tries := 0 ;
+  WHILE tries < LEN (items) AND Pass (items, parent, overLeft, drawnW, drawnH, w, h, order) DO
+    tries := tries + 1
+  END
+END Children ;
+
+PROCEDURE Arrange (VAR items: SLICE OF Item ; drawnW, drawnH, w, h: I64) =
+VAR
+  k : I64 ;
+BEGIN
+  Children (items, 0, drawnW, drawnH, w, h) ;
+  FOR k := 0 TO LEN (items) - 1 DO
+    Children (items, k + 1, items[k].drawn.w, items[k].drawn.h, items[k].at.w, items[k].at.h)
+  END
+END Arrange ;
+
+END Layout.
