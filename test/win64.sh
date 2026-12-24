@@ -2,7 +2,7 @@
 # win64 builds the form with one of every control for Windows and runs it
 # under Wine, with the same mouse, keyboard and expected lines as the other
 # sides.  Wine is not Windows: it is the same calls, answered by another
-# program.  Exit status 77 when something it needs is not there.
+# program; .github/workflows/windows.yml asks Windows itself.  Exit status 77 when something it needs is not there.
 #
 # SHOTS=DIR keeps pictures.
 set -e

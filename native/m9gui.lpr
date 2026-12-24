@@ -539,6 +539,8 @@ begin
     CreateWidgetset(TGtk2WidgetSet);
     {$ENDIF}
     Application.Initialize;
+    { a date reads as Gui writes it, whatever the country }
+    DefaultFormatSettings.DateSeparator := '-';
     Application.CreateForm(TForm, Form);
     Application.ShowHint := True;
     Form.ShowHint := True;

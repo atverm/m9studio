@@ -133,6 +133,7 @@ On Ubuntu 24.04 the rest is:
 | `web/gui_web.c`, `web/gui.js` | the page's half, behind the same names |
 | `native/m9gui_win64.c` | keeps the registers Free Pascal loses on Windows |
 | `test/stage0.sh` to `stage3.sh` | the gates |
+| `test/windrive.c`, `.github/workflows/windows.yml` | the same steps on Windows itself, started by hand on GitHub |
 | `test/macos.sh`, `.github/workflows/macos.yml` | one of every control on a Mac, started by hand on GitHub |
 | `test/lcl/` | what the LCL does with 399 random forms, and the program that recorded it |
 
@@ -153,8 +154,9 @@ four minutes.
 - One form is one program.
 - `AutoSize` of a container and `ChildSizing` in the layout, and
   `Anchors` on an aligned control.
-- Windows itself: programs for it have run under Wine only. Building is
-  done on Linux.
+- Building for Windows is done on Linux. The programs have run on Windows
+  Server 2025, with every mouse, keyboard and dialog step of the test;
+  Windows 10 and 11 have not been tried, nor the designer on Windows.
 - macOS has had less testing than Linux. On Apple silicon, macOS 15, the
   form with one of every control is built and run: every property reads
   back as elsewhere, the timer rings, and one text field and one button
