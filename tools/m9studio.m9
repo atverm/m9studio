@@ -156,6 +156,7 @@ BEGIN
   code := Read (CodeFile ()) ;
   RETURN Answer ('{"name":' + Json.Quote (name) + ',"dir":' + Json.Quote (dir)
                  + ',"diskForm":' + Json.Quote (disk) + ',"diskCode":' + Json.Quote (code)
+                 + ',"classes":' + Designer.Classes ()
                  + ',"newCode":' + Json.Quote (Forms.UserModule (f)) + ',' + View (f, select, text) + '}')
 EXCEPT
 | Forms.FormError (line, col, why) :
@@ -221,6 +222,30 @@ EXCEPT
 | Forms.FormError (line, col, why) : RETURN Refusal (why)
 | Json.ParseError (a, b) : RETURN HttpServer.ReplyError (400, 'not JSON')
 END Copy ;
+
+(* a picture beside the form, and no other file *)
+PROCEDURE Picture (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  file, lower, type : STR ;
+BEGIN
+  IF NOT May (q) THEN RETURN Forbidden () END ;
+  file := Str (Json.ParseIn (scratch, Text.FromUtf8 (q.body)), 'file') ;
+  lower := Text.Lower (file) ;
+  type := '' ;
+  IF Text.EndsWith (lower, '.png') THEN type := 'image/png'
+  ELSIF Text.EndsWith (lower, '.jpg') OR Text.EndsWith (lower, '.jpeg') THEN type := 'image/jpeg'
+  ELSIF Text.EndsWith (lower, '.gif') THEN type := 'image/gif'
+  ELSIF Text.EndsWith (lower, '.bmp') THEN type := 'image/bmp' END ;
+  IF Text.Eq (type, '') OR Text.Contains (file, '/') OR Text.Contains (file, '\') THEN
+    RETURN Refusal (file + ': a picture is a .png, .jpg, .gif or .bmp file beside the form')
+  END ;
+  IF NOT Io.Exists (dir + file) THEN RETURN Refusal ('there is no picture ' + file + ' beside the form') END ;
+  RETURN Answer ('{"type":' + Json.Quote (type) + ',"data":"' + Text.ToBase64 (Io.ReadFileBytes (scratch, dir + file)) + '"}')
+EXCEPT
+| Io.IOError (p) : RETURN Refusal ('cannot read ' + p)
+| Json.ParseError (a, b) : RETURN HttpServer.ReplyError (400, 'not JSON')
+END Picture ;
 
 (* ---- the code ---- *)
 
@@ -401,6 +426,7 @@ BEGIN
   HttpServer.AddHandler (router, 'POST', '/api/open', Open, 'application/json', 'the files') ;
   HttpServer.AddHandler (router, 'POST', '/api/edit', Edit, 'application/json', 'one edit') ;
   HttpServer.AddHandler (router, 'POST', '/api/copy', Copy, 'application/json', 'a control as text') ;
+  HttpServer.AddHandler (router, 'POST', '/api/picture', Picture, 'application/json', 'a picture') ;
   HttpServer.AddHandler (router, 'POST', '/api/handler', Handler, 'application/json', 'handlers') ;
   HttpServer.AddHandler (router, 'POST', '/api/lex', Lexed, 'application/json', 'tokens') ;
   HttpServer.AddHandler (router, 'POST', '/api/save', Save, 'application/json', 'write and check') ;

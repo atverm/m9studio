@@ -1,0 +1,234 @@
+DEFINITION MODULE Chart ;
+
+(* Chart turns series of numbers into the marks that show them: lines,
+   rectangles, dots and texts at whole pixels.  It knows of no window:
+   Gui draws the marks, with the same calls a program has for its own
+   PaintBox, so a chart is the same picture on both sides.
+
+   A NaN is a gap: the line is broken there. *)
+
+TYPE
+  Style = (Line, Points, Bars) ;
+
+  Series = RECORD
+    name : STR ;
+    color : STR ;                (* '#rrggbb' *)
+    x, y : SLICE OF F64 ;        (* as long as each other *)
+  END ;
+
+  Shape = (Stroke, Box, Dot, Word) ;
+
+  Mark = RECORD
+    shape : Shape ;
+    color : STR ;                (* '' is the control's own text colour *)
+    x1, y1, x2, y2 : I64 ;       (* a Stroke's ends, a Box's corners; a Dot
+                                    and a Word are at x1, y1 *)
+    text : STR ;
+    width : I64 ;                (* of a Stroke *)
+  END ;
+
+PROCEDURE Draw (VAR pool: POOL ; RO series: SLICE OF Series ; style: Style ;
+                RO title, xTitle, yTitle: STR ; w, h: I64) : SLICE OF Mark ;
+  (* Draw is the marks of a chart w by h pixels, in the order to draw
+     them.  They are in pool. *)
+
+PROCEDURE Color (k: I64) : STR ;
+  (* Color is what series k is drawn in when it says nothing. *)
+
+END Chart.
+
+
+IMPLEMENTATION MODULE Chart ;
+
+IMPORT Fmt ;
+IMPORT Math ;
+IMPORT Text ;
+
+CONST
+  Letter = 7 ;                   (* about a letter's width *)
+  Row = 16 ;                     (* and a line's height *)
+  Colors = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#9467bd', '#8c564b'] ;
+
+TYPE
+  Scale = RECORD
+    lo, hi, step : F64 ;
+    decimals : I64 ;
+  END ;
+
+PROCEDURE Color (k: I64) : STR =
+BEGIN
+  RETURN Colors[k MOD LEN (Colors)]
+END Color ;
+
+PROCEDURE Least (a, b: I64) : I64 =
+BEGIN
+  IF a < b THEN RETURN a END ;
+  RETURN b
+END Least ;
+
+PROCEDURE Most (a, b: I64) : I64 =
+BEGIN
+  IF a > b THEN RETURN a END ;
+  RETURN b
+END Most ;
+
+(* round numbers that span lo to hi, about `parts' of them *)
+PROCEDURE Nice (lo, hi: F64 ; parts: I64) : Scale RAISES ValueRange, Overflow =
+VAR
+  s : Scale ;
+  a, b, ten, unit : F64 ;
+BEGIN
+  a := lo ;
+  b := hi ;
+  IF b <= a THEN a := lo - 1.0 ; b := hi + 1.0 END ;
+  ten := Math.Pow (10.0, Math.Floor (Math.Log10 ((b - a) / F64 (parts)))) ;
+  unit := (b - a) / F64 (parts) / ten ;
+  IF unit > 5.0 THEN unit := 10.0 ELSIF unit > 2.0 THEN unit := 5.0
+  ELSIF unit > 1.0 THEN unit := 2.0 ELSE unit := 1.0 END ;
+  s.step := unit * ten ;
+  s.lo := Math.Floor (a / s.step) * s.step ;
+  s.hi := Math.Ceil (b / s.step) * s.step ;
+  s.decimals := 0 ;
+  IF s.step < 1.0 THEN s.decimals := Least (Math.Trunc (Math.Ceil (-Math.Log10 (s.step) - 0.000001)), 9) END ;
+  RETURN s
+END Nice ;
+
+PROCEDURE Put (VAR marks: SLICE OF Mark ; VAR n: I64 ; KEPT m: Mark) =
+BEGIN
+  IF n < LEN (marks) THEN marks[n] := m ; n := n + 1 END
+END Put ;
+
+PROCEDURE Empty (VAR pool: POOL) : SLICE OF Mark =
+BEGIN
+  RETURN NEW (pool, Mark, 0)
+END Empty ;
+
+PROCEDURE Draw (VAR pool: POOL ; RO series: SLICE OF Series ; style: Style ;
+                RO title, xTitle, yTitle: STR ; w, h: I64) : SLICE OF Mark =
+VAR
+  marks : SLICE OF Mark ;
+  sx, sy : Scale ;
+  x0, x1, y0, y1, v, u : F64 ;
+  left, right, top, bottom, n, i, k, px, py, qx, qy, half, wide, room : I64 ;
+  any, joined : BOOL ;
+  s : STR ;
+BEGIN
+  room := 80 ;
+  any := FALSE ;
+  x0 := 0.0 ; x1 := 0.0 ; y0 := 0.0 ; y1 := 0.0 ;
+  FOR k := 0 TO LEN (series) - 1 DO
+    room := room + LEN (series[k].x) + 2 ;
+    FOR i := 0 TO LEN (series[k].x) - 1 DO
+      u := series[k].x[i] ;
+      v := series[k].y[i] ;
+      IF Math.IsFinite (u) AND Math.IsFinite (v) THEN
+        IF NOT any THEN x0 := u ; x1 := u ; y0 := v ; y1 := v ; any := TRUE END ;
+        IF u < x0 THEN x0 := u END ;
+        IF u > x1 THEN x1 := u END ;
+        IF v < y0 THEN y0 := v END ;
+        IF v > y1 THEN y1 := v END
+      END
+    END
+  END ;
+  marks := NEW (pool, Mark, room) ;
+  n := 0 ;
+  IF style = Style.Bars AND any THEN
+    IF y0 > 0.0 THEN y0 := 0.0 END ;
+    IF y1 < 0.0 THEN y1 := 0.0 END
+  END ;
+  top := 8 ;
+  bottom := h - 8 - Row ;
+  IF NOT Text.Eq (title, '') THEN
+    Put (marks, n, Mark (Shape.Word, '', Most (0, (w - Text.CpCount (title) * Letter) DIV 2), 4, 0, 0, Text.Keep (pool, title), 1)) ;
+    top := top + Row + 4
+  END ;
+  IF NOT Text.Eq (yTitle, '') THEN
+    Put (marks, n, Mark (Shape.Word, '', 4, top - 4, 0, 0, Text.Keep (pool, yTitle), 1)) ;
+    top := top + Row
+  END ;
+  IF NOT Text.Eq (xTitle, '') THEN
+    Put (marks, n, Mark (Shape.Word, '', Most (0, (w - Text.CpCount (xTitle) * Letter) DIV 2), h - Row - 2, 0, 0,
+                         Text.Keep (pool, xTitle), 1)) ;
+    bottom := bottom - Row
+  END ;
+  IF LEN (series) > 1 THEN
+    px := 56 ;
+    FOR k := 0 TO LEN (series) - 1 DO
+      Put (marks, n, Mark (Shape.Box, series[k].color, px, top + 3, px + 10, top + 13, '', 1)) ;
+      Put (marks, n, Mark (Shape.Word, '', px + 14, top, 0, 0, Text.Keep (pool, series[k].name), 1)) ;
+      px := px + 28 + Text.CpCount (series[k].name) * Letter
+    END ;
+    top := top + Row + 4
+  END ;
+  IF NOT any OR bottom - top < 20 OR w < 80 THEN RETURN SLICE (marks, 0, n) END ;
+  sy := Nice (y0, y1, Least (Most ((bottom - top) DIV 40, 2), 8)) ;
+  s := Fmt.Fixed (sy.lo, sy.decimals) ;
+  wide := Text.BLen (s) ;
+  s := Fmt.Fixed (sy.hi, sy.decimals) ;
+  left := 10 + Most (wide, Text.BLen (s)) * Letter ;
+  right := w - 14 ;
+  IF right - left < 30 THEN RETURN SLICE (marks, 0, n) END ;
+  half := 0 ;
+  IF style = Style.Bars THEN
+    half := Most (2, (right - left) DIV (2 * Most (1, LEN (series[0].x))) * 8 DIV 10) ;
+    left := left + half ;
+    right := right - half
+  END ;
+  sx := Nice (x0, x1, Least (Most ((right - left) DIV 80, 2), 10)) ;
+  IF style = Style.Bars THEN sx.lo := x0 ; sx.hi := x1 ; IF x1 <= x0 THEN sx.hi := x0 + 1.0 END END ;
+
+  (* the lines across, and the numbers *)
+  FOR i := 0 TO 12 DO
+    v := sy.lo + F64 (i) * sy.step ;
+    IF v <= sy.hi + sy.step / 2.0 THEN
+      py := bottom - Math.Trunc ((v - sy.lo) / (sy.hi - sy.lo) * F64 (bottom - top)) ;
+      s := Fmt.Fixed (v, sy.decimals) ;
+      Put (marks, n, Mark (Shape.Stroke, '#c8c8c8', left - half, py, right + half, py, '', 1)) ;
+      Put (marks, n, Mark (Shape.Word, '', left - half - 4 - Text.BLen (s) * Letter, py - Row DIV 2, 0, 0, Text.Keep (pool, s), 1))
+    END
+  END ;
+  FOR i := 0 TO 14 DO
+    v := Math.Ceil (sx.lo / sx.step - 0.000001) * sx.step + F64 (i) * sx.step ;
+    IF v <= sx.hi + sx.step / 1000.0 THEN
+      px := left + Math.Trunc ((v - sx.lo) / (sx.hi - sx.lo) * F64 (right - left)) ;
+      s := Fmt.Fixed (v, sx.decimals) ;
+      Put (marks, n, Mark (Shape.Stroke, '#808080', px, bottom, px, bottom + 4, '', 1)) ;
+      Put (marks, n, Mark (Shape.Word, '', px - Text.BLen (s) * Letter DIV 2, bottom + 4, 0, 0, Text.Keep (pool, s), 1))
+    END
+  END ;
+
+  FOR k := 0 TO LEN (series) - 1 DO
+    joined := FALSE ;
+    qx := 0 ;
+    qy := 0 ;
+    FOR i := 0 TO LEN (series[k].x) - 1 DO
+      u := series[k].x[i] ;
+      v := series[k].y[i] ;
+      IF NOT Math.IsFinite (u) OR NOT Math.IsFinite (v) THEN
+        joined := FALSE
+      ELSE
+        px := left + Math.Trunc ((u - sx.lo) / (sx.hi - sx.lo) * F64 (right - left)) ;
+        py := bottom - Math.Trunc ((v - sy.lo) / (sy.hi - sy.lo) * F64 (bottom - top)) ;
+        CASE style OF
+        | Line :
+            IF joined THEN Put (marks, n, Mark (Shape.Stroke, series[k].color, qx, qy, px, py, '', 2)) END ;
+            joined := TRUE
+        | Points : Put (marks, n, Mark (Shape.Dot, series[k].color, px, py, 0, 0, '', 1))
+        | Bars :
+            wide := Most (1, 2 * half DIV LEN (series)) ;
+            qx := px - half + k * wide ;
+            qy := bottom - Math.Trunc ((0.0 - sy.lo) / (sy.hi - sy.lo) * F64 (bottom - top)) ;
+            Put (marks, n, Mark (Shape.Box, series[k].color, qx, Least (py, qy), qx + wide, Most (py, qy) + 1, '', 1))
+        END ;
+        qx := px ;
+        qy := py
+      END
+    END
+  END ;
+  RETURN SLICE (marks, 0, n)
+EXCEPT
+| ValueRange : RETURN Empty (pool)
+| Overflow : RETURN Empty (pool)
+END Draw ;
+
+END Chart.

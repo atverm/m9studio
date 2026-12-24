@@ -20,4 +20,12 @@ fi
 [ -f "${M9RUNTIME:-}/m9rt.c" ] || { echo "no runtime sources: set M9RUNTIME"; exit 1; }
 [ -f "${M9LIBRARY:-}/Io.m9" ] || { echo "no standard library: set M9LIBRARY"; exit 1; }
 export M9RUNTIME M9LIBRARY
+# pictures SRC DIR copies the pictures a form's program names to DIR
+pictures () {
+  _d=$(dirname "$1")
+  sed -n "s/.*Gui\.Prop\.Picture, '\([^']*\)') ;.*/\1/p" "${1%.m9}"*.m9 | sort -u | while read -r _f; do
+    if [ -f "$_d/$_f" ]; then cp "$_d/$_f" "$2/"; else echo "there is no picture $_f beside $1"; fi
+  done
+}
+
 J=$(nproc 2>/dev/null || echo 2); if [ "$J" -gt 4 ]; then J=4; fi

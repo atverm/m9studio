@@ -11,29 +11,41 @@ IMPORT EveryForm ;
 VAR
   form : EveryForm.Form ;
 
-PROCEDURE Click (c: EveryUi.Control) RAISES Gui.GuiError =
+PROCEDURE OnClosed (c: EveryUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE c OF
+  | Every : EveryForm.EveryClose (form, c)
+  | Outer, Inner, Deep, Go, Field, Loose, Right1, Plain :
+  END
+END OnClosed ;
+
+PROCEDURE OnClick (c: EveryUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
   | Go : EveryForm.GoClick (form, c)
   | Right1 : EveryForm.GoClick (form, c)
   | Every, Outer, Inner, Deep, Field, Loose, Plain :
   END
-END Click ;
+END OnClick ;
 
-PROCEDURE Change (c: EveryUi.Control) RAISES Gui.GuiError =
+PROCEDURE OnChange (c: EveryUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
   | Field : EveryForm.FieldChange (form, c)
   | Every, Outer, Inner, Deep, Go, Loose, Right1, Plain :
   END
-END Change ;
+END OnChange ;
 
 PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =
+VAR
+  c : EveryUi.Control ;
 BEGIN
+  c := EveryUi.Control (control) ;
   CASE event OF
-  | Click : Click (EveryUi.Control (control))
-  | Change : Change (EveryUi.Control (control))
-  | Closed : EveryForm.EveryClose (form, EveryUi.Control.Every)
+  | Closed : OnClosed (c)
+  | Click : OnClick (c)
+  | Change : OnChange (c)
+  ELSE
   END
 EXCEPT
 | Gui.GuiError (why) : Io.ErrLine ('Every: ' + why)

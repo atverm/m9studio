@@ -25,13 +25,45 @@ STATEFUL DEFINITION MODULE Gui ;
    ONE THREAD.  Every procedure here is called from the thread that
    called Open. *)
 
+IMPORT Chart ;
 IMPORT Layout ;
 
 TYPE
-  Event = (Click, Change, Closed) ;
-  (* Click is a button pressed, by mouse or keyboard.  Change is an
-     Edit's text changed by the user, not by SetText.  Closed is the
-     window closed; its control is Window. *)
+  Kind = (Window, Label, Edit, Button, Panel, Memo, CheckBox, RadioButton, RadioGroup,
+          ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox,
+          ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox,
+          MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart) ;
+  (* A Kind is a kind of control, as in Lazarus without the T.  Catalog
+     has the properties and events of each. *)
+
+  Event = (Click, DblClick, Change, EditingDone, Selection, Enter, Exit, MouseDown, MouseMove,
+           MouseUp, Paint, Timer, Accept, Resize, Closed) ;
+  (* What the USER did; a program's own SetText or SetNumber sends
+     nothing.
+       Click        pressed, by mouse or keyboard; an Action executed
+       Change       the text, the value or the choice is another one
+       EditingDone  a field was left, or Enter pressed in it
+       Selection    a row of a list, a tree or a grid was chosen
+       MouseDown and the like   MouseX, MouseY and MouseButton say where
+       Paint        a PaintBox is empty and wants drawing
+       Timer        a Timer's time has passed
+       Accept       a file was chosen in a dialog
+       Resize       the window has another size; everything has its place
+       Closed       the window was closed
+     Resize and Closed are the Window's. *)
+
+  Prop = (Text, Color, FontColor, FontHeight, FontStyle, Enabled, Visible, Hint, PopupMenu,
+          Alignment, VerticalAlign, WordWrap, AutoSize, ReadOnly, MaxLength, TextHint, EchoMode,
+          Default, Cancel, Action, BevelOuter, Checked, Items, ItemIndex, Columns, ComboStyle,
+          MinValue, MaxValue, Value, Increment, Picture, Stretch, Proportional, Center, ActivePage,
+          ColCount, RowCount, FixedCols, FixedRows, DefaultColWidth, Titles, Editing, Row, Col,
+          ShortCut, Interval, Title, Filter, DefaultExt, ChartStyle, BottomTitle, LeftTitle) ;
+  (* A Prop is a property that SetString, SetNumber or SetOn sets.  Those
+     Catalog has are as there; Row and Col are the chosen cell of a
+     StringGrid.  Items are lines, each but the last with a line end; in
+     a TreeView two blanks before one put it under the line above. *)
+
+  Edge = (Left, Top, Right, Bottom) ;
 
   Handler = PROCEDURE (control: I64 ; event: Event) ;
   (* A Handler declares no exception, so it handles what its body can
@@ -55,23 +87,78 @@ PROCEDURE Edit (parent: I64 ; RO text: STR ; x, y, width, height: I64) : I64 RAI
 PROCEDURE Button (parent: I64 ; RO caption: STR ; x, y, width, height: I64) : I64 RAISES GuiError ;
 PROCEDURE Panel (parent: I64 ; x, y, width, height: I64) : I64 RAISES GuiError ;
   (* Label, Edit, Button and Panel add a control at x, y in parent,
-     which is Window or a Panel, and answer its number.  The numbers
-     count from 1 in the order of the calls.  A Panel shows nothing: it
-     holds other controls. *)
+     which is Window or a control that holds others, and answer its
+     number.  The numbers count from 1 in the order of the calls.  A
+     Panel shows nothing: it holds other controls. *)
+
+PROCEDURE Add (kind: Kind ; parent: I64 ; RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError ;
+  (* Add adds a control of any kind.  text is what Prop.Text sets, and ''
+     where there is none.  What is not to be seen in the window, such as
+     a Timer or a menu, has no use for its place: 0, 0, 0, 0.  A TabSheet
+     goes in a PageControl, a MenuItem in a menu or another MenuItem, an
+     Action in an ActionList; a MenuItem with the text '-' is a line. *)
 
 PROCEDURE Dock (control: I64 ; align: Layout.Align) RAISES GuiError ;
 PROCEDURE Anchor (control: I64 ; toLeft, toTop, toRight, toBottom: BOOL) RAISES GuiError ;
 PROCEDURE Space (control: I64 ; left, top, right, bottom: I64) RAISES GuiError ;
 PROCEDURE Limit (control: I64 ; minW, minH, maxW, maxH: I64) RAISES GuiError ;
-  (* Dock, Anchor, Space and Limit are Lazarus' Align, Anchors,
-     BorderSpacing and Constraints; Layout says what they do.  They are
-     for before Run. *)
+PROCEDURE Tie (control: I64 ; edge: Edge ; to: I64 ; side: Layout.Side) RAISES GuiError ;
+  (* Dock, Anchor, Space, Limit and Tie are Lazarus' Align, Anchors,
+     BorderSpacing, Constraints and AnchorSide; Layout says what they
+     do.  They are for before Run.  Tie's `to' is the parent, or a
+     control beside this one. *)
 
 PROCEDURE SetText (control: I64 ; RO text: STR) RAISES GuiError ;
 PROCEDURE GetText (control: I64) : STR RAISES GuiError ;
   (* SetText and GetText write and read what a control shows: a
      label's text, an edit's content, a button's caption, the window's
-     title.  A number that is no control raises GuiError. *)
+     title, the name of the file chosen in a dialog.  A number that is no
+     control raises GuiError. *)
+
+PROCEDURE SetString (control: I64 ; prop: Prop ; RO value: STR) RAISES GuiError ;
+PROCEDURE SetNumber (control: I64 ; prop: Prop ; value: I64) RAISES GuiError ;
+PROCEDURE SetOn (control: I64 ; prop: Prop ; on: BOOL) RAISES GuiError ;
+PROCEDURE GetString (control: I64 ; prop: Prop) : STR RAISES GuiError ;
+PROCEDURE GetNumber (control: I64 ; prop: Prop) : I64 RAISES GuiError ;
+PROCEDURE GetOn (control: I64 ; prop: Prop) : BOOL RAISES GuiError ;
+  (* These write and read a property.  One the control does not have
+     raises GuiError.  GetString reads Text, Items and Hint. *)
+
+PROCEDURE SetWidths (grid: I64 ; RO widths: SLICE OF I64) RAISES GuiError ;
+PROCEDURE SetCell (grid, col, row: I64 ; RO text: STR) RAISES GuiError ;
+PROCEDURE GetCell (grid, col, row: I64) : STR RAISES GuiError ;
+  (* A StringGrid's cells count from 0, the fixed ones with them. *)
+
+PROCEDURE Execute (dialog: I64) RAISES GuiError ;
+PROCEDURE Load (dialog: I64) : STR RAISES GuiError ;
+PROCEDURE Save (dialog: I64 ; RO text: STR) RAISES GuiError ;
+  (* Execute shows an OpenDialog or a SaveDialog and returns at once: a
+     page cannot wait for an answer.  Accept says that a file was chosen.
+     Load is then the text in it, and Save writes one.  Use these and not
+     Io: a page has no files, only what the user picks.  In a page Save
+     is a download, and Execute must come from a click. *)
+
+PROCEDURE MouseX () : I64 ;
+PROCEDURE MouseY () : I64 ;
+PROCEDURE MouseButton () : I64 ;
+  (* where a mouse event was, in its control; the button is 0 for left, 1
+     for right and 2 for the middle one *)
+
+PROCEDURE Pen (box: I64 ; RO color: STR ; width: I64) RAISES GuiError ;
+PROCEDURE Brush (box: I64 ; RO color: STR) RAISES GuiError ;
+PROCEDURE DrawLine (box, x1, y1, x2, y2: I64) RAISES GuiError ;
+PROCEDURE DrawBox (box, x1, y1, x2, y2: I64) RAISES GuiError ;
+PROCEDURE DrawEllipse (box, x1, y1, x2, y2: I64) RAISES GuiError ;
+PROCEDURE DrawText (box, x, y: I64 ; RO text: STR) RAISES GuiError ;
+PROCEDURE Invalidate (box: I64) RAISES GuiError ;
+  (* These draw in a PaintBox, in the Paint event.  Pen is for lines and
+     edges, Brush fills, '' is neither.  x2 and y2 are past the last
+     pixel of a box or an ellipse.  Invalidate asks for a Paint event;
+     there is one before the box is seen, and after its size changed. *)
+
+PROCEDURE SetSeries (chart, k: I64 ; RO name: STR ; RO x, y: SLICE OF F64) RAISES GuiError ;
+  (* SetSeries gives a Chart its series k, which counts from 0, and
+     copies the numbers.  A NaN is a gap.  The chart draws itself. *)
 
 PROCEDURE Run (h: Handler) RAISES GuiError ;
   (* Run shows the window and calls h for each event, one at a time. *)
@@ -95,9 +182,12 @@ PROCEDURE CAdd     = "m9gui_add"      (kind, parent: C.Int ; text: C.ConstPtr ; 
 PROCEDURE CBounds  = "m9gui_bounds"   (c, x, y, w, h: C.Int) : C.Int  [SERIAL] ;
 PROCEDURE CWidth   = "m9gui_width"    () : C.Int  [SERIAL] ;    (* of the window's inside *)
 PROCEDURE CHeight  = "m9gui_height"   () : C.Int  [SERIAL] ;
-PROCEDURE CSetText = "m9gui_set_text" (c: C.Int ; text: C.ConstPtr ; n: C.Int) : C.Int  [SERIAL] ;
-PROCEDURE CTextLen = "m9gui_text_len" (c: C.Int) : C.Int  [SERIAL] ;
-PROCEDURE CText    = "m9gui_text"     (c: C.Int ; buf: C.MutPtr ; cap: C.Int) : C.Int  [SERIAL] ;
+PROCEDURE CSetStr  = "m9gui_set_str"  (c, prop, i, j: C.Int ; text: C.ConstPtr ; n: C.Int) : C.Int  [SERIAL] ;
+PROCEDURE CStrLen  = "m9gui_str_len"  (c, prop, i, j: C.Int) : C.Int  [SERIAL] ;
+PROCEDURE CStr     = "m9gui_str"      (c, prop, i, j: C.Int ; buf: C.MutPtr ; cap: C.Int) : C.Int  [SERIAL] ;
+PROCEDURE CSetInt  = "m9gui_set_int"  (c, prop, i, v: C.Int) : C.Int  [SERIAL] ;
+PROCEDURE CInt     = "m9gui_int"      (c, prop, i: C.Int) : C.Int  [SERIAL] ;   (* NoValue is a failure *)
+PROCEDURE CDraw    = "m9gui_draw"     (c, what, x1, y1, x2, y2: C.Int ; text: C.ConstPtr ; n: C.Int) : C.Int  [SERIAL] ;
 PROCEDURE CShow    = "m9gui_show"     () : C.Int  [SERIAL] ;
 PROCEDURE CNext    = "m9gui_next"     (control: C.MutPtr) : C.Int  [SERIAL] ;
 
@@ -124,26 +214,53 @@ UNSAFE IMPLEMENTATION MODULE Gui ;
 
 IMPORT Io ;
 IMPORT Fmt ;
-FROM cgui IMPORT COpen, CAdd, CBounds, CWidth, CHeight, CSetText, CTextLen, CText, CShow, CNext ;
+IMPORT Text ;
+FROM cgui IMPORT COpen, CAdd, CBounds, CWidth, CHeight, CSetStr, CStrLen, CStr, CSetInt, CInt, CDraw, CShow, CNext ;
 FROM cpage IMPORT Park ;
 
 CONST
-  (* the kinds m9gui_add knows *)
-  KLabel = 0 ;
-  KEdit = 1 ;
-  KButton = 2 ;
-  KPanel = 3 ;
   (* what m9gui_show answers *)
   PageDelivers = 1 ;
-  (* the event that is Gui's own: the window has another size *)
-  Resized = 3 ;
+  (* events that are Gui's own *)
+  Resized = 100 ;                (* the window has another size *)
+  Moved = 101 ;                  (* a splitter was dragged *)
+  (* properties that are Gui's own *)
+  PCell = 100 ; PWidth = 101 ; PContent = 102 ; PRun = 103 ;
+  PWantW = 104 ; PWantH = 105 ;  (* the size that shows it all *)
+  PMoved = 106 ;                 (* how far the splitter was dragged *)
+  PMouseX = 107 ; PMouseY = 108 ; PMouseButton = 109 ;
+  NoValue = -2147483647 - 1 ;
+  (* what m9gui_draw draws *)
+  DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
+  DClear = 7 ; DShow = 8 ;
+  Narrow = 20 ;                  (* no splitter makes a control smaller *)
+
+TYPE
+  (* what Layout does not know of a control *)
+  Own = RECORD
+    kind : Kind ;
+    action : I64 ;               (* the Action it does, or 0 *)
+    auto, wraps, own : BOOL ;    (* AutoSize, WordWrap; it has a text of its own *)
+    chart : I64 ;                (* its place in charts *)
+  END ;
+
+  Data = RECORD
+    series : SLICE OF Chart.Series ;
+    count : I64 ;
+    style : Chart.Style ;
+    title, left, bottom : STR ;
+  END ;
 
 VAR
   handler : OPT Handler ;
   pool : POOL ;
   items : SLICE OF Layout.Item ;      (* control k is items[k - 1] *)
+  owns : SLICE OF Own ;               (* and owns[k - 1] *)
   count : I64 ;
+  charts : SLICE OF Data ;
+  chartCount : I64 ;
   drawnW, drawnH : I64 ;
+  running : BOOL ;
 
 PROCEDURE Open (RO title: STR ; width, height: I64) RAISES GuiError =
 VAR
@@ -159,31 +276,87 @@ EXCEPT
 | ValueRange : RAISE GuiError ('a window size or title out of range')
 END Open ;
 
+(* Seen: it has a place in the window. *)
+PROCEDURE Seen (kind: Kind) : BOOL =
+BEGIN
+  RETURN ORD (kind) <= ORD (Kind.PaintBox) OR kind = Kind.Chart
+END Seen ;
+
 (* Keep notes a new control's place for Layout. *)
-PROCEDURE Keep (parent, x, y, width, height: I64) =
+PROCEDURE Keep (kind: Kind ; parent, x, y, width, height: I64) =
 VAR
   more : SLICE OF Layout.Item ;
+  mine : SLICE OF Own ;
+  data : SLICE OF Data ;
   i : I64 ;
 BEGIN
   IF count = LEN (items) THEN
     more := NEW (pool, Layout.Item, 2 * count + 16) ;
-    FOR i := 0 TO count - 1 DO more[i] := items[i] END ;
-    items := more
+    mine := NEW (pool, Own, 2 * count + 16) ;
+    FOR i := 0 TO count - 1 DO more[i] := items[i] ; mine[i] := owns[i] END ;
+    items := more ;
+    owns := mine
   END ;
   Layout.Place (items[count], parent, x, y, width, height) ;
+  Layout.Frame (NAME (kind), items[count].lessW, items[count].lessH) ;
+  items[count].hidden := NOT Seen (kind) ;
+  IF kind = Kind.TabSheet THEN Layout.Dock (items[count], Layout.Align.Client) END ;
+  owns[count].kind := kind ;
+  owns[count].action := 0 ;
+  owns[count].auto := FALSE ;
+  owns[count].wraps := TRUE ;
+  owns[count].own := FALSE ;
+  owns[count].chart := 0 ;
+  IF kind = Kind.Chart THEN
+    IF chartCount = LEN (charts) THEN
+      data := NEW (pool, Data, 2 * chartCount + 4) ;
+      FOR i := 0 TO chartCount - 1 DO data[i] := charts[i] END ;
+      charts := data
+    END ;
+    charts[chartCount].series := NEW (pool, Chart.Series, 0) ;
+    charts[chartCount].count := 0 ;
+    charts[chartCount].style := Chart.Style.Line ;
+    charts[chartCount].title := '' ;
+    charts[chartCount].left := '' ;
+    charts[chartCount].bottom := '' ;
+    owns[count].chart := chartCount ;
+    chartCount := chartCount + 1
+  END ;
   count := count + 1
 END Keep ;
 
-PROCEDURE Add (kind, parent: I64 ; RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError =
+(* whether a control of kind may stand in one of kind `in' *)
+PROCEDURE Fits (in, kind: Kind) : BOOL =
+BEGIN
+  CASE kind OF
+  | Window : RETURN FALSE
+  | TabSheet : RETURN in = Kind.PageControl
+  | MenuItem : RETURN in = Kind.MainMenu OR in = Kind.PopupMenu OR in = Kind.MenuItem
+  | Action : RETURN in = Kind.ActionList
+  | MainMenu, PopupMenu, ActionList, Timer, OpenDialog, SaveDialog : RETURN in = Kind.Window
+  ELSE
+    RETURN in = Kind.Window OR in = Kind.Panel OR in = Kind.GroupBox OR in = Kind.ScrollBox OR in = Kind.TabSheet
+  END
+END Fits ;
+
+PROCEDURE Add (kind: Kind ; parent: I64 ; RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError =
 VAR
   b : SLICE OF BYTE ;
   c : I64 ;
+  in : Kind ;
 BEGIN
+  in := Kind.Window ;
+  IF parent # Window THEN in := owns[At (parent)].kind END ;
+  IF NOT Fits (in, kind) THEN
+    RAISE GuiError ('a ' + NAME (kind) + ' cannot stand in a ' + NAME (in))
+  END ;
   b := OCTETS (text) ;
-  c := I64 (CAdd (C.Int (kind), C.Int (parent), ADR (b), C.Int (LEN (b)),
+  c := I64 (CAdd (C.Int (ORD (kind)), C.Int (parent), ADR (b), C.Int (LEN (b)),
                   C.Int (x), C.Int (y), C.Int (width), C.Int (height))) ;
-  IF c < 0 THEN RAISE GuiError ('a control needs an open window, and Window or a Panel to be in') END ;
-  Keep (parent, x, y, width, height) ;
+  IF c < 0 THEN RAISE GuiError ('a control needs an open window') END ;
+  Keep (kind, parent, x, y, width, height) ;
+  owns[count - 1].own := NOT Text.Eq (text, '') ;
+  IF kind = Kind.Chart THEN charts[chartCount - 1].title := Text.Keep (pool, text) END ;
   RETURN c
 EXCEPT
 | ValueRange : RAISE GuiError ('a control size, place or text out of range')
@@ -191,22 +364,22 @@ END Add ;
 
 PROCEDURE Label (parent: I64 ; RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError =
 BEGIN
-  RETURN Add (KLabel, parent, text, x, y, width, height)
+  RETURN Add (Kind.Label, parent, text, x, y, width, height)
 END Label ;
 
 PROCEDURE Edit (parent: I64 ; RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError =
 BEGIN
-  RETURN Add (KEdit, parent, text, x, y, width, height)
+  RETURN Add (Kind.Edit, parent, text, x, y, width, height)
 END Edit ;
 
 PROCEDURE Button (parent: I64 ; RO caption: STR ; x, y, width, height: I64) : I64 RAISES GuiError =
 BEGIN
-  RETURN Add (KButton, parent, caption, x, y, width, height)
+  RETURN Add (Kind.Button, parent, caption, x, y, width, height)
 END Button ;
 
 PROCEDURE Panel (parent: I64 ; x, y, width, height: I64) : I64 RAISES GuiError =
 BEGIN
-  RETURN Add (KPanel, parent, '', x, y, width, height)
+  RETURN Add (Kind.Panel, parent, '', x, y, width, height)
 END Panel ;
 
 PROCEDURE NoControl (control: I64) RAISES GuiError =
@@ -221,10 +394,40 @@ BEGIN
   RETURN control - 1
 END At ;
 
+PROCEDURE KindOf (control: I64) : Kind RAISES GuiError =
+BEGIN
+  IF control = Window THEN RETURN Kind.Window END ;
+  RETURN owns[At (control)].kind
+END KindOf ;
+
+(* the place of a control that must be of one kind *)
+PROCEDURE Only (control: I64 ; kind: Kind) : I64 RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := At (control) ;
+  IF owns[k].kind # kind THEN
+    RAISE GuiError ('control ' + Fmt.I64Str (control) + ' is a ' + NAME (owns[k].kind) + ', not a ' + NAME (kind))
+  END ;
+  RETURN k
+END Only ;
+
 PROCEDURE Dock (control: I64 ; align: Layout.Align) RAISES GuiError =
 BEGIN
-  Layout.Dock (items[At (control)], align)
+  Layout.Dock (items[At (control)], align) ;
+  Cursor (control, align)
 END Dock ;
+
+(* A splitter between left and right is dragged across. *)
+PROCEDURE Cursor (control: I64 ; align: Layout.Align) RAISES GuiError =
+VAR
+  across : I64 ;
+BEGIN
+  IF KindOf (control) # Kind.Splitter THEN RETURN END ;
+  across := 1 ;
+  IF align = Layout.Align.Top OR align = Layout.Align.Bottom THEN across := 0 END ;
+  Hand (control, PMoved, 0, across)
+END Cursor ;
 
 PROCEDURE Anchor (control: I64 ; toLeft, toTop, toRight, toBottom: BOOL) RAISES GuiError =
 BEGIN
@@ -241,6 +444,51 @@ BEGIN
   Layout.Limit (items[At (control)], minW, minH, maxW, maxH)
 END Limit ;
 
+PROCEDURE Tie (control: I64 ; edge: Edge ; to: I64 ; side: Layout.Side) RAISES GuiError =
+VAR
+  k, other : I64 ;
+  t : Layout.Tie ;
+BEGIN
+  k := At (control) ;
+  other := to ;
+  IF to = items[k].parent THEN other := 0
+  ELSIF items[At (to)].parent # items[k].parent THEN
+    RAISE GuiError ('control ' + Fmt.I64Str (control) + ' cannot be tied to ' + Fmt.I64Str (to)
+                    + ', which is not beside it')
+  END ;
+  t := Layout.Tie (other, side) ;
+  CASE edge OF
+  | Left : items[k].left := t
+  | Top : items[k].top := t
+  | Right : items[k].right := t
+  | Bottom : items[k].bottom := t
+  END
+END Tie ;
+
+(* Measure gives what has AutoSize the size that shows it all.  TRUE when
+   one changed. *)
+PROCEDURE Measure () : BOOL RAISES ValueRange =
+VAR
+  i, w, h : I64 ;
+  changed : BOOL ;
+BEGIN
+  changed := FALSE ;
+  FOR i := 0 TO count - 1 DO
+    IF owns[i].auto AND NOT items[i].hidden THEN
+      w := items[i].at.w ;
+      IF owns[i].kind # Kind.Label OR NOT owns[i].wraps THEN w := I64 (CInt (C.Int (i + 1), C.Int (PWantW), C.Int (0))) END ;
+      h := I64 (CInt (C.Int (i + 1), C.Int (PWantH), C.Int (w))) ;
+      IF w > 0 AND h > 0 AND (w # items[i].at.w OR h # items[i].at.h) THEN
+        (* a size the layout gives, between two anchors, it gives again *)
+        items[i].at.w := w ;
+        items[i].at.h := h ;
+        changed := TRUE
+      END
+    END
+  END ;
+  RETURN changed
+END Measure ;
+
 (* Fit lays the controls out for the window as it is, and moves the ones
    whose place changed.  first: they are still where they were drawn. *)
 PROCEDURE Fit (first: BOOL) RAISES ValueRange =
@@ -249,57 +497,502 @@ VAR
   was : SLICE OF Layout.Rect ;
   all : SLICE OF Layout.Item ;
   r : Layout.Rect ;
-  i, answer : I64 ;       (* there is such a control: the answer is 0 *)
+  i, w, h, answer : I64 ;       (* there is such a control: the answer is 0 *)
 BEGIN
   was := NEW (scratch, Layout.Rect, count) ;
   FOR i := 0 TO count - 1 DO was[i] := items[i].at END ;
   all := SLICE (items, 0, count) ;
   IF first THEN Layout.Settle (all, drawnW, drawnH) END ;
-  Layout.Arrange (all, drawnW, drawnH, I64 (CWidth ()), I64 (CHeight ())) ;
+  w := I64 (CWidth ()) ;
+  h := I64 (CHeight ()) ;
+  IF Measure () THEN END ;
+  Layout.Arrange (all, drawnW, drawnH, w, h) ;
+  (* the height of a label that wraps goes by the width it got *)
+  IF Measure () THEN Layout.Arrange (all, drawnW, drawnH, w, h) END ;
   FOR i := 0 TO count - 1 DO
     r := items[i].at ;
-    IF r.x # was[i].x OR r.y # was[i].y OR r.w # was[i].w OR r.h # was[i].h THEN
+    IF NOT items[i].hidden AND (r.x # was[i].x OR r.y # was[i].y OR r.w # was[i].w OR r.h # was[i].h) THEN
       answer := I64 (CBounds (C.Int (i + 1), C.Int (r.x), C.Int (r.y), C.Int (r.w), C.Int (r.h)))
+    END ;
+    IF (first OR r.w # was[i].w OR r.h # was[i].h) AND (owns[i].kind = Kind.PaintBox OR owns[i].kind = Kind.Chart) THEN
+      Ask (i + 1)
     END
   END
 END Fit ;
 
-PROCEDURE SetText (control: I64 ; RO text: STR) RAISES GuiError =
+(* Refit is Fit once the window is there. *)
+PROCEDURE Refit () RAISES GuiError =
+BEGIN
+  IF running THEN Fit (FALSE) END
+EXCEPT
+| ValueRange : RAISE GuiError ('a control has no place in the window')
+END Refit ;
+
+(* a splitter was dragged by `by' pixels: the control next to it, aligned
+   to the same edge, gets that much larger *)
+PROCEDURE Pull (control, by: I64) RAISES ValueRange, GuiError =
+VAR
+  s, r : Layout.Rect ;
+  i, k, side, other, d, size : I64 ;
+  across : BOOL ;
+BEGIN
+  k := At (control) ;
+  s := items[k].at ;
+  other := -1 ;
+  d := by ;
+  FOR i := 0 TO count - 1 DO
+    IF i # k AND items[i].parent = items[k].parent AND items[i].align = items[k].align AND NOT items[i].hidden THEN
+      r := items[i].at ;
+      side := -1 ;
+      CASE items[k].align OF
+      | Left : IF r.x < s.x THEN side := r.x END
+      | Right : IF r.x > s.x THEN side := 100000 - r.x END
+      | Top : IF r.y < s.y THEN side := r.y END
+      | Bottom : IF r.y > s.y THEN side := 100000 - r.y END
+      | None, Client :
+      END ;
+      IF side >= 0 THEN
+        IF other < 0 OR side > size THEN other := i ; size := side END
+      END
+    END
+  END ;
+  IF other < 0 THEN RETURN END ;
+  across := items[k].align = Layout.Align.Left OR items[k].align = Layout.Align.Right ;
+  IF items[k].align = Layout.Align.Right OR items[k].align = Layout.Align.Bottom THEN d := -by END ;
+  size := items[other].at.h ;
+  IF across THEN size := items[other].at.w END ;
+  d := Room (items[k].parent, across, d) ;
+  size := size + d ;
+  IF size < Narrow THEN size := Narrow END ;
+  (* Arrange takes the size from here; what stands in it stays anchored,
+     as `drawn' is not touched.  Fit must see the change, so the place is
+     told now. *)
+  IF across THEN items[other].at.w := size ELSE items[other].at.h := size END ;
+  r := items[other].at ;
+  size := I64 (CBounds (C.Int (other + 1), C.Int (r.x), C.Int (r.y), C.Int (r.w), C.Int (r.h))) ;
+  Fit (FALSE)
+END Pull ;
+
+(* no more than the Client control beside it can give *)
+PROCEDURE Room (parent: I64 ; across: BOOL ; d: I64) : I64 =
+VAR
+  i, n : I64 ;
+BEGIN
+  FOR i := 0 TO count - 1 DO
+    IF items[i].parent = parent AND items[i].align = Layout.Align.Client AND NOT items[i].hidden THEN
+      n := items[i].at.h - Narrow ;
+      IF across THEN n := items[i].at.w - Narrow END ;
+      IF n < 0 THEN n := 0 END ;
+      IF d > n THEN RETURN n END
+    END
+  END ;
+  RETURN d
+END Room ;
+
+PROCEDURE NoProp (control: I64 ; RO prop: STR) RAISES GuiError =
+BEGIN
+  RAISE GuiError ('control ' + Fmt.I64Str (control) + ', a ' + NAME (KindOf (control)) + ', has no ' + prop)
+END NoProp ;
+
+(* Hand sets one of Gui's own numbers. *)
+PROCEDURE Hand (control, prop, i, value: I64) RAISES GuiError =
+BEGIN
+  IF I64 (CSetInt (C.Int (control), C.Int (prop), C.Int (i), C.Int (value))) < 0 THEN
+    NoProp (control, 'such number')
+  END
+EXCEPT
+| ValueRange : RAISE GuiError ('a number out of range')
+END Hand ;
+
+PROCEDURE HandText (control, prop, i, j: I64 ; RO text: STR) : BOOL RAISES GuiError =
 VAR
   b : SLICE OF BYTE ;
 BEGIN
   b := OCTETS (text) ;
-  IF I64 (CSetText (C.Int (control), ADR (b), C.Int (LEN (b)))) < 0 THEN NoControl (control) END
+  RETURN I64 (CSetStr (C.Int (control), C.Int (prop), C.Int (i), C.Int (j), ADR (b), C.Int (LEN (b)))) >= 0
 EXCEPT
-| ValueRange : NoControl (control)
-END SetText ;
+| ValueRange : RAISE GuiError ('a text or a number out of range')
+END HandText ;
 
-PROCEDURE GetText (control: I64) : STR RAISES GuiError =
+PROCEDURE TextAt (control, prop, i, j: I64 ; RO name: STR) : STR RAISES GuiError =
 VAR
   scratch : POOL ;
   b : SLICE OF BYTE ;
   n : I64 ;
 BEGIN
-  n := I64 (CTextLen (C.Int (control))) ;
-  IF n < 0 THEN NoControl (control) END ;
+  IF control < 0 OR control > count THEN NoControl (control) END ;
+  n := I64 (CStrLen (C.Int (control), C.Int (prop), C.Int (i), C.Int (j))) ;
+  IF n < 0 THEN NoProp (control, name) END ;
   IF n <= 0 THEN RETURN '' END ;
   b := NEW (scratch, BYTE, n) ;
-  n := I64 (CText (C.Int (control), ADR (b), C.Int (n))) ;
+  n := I64 (CStr (C.Int (control), C.Int (prop), C.Int (i), C.Int (j), ADR (b), C.Int (n))) ;
   RETURN UTF (scratch, SLICE (b, 0, n))
 EXCEPT
-| ValueRange : RAISE GuiError ('the text of control ' + Fmt.I64Str (control) + ' is not UTF-8')
+| ValueRange : RAISE GuiError (name + ' of control ' + Fmt.I64Str (control) + ' is not UTF-8')
+END TextAt ;
+
+PROCEDURE SetText (control: I64 ; RO text: STR) RAISES GuiError =
+BEGIN
+  SetString (control, Prop.Text, text)
+END SetText ;
+
+PROCEDURE GetText (control: I64) : STR RAISES GuiError =
+BEGIN
+  RETURN TextAt (control, ORD (Prop.Text), 0, 0, 'Text')
 END GetText ;
+
+PROCEDURE GetString (control: I64 ; prop: Prop) : STR RAISES GuiError =
+BEGIN
+  RETURN TextAt (control, ORD (prop), 0, 0, NAME (prop))
+END GetString ;
+
+(* a Chart's own texts and style; FALSE when it is not one of those *)
+PROCEDURE ChartText (control: I64 ; prop: Prop ; RO value: STR) : BOOL RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  IF KindOf (control) # Kind.Chart THEN RETURN FALSE END ;
+  k := owns[At (control)].chart ;
+  IF prop = Prop.Text THEN charts[k].title := Text.Keep (pool, value)
+  ELSIF prop = Prop.LeftTitle THEN charts[k].left := Text.Keep (pool, value)
+  ELSIF prop = Prop.BottomTitle THEN charts[k].bottom := Text.Keep (pool, value)
+  ELSE RETURN FALSE
+  END ;
+  Invalidate (control) ;
+  RETURN TRUE
+END ChartText ;
+
+PROCEDURE SetString (control: I64 ; prop: Prop ; RO value: STR) RAISES GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  IF control < 0 OR control > count THEN NoControl (control) END ;
+  IF ChartText (control, prop, value) THEN RETURN END ;
+  IF NOT HandText (control, ORD (prop), 0, 0, value) THEN NoProp (control, NAME (prop)) END ;
+  IF KindOf (control) = Kind.Action AND (prop = Prop.Text OR prop = Prop.Hint OR prop = Prop.ShortCut) THEN
+    FOR i := 0 TO count - 1 DO
+      IF owns[i].action = control AND NOT (prop = Prop.Text AND owns[i].own) THEN Follow (i + 1, prop) END
+    END
+  END ;
+  IF control > 0 THEN
+    IF owns[control - 1].auto AND (prop = Prop.Text OR prop = Prop.FontColor) THEN Refit () END
+  END
+END SetString ;
+
+(* Follow gives a control one property of its action. *)
+PROCEDURE Follow (control: I64 ; prop: Prop) RAISES GuiError =
+VAR
+  o : Own ;
+BEGIN
+  o := owns[At (control)] ;
+  CASE prop OF
+  | Text : SetString (control, prop, GetText (o.action))
+  | Hint : IF o.kind # Kind.MenuItem THEN SetString (control, prop, GetString (o.action, prop)) END
+  | ShortCut : IF o.kind = Kind.MenuItem THEN SetString (control, prop, GetString (o.action, prop)) END
+  | Checked : IF o.kind # Kind.Button THEN SetNumber (control, prop, GetNumber (o.action, prop)) END
+  | Enabled, Visible : SetNumber (control, prop, GetNumber (o.action, prop))
+  ELSE
+  END
+END Follow ;
+
+PROCEDURE SetNumber (control: I64 ; prop: Prop ; value: I64) RAISES GuiError =
+VAR
+  i, k : I64 ;
+BEGIN
+  IF control < 0 OR control > count THEN NoControl (control) END ;
+  IF prop = Prop.Action THEN Link (control, value) ; RETURN END ;
+  IF prop = Prop.ChartStyle AND KindOf (control) = Kind.Chart THEN
+    charts[owns[At (control)].chart].style := Chart.Style (value) ;
+    Invalidate (control) ;
+    RETURN
+  END ;
+  IF I64 (CSetInt (C.Int (control), C.Int (ORD (prop)), C.Int (0), C.Int (value))) < 0 THEN NoProp (control, NAME (prop)) END ;
+  IF control = Window THEN RETURN END ;
+  k := control - 1 ;
+  IF owns[k].kind = Kind.Action AND (prop = Prop.Checked OR prop = Prop.Enabled OR prop = Prop.Visible) THEN
+    FOR i := 0 TO count - 1 DO
+      IF owns[i].action = control THEN Follow (i + 1, prop) END
+    END
+  END ;
+  CASE prop OF
+  | AutoSize : owns[k].auto := value # 0 ; Refit ()
+  | WordWrap : owns[k].wraps := value # 0 ; Refit ()
+  | Visible : IF Seen (owns[k].kind) THEN items[k].hidden := value = 0 ; Refit () END
+  | FontHeight, FontStyle : IF owns[k].auto THEN Refit () END
+  ELSE
+  END
+EXCEPT
+| ValueRange : RAISE GuiError (NAME (prop) + ' cannot be ' + Fmt.I64Str (value))
+END SetNumber ;
+
+(* Link ties a button, a check box or a menu item to an action. *)
+PROCEDURE Link (control, action: I64) RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := At (control) ;
+  IF owns[k].kind # Kind.Button AND owns[k].kind # Kind.CheckBox AND owns[k].kind # Kind.MenuItem THEN
+    NoProp (control, 'Action')
+  END ;
+  IF action = 0 THEN owns[k].action := 0 ; RETURN END ;
+  owns[k].action := Only (action, Kind.Action) + 1 ;
+  IF NOT owns[k].own THEN Follow (control, Prop.Text) END ;
+  Follow (control, Prop.Hint) ;
+  Follow (control, Prop.ShortCut) ;
+  Follow (control, Prop.Checked) ;
+  Follow (control, Prop.Enabled) ;
+  Follow (control, Prop.Visible)
+END Link ;
+
+PROCEDURE SetOn (control: I64 ; prop: Prop ; on: BOOL) RAISES GuiError =
+VAR
+  v : I64 ;
+BEGIN
+  v := 0 ;
+  IF on THEN v := 1 END ;
+  SetNumber (control, prop, v)
+END SetOn ;
+
+PROCEDURE GetNumber (control: I64 ; prop: Prop) : I64 RAISES GuiError =
+VAR
+  v : I64 ;
+BEGIN
+  IF control < 0 OR control > count THEN NoControl (control) END ;
+  v := I64 (CInt (C.Int (control), C.Int (ORD (prop)), C.Int (0))) ;
+  IF v = NoValue THEN NoProp (control, NAME (prop)) END ;
+  RETURN v
+EXCEPT
+| ValueRange : NoControl (control) ; RETURN 0
+END GetNumber ;
+
+PROCEDURE GetOn (control: I64 ; prop: Prop) : BOOL RAISES GuiError =
+BEGIN
+  RETURN GetNumber (control, prop) # 0
+END GetOn ;
+
+PROCEDURE SetWidths (grid: I64 ; RO widths: SLICE OF I64) RAISES GuiError =
+VAR
+  i, k : I64 ;
+BEGIN
+  k := Only (grid, Kind.StringGrid) ;
+  FOR i := 0 TO LEN (widths) - 1 DO
+    IF i < GetNumber (k + 1, Prop.ColCount) THEN Hand (grid, PWidth, i, widths[i]) END
+  END
+END SetWidths ;
+
+PROCEDURE Cell (grid, col, row: I64) RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Only (grid, Kind.StringGrid) ;
+  IF col < 0 OR row < 0 OR col >= GetNumber (k + 1, Prop.ColCount) OR row >= GetNumber (k + 1, Prop.RowCount) THEN
+    RAISE GuiError ('the grid has no cell ' + Fmt.I64Str (col) + ', ' + Fmt.I64Str (row))
+  END
+END Cell ;
+
+PROCEDURE SetCell (grid, col, row: I64 ; RO text: STR) RAISES GuiError =
+BEGIN
+  Cell (grid, col, row) ;
+  IF NOT HandText (grid, PCell, col, row, text) THEN NoProp (grid, 'cells') END
+END SetCell ;
+
+PROCEDURE GetCell (grid, col, row: I64) : STR RAISES GuiError =
+BEGIN
+  Cell (grid, col, row) ;
+  RETURN TextAt (grid, PCell, col, row, 'a cell')
+END GetCell ;
+
+PROCEDURE Dialog (dialog: I64) RAISES GuiError =
+BEGIN
+  IF KindOf (dialog) # Kind.OpenDialog AND KindOf (dialog) # Kind.SaveDialog THEN
+    RAISE GuiError ('control ' + Fmt.I64Str (dialog) + ' is no dialog')
+  END
+END Dialog ;
+
+PROCEDURE Execute (dialog: I64) RAISES GuiError =
+BEGIN
+  Dialog (dialog) ;
+  Hand (dialog, PRun, 0, 1)
+END Execute ;
+
+PROCEDURE Load (dialog: I64) : STR RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Only (dialog, Kind.OpenDialog) ;
+  IF I64 (CStrLen (C.Int (dialog), C.Int (PContent), C.Int (0), C.Int (0))) < 0 THEN
+    RAISE GuiError ('the file ' + GetText (k + 1) + ' cannot be read')
+  END ;
+  RETURN TextAt (dialog, PContent, 0, 0, 'the file')
+EXCEPT
+| ValueRange : NoControl (dialog) ; RETURN ''
+END Load ;
+
+PROCEDURE Save (dialog: I64 ; RO text: STR) RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Only (dialog, Kind.SaveDialog) ;
+  IF NOT HandText (k + 1, PContent, 0, 0, text) THEN
+    RAISE GuiError ('the file ' + GetText (dialog) + ' cannot be written')
+  END
+END Save ;
+
+(* one of the event's own numbers *)
+PROCEDURE Now (prop: I64) : I64 =
+BEGIN
+  RETURN I64 (CInt (C.Int (Window), C.Int (prop), C.Int (0)))
+EXCEPT
+| ValueRange : RETURN 0
+END Now ;
+
+PROCEDURE MouseX () : I64 = BEGIN RETURN Now (PMouseX) END MouseX ;
+PROCEDURE MouseY () : I64 = BEGIN RETURN Now (PMouseY) END MouseY ;
+PROCEDURE MouseButton () : I64 = BEGIN RETURN Now (PMouseButton) END MouseButton ;
+
+PROCEDURE Mark (box, what, x1, y1, x2, y2: I64 ; RO text: STR) RAISES GuiError =
+VAR
+  b : SLICE OF BYTE ;
+BEGIN
+  IF KindOf (box) # Kind.PaintBox AND KindOf (box) # Kind.Chart THEN
+    RAISE GuiError ('control ' + Fmt.I64Str (box) + ' is no PaintBox')
+  END ;
+  b := OCTETS (text) ;
+  IF I64 (CDraw (C.Int (box), C.Int (what), C.Int (x1), C.Int (y1), C.Int (x2), C.Int (y2), ADR (b), C.Int (LEN (b)))) < 0 THEN
+    RAISE GuiError ('nothing could be drawn in control ' + Fmt.I64Str (box))
+  END
+EXCEPT
+| ValueRange : RAISE GuiError ('a place to draw at out of range')
+END Mark ;
+
+PROCEDURE Pen (box: I64 ; RO color: STR ; width: I64) RAISES GuiError =
+BEGIN
+  Mark (box, DPen, width, 0, 0, 0, color)
+END Pen ;
+
+PROCEDURE Brush (box: I64 ; RO color: STR) RAISES GuiError =
+BEGIN
+  Mark (box, DBrush, 0, 0, 0, 0, color)
+END Brush ;
+
+PROCEDURE DrawLine (box, x1, y1, x2, y2: I64) RAISES GuiError =
+BEGIN
+  Mark (box, DLine, x1, y1, x2, y2, '')
+END DrawLine ;
+
+PROCEDURE DrawBox (box, x1, y1, x2, y2: I64) RAISES GuiError =
+BEGIN
+  Mark (box, DBox, x1, y1, x2, y2, '')
+END DrawBox ;
+
+PROCEDURE DrawEllipse (box, x1, y1, x2, y2: I64) RAISES GuiError =
+BEGIN
+  Mark (box, DEllipse, x1, y1, x2, y2, '')
+END DrawEllipse ;
+
+PROCEDURE DrawText (box, x, y: I64 ; RO text: STR) RAISES GuiError =
+BEGIN
+  Mark (box, DText, x, y, 0, 0, text)
+END DrawText ;
+
+PROCEDURE Invalidate (box: I64) RAISES GuiError =
+BEGIN
+  IF running THEN Mark (box, DAsk, 0, 0, 0, 0, '') END
+END Invalidate ;
+
+(* the same for Fit, which knows what it asks *)
+PROCEDURE Ask (box: I64) =
+BEGIN
+  Mark (box, DAsk, 0, 0, 0, 0, '')
+EXCEPT
+| GuiError (why) : Io.ErrLine ('gui: ' + why)
+END Ask ;
+
+(* v, copied to where a chart's older numbers are when there is room *)
+PROCEDURE Copied (RO v: SLICE OF F64 ; old: SLICE OF F64) : SLICE OF F64 =
+VAR
+  out : SLICE OF F64 ;
+  i : I64 ;
+BEGIN
+  IF LEN (old) >= LEN (v) THEN out := SLICE (old, 0, LEN (v)) ELSE out := NEW (pool, F64, LEN (v)) END ;
+  FOR i := 0 TO LEN (v) - 1 DO out[i] := v[i] END ;
+  RETURN out
+END Copied ;
+
+PROCEDURE SetSeries (chart, k: I64 ; RO name: STR ; RO x, y: SLICE OF F64) RAISES GuiError =
+VAR
+  more : SLICE OF Chart.Series ;
+  c, i : I64 ;
+BEGIN
+  c := owns[Only (chart, Kind.Chart)].chart ;
+  IF LEN (x) # LEN (y) THEN RAISE GuiError ('series ' + name + ' has ' + Fmt.I64Str (LEN (x)) + ' x and ' + Fmt.I64Str (LEN (y)) + ' y') END ;
+  IF k < 0 OR k > charts[c].count THEN RAISE GuiError ('series are given in order: ' + Fmt.I64Str (k) + ' is not the next') END ;
+  IF k = LEN (charts[c].series) THEN
+    more := NEW (pool, Chart.Series, 2 * k + 4) ;
+    FOR i := 0 TO k - 1 DO more[i] := charts[c].series[i] END ;
+    FOR i := k TO LEN (more) - 1 DO more[i].x := NEW (pool, F64, 0) ; more[i].y := NEW (pool, F64, 0) END ;
+    charts[c].series := more
+  END ;
+  charts[c].series[k].name := Text.Keep (pool, name) ;
+  charts[c].series[k].color := Chart.Color (k) ;
+  charts[c].series[k].x := Copied (x, charts[c].series[k].x) ;
+  charts[c].series[k].y := Copied (y, charts[c].series[k].y) ;
+  IF k = charts[c].count THEN charts[c].count := k + 1 END ;
+  Invalidate (chart)
+END SetSeries ;
+
+PROCEDURE DrawChart (control: I64) RAISES GuiError =
+VAR
+  scratch : POOL ;
+  marks : SLICE OF Chart.Mark ;
+  k, i : I64 ;
+  m : Chart.Mark ;
+BEGIN
+  k := At (control) ;
+  i := owns[k].chart ;
+  marks := Chart.Draw (scratch, SLICE (charts[i].series, 0, charts[i].count), charts[i].style,
+                       charts[i].title, charts[i].bottom, charts[i].left, items[k].at.w, items[k].at.h) ;
+  FOR i := 0 TO LEN (marks) - 1 DO
+    m := marks[i] ;
+    CASE m.shape OF
+    | Stroke : Pen (control, m.color, m.width) ; DrawLine (control, m.x1, m.y1, m.x2, m.y2)
+    | Box : Pen (control, '', 1) ; Brush (control, m.color) ; DrawBox (control, m.x1, m.y1, m.x2, m.y2)
+    | Dot : Pen (control, '', 1) ; Brush (control, m.color) ; DrawEllipse (control, m.x1 - 3, m.y1 - 3, m.x1 + 4, m.y1 + 4)
+    | Word : DrawText (control, m.x1, m.y1, m.text)
+    END
+  END
+END DrawChart ;
 
 PROCEDURE Fault (RO what: STR ; control: I64) =
 BEGIN
   Io.ErrLine ('gui: a handler failed: ' + what + ' (control ' + Fmt.I64Str (control) + ')')
 END Fault ;
 
+(* one event, to the program or to what Gui does itself *)
+PROCEDURE Send (h: Handler ; control, event: I64) RAISES ValueRange, GuiError =
+VAR
+  to : I64 ;
+BEGIN
+  IF event = Resized THEN Fit (FALSE) ; h (Window, Event.Resize) ; RETURN END ;
+  IF event = Moved THEN Pull (control, Now (PMoved)) ; RETURN END ;
+  to := control ;
+  IF event = ORD (Event.Click) AND control > 0 THEN
+    IF owns[control - 1].action > 0 THEN to := owns[control - 1].action END
+  END ;
+  IF event = ORD (Event.Paint) THEN
+    Mark (control, DClear, 0, 0, 0, 0, '') ;
+    IF KindOf (control) = Kind.Chart THEN DrawChart (control) ELSE h (control, Event.Paint) END ;
+    Mark (control, DShow, 0, 0, 0, 0, '') ;
+    RETURN
+  END ;
+  h (to, Event (event))
+END Send ;
+
 PROCEDURE Deliver (control: I64 ; event: I64) =
 BEGIN
-  IF event = Resized THEN Fit (FALSE) ; RETURN END ;
-  IF handler IS SOME h THEN h (control, Event (event)) END
+  IF handler IS SOME h THEN Send (h, control, event) END
 EXCEPT
+| GuiError (why) : Io.ErrLine ('gui: ' + why)
 | ValueRange : Fault ('no such event', control)
 | IndexError : Fault ('IndexError', control)
 | Overflow : Fault ('Overflow', control)
@@ -315,6 +1008,7 @@ VAR
 BEGIN
   handler := SOME (h) ;
   Fit (TRUE) ;
+  running := TRUE ;
   how := I64 (CShow ()) ;
   IF how < 0 THEN RAISE GuiError ('Run needs an open window') END ;
   IF how = PageDelivers THEN Park () END ;

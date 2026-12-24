@@ -43,4 +43,5 @@ $CC -mexec-model=reactor ./*.o -lwasi-emulated-signal -lwasi-emulated-process-cl
     -lwasi-emulated-mman -lm -Wl,--gc-sections -Wl,-s -o "$OUT/$NAME.wasm"
 cp "$HERE/web/gui.js" "$HERE/web/gui.css" "$OUT/"
 sed "s/@NAME@/$NAME/g" "$HERE/web/page.html" > "$OUT/index.html"
+pictures "$SRC" "$OUT"
 echo "build-web.sh: built $OUT ($(wc -c < "$OUT/$NAME.wasm") bytes of WebAssembly)"

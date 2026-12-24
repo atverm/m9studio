@@ -38,4 +38,5 @@ cd "$OUT/$NAME.d"
 "$M9C" -I "$HERE/src" --make --dev -c "$SRC"
 [ m9rt.o -nt "$M9RUNTIME/m9rt.c" ] || gcc -O2 -w -c "$M9RUNTIME/m9rt.c" -iquote "$M9RUNTIME" -o m9rt.o
 gcc ./*.o -L"$OUT" -lm9gui -lpthread -lm '-Wl,-rpath,$ORIGIN' -o "$OUT/$NAME"
+pictures "$SRC" "$OUT"
 echo "build-native.sh: built $OUT/$NAME"

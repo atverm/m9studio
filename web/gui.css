@@ -1,8 +1,8 @@
 /* The window and its controls.  Places and sizes come from the program;
    this says only how they look. */
-:root { color-scheme: light dark; --face: #f3f3f3; --text: #1b1b1b; --line: #b8b8b8; --field: #fff; --page: #dfe3e8; }
+:root { color-scheme: light dark; --face: #f3f3f3; --text: #1b1b1b; --line: #b8b8b8; --field: #fff; --page: #dfe3e8; --accent: #2f6fd0; --light: #fff; }
 @media (prefers-color-scheme: dark) {
-  :root { --face: #2b2b2b; --text: #f0f0f0; --line: #5c5c5c; --field: #1e1e1e; --page: #17191c; }
+  :root { --face: #2b2b2b; --text: #f0f0f0; --line: #5c5c5c; --field: #1e1e1e; --page: #17191c; --accent: #3d7ede; --light: #484848; }
 }
 body { margin: 0; min-height: 100vh; display: grid; place-content: center; gap: 16px;
        background: var(--page); color: var(--text); font: 13px/1.35 system-ui, sans-serif; }
@@ -10,7 +10,73 @@ body { margin: 0; min-height: 100vh; display: grid; place-content: center; gap: 
 .m9-title { contain: inline-size; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; padding: 7px 12px; font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--line); }
 .m9-client { position: relative; overflow: hidden; resize: both; }   /* a corner to drag, as a window has */
 .m9-client [data-control] { position: absolute; box-sizing: border-box; font: inherit; color: inherit; }
-.m9-edit { padding: 2px 6px; background: var(--field); border: 1px solid var(--line); border-radius: 3px; }
-.m9-button { padding: 0 8px; background: var(--field); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
-.m9-edit:focus-visible, .m9-button:focus-visible { outline: 2px solid #2f7de1; outline-offset: 1px; }
+.m9-client [hidden] { display: none !important; }
+.m9-client input, .m9-client select, .m9-client textarea, .m9-client button { font: inherit; color: inherit; }
+.m9-label { display: flex; align-items: start; overflow: hidden; white-space: pre-wrap; }
+.m9-label > span { flex: 1; min-width: 0; }
+.m9-edit, .m9-memo, .m9-spinedit, .m9-dateedit, .m9-listbox, .m9-combobox input, .m9-combobox select
+  { padding: 2px 6px; background: var(--field); border: 1px solid var(--line); border-radius: 3px; margin: 0; box-sizing: border-box; }
+.m9-memo { resize: none; }
+.m9-listbox { padding: 0; overflow: auto; } .m9-listbox option { padding: 1px 6px; }
+.m9-button { padding: 0 8px; background: var(--field); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+.m9-default { border-color: var(--accent); }
+.m9-measured.m9-button { padding: 4px 12px; }
+.m9-checkbox, .m9-radiobutton { display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; }
+.m9-checkbox input, .m9-radiobutton input, .m9-radiogroup input { margin: 0; flex: none; }
+.m9-panel-text { position: absolute; inset: 0; align-content: center; text-align: center; overflow: hidden; pointer-events: none; }
+.m9-panel[data-bevel=raised] { box-shadow: inset 1px 1px var(--light), inset -1px -1px var(--line); }
+.m9-panel[data-bevel=lowered] { box-shadow: inset 1px 1px var(--line), inset -1px -1px var(--light); }
+.m9-panel, .m9-tabsheet, .m9-inside { overflow: hidden; }
+/* the insides are as much smaller as Layout.Frame says */
+.m9-groupbox::before { content: ''; position: absolute; inset: 8px 0 0; border: 1px solid var(--line); border-radius: 4px; pointer-events: none; }
+.m9-caption { position: absolute; left: 8px; top: 0; max-width: calc(100% - 16px); padding: 0 4px; background: var(--face); white-space: nowrap; overflow: hidden; line-height: 17px; }
+.m9-caption:empty { display: none; }
+.m9-groupbox > .m9-inside { position: absolute; left: 2px; right: 2px; top: 18px; bottom: 2px; }
+.m9-scrollbox { border: 2px solid var(--line); overflow: auto; }
+.m9-pagecontrol > .m9-tabs { position: absolute; left: 0; right: 0; top: 0; height: 28px; display: flex; gap: 2px; overflow: hidden; }
+.m9-pagecontrol > .m9-inside { position: absolute; left: 0; right: 0; top: 26px; bottom: 0; border: 1px solid var(--line); box-sizing: border-box; padding: 0; }
+.m9-tab { padding: 0 10px; background: none; border: 1px solid transparent; border-radius: 4px 4px 0 0; white-space: nowrap; cursor: pointer; height: 27px; }
+.m9-tab[aria-selected=true] { background: var(--face); border-color: var(--line); border-bottom-color: var(--face); position: relative; z-index: 1; }
+.m9-tabsheet { inset: 1px 3px 3px; }
+.m9-radiogroup { margin: 0; border: 1px solid var(--line); border-radius: 4px; padding: 0 8px 4px; min-width: 0; overflow: auto; }
+.m9-radiogroup .m9-rows { height: 100%; }
+.m9-radiogroup label { display: flex; align-items: center; gap: 5px; padding: 2px 0; break-inside: avoid; }
+/* a combo box is a field over a list: of the list only the arrow is seen */
+.m9-combobox input { position: absolute; inset: 0; width: 100%; height: 100%; padding-right: 22px; }
+.m9-combobox select { position: absolute; right: 0; top: 0; width: 20px; height: 100%; padding: 0; }
+.m9-combobox.m9-listonly select { width: 100%; padding: 0 4px; }
+.m9-progressbar { background: var(--field); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+.m9-progressbar > div { height: 100%; background: var(--accent); }
+.m9-trackbar { margin: 0; accent-color: var(--accent); }
+.m9-image { overflow: hidden; } .m9-image img { display: block; }
+.m9-splitter { cursor: col-resize; touch-action: none; background: var(--line); opacity: .35; }
+.m9-splitter:hover { opacity: 1; }
+.m9-stringgrid { overflow: auto; border: 1px solid var(--line); background: var(--field); }
+.m9-stringgrid table { table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.m9-stringgrid th, .m9-stringgrid td { height: 20px; padding: 0 4px; border: 0 solid var(--line); border-width: 0 1px 1px 0; overflow: hidden; white-space: nowrap; text-align: left; font-weight: normal; box-sizing: border-box; }
+.m9-stringgrid th { background: var(--face); }
+.m9-stringgrid td[aria-selected=true], .m9-node[aria-selected=true] { background: var(--accent); color: #fff; }
+.m9-stringgrid td input { width: 100%; box-sizing: border-box; border: 0; padding: 0; background: var(--field); color: var(--text); }
+.m9-treeview { overflow: auto; border: 1px solid var(--line); background: var(--field); }
+.m9-node { display: flex; align-items: center; height: 20px; white-space: pre; cursor: default; user-select: none; width: max-content; min-width: 100%; box-sizing: border-box; }
+.m9-knob { width: 16px; flex: none; text-align: center; }
+.m9-node[aria-expanded]::before { content: none; }
+.m9-node[aria-expanded=false] > .m9-knob::before { content: '\25b8'; }
+.m9-node[aria-expanded=true] > .m9-knob::before { content: '\25be'; }
+.m9-off { opacity: .55; }
+.m9-client :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.m9-bar { display: flex; } .m9-bar:empty { display: none; }
+.m9-top { padding: 4px 10px; border: 0; background: none; font: inherit; color: inherit; }
+.m9-top:hover, .m9-down { background: var(--accent); color: #fff; }
+.m9-menu { background: var(--face); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 0; box-shadow: 0 4px 14px #0003; min-width: 140px; }
+.m9-drop { position: absolute; z-index: 10; }
+.m9-item { position: relative; display: flex; gap: 6px; padding: 3px 12px 3px 6px; cursor: default; white-space: nowrap; outline: none; }
+.m9-item:hover, .m9-item:focus { background: var(--accent); color: #fff; }
+.m9-item[aria-disabled] { opacity: .5; }
+.m9-tick { width: 14px; } .m9-key { margin-left: auto; padding-left: 20px; opacity: .7; }
+.m9-item > .m9-menu { display: none; position: absolute; left: 100%; top: -5px; }
+.m9-item:hover > .m9-menu, .m9-item:focus-within > .m9-menu { display: block; }
+.m9-rule { height: 1px; margin: 4px 0; background: var(--line); }
+.m9-file { display: none; }
+.m9-ask { background: var(--face); color: var(--text); border: 1px solid var(--line); border-radius: 6px; } .m9-ask form { display: flex; gap: 8px; align-items: end; } .m9-ask label { display: grid; gap: 4px; } .m9-ask button { height: 26px; }
 .m9-stopped { max-width: 60ch; padding: 12px; white-space: pre-wrap; border: 1px solid #c0392b; border-radius: 6px; background: var(--face); }

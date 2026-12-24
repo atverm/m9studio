@@ -21,6 +21,7 @@
     <button id="stop" title="Stop the program (Ctrl+F2)">Stop</button>
     <span id="status" role="status"></span>
   </div>
+  <div class="tabs" id="groups" role="tablist" aria-label="Groups of controls"></div>
   <div class="bar" id="palette" role="toolbar" aria-label="Controls">
     <button data-class="" aria-pressed="true" title="Choose and move controls">Pointer</button>
   </div>
@@ -54,11 +55,13 @@
   <div id="design">
     <div id="window" class="m9-window">
       <h1 class="m9-title"></h1>
+      <div class="m9-bar"></div>
       <div class="m9-client">
         <div id="surface"></div>
         <div id="glass" tabindex="0" role="application" aria-label="The form.  Ctrl and arrows move the chosen control, Shift and arrows size it."></div>
       </div>
     </div>
+    <div id="tray" aria-label="Components without a place in the form"></div>
   </div>
   <div id="codepane" hidden>
     <pre id="gutter" aria-hidden="true"></pre>

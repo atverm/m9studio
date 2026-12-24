@@ -2,11 +2,10 @@
 // into edits.  What an edit does to a form is decided in M9, by
 // src/Designer.m9: the page sends the form's text and one edit, and gets
 // the new text and where everything is.  So undo is a list of texts.
-import { element } from '/gui/gui.js'
+import { control } from '/gui/gui.js'
 
 const $ = (id) => document.getElementById (id)
 const token = location.hash.slice (1)
-const Kinds = { Label: 0, Edit: 1, Button: 2, Panel: 3 }        // Gui's kinds
 const Grid = 8
 
 let name = '', form = '', model = [], picked = ''
@@ -14,6 +13,9 @@ let diskForm = '', diskCode = ''                 // what the files held when we 
 let past = [], future = [], lastKey = '', lastTime = 0
 let placing = '', tab = 'props', handlers = []
 let badLine = 0
+let classes = {}                                 // Catalog, by name
+const turned = {}                                // the page each PageControl shows here
+const pictures = {}                              // file -> address, once it is read
 
 // ---- asking the server ----
 
@@ -39,7 +41,10 @@ function status (text, bad) { $ ('status').textContent = text ; $ ('status').sty
 
 const at = (n) => model.find ((c) => c.name === n)
 const root = () => model[0]
-const holds = (c) => c === root () || c.class === 'Panel'
+const kind = (c) => classes[c === root () ? 'Window' : c.class]
+const holds = (c) => kind (c).holds.length > 0
+const holdsSeen = (c) => holds (c) && kind (c).visible       // it can hold what has a place
+const seen = (c) => c === root () || kind (c).visible
 
 function take (r) { form = r.form ; model = r.model ; picked = r.select ; draw () }
 
@@ -82,10 +87,23 @@ const undo = () => travel (past, future), redo = () => travel (future, past)
 
 function pick (n) { picked = n ; draw () }
 
+// the page of a PageControl that is up: the one with the chosen control,
+// else the one that was up before, else the first
+function pageOf (c) {
+  const pages = model.filter ((k) => k.parent === c.name)
+  for (let p = at (picked) ; p && p !== root () ; p = at (p.parent)) if (p.parent === c.name) turned[c.name] = p.name
+  return pages.find ((p) => p.name === turned[c.name]) || pages[0]
+}
+const turnedAway = (c) => { const p = at (c.parent) ; return p?.class === 'PageControl' && pageOf (p) !== c }
+
 // where a control's corner is, in the form
 function corner (c) {
   let x = 0, y = 0
-  for (let p = c ; p && p !== root () ; p = at (p.parent)) { x += p.x ; y += p.y }
+  for (let p = c ; p && p !== root () ; p = at (p.parent)) {
+    x += p.x ; y += p.y
+    const o = at (p.parent)
+    if (o && o !== root ()) { x += kind (o).x ; y += kind (o).y }     // where its inside begins
+  }
   return { x, y }
 }
 
@@ -93,8 +111,8 @@ function corner (c) {
 function under (x, y, only = () => true) {
   let c = root ()
   for (;;) {
-    const o = corner (c)
-    const next = model.filter ((k) => k.parent === c.name && only (k)
+    const i = corner (c), o = c === root () ? i : { x: i.x + kind (c).x, y: i.y + kind (c).y }
+    const next = model.filter ((k) => k.parent === c.name && seen (k) && !turnedAway (k) && only (k)
       && x >= o.x + k.x && x < o.x + k.x + k.w && y >= o.y + k.y && y < o.y + k.y + k.h).pop ()
     if (!next) return c
     c = next
@@ -107,7 +125,7 @@ const box = (el, x, y, w, h) => { Object.assign (el.style, { left: x + 'px', top
 
 function draw () {
   if (!root ()) return
-  drawForm () ; drawTree () ; drawProps () ; marks ()
+  drawForm () ; drawTray () ; drawTree () ; drawProps () ; marks ()
   const dirty = form !== diskForm || code () !== diskCode
   $ ('title').textContent = (dirty ? '• ' : '') + name
   document.title = (dirty ? '• ' : '') + name + ' – M9 Studio'
@@ -119,34 +137,83 @@ function draw () {
 const clipped = new Set ()          // controls whose text does not fit
 
 function drawForm () {
-  const f = root (), client = $ ('window').querySelector ('.m9-client')
-  $ ('window').querySelector ('.m9-title').textContent = f.text
+  const f = root (), win = $ ('window'), client = win.querySelector ('.m9-client')
+  const look = Object.fromEntries (f.look)
+  win.querySelector ('.m9-title').textContent = look.Text ?? ''
   client.style.width = f.w + 'px' ; client.style.height = f.h + 'px'
-  const els = { [f.name]: $ ('surface') }
+  Object.assign ($ ('surface').style, { backgroundColor: look.Color ?? '', color: look.FontColor ?? '', fontSize: look.FontHeight ? Math.abs (look.FontHeight) + 'px' : '' })
+  const main = model.find ((c) => c.class === 'MainMenu')
+  win.querySelector ('.m9-bar').replaceChildren (...model.filter ((c) => main && c.parent === main.name).map ((c) => {
+    const b = document.createElement ('button') ; b.className = 'm9-top' ; b.textContent = Object.fromEntries (c.look).Text ; b.dataset.menu = c.name
+    b.onclick = () => pick (c.name) ; b.ondblclick = () => activate (c.name)
+    return b
+  }))
+  const made = { [f.name]: { inside: $ ('surface') } }
   $ ('surface').replaceChildren ()
   for (const c of model.slice (1)) {
-    const el = box (element (Kinds[c.class]), c.x, c.y, c.w, c.h)
-    el.dataset.control = c.name ; el.tabIndex = -1
-    if (c.class === 'Edit') { el.value = c.text ; el.readOnly = true } else if (c.class !== 'Panel') el.textContent = c.text
-    els[c.name] = el
-    els[c.parent].append (el)
+    if (!seen (c)) continue
+    const g = control (c.class) ; made[c.name] = g
+    g.el.dataset.control = c.name
+    if (c.class !== 'TabSheet') box (g.el, c.x, c.y, c.w, c.h)
+    for (const el of [g.el, ...g.el.querySelectorAll ('*')]) el.tabIndex = -1
+    const into = made[c.parent]
+    into.inside.append (g.el)
+    if (c.class === 'TabSheet') { into.take (g) ; if (!turnedAway (c)) into.show (g) }
+    show (g, c)
   }
   clipped.clear ()
   for (const c of model.slice (1)) {
-    const el = els[c.name]
-    if ((c.class === 'Label' || c.class === 'Button') && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) clipped.add (c.name)
+    if (c.class !== 'Label' && c.class !== 'Button') continue
+    const el = made[c.name].el
+    if (el.offsetParent && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) clipped.add (c.name)
   }
+}
+
+// how a control looks, by the setters a page has.  What is hidden when the
+// program starts, or cannot be used, is still to be seen here.
+function show (g, c) {
+  for (const [prop, v] of c.look) {
+    if (prop === 'Visible') { g.el.classList.add ('unseen') ; continue }
+    if (prop === 'Enabled') { g.el.classList.add ('m9-off') ; continue }
+    if (prop === 'Picture') { picture (v).then ((url) => { if (url) g.prop.Picture[0] (url) }) ; continue }
+    if (prop === 'ColWidths') { v.forEach ((w, k) => g.prop.Width[0] (w, k)) ; continue }
+    g.prop[prop]?.[0] (v)
+  }
+  if (c.class === 'Chart') g.el.setAttribute ('title', 'the program gives it its series')
+}
+
+async function picture (file) {
+  if (!(file in pictures)) {
+    const r = await ask ('picture', { file })
+    pictures[file] = r.error ? '' : 'data:' + r.type + ';base64,' + r.data
+    if (r.error) say (r.error, 'bad')
+  }
+  return pictures[file]
+}
+
+// what has no place in the form stands below it
+function drawTray () {
+  const tops = model.filter ((c) => c !== root () && !seen (c) && at (c.parent) === root ())
+  $ ('tray').replaceChildren (...tops.map ((c) => {
+    const b = document.createElement ('button') ; b.dataset.name = c.name
+    b.append (c.name) ; const small = document.createElement ('small') ; small.textContent = c.class ; b.append (small)
+    let p = at (picked) ; while (p && p !== root () && p !== c) p = at (p.parent)
+    b.setAttribute ('aria-current', p === c)
+    b.onclick = () => pick (c.name) ; b.ondblclick = () => activate (c.name)
+    return b
+  }))
 }
 
 // the frame and grips of the chosen control
 function marks () {
   const c = at (picked), glass = $ ('glass')
   glass.replaceChildren ()
-  if (!c) return
+  if (!c || !seen (c)) return
   const o = corner (c), whole = c === root ()
   const frame = box (document.createElement ('div'), o.x, o.y, c.w, c.h)
   frame.className = 'picked'
   for (const [dx, dy] of [[0, 0], [1, 0], [2, 0], [0, 1], [2, 1], [0, 2], [1, 2], [2, 2]]) {
+    if (c.class === 'TabSheet') continue                              // it is as large as what holds it
     if (whole && (dx === 0 || dy === 0 || dx + dy < 3)) continue      // a window grows to the right and down
     const g = document.createElement ('div')
     g.className = 'grip' ; g.dataset.dx = dx ; g.dataset.dy = dy
@@ -193,6 +260,7 @@ function drawTree () {
 
 // ---- the Object Inspector ----
 
+const Styles = ['Bold', 'Italic', 'Underline', 'StrikeOut']
 const Sides = ['Left', 'Top', 'Right', 'Bottom']
 let shownFor = '', shownOf = ''                    // the rows there are, and whose they are
 
@@ -207,37 +275,39 @@ function drawProps () {
   const c = at (picked)
   if (!c) return
   const rows = c.props.filter (([, , kind]) => (kind === 'event') === (tab === 'events'))
-  const what = c.class + ' ' + tab + ' ' + rows.map ((r) => r[0]).join ()
+  const what = c.class + ' ' + tab + ' ' + rows.map ((r) => r[0] + (r[3] ?? '')).join ()
   const focus = $ ('props').contains (document.activeElement) ? document.activeElement.dataset.prop : ''
   if (what !== shownFor || c.name !== shownOf) {
     shownFor = what ; shownOf = c.name
-    $ ('props').replaceChildren (...rows.map (([p, , kind]) => row (p, kind)))
-    if (rows.length === 0) $ ('props').innerHTML = '<p class="none">A ' + c.class + ' has no events.</p>'
+    $ ('props').replaceChildren (...rows.map (([p, , kind, choices]) => row (p, kind, choices)))
+    if (rows.length === 0) $ ('props').innerHTML = '<p class="none">This ' + (c === root () ? 'form' : c.class) + ' has no ' + tab + '.</p>'
     if (focus) $ ('props').querySelector ('[data-prop="' + focus + '"]')?.focus ()
   }
   for (const [p, value, kind] of rows) {
     const el = $ ('props').querySelector ('[data-row="' + p + '"]')
-    if (kind === 'anchors') { for (const b of el.querySelectorAll ('input')) b.checked = value.includes (b.dataset.side) ; continue }
-    const f = el.querySelector ('input, select')
+    if (kind === 'anchors' || kind === 'style') { for (const b of el.querySelectorAll ('input')) b.checked = value.includes (b.dataset.side) ; continue }
+    if (kind === 'color') el.querySelector ('[type=color]').value = value || '#808080'
+    const f = el.querySelector ('input:not([type=color]), select, textarea')
     if (f === document.activeElement && 'was' in f.dataset && f.value !== f.dataset.was) continue
     f.value = value ; f.dataset.was = value ; f.classList.remove ('bad')
   }
 }
 
-function row (p, kind) {
+function row (p, kind, choices) {
   const div = document.createElement ('div'), id = 'prop-' + p.replace ('.', '-')
   div.className = 'prop' ; div.dataset.row = p
-  const label = document.createElement (kind === 'anchors' ? 'span' : 'label')
+  const label = document.createElement (kind === 'anchors' || kind === 'style' ? 'span' : 'label')
   label.textContent = p ; label.title = p ; label.className = 'label'
   div.append (label)
-  if (kind === 'anchors') {
+  if (kind === 'anchors' || kind === 'style') {
+    const all = kind === 'style' ? Styles : Sides
     const set = document.createElement ('div')
     set.className = 'anchors' ; set.setAttribute ('role', 'group') ; set.setAttribute ('aria-label', p)
-    for (const side of Sides) {
+    for (const side of all) {
       const l = document.createElement ('label'), b = document.createElement ('input')
       b.type = 'checkbox' ; b.dataset.side = side ; b.dataset.prop = p ; l.title = side
-      b.setAttribute ('aria-label', 'Anchor ' + side)
-      b.onchange = () => setProp (shownOf, p, '[' + Sides.filter ((s) => set.querySelector ('[data-side=' + s + ']').checked).join (', ') + ']')
+      b.setAttribute ('aria-label', (kind === 'style' ? '' : 'Anchor ') + side)
+      b.onchange = () => setProp (shownOf, p, '[' + all.filter ((s) => set.querySelector ('[data-side=' + s + ']').checked).join (', ') + ']')
       l.append (b, side[0]) ; set.append (l)
     }
     div.append (set)
@@ -245,9 +315,11 @@ function row (p, kind) {
   }
   label.htmlFor = id
   let f
-  if (kind === 'align') {
+  if (kind === 'choice') {
     f = document.createElement ('select')
-    for (const a of ['None', 'Top', 'Bottom', 'Left', 'Right', 'Client']) f.append (new Option (a))
+    for (const a of choices) f.append (new Option (a === '' ? '(none)' : a, a))
+  } else if (kind === 'lines') {
+    f = document.createElement ('textarea') ; f.rows = 3 ; f.title = 'One to a line; Ctrl+Enter is done'
   } else {
     f = document.createElement ('input')
     if (kind === 'number') f.inputMode = 'numeric'
@@ -264,7 +336,7 @@ function row (p, kind) {
   }
   f.onchange = commit
   f.onkeydown = (e) => {
-    if (e.key === 'Enter') { e.preventDefault () ; if (kind === 'event' && !f.value) handle (shownOf, p) ; else commit () }
+    if (e.key === 'Enter' && (kind !== 'lines' || e.ctrlKey)) { e.preventDefault () ; if (kind === 'event' && !f.value) handle (shownOf, p) ; else commit () }
     if (e.key === 'Escape') { f.value = at (shownOf).props.find ((q) => q[0] === p)[1] ; f.dataset.was = f.value ; f.classList.remove ('bad') ; e.stopPropagation () }
   }
   if (kind === 'event') {
@@ -274,6 +346,11 @@ function row (p, kind) {
     b.setAttribute ('aria-label', p + ': go to the handler')
     b.onclick = () => handle (shownOf, p, f.value)
     f.ondblclick = () => handle (shownOf, p, f.value)
+    w.append (f, b) ; div.append (w)
+  } else if (kind === 'color') {
+    const w = document.createElement ('div'), b = document.createElement ('input')
+    w.className = 'event' ; b.type = 'color' ; b.setAttribute ('aria-label', p + ': pick one')
+    b.onchange = () => { f.value = b.value ; commit () }
     w.append (f, b) ; div.append (w)
   } else div.append (f)
   return div
@@ -321,6 +398,17 @@ function point (e) {
   return { x: e.clientX - r.left, y: e.clientY - r.top }
 }
 
+// the TabSheet whose tab is under the mouse
+function tabAt (e) {
+  for (const t of $ ('surface').querySelectorAll ('.m9-tab')) {
+    const b = t.getBoundingClientRect ()
+    if (!t.offsetParent || e.clientX < b.left || e.clientX >= b.right || e.clientY < b.top || e.clientY >= b.bottom) continue
+    const holder = t.closest ('[data-control]').dataset.control, k = [...t.parentNode.children].indexOf (t)
+    return model.filter ((c) => c.parent === holder)[k].name
+  }
+  return ''
+}
+
 let drag = null
 $ ('glass').addEventListener ('pointerdown', (e) => {
   if (e.button !== 0 || !root ()) return
@@ -328,15 +416,17 @@ $ ('glass').addEventListener ('pointerdown', (e) => {
   glass.focus ({ preventScroll: true })
   e.preventDefault ()
   if (placing) {
-    const into = under (p.x, p.y, holds)
-    drag = { how: 'place', from: p, into, o: corner (into) }
+    const into = under (p.x, p.y, holdsSeen), o = corner (into)
+    drag = { how: 'place', from: p, into, o: into === root () ? o : { x: o.x + kind (into).x, y: o.y + kind (into).y } }
   } else if (e.target.classList.contains ('grip')) {
     drag = { how: 'size', from: p, c: at (picked), o: corner (at (picked)), dx: +e.target.dataset.dx, dy: +e.target.dataset.dy }
   } else {
+    const page = tabAt (e)
+    if (page) { pick (page) ; return }
     const c = under (p.x, p.y)
     if (c.name !== picked) pick (c.name)
     drag = { how: 'move', from: p, c, o: corner (c) }
-    if (c === root ()) drag = null
+    if (c === root () || c.class === 'TabSheet') drag = null
   }
   glass.setPointerCapture (e.pointerId)
 })
@@ -391,18 +481,43 @@ function choose (cls) {
   $ ('glass').classList.toggle ('placing', cls !== '')
   for (const b of $ ('palette').children) b.setAttribute ('aria-pressed', b.dataset.class === cls)
 }
-for (const cls of Object.keys (Kinds)) {
-  const b = document.createElement ('button')
-  b.dataset.class = cls ; b.textContent = cls
-  b.title = 'Then click in the form, or drag out its size.  A double-click here puts one in the chosen control.'
-  b.ondblclick = () => {
-    let into = at (picked)
-    while (!holds (into)) into = at (into.parent)
-    choose ('') ; edit ({ op: 'add', class: cls, name: into.name, x: Grid, y: Grid })
-  }
-  $ ('palette').append (b)
+// What has no place in the form is put in the chosen control, or in the
+// first around it that can hold it: there is nothing to point at.
+function add (cls, place) {
+  choose ('')
+  return edit ({ op: 'add', class: cls, name: picked || root ().name, ...place })
 }
-for (const b of $ ('palette').children) b.onclick = () => choose (b.dataset.class)
+const Tabs = {
+  Standard: ['Label', 'Edit', 'Button', 'Memo', 'CheckBox', 'RadioButton', 'RadioGroup', 'ComboBox', 'ListBox', 'SpinEdit', 'DateEdit', 'ProgressBar', 'TrackBar', 'Image'],
+  Containers: ['Panel', 'GroupBox', 'PageControl', 'TabSheet', 'ScrollBox', 'Splitter'],
+  Larger: ['StringGrid', 'TreeView', 'PaintBox', 'Chart'],
+  'Not visible': ['MainMenu', 'PopupMenu', 'MenuItem', 'ActionList', 'Action', 'Timer', 'OpenDialog', 'SaveDialog'],
+}
+function drawPalette () {
+  const pointed = (cls) => classes[cls].visible && cls !== 'TabSheet'
+  for (const [title, list] of Object.entries (Tabs)) {
+    const t = document.createElement ('button')
+    t.setAttribute ('role', 'tab') ; t.textContent = title ; t.dataset.group = title
+    t.onclick = () => turn (title)
+    $ ('groups').append (t)
+    for (const cls of list) {
+      const b = document.createElement ('button')
+      b.dataset.class = cls ; b.dataset.group = title ; b.textContent = cls
+      b.title = pointed (cls) ? 'Then click in the form, or drag out its size.  A double-click here puts one in the chosen control.' : 'Adds one'
+      if (pointed (cls)) {
+        b.onclick = () => choose (cls)
+        b.ondblclick = () => add (cls, { x: Grid, y: Grid })
+      } else b.onclick = () => add (cls, { x: 0, y: 0 })
+      $ ('palette').append (b)
+    }
+  }
+  $ ('palette').firstElementChild.onclick = () => choose ('')
+  turn ('Standard')
+}
+function turn (group) {
+  for (const b of $ ('groups').children) b.setAttribute ('aria-selected', b.dataset.group === group)
+  for (const b of $ ('palette').children) if (b.dataset.group) b.hidden = b.dataset.group !== group
+}
 
 // ---- copy and paste: a control as it stands in a form file ----
 
@@ -546,6 +661,7 @@ function goto (line, col) {
 // ---- files ----
 
 function load (r) {
+  if ($ ('groups').childElementCount === 0) { classes = Object.fromEntries (r.classes.map ((c) => [c.name, c])) ; drawPalette () }
   name = r.name ; diskForm = r.diskForm ; diskCode = r.diskCode
   setCode (r.diskCode || r.newCode)
   take (r) ; learn ()

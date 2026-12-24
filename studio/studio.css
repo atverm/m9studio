@@ -16,6 +16,7 @@ header { grid-column: 1 / -1; background: var(--bar); border-bottom: 1px solid v
 .bar strong { margin-right: 10px; font-size: 14px; }
 .gap { width: 12px; }
 #status { margin-left: auto; color: var(--dim); }
+#groups { border-top: 1px solid var(--edge); }
 header button, aside button, .tabs button, #notice button {
   font: inherit; color: inherit; padding: 4px 10px; background: var(--back); border: 1px solid var(--edge); border-radius: 4px; cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }
@@ -46,6 +47,8 @@ aside h2 { margin: 0; padding: 8px 10px 4px; font-size: 12px; font-weight: 600; 
 .prop .anchors { display: flex; gap: 5px; padding: 3px 4px; }
 .prop .anchors label { display: flex; gap: 1px; align-items: center; }
 .prop .anchors input { margin: 0 1px; }
+.prop textarea { width: 100%; min-width: 0; font: inherit; color: inherit; background: var(--back); border: 0; padding: 4px 6px; resize: vertical; }
+.prop input[type=color] { width: 26px; padding: 2px; border: 0; background: none; flex: none; }
 .prop .bad { background: var(--hit); }
 .none { padding: 10px; color: var(--dim); }
 
@@ -56,8 +59,14 @@ main > .tabs { grid-row: 1; }
 #window { width: max-content; overflow: visible; box-shadow: 0 6px 24px #0003; }
 #window .m9-client { overflow: visible; resize: none; }
 #surface { position: absolute; inset: 0; overflow: hidden; pointer-events: none;
-           background: radial-gradient(circle, var(--line) .7px, transparent .8px) -4px -4px / 8px 8px; }
+           background-image: radial-gradient(circle, var(--line) .7px, transparent .8px); background-position: -4px -4px; background-size: 8px 8px; }
+#surface .unseen { opacity: .35; }
+#surface :is(.m9-splitter, .m9-image, .m9-paintbox, .m9-chart, .m9-scrollbox) { outline: 1px dashed var(--line); outline-offset: -1px; }
 #surface .m9-panel { background: color-mix(in srgb, var(--face) 82%, var(--pick) 6%); outline: 1px dashed var(--line); outline-offset: -1px; overflow: hidden; }
+#tray { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+#tray button { font: inherit; color: inherit; background: var(--back); border: 1px solid var(--edge); border-radius: 4px; padding: 4px 8px; display: grid; text-align: left; cursor: pointer; }
+#tray button[aria-current=true] { outline: 2px solid var(--pick); }
+#tray small { color: var(--dim); }
 #glass { position: absolute; inset: 0; touch-action: none; user-select: none; }
 #glass.placing { cursor: crosshair; }
 .picked { position: absolute; outline: 1px solid var(--pick); pointer-events: none; }

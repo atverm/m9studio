@@ -11,29 +11,41 @@ IMPORT MeanForm ;
 VAR
   form : MeanForm.Form ;
 
-PROCEDURE Click (c: MeanUi.Control) RAISES Gui.GuiError =
+PROCEDURE OnClosed (c: MeanUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE c OF
+  | Mean : MeanForm.MeanClose (form, c)
+  | Prompt, Sample, Bar, Runs, ClearButton, MeanButton, Answer :
+  END
+END OnClosed ;
+
+PROCEDURE OnChange (c: MeanUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE c OF
+  | Sample : MeanForm.SampleChange (form, c)
+  | Mean, Prompt, Bar, Runs, ClearButton, MeanButton, Answer :
+  END
+END OnChange ;
+
+PROCEDURE OnClick (c: MeanUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
   | ClearButton : MeanForm.ButtonClick (form, c)
   | MeanButton : MeanForm.ButtonClick (form, c)
   | Mean, Prompt, Sample, Bar, Runs, Answer :
   END
-END Click ;
-
-PROCEDURE Change (c: MeanUi.Control) RAISES Gui.GuiError =
-BEGIN
-  CASE c OF
-  | Sample : MeanForm.SampleChange (form, c)
-  | Mean, Prompt, Bar, Runs, ClearButton, MeanButton, Answer :
-  END
-END Change ;
+END OnClick ;
 
 PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =
+VAR
+  c : MeanUi.Control ;
 BEGIN
+  c := MeanUi.Control (control) ;
   CASE event OF
-  | Click : Click (MeanUi.Control (control))
-  | Change : Change (MeanUi.Control (control))
-  | Closed : MeanForm.MeanClose (form, MeanUi.Control.Mean)
+  | Closed : OnClosed (c)
+  | Change : OnChange (c)
+  | Click : OnClick (c)
+  ELSE
   END
 EXCEPT
 | Gui.GuiError (why) : Io.ErrLine ('Mean: ' + why)

@@ -27,7 +27,7 @@ BEGIN
         Gui.SetText (result, line)
       END
   | Change : Gui.SetText (result, '')          (* the old answer is not this sample's *)
-  | Closed :
+  ELSE
   END
 EXCEPT
 | ValueRange : Io.ErrLine ('guimean: text that is not UTF-8')

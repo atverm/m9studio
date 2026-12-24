@@ -1,0 +1,326 @@
+STATEFUL DEFINITION MODULE Catalog ;
+
+(* Catalog is the list of what can stand in a form: each control, the
+   size a new one has, what may stand in it, its properties and its
+   events.  The form file's reader and writer, the generator, the
+   designer and the import from Lazarus all go by it, so a property is
+   added here and in the two backends and nowhere else.
+
+   The names are Lazarus' own, without its prefixes: TEdit is Edit and
+   csDropDownList is DropDownList.
+   STATEFUL: the lists are made once, from the text in the body. *)
+
+TYPE
+  Class = (Window, Label, Edit, Button, Panel, Memo, CheckBox, RadioButton, RadioGroup,
+           ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox,
+           ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox,
+           MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart) ;
+  (* The order is Gui.Kind's, and the backends'. *)
+
+  Kind = (Plain, Truth, Number, Choice, Lines, Numbers, Color, Style, File, Ref, Event) ;
+  (* How a value is written:
+       Plain    'a text'              Truth    TRUE or FALSE
+       Number   12                    Choice   one of `choices'
+       Lines    ['one', 'two']        Numbers  [64, 120]
+       Color    '#ff8000'             Style    [Bold, Italic, Underline]
+       File     'logo.png'            Ref      a control's name
+       Event    a handler's name *)
+
+  Property = RECORD
+    name : STR ;
+    kind : Kind ;
+    default : STR ;          (* as the form file has it; '' is no value *)
+    choices : SLICE OF STR ; (* of a Choice; of a Ref the classes it may be *)
+    prop : STR ;             (* its name in Gui.Prop; an Event's in Gui.Event *)
+  END ;
+
+  Entry = RECORD
+    class : Class ;
+    name : STR ;
+    w, h : I64 ;             (* a new one's size *)
+    visible : BOOL ;         (* it has a place in the form *)
+    holds : SLICE OF Class ; (* what may stand in it *)
+    lessW, lessH : I64 ;     (* its frame: how much smaller its inside is *)
+    main : STR ;             (* the property that is its text, or '' *)
+    event : STR ;            (* what a double-click in the designer means *)
+    props : SLICE OF Property ;
+  END ;
+
+PROCEDURE Find (RO name: STR ; VAR class: Class) : BOOL ;
+PROCEDURE Of (class: Class) : Entry ;
+PROCEDURE Count () : I64 ;
+  (* There are Count classes, from Class (0). *)
+
+PROCEDURE PropertyOf (class: Class ; RO name: STR) : I64 ;
+  (* PropertyOf is a property's place in Of (class).props, or -1. *)
+
+PROCEDURE Holds (parent, child: Class) : BOOL ;
+
+END Catalog.
+
+
+IMPLEMENTATION MODULE Catalog ;
+
+IMPORT Io ;
+IMPORT Layout ;
+IMPORT Text ;
+
+CONST
+  Classes = 33 ;
+  (* what several controls have *)
+  Look = ' Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain Color:Color Font.Color:Color'
+         + ' Font.Height:Number=0 Font.Style:Style=[] PopupMenu:Ref(PopupMenu)' ;
+  Mouse = ' OnClick:Event=Click OnDblClick:Event=DblClick OnMouseDown:Event=MouseDown'
+          + ' OnMouseMove:Event=MouseMove OnMouseUp:Event=MouseUp' ;
+  Focus = ' OnEnter:Event=Enter OnExit:Event=Exit' ;
+  Inside = 'Label,Edit,Button,Panel,Memo,CheckBox,RadioButton,RadioGroup,ComboBox,ListBox,SpinEdit,DateEdit,'
+           + 'ProgressBar,TrackBar,Image,GroupBox,ScrollBox,PageControl,Splitter,StringGrid,TreeView,PaintBox,Chart' ;
+
+VAR
+  pool : POOL ;
+  entries : SLICE OF Entry ;
+  names : SLICE OF STR ;
+
+PROCEDURE Fault (RO why: STR) =
+BEGIN
+  Io.ErrLine ('Catalog: ' + why) ;
+  Io.Halt (3)
+END Fault ;
+
+PROCEDURE KindOf (RO s: STR) : Kind =
+VAR
+  k : Kind ;
+BEGIN
+  k := Kind.Plain ;
+  IF Text.Eq (s, 'Truth') THEN k := Kind.Truth
+  ELSIF Text.Eq (s, 'Number') THEN k := Kind.Number
+  ELSIF Text.Eq (s, 'Choice') THEN k := Kind.Choice
+  ELSIF Text.Eq (s, 'Lines') THEN k := Kind.Lines
+  ELSIF Text.Eq (s, 'Numbers') THEN k := Kind.Numbers
+  ELSIF Text.Eq (s, 'Color') THEN k := Kind.Color
+  ELSIF Text.Eq (s, 'Style') THEN k := Kind.Style
+  ELSIF Text.Eq (s, 'File') THEN k := Kind.File
+  ELSIF Text.Eq (s, 'Ref') THEN k := Kind.Ref
+  ELSIF Text.Eq (s, 'Event') THEN k := Kind.Event
+  ELSIF NOT Text.Eq (s, 'Plain') THEN Fault ('no kind ' + s)
+  END ;
+  RETURN k
+END KindOf ;
+
+(* s from byte a up to byte b *)
+PROCEDURE Cut (RO s: STR ; a, b: I64) : STR =
+BEGIN
+  RETURN SLICE (s, a, b - a)
+END Cut ;
+
+(* one property: NAME:KIND(CHOICES)=DEFAULT>PROP, the last three optional.
+   An Event's DEFAULT is its name in Gui.Event. *)
+PROCEDURE Parse (RO word: STR) : Property =
+VAR
+  p : Property ;
+  prop, default, rest : STR ;
+  i : I64 ;
+BEGIN
+  i := Text.FindChar (word, ':') ;
+  p.name := Text.Keep (pool, Cut (word, 0, i)) ;
+  prop := Text.Replace (p.name, '.', '') ;
+  rest := Cut (word, i + 1, Text.BLen (word)) ;
+  i := Text.FindChar (rest, '>') ;
+  IF i >= 0 THEN prop := Cut (rest, i + 1, Text.BLen (rest)) ; rest := Cut (rest, 0, i) END ;
+  default := '' ;
+  i := Text.FindChar (rest, '=') ;
+  IF i >= 0 THEN default := Cut (rest, i + 1, Text.BLen (rest)) ; rest := Cut (rest, 0, i) END ;
+  p.choices := NEW (pool, STR, 0) ;
+  i := Text.FindChar (rest, '(') ;
+  IF i >= 0 THEN
+    p.choices := Copies (Text.Split (Cut (rest, i + 1, Text.BLen (rest) - 1), ',')) ;
+    rest := Cut (rest, 0, i)
+  END ;
+  p.kind := KindOf (rest) ;
+  CASE p.kind OF
+  | Event : prop := default ; default := ''
+  | Truth : IF Text.Eq (default, '') THEN default := 'FALSE' END
+  | Choice : default := p.choices[0]
+  | Plain : default := "''"
+  | Lines, Numbers : default := '[]'
+  | Number, Color, Style, File, Ref :
+  END ;
+  p.prop := Text.Keep (pool, prop) ;
+  p.default := Text.Keep (pool, default) ;
+  RETURN p
+END Parse ;
+
+PROCEDURE Copies (RO parts: SLICE OF STR) : SLICE OF STR =
+VAR
+  out : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  out := NEW (pool, STR, LEN (parts)) ;
+  FOR i := 0 TO LEN (parts) - 1 DO out[i] := Text.Keep (pool, parts[i]) END ;
+  RETURN out
+END Copies ;
+
+(* one class.  spec is its properties; a double-click in the designer
+   means the first Event of them. *)
+PROCEDURE Enter (class: Class ; w, h: I64 ; visible: BOOL ; RO holds, main, spec: STR) =
+VAR
+  e : Entry ;
+  words, inside : SLICE OF STR ;
+  c : Class ;
+  i : I64 ;
+BEGIN
+  e.class := class ;
+  e.name := Text.Keep (pool, NAME (class)) ;
+  e.w := w ;
+  e.h := h ;
+  e.visible := visible ;
+  e.main := Text.Keep (pool, main) ;
+  e.event := '' ;
+  Layout.Frame (e.name, e.lessW, e.lessH) ;
+  c := class ;
+  inside := Text.Fields (holds, ',') ;
+  e.holds := NEW (pool, Class, LEN (inside)) ;
+  FOR i := 0 TO LEN (inside) - 1 DO
+    IF NOT Find (inside[i], c) THEN Fault ('no class ' + inside[i]) END ;
+    e.holds[i] := c
+  END ;
+  words := Text.Fields (spec, ' ') ;
+  e.props := NEW (pool, Property, LEN (words)) ;
+  FOR i := 0 TO LEN (words) - 1 DO
+    e.props[i] := Parse (words[i]) ;
+    IF e.props[i].kind = Kind.Event AND Text.Eq (e.event, '') THEN e.event := e.props[i].name END
+  END ;
+  entries[ORD (class)] := e
+END Enter ;
+
+PROCEDURE Find (RO name: STR ; VAR class: Class) : BOOL =
+VAR
+  i : I64 ;
+BEGIN
+  i := Text.IndexOf (names, name) ;
+  IF i < 0 THEN RETURN FALSE END ;
+  class := Class (i) ;
+  RETURN TRUE
+EXCEPT
+| ValueRange : RETURN FALSE
+END Find ;
+
+PROCEDURE Of (class: Class) : Entry =
+BEGIN
+  RETURN entries[ORD (class)]
+END Of ;
+
+PROCEDURE Count () : I64 =
+BEGIN
+  RETURN Classes
+END Count ;
+
+PROCEDURE PropertyOf (class: Class ; RO name: STR) : I64 =
+VAR
+  i, k : I64 ;
+BEGIN
+  k := ORD (class) ;
+  FOR i := 0 TO LEN (entries[k].props) - 1 DO
+    IF Text.Eq (entries[k].props[i].name, name) THEN RETURN i END
+  END ;
+  RETURN -1
+END PropertyOf ;
+
+PROCEDURE Holds (parent, child: Class) : BOOL =
+VAR
+  i, k : I64 ;
+BEGIN
+  k := ORD (parent) ;
+  FOR i := 0 TO LEN (entries[k].holds) - 1 DO
+    IF entries[k].holds[i] = child THEN RETURN TRUE END
+  END ;
+  RETURN FALSE
+END Holds ;
+
+PROCEDURE Fill () RAISES ValueRange =
+VAR
+  i : I64 ;
+BEGIN
+  entries := NEW (pool, Entry, Classes) ;
+  names := NEW (pool, STR, Classes) ;
+  FOR i := 0 TO Classes - 1 DO names[i] := Text.Keep (pool, NAME (Class (i))) END ;
+  Enter (Class.Window, 320, 240, TRUE,
+         Inside + ',MainMenu,PopupMenu,ActionList,Timer,OpenDialog,SaveDialog', 'Caption',
+         'Caption:Plain>Text Color:Color Font.Color:Color Font.Height:Number=0 Font.Style:Style=[]'
+         + ' OnCreate:Event=Create OnClose:Event=Closed OnResize:Event=Resize') ;
+  Enter (Class.Label, 65, 17, TRUE, '', 'Caption',
+         'Caption:Plain>Text Alignment:Choice(Left,Center,Right) Layout:Choice(Top,Center,Bottom)>VerticalAlign'
+         + ' WordWrap:Truth=TRUE AutoSize:Truth' + Look + Mouse) ;
+  Enter (Class.Edit, 80, 23, TRUE, '', 'Text',
+         'Text:Plain ReadOnly:Truth MaxLength:Number=0 TextHint:Plain EchoMode:Choice(Normal,Password)'
+         + ' Alignment:Choice(Left,Center,Right)' + Look
+         + ' OnChange:Event=Change OnEditingDone:Event=EditingDone' + Focus) ;
+  Enter (Class.Button, 75, 25, TRUE, '', 'Caption',
+         'Caption:Plain>Text Default:Truth Cancel:Truth AutoSize:Truth Action:Ref(Action)' + Look
+         + ' OnClick:Event=Click' + Focus) ;
+  Enter (Class.Panel, 170, 50, TRUE, Inside, 'Caption',
+         'Caption:Plain>Text BevelOuter:Choice(None,Lowered,Raised) Alignment:Choice(Center,Left,Right)' + Look + Mouse) ;
+  Enter (Class.Memo, 185, 90, TRUE, '', 'Lines',
+         'Lines:Lines>Text ReadOnly:Truth WordWrap:Truth=TRUE MaxLength:Number=0' + Look
+         + ' OnChange:Event=Change OnEditingDone:Event=EditingDone' + Focus) ;
+  Enter (Class.CheckBox, 100, 19, TRUE, '', 'Caption',
+         'Caption:Plain>Text Checked:Truth AutoSize:Truth Action:Ref(Action)' + Look
+         + ' OnChange:Event=Change OnClick:Event=Click' + Focus) ;
+  Enter (Class.RadioButton, 100, 19, TRUE, '', 'Caption',
+         'Caption:Plain>Text Checked:Truth AutoSize:Truth' + Look
+         + ' OnChange:Event=Change OnClick:Event=Click' + Focus) ;
+  Enter (Class.RadioGroup, 185, 105, TRUE, '', 'Caption',
+         'Caption:Plain>Text Items:Lines ItemIndex:Number=-1 Columns:Number=1' + Look + ' OnClick:Event=Click') ;
+  Enter (Class.ComboBox, 100, 23, TRUE, '', 'Text',
+         'Items:Lines ItemIndex:Number=-1 Text:Plain Style:Choice(DropDown,DropDownList)>ComboStyle' + Look
+         + ' OnChange:Event=Change OnSelect:Event=Selection OnEditingDone:Event=EditingDone' + Focus) ;
+  Enter (Class.ListBox, 100, 80, TRUE, '', '',
+         'Items:Lines ItemIndex:Number=-1' + Look
+         + ' OnClick:Event=Click OnDblClick:Event=DblClick OnSelectionChange:Event=Selection' + Focus) ;
+  Enter (Class.SpinEdit, 50, 23, TRUE, '', '',
+         'MinValue:Number=0 MaxValue:Number=100 Value:Number=0 Increment:Number=1 ReadOnly:Truth' + Look
+         + ' OnChange:Event=Change OnEditingDone:Event=EditingDone' + Focus) ;
+  Enter (Class.DateEdit, 100, 23, TRUE, '', 'Date',
+         'Date:Plain>Text ReadOnly:Truth' + Look + ' OnChange:Event=Change' + Focus) ;
+  Enter (Class.ProgressBar, 100, 20, TRUE, '', '',
+         'Min:Number=0>MinValue Max:Number=100>MaxValue Position:Number=0>Value' + Look) ;
+  Enter (Class.TrackBar, 100, 25, TRUE, '', '',
+         'Min:Number=0>MinValue Max:Number=10>MaxValue Position:Number=0>Value' + Look + ' OnChange:Event=Change' + Focus) ;
+  Enter (Class.Image, 90, 90, TRUE, '', '',
+         'Picture:File Stretch:Truth Proportional:Truth Center:Truth' + Look + Mouse) ;
+  Enter (Class.GroupBox, 185, 105, TRUE, Inside, 'Caption', 'Caption:Plain>Text' + Look) ;
+  Enter (Class.ScrollBox, 185, 41, TRUE, Inside, '', Look) ;
+  Enter (Class.PageControl, 200, 100, TRUE, 'TabSheet', '', 'ActivePage:Ref(TabSheet)' + Look + ' OnChange:Event=Change') ;
+  Enter (Class.TabSheet, 192, 68, TRUE, Inside, 'Caption', 'Caption:Plain>Text') ;
+  Enter (Class.Splitter, 5, 50, TRUE, '', '', '') ;
+  Enter (Class.StringGrid, 200, 100, TRUE, '', '',
+         'ColCount:Number=5 RowCount:Number=5 FixedCols:Number=1 FixedRows:Number=1 DefaultColWidth:Number=64'
+         + ' Columns:Lines>Titles ColWidths:Numbers Editing:Truth' + Look
+         + ' OnSelection:Event=Selection OnDblClick:Event=DblClick OnEditingDone:Event=EditingDone' + Focus) ;
+  Enter (Class.TreeView, 121, 97, TRUE, '', '',
+         'Items:Lines ItemIndex:Number=-1' + Look
+         + ' OnSelectionChanged:Event=Selection OnClick:Event=Click OnDblClick:Event=DblClick' + Focus) ;
+  Enter (Class.PaintBox, 105, 105, TRUE, '', '', Look + ' OnPaint:Event=Paint' + Mouse) ;
+  Enter (Class.MainMenu, 0, 0, FALSE, 'MenuItem', '', '') ;
+  Enter (Class.PopupMenu, 0, 0, FALSE, 'MenuItem', '', '') ;
+  Enter (Class.MenuItem, 0, 0, FALSE, 'MenuItem', 'Caption',
+         'Caption:Plain>Text Checked:Truth Enabled:Truth=TRUE Visible:Truth=TRUE ShortCut:Plain Action:Ref(Action)'
+         + ' OnClick:Event=Click') ;
+  Enter (Class.ActionList, 0, 0, FALSE, 'Action', '', '') ;
+  Enter (Class.Action, 0, 0, FALSE, '', 'Caption',
+         'Caption:Plain>Text Checked:Truth Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain ShortCut:Plain'
+         + ' OnExecute:Event=Click') ;
+  Enter (Class.Timer, 0, 0, FALSE, '', '', 'Enabled:Truth=TRUE Interval:Number=1000 OnTimer:Event=Timer') ;
+  Enter (Class.OpenDialog, 0, 0, FALSE, '', '',
+         'Title:Plain Filter:Plain FileName:Plain>Text OnAccept:Event=Accept') ;
+  Enter (Class.SaveDialog, 0, 0, FALSE, '', '',
+         'Title:Plain Filter:Plain FileName:Plain>Text DefaultExt:Plain OnAccept:Event=Accept') ;
+  Enter (Class.Chart, 300, 200, TRUE, '', 'Title',
+         'Title:Plain>Text ChartStyle:Choice(Line,Points,Bars) BottomTitle:Plain LeftTitle:Plain' + Look + Mouse)
+END Fill ;
+
+BEGIN
+  Fill ()
+EXCEPT
+| ValueRange : Fault ('a class without a name')
+END Catalog.

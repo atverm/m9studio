@@ -14,74 +14,240 @@ library m9gui;
 
 uses
   {$IFDEF LCLgtk2} xlib, InterfaceBase, Gtk2Int, {$ELSE} Interfaces, {$ENDIF}
-  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls;
+  Classes, SysUtils, Math, LCLType, LCLProc, LazFileUtils, Graphics, Forms, Controls, StdCtrls,
+  ExtCtrls, ComCtrls, Spin, EditBtn, Grids, Menus, ActnList, Dialogs;
+
+type
+  { Gui.Kind, Gui.Prop and Gui.Event, in their order: test/names.sh holds
+    the four lists to each other }
+  TKind = (kWindow, kLabel, kEdit, kButton, kPanel, kMemo, kCheckBox, kRadioButton, kRadioGroup,
+    kComboBox, kListBox, kSpinEdit, kDateEdit, kProgressBar, kTrackBar, kImage, kGroupBox,
+    kScrollBox, kPageControl, kTabSheet, kSplitter, kStringGrid, kTreeView, kPaintBox,
+    kMainMenu, kPopupMenu, kMenuItem, kActionList, kAction, kTimer, kOpenDialog, kSaveDialog, kChart);
+
+  TProp = (pText, pColor, pFontColor, pFontHeight, pFontStyle, pEnabled, pVisible, pHint, pPopupMenu,
+    pAlignment, pVerticalAlign, pWordWrap, pAutoSize, pReadOnly, pMaxLength, pTextHint, pEchoMode,
+    pDefault, pCancel, pAction, pBevelOuter, pChecked, pItems, pItemIndex, pColumns, pComboStyle,
+    pMinValue, pMaxValue, pValue, pIncrement, pPicture, pStretch, pProportional, pCenter, pActivePage,
+    pColCount, pRowCount, pFixedCols, pFixedRows, pDefaultColWidth, pTitles, pEditing, pRow, pCol,
+    pShortCut, pInterval, pTitle, pFilter, pDefaultExt, pChartStyle, pBottomTitle, pLeftTitle);
+
+  TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
+    eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed);
 
 const
-  EvClick = 0;    { Gui.Event, in its order }
-  EvChange = 1;
-  EvClosed = 2;
-  EvResized = 3;  { Gui's own }
-  KLabel = 0;
-  KEdit = 1;
-  KButton = 2;
-  KPanel = 3;
+  EvResized = 100;      { Gui's own }
+  EvMoved = 101;
+  PCell = 100;          { Gui's own properties }
+  PWidth = 101;
+  PContent = 102;
+  PRun = 103;
+  PWantW = 104;
+  PWantH = 105;
+  PMoved = 106;
+  PMouseX = 107;
+  PMouseY = 108;
+  PMouseButton = 109;
+  NoValue = Low(LongInt);
+  DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
+  DClear = 7; DShow = 8;
 
 type
   TEvent = record
     Control, Event: LongInt;
+    X, Y, Button: LongInt;       { of a mouse event; X is how far, of Moved }
   end;
 
-  TSink = class
+  TItem = class
+    Kind: TKind;
+    C: TComponent;
+    Id: LongInt;
+    Picture: TBitmap;            { of a PaintBox: what was drawn }
+    Grab: Integer;               { of a Splitter: where the mouse has it }
+    Across: Boolean;
+    function Control: TControl;
     procedure Click(Sender: TObject);
+    procedure DblClick(Sender: TObject);
     procedure Change(Sender: TObject);
+    procedure Toggle(Sender: TObject);
+    procedure EditingDone(Sender: TObject);
+    procedure Select(Sender: TObject);
+    procedure SelectionChange(Sender: TObject; User: Boolean);
+    procedure SelectCell(Sender: TObject; ACol, ARow: Integer);
+    procedure Enter(Sender: TObject);
+    procedure Leave(Sender: TObject);
+    procedure Down(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure Move(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure Up(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure Drag(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure DragDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure Paint(Sender: TObject);
+    procedure Tick(Sender: TObject);
     procedure Resize(Sender: TObject);
     procedure Close(Sender: TObject; var Action: TCloseAction);
   end;
 
+  { what the LCL has for every control and publishes for some }
+  TOpen = class(TControl)
+  end;
+  TOpenWin = class(TWinControl)
+  end;
+  TOpenLabel = class(TCustomLabel)
+  end;
+
 var
   Form: TForm = nil;
-  Sink: TSink = nil;
-  Items: TList = nil;          { control number -> TControl; 0 is the window }
+  Items: TList = nil;          { control number -> TItem; 0 is the window }
   Queue: array of TEvent;
-  Setting: Boolean = False;    { SetText is at work: its change is not the user's }
+  Current: TEvent;             { the one m9gui_next answered last }
+  Asked: array of TItem;       { dialogs to show }
+  Setting: Boolean = False;    { the program is at work: the change is not the user's }
   Shown: Boolean = False;
   Wide: Integer = 0;           { the inside, as Gui last heard of it }
   High_: Integer = 0;
 
-procedure Push(C, E: LongInt);
+function TItem.Control: TControl;
 begin
-  SetLength(Queue, Length(Queue) + 1);
-  Queue[High(Queue)].Control := C;
-  Queue[High(Queue)].Event := E;
+  if C is TControl then Result := TControl(C) else Result := nil;
 end;
 
-procedure TSink.Click(Sender: TObject);
+procedure Push(Id, E: LongInt; X: LongInt = 0; Y: LongInt = 0; Button: LongInt = 0);
+var
+  N: Integer;
 begin
-  Push(TControl(Sender).Tag, EvClick);
+  if Setting then Exit;
+  N := High(Queue);
+  { the mouse moves faster than a program looks }
+  if (E = Ord(eMouseMove)) and (N >= 0) and (Queue[N].Control = Id) and (Queue[N].Event = E) then Dec(N);
+  Inc(N);
+  SetLength(Queue, N + 1);
+  Queue[N].Control := Id;
+  Queue[N].Event := E;
+  Queue[N].X := X;
+  Queue[N].Y := Y;
+  Queue[N].Button := Button;
 end;
 
-procedure TSink.Change(Sender: TObject);
-begin
-  if not Setting then Push(TControl(Sender).Tag, EvChange);
-end;
-
-{ One is enough in the queue: Gui asks for the size when it gets there. }
-procedure TSink.Resize(Sender: TObject);
+{ one of these is enough in the queue, with the latest X }
+procedure PushOnce(Id, E: LongInt; X: LongInt = 0);
 var
   I: Integer;
+begin
+  for I := 0 to High(Queue) do
+    if (Queue[I].Event = E) and (Queue[I].Control = Id) then
+    begin
+      Queue[I].X := X;
+      Exit;
+    end;
+  Push(Id, E, X);
+end;
+
+procedure TItem.Click(Sender: TObject);
+begin
+  Push(Id, Ord(eClick));
+end;
+
+procedure TItem.DblClick(Sender: TObject);
+begin
+  Push(Id, Ord(eDblClick));
+end;
+
+procedure TItem.Change(Sender: TObject);
+begin
+  Push(Id, Ord(eChange));
+end;
+
+{ a box ticked is a change and a click }
+procedure TItem.Toggle(Sender: TObject);
+begin
+  Push(Id, Ord(eChange));
+  if (Kind = kRadioButton) and not TRadioButton(C).Checked then Exit;
+  Push(Id, Ord(eClick));
+end;
+
+procedure TItem.EditingDone(Sender: TObject);
+begin
+  Push(Id, Ord(eEditingDone));
+end;
+
+procedure TItem.Select(Sender: TObject);
+begin
+  Push(Id, Ord(eSelection));
+end;
+
+procedure TItem.SelectionChange(Sender: TObject; User: Boolean);
+begin
+  if User then Push(Id, Ord(eSelection));
+end;
+
+procedure TItem.SelectCell(Sender: TObject; ACol, ARow: Integer);
+begin
+  if Shown then Push(Id, Ord(eSelection));
+end;
+
+procedure TItem.Enter(Sender: TObject);
+begin
+  Push(Id, Ord(eEnter));
+end;
+
+procedure TItem.Leave(Sender: TObject);
+begin
+  Push(Id, Ord(eExit));
+end;
+
+procedure TItem.Down(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  Push(Id, Ord(eMouseDown), X, Y, Ord(Button));
+end;
+
+procedure TItem.Move(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+begin
+  Push(Id, Ord(eMouseMove), X, Y);
+end;
+
+procedure TItem.Up(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  Push(Id, Ord(eMouseUp), X, Y, Ord(Button));
+end;
+
+{ A splitter tells how far the mouse is from where it took hold.  When
+  Gui has moved the splitter there, that is nothing again. }
+procedure TItem.DragDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Across then Grab := X else Grab := Y;
+end;
+
+procedure TItem.Drag(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+begin
+  if not (ssLeft in Shift) then Exit;
+  if not Across then X := Y;
+  if X <> Grab then PushOnce(Id, EvMoved, X - Grab);
+end;
+
+procedure TItem.Paint(Sender: TObject);
+begin
+  if Picture <> nil then TPaintBox(C).Canvas.Draw(0, 0, Picture);
+end;
+
+procedure TItem.Tick(Sender: TObject);
+begin
+  PushOnce(Id, Ord(eTimer));
+end;
+
+{ Gui asks for the size when it gets there. }
+procedure TItem.Resize(Sender: TObject);
 begin
   if (Form.ClientWidth = Wide) and (Form.ClientHeight = High_) then Exit;
   Wide := Form.ClientWidth;
   High_ := Form.ClientHeight;
-  for I := 0 to High(Queue) do if Queue[I].Event = EvResized then Exit;
-  Push(0, EvResized);
+  PushOnce(0, EvResized);
 end;
 
 { The window is hidden, not freed: the Closed handler may still read it. }
-procedure TSink.Close(Sender: TObject; var Action: TCloseAction);
+procedure TItem.Close(Sender: TObject; var Action: TCloseAction);
 begin
   Action := caHide;
-  Push(0, EvClosed);
+  Push(0, Ord(eClosed));
 end;
 
 function Failed(const Where: string; E: Exception): LongInt;
@@ -95,10 +261,10 @@ begin
   SetString(Result, P, N);
 end;
 
-function ItemAt(C: LongInt): TControl;
+function ItemAt(Id: LongInt): TItem;
 begin
-  if (Items = nil) or (C < 0) or (C >= Items.Count) then Result := nil
-  else Result := TControl(Items[C]);
+  if (Items = nil) or (Id < 0) or (Id >= Items.Count) then Result := nil
+  else Result := TItem(Items[Id]);
 end;
 
 { GTK 2 ends the whole process when there is no display.  So the display
@@ -121,7 +287,184 @@ begin
 end;
 {$ENDIF}
 
+{ In a caption & is a letter, and to the LCL a mark before one. }
+function Marked(const S: string): string;
+begin
+  Result := StringReplace(S, '&', '&&', [rfReplaceAll]);
+end;
+
+function Unmarked(const S: string): string;
+begin
+  Result := StringReplace(S, '&&', '&', [rfReplaceAll]);
+end;
+
+function ColorOf(const S: string; None: TColor): TColor;
+begin
+  if Length(S) <> 7 then Result := None
+  else Result := RGBToColor(StrToInt('$' + Copy(S, 2, 2)), StrToInt('$' + Copy(S, 4, 2)), StrToInt('$' + Copy(S, 6, 2)));
+end;
+
+{ the tree's lines, two blanks before one for each level }
+procedure PutTree(T: TTreeView; const S: string);
+var
+  L: TStringList;
+  Path: array of TTreeNode;
+  I, D: Integer;
+begin
+  L := TStringList.Create;
+  T.BeginUpdate;
+  try
+    L.Text := S;
+    T.Items.Clear;
+    SetLength(Path, 0);
+    for I := 0 to L.Count - 1 do
+    begin
+      D := (Length(L[I]) - Length(TrimLeft(L[I]))) div 2;
+      if D > Length(Path) then D := Length(Path);
+      SetLength(Path, D + 1);
+      if D = 0 then Path[D] := T.Items.Add(nil, Trim(L[I]))
+      else Path[D] := T.Items.AddChild(Path[D - 1], Trim(L[I]));
+    end;
+  finally
+    T.EndUpdate;
+    L.Free;
+  end;
+end;
+
+function TreeText(T: TTreeView): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to T.Items.Count - 1 do
+  begin
+    if I > 0 then Result := Result + #10;
+    Result := Result + StringOfChar(' ', 2 * T.Items[I].Level) + T.Items[I].Text;
+  end;
+end;
+
+{ lines as Gui has them: no line end after the last }
+function LinesOf(L: TStrings): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to L.Count - 1 do
+  begin
+    if I > 0 then Result := Result + #10;
+    Result := Result + L[I];
+  end;
+end;
+
+procedure PutLines(L: TStrings; const S: string);
+var
+  New: TStringList;
+  P, Q: Integer;
+begin
+  New := TStringList.Create;
+  try
+    if S <> '' then
+    begin
+      P := 1;
+      for Q := 1 to Length(S) do
+        if S[Q] = #10 then
+        begin
+          New.Add(Copy(S, P, Q - P));
+          P := Q + 1;
+        end;
+      New.Add(Copy(S, P, Length(S)));
+    end;
+    L.Assign(New);
+  finally
+    New.Free;
+  end;
+end;
+
+function ListOf(T: TItem): TStrings;
+begin
+  case T.Kind of
+    kComboBox: Result := TComboBox(T.C).Items;
+    kListBox: Result := TListBox(T.C).Items;
+    kRadioGroup: Result := TRadioGroup(T.C).Items;
+  else
+    Result := nil;
+  end;
+end;
+
+procedure PutText(T: TItem; const S: string);
+var
+  D: TDateTime;
+begin
+  case T.Kind of
+    kWindow: Form.Caption := S;
+    kEdit: TEdit(T.C).Text := S;
+    kMemo: PutLines(TMemo(T.C).Lines, S);
+    kLabel: TLabel(T.C).Caption := S;
+    kPanel: TPanel(T.C).Caption := S;
+    kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox: TOpen(T.C).Caption := Marked(S);
+    kTabSheet: TTabSheet(T.C).Caption := S;
+    kComboBox: TComboBox(T.C).Text := S;
+    kDateEdit:
+      if (Length(S) = 10) and TryEncodeDate(StrToIntDef(Copy(S, 1, 4), 0), StrToIntDef(Copy(S, 6, 2), 0),
+                                            StrToIntDef(Copy(S, 9, 2), 0), D)
+      then TDateEdit(T.C).Date := D
+      else TDateEdit(T.C).Date := NullDate;
+    kMenuItem: if S = '-' then TMenuItem(T.C).Caption := S else TMenuItem(T.C).Caption := Marked(S);
+    kAction: TAction(T.C).Caption := Marked(S);
+    kOpenDialog, kSaveDialog: TOpenDialog(T.C).FileName := S;
+  end;
+end;
+
+function HasText(K: TKind): Boolean;
+begin
+  Result := K in [kWindow, kEdit, kMemo, kLabel, kPanel, kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox,
+                  kTabSheet, kComboBox, kDateEdit, kMenuItem, kAction, kOpenDialog, kSaveDialog];
+end;
+
+function ReadText(T: TItem): string;
+begin
+  case T.Kind of
+    kWindow: Result := Form.Caption;
+    kEdit: Result := TEdit(T.C).Text;
+    kMemo: Result := LinesOf(TMemo(T.C).Lines);
+    kLabel: Result := TLabel(T.C).Caption;
+    kPanel: Result := TPanel(T.C).Caption;
+    kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox: Result := Unmarked(TOpen(T.C).Caption);
+    kTabSheet: Result := TTabSheet(T.C).Caption;
+    kComboBox: Result := TComboBox(T.C).Text;
+    kDateEdit:
+      if TDateEdit(T.C).Date = NullDate then Result := ''
+      else Result := FormatDateTime('yyyy"-"mm"-"dd', TDateEdit(T.C).Date);
+    kMenuItem: Result := Unmarked(TMenuItem(T.C).Caption);
+    kAction: Result := Unmarked(TAction(T.C).Caption);
+    kOpenDialog, kSaveDialog: Result := TOpenDialog(T.C).FileName;
+  else
+    Result := '';
+  end;
+end;
+
+{ mouse events, for what has no use of its own for the mouse }
+procedure Mouses(T: TItem);
+begin
+  with TOpen(T.C) do
+  begin
+    OnClick := @T.Click;
+    OnDblClick := @T.DblClick;
+    OnMouseDown := @T.Down;
+    OnMouseMove := @T.Move;
+    OnMouseUp := @T.Up;
+  end;
+end;
+
+procedure Focuses(T: TItem);
+begin
+  TOpenWin(T.C).OnEnter := @T.Enter;
+  TOpenWin(T.C).OnExit := @T.Leave;
+end;
+
 function m9gui_open(Title: PChar; N, W, H: LongInt): LongInt; cdecl;
+var
+  T: TItem;
 begin
   Result := -1;
   if (Form <> nil) or not HaveDisplay then Exit;
@@ -138,82 +481,254 @@ begin
     {$ENDIF}
     Application.Initialize;
     Application.CreateForm(TForm, Form);
-    Sink := TSink.Create;
+    Application.ShowHint := True;
+    Form.ShowHint := True;
     Items := TList.Create;
-    Items.Add(Form);
+    T := TItem.Create;
+    T.Kind := kWindow;
+    T.C := Form;
+    Items.Add(T);
     Form.Caption := TextOf(Title, N);
     Form.ClientWidth := W;
     Form.ClientHeight := H;
     Form.Position := poScreenCenter;
-    Form.OnClose := @Sink.Close;
+    Form.OnClose := @T.Close;
     Wide := W;
     High_ := H;
-    Form.OnResize := @Sink.Resize;
+    Form.OnResize := @T.Resize;
     Result := 0;
   except
     on E: Exception do Result := Failed('open', E);
   end;
 end;
 
+{ makes the control of T.Kind; what every control needs is m9gui_add's }
+procedure Make(T, P: TItem);
+var
+  M: TMenuItem;
+begin
+  case T.Kind of
+    kLabel:
+      begin
+        T.C := TLabel.Create(Form);
+        TLabel(T.C).AutoSize := False;
+        TLabel(T.C).WordWrap := True;
+        TLabel(T.C).ShowAccelChar := False;
+        Mouses(T);
+      end;
+    kEdit:
+      begin
+        T.C := TEdit.Create(Form);
+        TEdit(T.C).AutoSize := False;
+        TEdit(T.C).OnChange := @T.Change;
+        TEdit(T.C).OnEditingDone := @T.EditingDone;
+        Focuses(T);
+      end;
+    kButton:
+      begin
+        T.C := TButton.Create(Form);
+        TButton(T.C).OnClick := @T.Click;
+        Focuses(T);
+      end;
+    kPanel:
+      begin
+        T.C := TPanel.Create(Form);
+        TPanel(T.C).BevelOuter := bvNone;   { its inside is all of it, as in a page }
+        Mouses(T);
+      end;
+    kMemo:
+      begin
+        T.C := TMemo.Create(Form);
+        TMemo(T.C).ScrollBars := ssAutoVertical;
+        TMemo(T.C).OnChange := @T.Change;
+        TMemo(T.C).OnEditingDone := @T.EditingDone;
+        Focuses(T);
+      end;
+    kCheckBox:
+      begin
+        T.C := TCheckBox.Create(Form);
+        TCheckBox(T.C).AutoSize := False;
+        TCheckBox(T.C).OnChange := @T.Toggle;
+        Focuses(T);
+      end;
+    kRadioButton:
+      begin
+        T.C := TRadioButton.Create(Form);
+        TRadioButton(T.C).AutoSize := False;
+        TRadioButton(T.C).OnChange := @T.Toggle;
+        Focuses(T);
+      end;
+    kRadioGroup:
+      begin
+        T.C := TRadioGroup.Create(Form);
+        TRadioGroup(T.C).OnSelectionChanged := @T.Click;
+      end;
+    kComboBox:
+      begin
+        T.C := TComboBox.Create(Form);
+        TComboBox(T.C).AutoSize := False;
+        TComboBox(T.C).OnChange := @T.Change;
+        TComboBox(T.C).OnSelect := @T.Select;
+        TComboBox(T.C).OnEditingDone := @T.EditingDone;
+        Focuses(T);
+      end;
+    kListBox:
+      begin
+        T.C := TListBox.Create(Form);
+        TListBox(T.C).OnClick := @T.Click;
+        TListBox(T.C).OnDblClick := @T.DblClick;
+        TListBox(T.C).OnSelectionChange := @T.SelectionChange;
+        Focuses(T);
+      end;
+    kSpinEdit:
+      begin
+        T.C := TSpinEdit.Create(Form);
+        TSpinEdit(T.C).AutoSize := False;
+        TSpinEdit(T.C).MaxValue := 100;
+        TSpinEdit(T.C).OnChange := @T.Change;
+        TSpinEdit(T.C).OnEditingDone := @T.EditingDone;
+        Focuses(T);
+      end;
+    kDateEdit:
+      begin
+        T.C := TDateEdit.Create(Form);
+        TDateEdit(T.C).AutoSize := False;
+        TDateEdit(T.C).DateOrder := doYMD;
+        TDateEdit(T.C).OnChange := @T.Change;
+        Focuses(T);
+      end;
+    kProgressBar: T.C := TProgressBar.Create(Form);
+    kTrackBar:
+      begin
+        T.C := TTrackBar.Create(Form);
+        TTrackBar(T.C).OnChange := @T.Change;
+        Focuses(T);
+      end;
+    kImage:
+      begin
+        T.C := TImage.Create(Form);
+        Mouses(T);
+      end;
+    kGroupBox: T.C := TGroupBox.Create(Form);
+    kScrollBox: T.C := TScrollBox.Create(Form);
+    kPageControl:
+      begin
+        T.C := TPageControl.Create(Form);
+        TPageControl(T.C).OnChange := @T.Change;
+      end;
+    kTabSheet:
+      begin
+        T.C := TTabSheet.Create(Form);
+        TTabSheet(T.C).PageControl := TPageControl(P.C);
+      end;
+    kSplitter:
+      begin
+        T.C := TPanel.Create(Form);
+        TPanel(T.C).BevelOuter := bvNone;
+        TPanel(T.C).OnMouseDown := @T.DragDown;
+        TPanel(T.C).OnMouseMove := @T.Drag;
+        T.Across := True;
+        TPanel(T.C).Cursor := crHSplit;
+      end;
+    kStringGrid:
+      begin
+        T.C := TStringGrid.Create(Form);
+        TStringGrid(T.C).OnSelection := @T.SelectCell;
+        TStringGrid(T.C).OnDblClick := @T.DblClick;
+        TStringGrid(T.C).OnEditingDone := @T.EditingDone;
+        Focuses(T);
+      end;
+    kTreeView:
+      begin
+        T.C := TTreeView.Create(Form);
+        TTreeView(T.C).ReadOnly := True;
+        TTreeView(T.C).OnSelectionChanged := @T.Select;
+        TTreeView(T.C).OnClick := @T.Click;
+        TTreeView(T.C).OnDblClick := @T.DblClick;
+        Focuses(T);
+      end;
+    kPaintBox, kChart:
+      begin
+        T.C := TPaintBox.Create(Form);
+        TPaintBox(T.C).OnPaint := @T.Paint;
+        Mouses(T);
+      end;
+    kMainMenu:
+      begin
+        T.C := TMainMenu.Create(Form);
+        Form.Menu := TMainMenu(T.C);
+      end;
+    kPopupMenu: T.C := TPopupMenu.Create(Form);
+    kMenuItem:
+      begin
+        M := TMenuItem.Create(Form);
+        T.C := M;
+        M.OnClick := @T.Click;
+        if P.C is TMenu then TMenu(P.C).Items.Add(M) else TMenuItem(P.C).Add(M);
+      end;
+    kActionList: T.C := TActionList.Create(Form);
+    kAction:
+      begin
+        T.C := TAction.Create(Form);
+        TAction(T.C).ActionList := TActionList(P.C);
+        TAction(T.C).DisableIfNoHandler := False;
+        TAction(T.C).OnExecute := @T.Click;
+      end;
+    kTimer:
+      begin
+        T.C := TTimer.Create(Form);
+        TTimer(T.C).OnTimer := @T.Tick;
+      end;
+    kOpenDialog: T.C := TOpenDialog.Create(Form);
+    kSaveDialog:
+      begin
+        T.C := TSaveDialog.Create(Form);
+        TSaveDialog(T.C).Options := TSaveDialog(T.C).Options + [ofOverwritePrompt];
+      end;
+  end;
+end;
+
 function m9gui_add(Kind, Parent: LongInt; Text: PChar; N, X, Y, W, H: LongInt): LongInt; cdecl;
 var
-  C, P: TControl;
-  S: string;
+  T, P: TItem;
 begin
   Result := -1;
   P := ItemAt(Parent);
-  if not ((P is TForm) or (P is TPanel)) then Exit;
+  if (P = nil) or (Kind < 1) or (Kind > Ord(High(TKind))) then Exit;
+  Setting := True;
   try
-    S := TextOf(Text, N);
-    case Kind of
-      KLabel:
+    try
+      T := TItem.Create;
+      T.Kind := TKind(Kind);
+      T.Id := Items.Count;
+      Make(T, P);
+      if T.Kind <> kTabSheet then
+        if T.Control <> nil then
         begin
-          C := TLabel.Create(Form);
-          TLabel(C).AutoSize := False;
-          TLabel(C).WordWrap := True;
-          TLabel(C).ShowAccelChar := False;
-          TLabel(C).Caption := S;
+          T.Control.SetBounds(X, Y, W, H);
+          T.Control.Parent := TWinControl(P.C);
         end;
-      KEdit:
-        begin
-          C := TEdit.Create(Form);
-          TEdit(C).AutoSize := False;
-          TEdit(C).Text := S;
-          TEdit(C).OnChange := @Sink.Change;
-        end;
-      KButton:
-        begin
-          C := TButton.Create(Form);
-          TButton(C).Caption := StringReplace(S, '&', '&&', [rfReplaceAll]);
-          TButton(C).OnClick := @Sink.Click;
-        end;
-      KPanel:
-        begin
-          C := TPanel.Create(Form);
-          TPanel(C).BevelOuter := bvNone;   { its inside is all of it, as in a page }
-        end;
-    else
-      Exit;
+      if HasText(T.Kind) then PutText(T, TextOf(Text, N));
+      Result := Items.Add(T);
+    except
+      on E: Exception do Result := Failed('add', E);
     end;
-    C.Tag := Items.Count;
-    C.SetBounds(X, Y, W, H);
-    C.Parent := TWinControl(P);
-    Result := Items.Add(C);
-  except
-    on E: Exception do Result := Failed('add', E);
+  finally
+    Setting := False;
   end;
 end;
 
 function m9gui_bounds(Control, X, Y, W, H: LongInt): LongInt; cdecl;
 var
-  C: TControl;
+  T: TItem;
 begin
   Result := -1;
-  C := ItemAt(Control);
-  if (C = nil) or (C = Form) then Exit;
+  T := ItemAt(Control);
+  if (T = nil) or (T.Control = nil) or (T.Kind = kWindow) then Exit;
+  Result := 0;
+  if T.Kind = kTabSheet then Exit;    { the tabs see to that }
   try
-    C.SetBounds(X, Y, W, H);
-    Result := 0;
+    T.Control.SetBounds(X, Y, W, H);
   except
     on E: Exception do Result := Failed('bounds', E);
   end;
@@ -229,67 +744,572 @@ begin
   if Form = nil then Result := 0 else Result := Form.ClientHeight;
 end;
 
-function m9gui_set_text(Control: LongInt; Text: PChar; N: LongInt): LongInt; cdecl;
-var
-  C: TControl;
-  S: string;
+{ a picture's file is beside the program }
+function PathOf(const S: string): string;
 begin
-  Result := -1;
-  C := ItemAt(Control);
-  if C = nil then Exit;
-  try
-    S := TextOf(Text, N);
-    Setting := True;
+  if FilenameIsAbsolute(S) then Result := S
+  else Result := ExtractFilePath(ParamStr(0)) + S;
+end;
+
+function PutString(T: TItem; Prop, I, J: LongInt; const S: string): Boolean;
+var
+  F: TFileStream;
+  L: TStringList;
+  K: Integer;
+begin
+  Result := True;
+  if (Prop = PCell) and (T.Kind = kStringGrid) then
+  begin
+    TStringGrid(T.C).Cells[I, J] := S;
+    Exit;
+  end;
+  if (Prop = PContent) and (T.Kind = kSaveDialog) then
+  begin
+    F := TFileStream.Create(TSaveDialog(T.C).FileName, fmCreate);
     try
-      if C is TEdit then TEdit(C).Text := S
-      else if C is TButton then TButton(C).Caption := StringReplace(S, '&', '&&', [rfReplaceAll])
-      else if C is TLabel then TLabel(C).Caption := S
-      else Form.Caption := S;
+      if S <> '' then F.WriteBuffer(S[1], Length(S));
     finally
-      Setting := False;
+      F.Free;
     end;
-    Result := 0;
-  except
-    on E: Exception do Result := Failed('set_text', E);
+    Exit;
+  end;
+  if (Prop < 0) or (Prop > Ord(High(TProp))) then Exit(False);
+  case TProp(Prop) of
+    pText:
+      if HasText(T.Kind) then PutText(T, S) else Exit(False);
+    pColor:
+      begin
+        if T.Control = nil then Exit(False);
+        T.Control.Color := ColorOf(S, clDefault);
+        if T.Kind = kLabel then TLabel(T.C).Transparent := S = '';
+      end;
+    pFontColor:
+      if T.Control = nil then Exit(False) else T.Control.Font.Color := ColorOf(S, clDefault);
+    pHint:
+      if T.Kind = kAction then TAction(T.C).Hint := S
+      else if T.Control <> nil then T.Control.Hint := S
+      else Exit(False);
+    pTextHint:
+      if T.Kind = kEdit then TEdit(T.C).TextHint := S else Exit(False);
+    pItems:
+      if T.Kind = kTreeView then PutTree(TTreeView(T.C), S)
+      else if ListOf(T) <> nil then PutLines(ListOf(T), S)
+      else Exit(False);
+    pPicture:
+      begin
+        if T.Kind <> kImage then Exit(False);
+        if S = '' then TImage(T.C).Picture.Clear
+        else
+          try
+            TImage(T.C).Picture.LoadFromFile(PathOf(S));
+          except
+            { as a page does: there is no picture, and the program goes on }
+            on E: Exception do Failed('the picture ' + S, E);
+          end;
+      end;
+    pTitles:
+      begin
+        if T.Kind <> kStringGrid then Exit(False);
+        L := TStringList.Create;
+        try
+          PutLines(L, S);
+          with TStringGrid(T.C) do
+            for K := 0 to L.Count - 1 do
+              if (FixedRows > 0) and (FixedCols + K < ColCount) then Cells[FixedCols + K, 0] := L[K];
+        finally
+          L.Free;
+        end;
+      end;
+    pShortCut:
+      if T.Kind = kMenuItem then TMenuItem(T.C).ShortCut := TextToShortCut(S)
+      else if T.Kind = kAction then TAction(T.C).ShortCut := TextToShortCut(S)
+      else Exit(False);
+    pTitle:
+      if T.C is TOpenDialog then TOpenDialog(T.C).Title := S else Exit(False);
+    pFilter:
+      if T.C is TOpenDialog then TOpenDialog(T.C).Filter := S else Exit(False);
+    pDefaultExt:
+      if T.C is TOpenDialog then TOpenDialog(T.C).DefaultExt := S else Exit(False);
+  else
+    Exit(False);
   end;
 end;
 
-function ReadText(C: TControl): string;
+{ FALSE when there is no such text }
+function GetString(T: TItem; Prop, I, J: LongInt; out S: string): Boolean;
+var
+  F: TFileStream;
 begin
-  if C is TEdit then Result := TEdit(C).Text
-  else if C is TButton then Result := StringReplace(TButton(C).Caption, '&&', '&', [rfReplaceAll])
-  else if C is TLabel then Result := TLabel(C).Caption
-  else Result := Form.Caption;
+  Result := True;
+  S := '';
+  if (Prop = PCell) and (T.Kind = kStringGrid) then
+    S := TStringGrid(T.C).Cells[I, J]
+  else if (Prop = PContent) and (T.Kind = kOpenDialog) then
+  begin
+    F := TFileStream.Create(TOpenDialog(T.C).FileName, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(S, F.Size);
+      if S <> '' then F.ReadBuffer(S[1], Length(S));
+    finally
+      F.Free;
+    end;
+  end
+  else if (Prop = Ord(pText)) and HasText(T.Kind) then S := ReadText(T)
+  else if (Prop = Ord(pItems)) and (T.Kind = kTreeView) then S := TreeText(TTreeView(T.C))
+  else if (Prop = Ord(pItems)) and (ListOf(T) <> nil) then S := LinesOf(ListOf(T))
+  else if (Prop = Ord(pHint)) and (T.Kind = kAction) then S := TAction(T.C).Hint
+  else if (Prop = Ord(pHint)) and (T.Control <> nil) then S := T.Control.Hint
+  else if (Prop = Ord(pShortCut)) and (T.Kind = kAction) then S := ShortCutToText(TAction(T.C).ShortCut)
+  else if (Prop = Ord(pShortCut)) and (T.Kind = kMenuItem) then S := ShortCutToText(TMenuItem(T.C).ShortCut)
+  else Result := False;
 end;
 
-function m9gui_text_len(Control: LongInt): LongInt; cdecl;
+function m9gui_set_str(Control, Prop, I, J: LongInt; Text: PChar; N: LongInt): LongInt; cdecl;
 var
-  C: TControl;
+  T: TItem;
 begin
   Result := -1;
-  C := ItemAt(Control);
-  if C = nil then Exit;
+  T := ItemAt(Control);
+  if T = nil then Exit;
+  Setting := True;
   try
-    Result := Length(ReadText(C));
-  except
-    on E: Exception do Result := Failed('text_len', E);
+    try
+      if PutString(T, Prop, I, J, TextOf(Text, N)) then Result := 0;
+    except
+      on E: Exception do Result := Failed('set_str', E);
+    end;
+  finally
+    Setting := False;
   end;
 end;
 
-function m9gui_text(Control: LongInt; Buf: PChar; Cap: LongInt): LongInt; cdecl;
+function m9gui_str_len(Control, Prop, I, J: LongInt): LongInt; cdecl;
 var
-  C: TControl;
+  T: TItem;
   S: string;
 begin
   Result := -1;
-  C := ItemAt(Control);
-  if C = nil then Exit;
+  T := ItemAt(Control);
+  if T = nil then Exit;
   try
-    S := ReadText(C);
+    if GetString(T, Prop, I, J, S) then Result := Length(S);
+  except
+    on E: Exception do Result := Failed('str_len', E);
+  end;
+end;
+
+function m9gui_str(Control, Prop, I, J: LongInt; Buf: PChar; Cap: LongInt): LongInt; cdecl;
+var
+  T: TItem;
+  S: string;
+begin
+  Result := -1;
+  T := ItemAt(Control);
+  if T = nil then Exit;
+  try
+    if not GetString(T, Prop, I, J, S) then Exit;
     Result := Min(Length(S), Cap);
     if Result > 0 then Move(S[1], Buf^, Result);
   except
-    on E: Exception do Result := Failed('text', E);
+    on E: Exception do Result := Failed('str', E);
+  end;
+end;
+
+function StyleOf(V: LongInt): TFontStyles;
+begin
+  Result := [];
+  if V and 1 <> 0 then Include(Result, fsBold);
+  if V and 2 <> 0 then Include(Result, fsItalic);
+  if V and 4 <> 0 then Include(Result, fsUnderline);
+  if V and 8 <> 0 then Include(Result, fsStrikeOut);
+end;
+
+function PutInt(T: TItem; Prop, I, V: LongInt): Boolean;
+const
+  Bevels: array[0..2] of TPanelBevel = (bvNone, bvLowered, bvRaised);
+  Sides: array[0..2] of TAlignment = (taLeftJustify, taCenter, taRightJustify);
+  Middles: array[0..2] of TAlignment = (taCenter, taLeftJustify, taRightJustify);
+var
+  O: TItem;
+begin
+  Result := True;
+  case Prop of
+    PWidth:
+      begin
+        if T.Kind <> kStringGrid then Exit(False);
+        TStringGrid(T.C).ColWidths[I] := V;
+        Exit;
+      end;
+    PRun:
+      begin
+        if not (T.C is TOpenDialog) then Exit(False);
+        SetLength(Asked, Length(Asked) + 1);
+        Asked[High(Asked)] := T;
+        Exit;
+      end;
+    PMoved:
+      begin
+        if T.Kind <> kSplitter then Exit(False);
+        T.Across := V <> 0;
+        if T.Across then T.Control.Cursor := crHSplit else T.Control.Cursor := crVSplit;
+        Exit;
+      end;
+  end;
+  if (Prop < 0) or (Prop > Ord(High(TProp))) then Exit(False);
+  case TProp(Prop) of
+    pFontHeight: if T.Control = nil then Exit(False) else T.Control.Font.Height := V;
+    pFontStyle: if T.Control = nil then Exit(False) else T.Control.Font.Style := StyleOf(V);
+    pEnabled:
+      case T.Kind of
+        kMenuItem: TMenuItem(T.C).Enabled := V <> 0;
+        kAction: TAction(T.C).Enabled := V <> 0;
+        kTimer: TTimer(T.C).Enabled := V <> 0;
+      else
+        if T.Control = nil then Exit(False) else T.Control.Enabled := V <> 0;
+      end;
+    pVisible:
+      case T.Kind of
+        kMenuItem: TMenuItem(T.C).Visible := V <> 0;
+        kAction: TAction(T.C).Visible := V <> 0;
+        kWindow, kTabSheet: Exit(False);
+      else
+        if T.Control = nil then Exit(False) else T.Control.Visible := V <> 0;
+      end;
+    pPopupMenu:
+      begin
+        O := ItemAt(V);
+        if (T.Control = nil) or (O = nil) or (O.Kind <> kPopupMenu) then Exit(False);
+        T.Control.PopupMenu := TPopupMenu(O.C);
+      end;
+    pAlignment:
+      begin
+        if (V < 0) or (V > 2) then Exit(False);
+        case T.Kind of
+          kLabel: TLabel(T.C).Alignment := Sides[V];
+          kEdit: TEdit(T.C).Alignment := Sides[V];
+          kPanel: TPanel(T.C).Alignment := Middles[V];
+        else
+          Exit(False);
+        end;
+      end;
+    pVerticalAlign:
+      if (T.Kind = kLabel) and (V >= 0) and (V <= 2) then TLabel(T.C).Layout := TTextLayout(V) else Exit(False);
+    pWordWrap:
+      if T.Kind = kLabel then TLabel(T.C).WordWrap := V <> 0
+      else if T.Kind = kMemo then
+      begin
+        TMemo(T.C).WordWrap := V <> 0;
+        if V <> 0 then TMemo(T.C).ScrollBars := ssAutoVertical else TMemo(T.C).ScrollBars := ssAutoBoth;
+      end
+      else Exit(False);
+    pAutoSize: if not (T.Kind in [kLabel, kButton, kCheckBox, kRadioButton]) then Exit(False);   { Gui does it }
+    pReadOnly:
+      case T.Kind of
+        kEdit: TEdit(T.C).ReadOnly := V <> 0;
+        kMemo: TMemo(T.C).ReadOnly := V <> 0;
+        kSpinEdit: TSpinEdit(T.C).ReadOnly := V <> 0;
+        kDateEdit: TDateEdit(T.C).ReadOnly := V <> 0;
+      else
+        Exit(False);
+      end;
+    pMaxLength:
+      if T.Kind = kEdit then TEdit(T.C).MaxLength := V
+      else if T.Kind = kMemo then TMemo(T.C).MaxLength := V
+      else Exit(False);
+    pEchoMode:
+      if T.Kind <> kEdit then Exit(False)
+      else if V = 1 then TEdit(T.C).EchoMode := emPassword
+      else TEdit(T.C).EchoMode := emNormal;
+    pDefault: if T.Kind = kButton then TButton(T.C).Default := V <> 0 else Exit(False);
+    pCancel: if T.Kind = kButton then TButton(T.C).Cancel := V <> 0 else Exit(False);
+    pBevelOuter:
+      if (T.Kind = kPanel) and (V >= 0) and (V <= 2) then TPanel(T.C).BevelOuter := Bevels[V] else Exit(False);
+    pChecked:
+      case T.Kind of
+        kCheckBox: TCheckBox(T.C).Checked := V <> 0;
+        kRadioButton: TRadioButton(T.C).Checked := V <> 0;
+        kMenuItem: TMenuItem(T.C).Checked := V <> 0;
+        kAction: TAction(T.C).Checked := V <> 0;
+      else
+        Exit(False);
+      end;
+    pItemIndex:
+      case T.Kind of
+        kComboBox: TComboBox(T.C).ItemIndex := Min(V, TComboBox(T.C).Items.Count - 1);
+        kListBox: TListBox(T.C).ItemIndex := Min(V, TListBox(T.C).Items.Count - 1);
+        kRadioGroup: TRadioGroup(T.C).ItemIndex := Min(V, TRadioGroup(T.C).Items.Count - 1);
+        kTreeView:
+          if (V < 0) or (V >= TTreeView(T.C).Items.Count) then TTreeView(T.C).Selected := nil
+          else TTreeView(T.C).Selected := TTreeView(T.C).Items[V];
+      else
+        Exit(False);
+      end;
+    pColumns: if (T.Kind = kRadioGroup) and (V > 0) then TRadioGroup(T.C).Columns := V else Exit(False);
+    pComboStyle:
+      if T.Kind <> kComboBox then Exit(False)
+      else if V = 1 then TComboBox(T.C).Style := csDropDownList
+      else TComboBox(T.C).Style := csDropDown;
+    pMinValue:
+      case T.Kind of
+        kSpinEdit: TSpinEdit(T.C).MinValue := V;
+        kProgressBar: TProgressBar(T.C).Min := V;
+        kTrackBar: TTrackBar(T.C).Min := V;
+      else
+        Exit(False);
+      end;
+    pMaxValue:
+      case T.Kind of
+        kSpinEdit: TSpinEdit(T.C).MaxValue := V;
+        kProgressBar: TProgressBar(T.C).Max := V;
+        kTrackBar: TTrackBar(T.C).Max := V;
+      else
+        Exit(False);
+      end;
+    pValue:
+      case T.Kind of
+        kSpinEdit: TSpinEdit(T.C).Value := V;
+        kProgressBar: TProgressBar(T.C).Position := V;
+        kTrackBar: TTrackBar(T.C).Position := V;
+      else
+        Exit(False);
+      end;
+    pIncrement: if T.Kind = kSpinEdit then TSpinEdit(T.C).Increment := V else Exit(False);
+    pStretch: if T.Kind = kImage then TImage(T.C).Stretch := V <> 0 else Exit(False);
+    pProportional: if T.Kind = kImage then TImage(T.C).Proportional := V <> 0 else Exit(False);
+    pCenter: if T.Kind = kImage then TImage(T.C).Center := V <> 0 else Exit(False);
+    pActivePage:
+      begin
+        O := ItemAt(V);
+        if (T.Kind <> kPageControl) or (O = nil) or (O.Kind <> kTabSheet) then Exit(False);
+        TPageControl(T.C).ActivePage := TTabSheet(O.C);
+      end;
+    pColCount, pRowCount, pFixedCols, pFixedRows, pDefaultColWidth, pEditing, pRow, pCol:
+      begin
+        if T.Kind <> kStringGrid then Exit(False);
+        with TStringGrid(T.C) do
+          case TProp(Prop) of
+            pColCount: ColCount := Max(V, 0);
+            pRowCount: RowCount := Max(V, 0);
+            pFixedCols: FixedCols := Max(V, 0);
+            pFixedRows: FixedRows := Max(V, 0);
+            pDefaultColWidth: DefaultColWidth := V;
+            pEditing: if V <> 0 then Options := Options + [goEditing] else Options := Options - [goEditing];
+            pRow: Row := V;
+            pCol: Col := V;
+          end;
+      end;
+    pInterval: if T.Kind = kTimer then TTimer(T.C).Interval := V else Exit(False);
+  else
+    Exit(False);
+  end;
+end;
+
+{ the size that shows all of a control; Wrap is the width a label that
+  wraps has }
+procedure Want(T: TItem; Wrap: LongInt; out W, H: Integer);
+begin
+  W := 0;
+  H := 0;
+  if T.Kind = kLabel then
+  begin
+    if not TLabel(T.C).WordWrap then Wrap := 0;
+    TOpenLabel(T.C).CalculateSize(Wrap, W, H);
+  end
+  else TOpen(T.C).CalculatePreferredSize(W, H, False);
+end;
+
+function GetInt(T: TItem; Prop, I: LongInt): LongInt;
+var
+  W, H: Integer;
+begin
+  Result := NoValue;
+  case Prop of
+    PMoved, PMouseX: Exit(Current.X);
+    PMouseY: Exit(Current.Y);
+    PMouseButton: Exit(Current.Button);
+    PWantW, PWantH:
+      begin
+        if T.Control = nil then Exit;
+        Want(T, I, W, H);
+        if Prop = PWantW then Exit(W) else Exit(H);
+      end;
+  end;
+  if (Prop < 0) or (Prop > Ord(High(TProp))) then Exit;
+  case TProp(Prop) of
+    pEnabled:
+      case T.Kind of
+        kMenuItem: Result := Ord(TMenuItem(T.C).Enabled);
+        kAction: Result := Ord(TAction(T.C).Enabled);
+        kTimer: Result := Ord(TTimer(T.C).Enabled);
+      else
+        if T.Control <> nil then Result := Ord(T.Control.Enabled);
+      end;
+    pVisible:
+      case T.Kind of
+        kMenuItem: Result := Ord(TMenuItem(T.C).Visible);
+        kAction: Result := Ord(TAction(T.C).Visible);
+      else
+        if T.Control <> nil then Result := Ord(T.Control.Visible);
+      end;
+    pChecked:
+      case T.Kind of
+        kCheckBox: Result := Ord(TCheckBox(T.C).Checked);
+        kRadioButton: Result := Ord(TRadioButton(T.C).Checked);
+        kMenuItem: Result := Ord(TMenuItem(T.C).Checked);
+        kAction: Result := Ord(TAction(T.C).Checked);
+      end;
+    pItemIndex:
+      case T.Kind of
+        kComboBox: Result := TComboBox(T.C).ItemIndex;
+        kListBox: Result := TListBox(T.C).ItemIndex;
+        kRadioGroup: Result := TRadioGroup(T.C).ItemIndex;
+        kTreeView:
+          if TTreeView(T.C).Selected = nil then Result := -1
+          else Result := TTreeView(T.C).Selected.AbsoluteIndex;
+      end;
+    pMinValue:
+      case T.Kind of
+        kSpinEdit: Result := TSpinEdit(T.C).MinValue;
+        kProgressBar: Result := TProgressBar(T.C).Min;
+        kTrackBar: Result := TTrackBar(T.C).Min;
+      end;
+    pMaxValue:
+      case T.Kind of
+        kSpinEdit: Result := TSpinEdit(T.C).MaxValue;
+        kProgressBar: Result := TProgressBar(T.C).Max;
+        kTrackBar: Result := TTrackBar(T.C).Max;
+      end;
+    pValue:
+      case T.Kind of
+        kSpinEdit: Result := TSpinEdit(T.C).Value;
+        kProgressBar: Result := TProgressBar(T.C).Position;
+        kTrackBar: Result := TTrackBar(T.C).Position;
+      end;
+    pActivePage:
+      if T.Kind = kPageControl then
+      begin
+        Result := 0;
+        for W := 1 to Items.Count - 1 do
+          if TItem(Items[W]).C = TPageControl(T.C).ActivePage then Result := W;
+      end;
+    pColCount: if T.Kind = kStringGrid then Result := TStringGrid(T.C).ColCount;
+    pRowCount: if T.Kind = kStringGrid then Result := TStringGrid(T.C).RowCount;
+    pRow: if T.Kind = kStringGrid then Result := TStringGrid(T.C).Row;
+    pCol: if T.Kind = kStringGrid then Result := TStringGrid(T.C).Col;
+    pInterval: if T.Kind = kTimer then Result := TTimer(T.C).Interval;
+  end;
+end;
+
+function m9gui_set_int(Control, Prop, I, V: LongInt): LongInt; cdecl;
+var
+  T: TItem;
+begin
+  Result := -1;
+  T := ItemAt(Control);
+  if T = nil then Exit;
+  Setting := True;
+  try
+    try
+      if PutInt(T, Prop, I, V) then Result := 0;
+    except
+      on E: Exception do Result := Failed('set_int', E);
+    end;
+  finally
+    Setting := False;
+  end;
+end;
+
+function m9gui_int(Control, Prop, I: LongInt): LongInt; cdecl;
+var
+  T: TItem;
+begin
+  Result := NoValue;
+  T := ItemAt(Control);
+  if T = nil then Exit;
+  try
+    Result := GetInt(T, Prop, I);
+  except
+    on E: Exception do Failed('int', E);
+  end;
+end;
+
+{ A program draws on a bitmap of the box's size, which stays: the box is
+  painted from it whenever the desktop asks. }
+function m9gui_draw(Control, What, X1, Y1, X2, Y2: LongInt; Text: PChar; N: LongInt): LongInt; cdecl;
+var
+  T: TItem;
+  S: string;
+  Old: TBrushStyle;
+begin
+  Result := -1;
+  T := ItemAt(Control);
+  if (T = nil) or not (T.C is TPaintBox) then Exit;
+  try
+    S := TextOf(Text, N);
+    Result := 0;
+    if What = DAsk then
+    begin
+      PushOnce(T.Id, Ord(ePaint));
+      Exit;
+    end;
+    if What = DClear then
+    begin
+      if T.Picture = nil then T.Picture := TBitmap.Create;
+      T.Picture.SetSize(Max(T.Control.Width, 1), Max(T.Control.Height, 1));
+      T.Picture.Canvas.Font := TPaintBox(T.C).Font;
+      T.Picture.Canvas.Brush.Style := bsSolid;
+      T.Picture.Canvas.Brush.Color := T.Control.GetRGBColorResolvingParent;
+      T.Picture.Canvas.FillRect(0, 0, T.Picture.Width, T.Picture.Height);
+      T.Picture.Canvas.Pen.Style := psSolid;
+      T.Picture.Canvas.Pen.Width := 1;
+      T.Picture.Canvas.Pen.Color := ColorToRGB(clWindowText);
+      T.Picture.Canvas.Brush.Style := bsClear;
+      Exit;
+    end;
+    if What = DShow then
+    begin
+      T.Control.Invalidate;
+      Exit;
+    end;
+    if T.Picture = nil then Exit;      { before the first Paint: it draws then }
+    with T.Picture.Canvas do
+      case What of
+        DPen:
+          if S = '' then Pen.Style := psClear
+          else
+          begin
+            Pen.Style := psSolid;
+            Pen.Color := ColorOf(S, clBlack);
+            Pen.Width := X1;
+          end;
+        DBrush:
+          if S = '' then Brush.Style := bsClear
+          else
+          begin
+            Brush.Style := bsSolid;
+            Brush.Color := ColorOf(S, clWhite);
+          end;
+        DLine: Line(X1, Y1, X2, Y2);
+        DBox:
+          { without a pen the LCL leaves the last row and column out }
+          if Pen.Style = psClear then
+          begin
+            if Brush.Style <> bsClear then FillRect(X1, Y1, X2, Y2);
+          end
+          else Rectangle(X1, Y1, X2, Y2);
+        DEllipse: Ellipse(X1, Y1, X2, Y2);
+        DText:
+          begin
+            Old := Brush.Style;
+            Brush.Style := bsClear;       { no box behind the letters }
+            TextOut(X1, Y1, S);
+            Brush.Style := Old;
+          end;
+      else
+        Result := -1;
+      end;
+  except
+    on E: Exception do Result := Failed('draw', E);
   end;
 end;
 
@@ -307,6 +1327,22 @@ begin
   end;
 end;
 
+{ A dialog waits for its answer, so it is shown here, where no handler
+  is at work, and the answer is an event. }
+procedure ShowDialogs;
+var
+  T: TItem;
+  I: Integer;
+begin
+  while Length(Asked) > 0 do
+  begin
+    T := Asked[0];
+    for I := 1 to High(Asked) do Asked[I - 1] := Asked[I];
+    SetLength(Asked, Length(Asked) - 1);
+    if TOpenDialog(T.C).Execute then Push(T.Id, Ord(eAccept));
+  end;
+end;
+
 function m9gui_next(Control: PLongInt): LongInt; cdecl;
 var
   I: Integer;
@@ -319,14 +1355,16 @@ begin
       until the mouse moved.  The queue is looked at between the two. }
     while not Application.Terminated do
     begin
+      ShowDialogs;
       Application.ProcessMessages;
       if Length(Queue) > 0 then Break;
       Application.Idle(True);
       if Length(Queue) > 0 then Break;
     end;
     if Length(Queue) = 0 then Exit;
-    Control^ := Queue[0].Control;
-    Result := Queue[0].Event;
+    Current := Queue[0];
+    Control^ := Current.Control;
+    Result := Current.Event;
     for I := 1 to High(Queue) do Queue[I - 1] := Queue[I];
     SetLength(Queue, Length(Queue) - 1);
   except
@@ -340,8 +1378,8 @@ begin
 end;
 
 exports
-  m9gui_open, m9gui_add, m9gui_bounds, m9gui_width, m9gui_height, m9gui_set_text, m9gui_text_len, m9gui_text,
-  m9gui_show, m9gui_next, m9gui_park;
+  m9gui_open, m9gui_add, m9gui_bounds, m9gui_width, m9gui_height, m9gui_set_str, m9gui_str_len, m9gui_str,
+  m9gui_set_int, m9gui_int, m9gui_draw, m9gui_show, m9gui_next, m9gui_park;
 
 begin
 end.

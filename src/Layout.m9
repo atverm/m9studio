@@ -74,6 +74,11 @@ PROCEDURE Limit (VAR it: Item ; minW, minH, maxW, maxH: I64) ;
   (* Dock, Anchor, Space and Limit set Align, Anchors, BorderSpacing and
      Constraints. *)
 
+PROCEDURE Frame (RO class: STR ; VAR lessW, lessH: I64) ;
+  (* Frame is how much smaller than itself a GroupBox, a ScrollBox or a
+     PageControl is inside, the same on both sides so that a form is laid
+     out the same.  They are the sizes Lazarus' designer shows. *)
+
 PROCEDURE Settle (VAR items: SLICE OF Item ; w, h: I64) ;
   (* Settle takes the size the form gives an aligned control for what it
      comes to in the window as drawn, w by h.  A form drawn in a designer
@@ -98,6 +103,8 @@ END Layout.
 
 
 IMPLEMENTATION MODULE Layout ;
+
+IMPORT Text ;
 
 PROCEDURE Place (VAR it: Item ; parent, x, y, w, h: I64) =
 BEGIN
@@ -470,6 +477,16 @@ BEGIN
     tries := tries + 1
   END
 END Children ;
+
+PROCEDURE Frame (RO class: STR ; VAR lessW, lessH: I64) =
+BEGIN
+  lessW := 0 ;
+  lessH := 0 ;
+  IF Text.Eq (class, 'GroupBox') THEN lessW := 4 ; lessH := 20
+  ELSIF Text.Eq (class, 'ScrollBox') THEN lessW := 4 ; lessH := 4
+  ELSIF Text.Eq (class, 'PageControl') THEN lessW := 8 ; lessH := 32
+  END
+END Frame ;
 
 (* the size of a control's inside, when the control is as large as r *)
 PROCEDURE Inside (RO it: Item ; r: Rect ; VAR w, h: I64) =

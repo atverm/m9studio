@@ -17,8 +17,10 @@ STATEFUL DEFINITION MODULE Forms ;
    The names are Lazarus' own.  A control stands inside its parent.
    Strings, numbers, names and comments are written as in M9, and line
    ends mean nothing.  A comment belongs to the control it stands
-   before, or else to the one it stands in, and Write keeps it.  A property that is not given has the value a new
-   control has in Lazarus.
+   before, or else to the one it stands in, and Write keeps it.
+   Catalog lists the controls, their properties and how a value is
+   written.  A property that is not given has the value a new control
+   has.
 
    Form NAME stands in NAME.form and becomes three modules:
 
@@ -37,21 +39,26 @@ STATEFUL DEFINITION MODULE Forms ;
 
    It is STATEFUL because Lex is.                                    *)
 
+IMPORT Catalog ;
 IMPORT Layout ;
 
 TYPE
-  Class = (Window, Label, Edit, Button, Panel) ;
 
   Control = RECORD
     name : STR ;
-    class : Class ;
+    class : Catalog.Class ;
     parent : I64 ;               (* its place in controls; the form is 0 *)
-    text : STR ;                 (* as M9 source: 'a' + "it's" *)
+    values : SLICE OF STR ;      (* one for each property its class has in
+                                    Catalog, as the form file writes it;
+                                    '' was not given *)
     place : Layout.Item ;
     anchored : BOOL ;            (* Anchors was given *)
     around : I64 ;               (* BorderSpacing.Around *)
-    onClick, onChange, onClose, onCreate : STR ;    (* '' is none *)
+    left, top, right, bottom : STR ;    (* AnchorSideLeft.Control and so on;
+                                    '' is none.  The side is in place. *)
     before, inside : STR ;       (* its comments, a line each *)
+    line, col : I64 ;            (* where the file has it *)
+    asked : STR ;                (* the name it had before Paste changed it *)
     was : Layout.Rect ;          (* for Designer: where an edit found it *)
   END ;
 
@@ -88,10 +95,25 @@ PROCEDURE Add (VAR f: Form ; RO class: STR ; parent: I64) : I64 RAISES FormError
      the next free number, and answers its place. *)
 
 PROCEDURE SetProperty (VAR f: Form ; k: I64 ; RO property, value: STR) RAISES FormError ;
-  (* SetProperty gives control k a property as a form file would.  An
-     event may have the value '', which is no handler.  A control that is
-     given an Align loses its Anchors, which only say something for
-     Align = None. *)
+  (* SetProperty gives control k a property as a form file would.  The
+     value '' takes one back: the property is as in a new control, and an
+     event has no handler.  A control that is given an Align loses its
+     Anchors, which only say something for Align = None. *)
+
+PROCEDURE ValueOf (RO f: Form ; k: I64 ; RO property: STR) : STR ;
+  (* ValueOf is a property of control k as a form file writes it, given
+     or not; '' when the class has no such property. *)
+
+PROCEDURE SetValue (VAR f: Form ; k: I64 ; RO property, value: STR) ;
+  (* SetValue sets one whose value is known to be right.  Nothing
+     happens when the class has no such property. *)
+
+PROCEDURE Mend (VAR f: Form) ;
+  (* Mend takes back what names a control that is not there or cannot be
+     meant: after an edit that removed or moved one. *)
+
+PROCEDURE Resolve (VAR f: Form) ;
+  (* Resolve finds the controls that AnchorSide names, for Layout. *)
 
 PROCEDURE Rename (VAR f: Form ; k: I64 ; RO name: STR) RAISES FormError ;
 
@@ -102,6 +124,21 @@ PROCEDURE Literal (RO s: STR) : STR ;
 PROCEDURE Plain (RO text: STR) : STR ;
   (* Literal writes s as M9 does, in quotes, and Plain is what a text in
      that form says. *)
+
+PROCEDURE List (RO lines: STR) : STR ;
+PROCEDURE Unlist (RO value: STR) : STR ;
+  (* List writes lines as a form file has them, ['one', 'two'], and
+     Unlist is the lines again, each with a line end but the last. *)
+
+PROCEDURE Number (RO p: Catalog.Property ; RO value: STR) : I64 ;
+  (* Number is a Truth, a Number, a Choice or a Style as Gui.SetNumber
+     has it. *)
+
+PROCEDURE Placed (RO c: Control) : BOOL ;
+  (* Placed: it has Left, Top, Align and so on. *)
+
+PROCEDURE SideName (side: Layout.Side ; across: BOOL) : STR ;
+  (* SideName is Left, Right or Center, or Top, Bottom or Center. *)
 
 PROCEDURE AnchorList (RO it: Layout.Item) : STR ;
   (* AnchorList is an item's Anchors as a form file has them. *)
@@ -134,6 +171,7 @@ CONST
   KEOF = 0 ; KError = 1 ; KIdent = 2 ; KInt = 3 ; KStr = 6 ;
   KEq = 201 ; KPlus = 207 ; KMinus = 208 ; KLBrack = 216 ; KRBrack = 217 ;
   KComma = 218 ; KDot = 221 ;
+  Largest = 2147483647 ;
 
 TYPE
   Reader = RECORD
@@ -194,9 +232,14 @@ BEGIN
   RETURN s
 END Name ;
 
-PROCEDURE Number (VAR r: Reader ; least: I64) : I64 RAISES FormError =
+PROCEDURE Short (VAR r: Reader ; least: I64) : I64 RAISES FormError =
 CONST
-  Most = 32767 ;        (* what GTK and Windows can place *)
+  Place = 32767 ;       (* what GTK and Windows can place *)
+BEGIN
+  RETURN Whole (r, least, Place)
+END Short ;
+
+PROCEDURE Whole (VAR r: Reader ; least, most: I64) : I64 RAISES FormError =
 VAR
   v : I64 ;
   minus : BOOL ;
@@ -206,20 +249,20 @@ BEGIN
   minus := r.t.kind = KMinus ;
   IF minus THEN Step (r) END ;
   IF r.t.kind # KInt THEN Fail (r, 'expected a whole number, not ' + Seen (r)) END ;
-  v := Most + 1 ;
+  v := most + 1 ;
   BEGIN
     v := Io.ParseI64 (r.t.text)
   EXCEPT
   | ValueRange :
   END ;
   IF minus THEN v := -v END ;
-  IF v < least OR v > Most THEN
+  IF v < least OR v > most THEN
     RAISE FormError (start.line, start.col,
-                     'expected a number from ' + Fmt.I64Str (least) + ' to ' + Fmt.I64Str (Most))
+                     'expected a number from ' + Fmt.I64Str (least) + ' to ' + Fmt.I64Str (most))
   END ;
   Step (r) ;
   RETURN v
-END Number ;
+END Whole ;
 
 (* a string, or several joined by +, kept as the M9 it is *)
 PROCEDURE String (VAR f: Form ; VAR r: Reader) : STR RAISES FormError =
@@ -316,67 +359,319 @@ BEGIN
   RETURN SLICE (name, 0, n)
 END Stem ;
 
-PROCEDURE Known (class: Class) : STR =
-CONST
-  Places = 'Left, Top, Width, Height, Align, Anchors, BorderSpacing.X, Constraints.X' ;
+PROCEDURE Known (class: Catalog.Class) : STR =
+VAR
+  e : Catalog.Entry ;
+  s : STR ;
+  i : I64 ;
 BEGIN
-  CASE class OF
-  | Window : RETURN 'Caption, ClientWidth, ClientHeight, OnCreate, OnClose'
-  | Label : RETURN 'Caption, ' + Places
-  | Edit : RETURN 'Text, OnChange, ' + Places
-  | Button : RETURN 'Caption, OnClick, ' + Places
-  | Panel : RETURN Places
-  END
+  e := Catalog.Of (class) ;
+  s := '' ;
+  IF class = Catalog.Class.Window THEN s := ', ClientWidth, ClientHeight'
+  ELSIF e.visible THEN
+    s := ', Left, Top, Width, Height, Align, Anchors, AnchorSideX.Control, AnchorSideX.Side, BorderSpacing.X, Constraints.X'
+  END ;
+  FOR i := LEN (e.props) - 1 TO 0 BY -1 DO s := ', ' + e.props[i].name + s END ;
+  IF Text.Eq (s, '') THEN RETURN 'none' END ;
+  RETURN SLICE (s, 2, Text.BLen (s) - 2)
 END Known ;
 
+PROCEDURE SideName (side: Layout.Side ; across: BOOL) : STR =
+BEGIN
+  CASE side OF
+  | First : IF across THEN RETURN 'Left' END ; RETURN 'Top'
+  | Last : IF across THEN RETURN 'Right' END ; RETURN 'Bottom'
+  | Center : RETURN 'Center'
+  END
+END SideName ;
+
+PROCEDURE SideOf (VAR r: Reader ; across: BOOL) : Layout.Side RAISES FormError =
+VAR
+  side : Layout.Side ;
+BEGIN
+  side := Layout.Side.First ;
+  IF Is (r, SideName (Layout.Side.First, across)) THEN side := Layout.Side.First
+  ELSIF Is (r, SideName (Layout.Side.Last, across)) THEN side := Layout.Side.Last
+  ELSIF Is (r, 'Center') THEN side := Layout.Side.Center
+  ELSE Fail (r, 'a side is ' + SideName (Layout.Side.First, across) + ', '
+                + SideName (Layout.Side.Last, across) + ' or Center, not ' + Seen (r))
+  END ;
+  Step (r) ;
+  RETURN side
+END SideOf ;
+
 (* the properties every control has; FALSE when p is not one *)
-PROCEDURE PlaceProperty (VAR r: Reader ; VAR c: Control ; RO p: STR) : BOOL RAISES FormError =
+PROCEDURE PlaceProperty (VAR f: Form ; VAR r: Reader ; VAR c: Control ; RO p: STR) : BOOL RAISES FormError =
 CONST
   Lowest = -32767 ;
 BEGIN
-  IF Text.Eq (p, 'Left') THEN c.place.drawn.x := Number (r, Lowest)
-  ELSIF Text.Eq (p, 'Top') THEN c.place.drawn.y := Number (r, Lowest)
-  ELSIF Text.Eq (p, 'Width') THEN c.place.drawn.w := Number (r, 0)
-  ELSIF Text.Eq (p, 'Height') THEN c.place.drawn.h := Number (r, 0)
+  IF Text.Eq (p, 'Left') THEN c.place.drawn.x := Short (r, Lowest)
+  ELSIF Text.Eq (p, 'Top') THEN c.place.drawn.y := Short (r, Lowest)
+  ELSIF Text.Eq (p, 'Width') THEN c.place.drawn.w := Short (r, 0)
+  ELSIF Text.Eq (p, 'Height') THEN c.place.drawn.h := Short (r, 0)
   ELSIF Text.Eq (p, 'Align') THEN c.place.align := AlignOf (r)
   ELSIF Text.Eq (p, 'Anchors') THEN Anchors (r, c.place) ; c.anchored := TRUE
-  ELSIF Text.Eq (p, 'BorderSpacing.Around') THEN c.around := Number (r, 0)
-  ELSIF Text.Eq (p, 'BorderSpacing.Left') THEN c.place.space.left := Number (r, 0)
-  ELSIF Text.Eq (p, 'BorderSpacing.Top') THEN c.place.space.top := Number (r, 0)
-  ELSIF Text.Eq (p, 'BorderSpacing.Right') THEN c.place.space.right := Number (r, 0)
-  ELSIF Text.Eq (p, 'BorderSpacing.Bottom') THEN c.place.space.bottom := Number (r, 0)
-  ELSIF Text.Eq (p, 'Constraints.MinWidth') THEN c.place.minW := Number (r, 0)
-  ELSIF Text.Eq (p, 'Constraints.MinHeight') THEN c.place.minH := Number (r, 0)
-  ELSIF Text.Eq (p, 'Constraints.MaxWidth') THEN c.place.maxW := Number (r, 0)
-  ELSIF Text.Eq (p, 'Constraints.MaxHeight') THEN c.place.maxH := Number (r, 0)
+  ELSIF Text.Eq (p, 'BorderSpacing.Around') THEN c.around := Short (r, 0)
+  ELSIF Text.Eq (p, 'BorderSpacing.Left') THEN c.place.space.left := Short (r, 0)
+  ELSIF Text.Eq (p, 'BorderSpacing.Top') THEN c.place.space.top := Short (r, 0)
+  ELSIF Text.Eq (p, 'BorderSpacing.Right') THEN c.place.space.right := Short (r, 0)
+  ELSIF Text.Eq (p, 'BorderSpacing.Bottom') THEN c.place.space.bottom := Short (r, 0)
+  ELSIF Text.Eq (p, 'Constraints.MinWidth') THEN c.place.minW := Short (r, 0)
+  ELSIF Text.Eq (p, 'Constraints.MinHeight') THEN c.place.minH := Short (r, 0)
+  ELSIF Text.Eq (p, 'Constraints.MaxWidth') THEN c.place.maxW := Short (r, 0)
+  ELSIF Text.Eq (p, 'Constraints.MaxHeight') THEN c.place.maxH := Short (r, 0)
+  ELSIF Text.Eq (p, 'AnchorSideLeft.Control') THEN c.left := Name (f, r, "a control's name")
+  ELSIF Text.Eq (p, 'AnchorSideTop.Control') THEN c.top := Name (f, r, "a control's name")
+  ELSIF Text.Eq (p, 'AnchorSideRight.Control') THEN c.right := Name (f, r, "a control's name")
+  ELSIF Text.Eq (p, 'AnchorSideBottom.Control') THEN c.bottom := Name (f, r, "a control's name")
+  ELSIF Text.Eq (p, 'AnchorSideLeft.Side') THEN c.place.left.side := SideOf (r, TRUE)
+  ELSIF Text.Eq (p, 'AnchorSideTop.Side') THEN c.place.top.side := SideOf (r, FALSE)
+  ELSIF Text.Eq (p, 'AnchorSideRight.Side') THEN c.place.right.side := SideOf (r, TRUE)
+  ELSIF Text.Eq (p, 'AnchorSideBottom.Side') THEN c.place.bottom.side := SideOf (r, FALSE)
   ELSE RETURN FALSE
   END ;
   RETURN TRUE
 END PlaceProperty ;
 
-(* the properties of one class; FALSE when p is not one *)
-PROCEDURE OwnProperty (VAR f: Form ; VAR r: Reader ; VAR c: Control ; RO p: STR) : BOOL RAISES FormError =
-CONST
-  Handler = "a handler's name" ;
+(* TRUE for #rrggbb *)
+PROCEDURE IsColor (RO s: STR) : BOOL =
 BEGIN
-  IF c.class = Class.Window AND Text.Eq (p, 'ClientWidth') THEN c.place.drawn.w := Number (r, 1)
-  ELSIF c.class = Class.Window AND Text.Eq (p, 'ClientHeight') THEN c.place.drawn.h := Number (r, 1)
-  ELSIF c.class = Class.Window AND Text.Eq (p, 'OnCreate') THEN c.onCreate := Name (f, r, Handler)
-  ELSIF c.class = Class.Window AND Text.Eq (p, 'OnClose') THEN c.onClose := Name (f, r, Handler)
-  ELSIF c.class = Class.Edit AND Text.Eq (p, 'Text') THEN c.text := String (f, r)
-  ELSIF c.class = Class.Edit AND Text.Eq (p, 'OnChange') THEN c.onChange := Name (f, r, Handler)
-  ELSIF c.class = Class.Button AND Text.Eq (p, 'OnClick') THEN c.onClick := Name (f, r, Handler)
-  ELSIF c.class # Class.Edit AND c.class # Class.Panel AND Text.Eq (p, 'Caption') THEN c.text := String (f, r)
-  ELSE RETURN FALSE
+  RETURN Text.BLen (s) = 7 AND Text.StartsWith (s, '#') AND Text.AllIn (SLICE (s, 1, 6), '0-9a-fA-F')
+END IsColor ;
+
+(* TRUE for a key with Ctrl+, Shift+, Alt+ or Meta+ before it, or none *)
+PROCEDURE IsShortCut (RO s: STR) : BOOL =
+VAR
+  parts : SLICE OF STR ;
+  i : I64 ;
+  key : STR ;
+BEGIN
+  IF Text.Eq (s, '') THEN RETURN TRUE END ;
+  parts := Text.Split (s, '+') ;
+  FOR i := 0 TO LEN (parts) - 2 DO
+    IF NOT Text.OneOf (parts[i], ['Ctrl', 'Shift', 'Alt', 'Meta']) THEN RETURN FALSE END
   END ;
+  key := parts[LEN (parts) - 1] ;
+  RETURN (Text.BLen (key) = 1 AND Text.AllIn (key, 'A-Z0-9'))
+         OR Text.OneOf (key, ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
+                              'Enter', 'Esc', 'Del', 'Ins', 'Home', 'End', 'PgUp', 'PgDn', 'Left', 'Right',
+                              'Up', 'Down', 'Space', 'Tab', 'BkSp'])
+END IsShortCut ;
+
+(* the values between [ and ], as they are written again *)
+PROCEDURE Bracketed (VAR f: Form ; VAR r: Reader ; kind: Catalog.Kind) : STR RAISES FormError =
+VAR
+  s : STR ;
+BEGIN
+  Expect (r, KLBrack, '[') ;
+  s := '' ;
+  WHILE r.t.kind # KRBrack DO
+    IF NOT Text.Eq (s, '') THEN s := s + ', ' END ;
+    IF kind = Catalog.Kind.Lines THEN s := s + String (f, r)
+    ELSIF kind = Catalog.Kind.Numbers THEN s := s + Num (Whole (r, 0, Largest))
+    ELSE
+      IF NOT Text.OneOf (r.t.text, ['Bold', 'Italic', 'Underline', 'StrikeOut']) THEN
+        Fail (r, 'Font.Style has Bold, Italic, Underline and StrikeOut, not ' + Seen (r))
+      END ;
+      s := s + r.t.text ;
+      Step (r)
+    END ;
+    IF r.t.kind # KRBrack THEN Expect (r, KComma, 'a comma or ]') END
+  END ;
+  Step (r) ;
+  RETURN Text.Keep (f.pool, '[' + s + ']')
+END Bracketed ;
+
+PROCEDURE Value (VAR f: Form ; VAR r: Reader ; RO p: Catalog.Property) : STR RAISES FormError =
+VAR
+  s : STR ;
+  start : Lex.Token ;
+BEGIN
+  start := r.t ;
+  s := '' ;
+  CASE p.kind OF
+  | Plain, Color, File :
+      s := String (f, r) ;
+      IF p.kind = Catalog.Kind.Color AND NOT IsColor (Plain (s)) THEN
+        RAISE FormError (start.line, start.col, "a colour is written '#rrggbb', as '#ff8000', not " + s)
+      END ;
+      IF Text.Eq (p.name, 'ShortCut') AND NOT IsShortCut (Plain (s)) THEN
+        RAISE FormError (start.line, start.col, "a short cut is written as 'Ctrl+O' or 'Shift+F3', not " + s)
+      END
+  | Truth :
+      IF NOT Text.OneOf (r.t.text, ['TRUE', 'FALSE']) OR r.t.kind = KStr THEN
+        Fail (r, p.name + ' is TRUE or FALSE, not ' + Seen (r))
+      END ;
+      s := Text.Keep (f.pool, r.t.text) ;
+      Step (r)
+  | Number : s := Text.Keep (f.pool, Num (Whole (r, -Largest, Largest)))
+  | Choice :
+      IF NOT Text.OneOf (r.t.text, p.choices) OR r.t.kind = KStr THEN
+        Fail (r, p.name + ' is ' + Text.Join (p.choices, ' or ') + ', not ' + Seen (r))
+      END ;
+      s := Text.Keep (f.pool, r.t.text) ;
+      Step (r)
+  | Lines, Numbers, Style : s := Bracketed (f, r, p.kind)
+  | Ref : s := Name (f, r, "a control's name")
+  | Event : s := Name (f, r, "a handler's name")
+  END ;
+  RETURN s
+END Value ;
+
+(* the properties of one class; FALSE when p is not one *)
+PROCEDURE OwnProperty (VAR f: Form ; VAR r: Reader ; k: I64 ; RO p: STR) : BOOL RAISES FormError =
+VAR
+  e : Catalog.Entry ;
+  s : STR ;
+  i : I64 ;
+BEGIN
+  IF f.controls[k].class = Catalog.Class.Window THEN
+    IF Text.Eq (p, 'ClientWidth') THEN f.controls[k].place.drawn.w := Short (r, 1) ; RETURN TRUE END ;
+    IF Text.Eq (p, 'ClientHeight') THEN f.controls[k].place.drawn.h := Short (r, 1) ; RETURN TRUE END
+  END ;
+  i := Catalog.PropertyOf (f.controls[k].class, p) ;
+  IF i < 0 THEN RETURN FALSE END ;
+  e := Catalog.Of (f.controls[k].class) ;
+  s := Value (f, r, e.props[i]) ;
+  f.controls[k].values[i] := s ;
   RETURN TRUE
 END OwnProperty ;
 
-(* a new control at the end of f.controls; its place there *)
-PROCEDURE New (VAR f: Form ; class: Class ; parent: I64 ; RO name: STR ; w, h: I64) : I64 =
+PROCEDURE ValueOf (RO f: Form ; k: I64 ; RO property: STR) : STR =
 VAR
-  more : SLICE OF Control ;
+  e : Catalog.Entry ;
   i : I64 ;
+BEGIN
+  i := Catalog.PropertyOf (f.controls[k].class, property) ;
+  IF i < 0 THEN RETURN '' END ;
+  IF NOT Text.Eq (f.controls[k].values[i], '') THEN RETURN f.controls[k].values[i] END ;
+  e := Catalog.Of (f.controls[k].class) ;
+  RETURN e.props[i].default
+END ValueOf ;
+
+PROCEDURE SetValue (VAR f: Form ; k: I64 ; RO property, value: STR) =
+VAR
+  i : I64 ;
+BEGIN
+  i := Catalog.PropertyOf (f.controls[k].class, property) ;
+  IF i >= 0 THEN f.controls[k].values[i] := Text.Keep (f.pool, value) END
+END SetValue ;
+
+(* Whether control k may name the control called name in a Ref. *)
+PROCEDURE Meant (RO f: Form ; RO p: Catalog.Property ; RO name: STR) : BOOL =
+VAR
+  j : I64 ;
+BEGIN
+  j := Find (f, name) ;
+  IF j < 0 THEN RETURN FALSE END ;
+  RETURN Text.OneOf (NAME (f.controls[j].class), p.choices)
+END Meant ;
+
+(* and whether it may be tied to it: to the parent, or one beside it *)
+PROCEDURE Beside (RO f: Form ; k: I64 ; RO name: STR) : BOOL =
+VAR
+  j : I64 ;
+BEGIN
+  j := Find (f, name) ;
+  IF j < 0 OR j = k THEN RETURN FALSE END ;
+  IF j = f.controls[k].parent THEN RETURN TRUE END ;
+  RETURN j > 0 AND f.controls[j].parent = f.controls[k].parent AND NOT f.controls[j].place.hidden
+END Beside ;
+
+PROCEDURE Mend (VAR f: Form) =
+VAR
+  e : Catalog.Entry ;
+  i, k : I64 ;
+BEGIN
+  FOR k := 1 TO f.count - 1 DO
+    e := Catalog.Of (f.controls[k].class) ;
+    FOR i := 0 TO LEN (e.props) - 1 DO
+      IF e.props[i].kind = Catalog.Kind.Ref AND NOT Meant (f, e.props[i], f.controls[k].values[i]) THEN
+        f.controls[k].values[i] := ''
+      END
+    END ;
+    IF NOT Beside (f, k, f.controls[k].left) THEN f.controls[k].left := '' END ;
+    IF NOT Beside (f, k, f.controls[k].top) THEN f.controls[k].top := '' END ;
+    IF NOT Beside (f, k, f.controls[k].right) THEN f.controls[k].right := '' END ;
+    IF NOT Beside (f, k, f.controls[k].bottom) THEN f.controls[k].bottom := '' END
+  END ;
+  Resolve (f)
+END Mend ;
+
+(* the control called name, as Layout counts them *)
+PROCEDURE ItemOf (RO f: Form ; k: I64 ; RO name: STR) : I64 =
+VAR
+  j : I64 ;
+BEGIN
+  j := Find (f, name) ;
+  IF j < 0 THEN RETURN Layout.Loose END ;
+  IF j = f.controls[k].parent THEN RETURN 0 END ;
+  RETURN j
+END ItemOf ;
+
+PROCEDURE Resolve (VAR f: Form) =
+VAR
+  k : I64 ;
+BEGIN
+  FOR k := 1 TO f.count - 1 DO
+    f.controls[k].place.left.to := ItemOf (f, k, f.controls[k].left) ;
+    f.controls[k].place.top.to := ItemOf (f, k, f.controls[k].top) ;
+    f.controls[k].place.right.to := ItemOf (f, k, f.controls[k].right) ;
+    f.controls[k].place.bottom.to := ItemOf (f, k, f.controls[k].bottom)
+  END
+END Resolve ;
+
+(* Hold sees to it that the controls of a form that are named are there. *)
+PROCEDURE HoldTie (RO f: Form ; k: I64 ; RO prop, name: STR) RAISES FormError =
+BEGIN
+  IF NOT Text.Eq (name, '') AND NOT Beside (f, k, name) THEN
+    RAISE FormError (f.controls[k].line, f.controls[k].col,
+                     f.controls[k].name + ': ' + prop + ' is ' + name + ', which is neither beside it nor what it stands in')
+  END
+END HoldTie ;
+
+PROCEDURE HoldCenter (RO f: Form ; k: I64 ; RO name, other: STR ; t: Layout.Tie ; both: BOOL) RAISES FormError =
+BEGIN
+  IF both AND t.side = Layout.Side.Center AND NOT Text.Eq (name, '') THEN
+    RAISE FormError (f.controls[k].line, f.controls[k].col,
+                     f.controls[k].name + ' is centred on ' + name + ', so it cannot be anchored to ' + other + ' as well')
+  END
+END HoldCenter ;
+
+PROCEDURE Hold (RO f: Form) RAISES FormError =
+VAR
+  e : Catalog.Entry ;
+  c : Control ;
+  i, k : I64 ;
+BEGIN
+  FOR k := 1 TO f.count - 1 DO
+    c := f.controls[k] ;
+    e := Catalog.Of (c.class) ;
+    FOR i := 0 TO LEN (e.props) - 1 DO
+      IF e.props[i].kind = Catalog.Kind.Ref AND NOT Text.Eq (c.values[i], '')
+         AND NOT Meant (f, e.props[i], c.values[i]) THEN
+        RAISE FormError (c.line, c.col, c.name + ': ' + e.props[i].name + ' is ' + c.values[i]
+                         + ', and there is no ' + Text.Join (e.props[i].choices, ' or ') + ' of that name')
+      END
+    END ;
+    HoldTie (f, k, 'AnchorSideLeft.Control', c.left) ;
+    HoldTie (f, k, 'AnchorSideTop.Control', c.top) ;
+    HoldTie (f, k, 'AnchorSideRight.Control', c.right) ;
+    HoldTie (f, k, 'AnchorSideBottom.Control', c.bottom) ;
+    HoldCenter (f, k, c.left, 'Right', c.place.left, c.place.toLeft AND c.place.toRight) ;
+    HoldCenter (f, k, c.right, 'Left', c.place.right, c.place.toLeft AND c.place.toRight) ;
+    HoldCenter (f, k, c.top, 'Bottom', c.place.top, c.place.toTop AND c.place.toBottom) ;
+    HoldCenter (f, k, c.bottom, 'Top', c.place.bottom, c.place.toTop AND c.place.toBottom)
+  END
+END Hold ;
+
+(* a new control at the end of f.controls; its place there *)
+PROCEDURE New (VAR f: Form ; class: Catalog.Class ; parent: I64 ; RO name: STR) : I64 =
+VAR
+  e : Catalog.Entry ;
+  values : SLICE OF STR ;
+  more : SLICE OF Control ;
+  i, k : I64 ;
 BEGIN
   IF f.count = LEN (f.controls) THEN
     more := NEW (f.pool, Control, 2 * f.count + 16) ;
@@ -387,39 +682,68 @@ BEGIN
   f.controls[i].name := Text.Keep (f.pool, name) ;
   f.controls[i].class := class ;
   f.controls[i].parent := parent ;
-  f.controls[i].text := "''" ;
-  Layout.Place (f.controls[i].place, parent, 0, 0, w, h) ;
+  e := Catalog.Of (class) ;
+  Layout.Place (f.controls[i].place, parent, 0, 0, e.w, e.h) ;
+  f.controls[i].place.hidden := NOT e.visible ;
+  f.controls[i].place.lessW := e.lessW ;
+  f.controls[i].place.lessH := e.lessH ;
+  (* a page fills what holds the pages *)
+  IF class = Catalog.Class.TabSheet THEN Layout.Dock (f.controls[i].place, Layout.Align.Client) END ;
+  values := NEW (f.pool, STR, LEN (e.props)) ;
+  FOR k := 0 TO LEN (values) - 1 DO values[k] := '' END ;
+  f.controls[i].values := values ;
   f.controls[i].anchored := FALSE ;
   f.controls[i].around := 0 ;
-  f.controls[i].onClick := '' ;
-  f.controls[i].onChange := '' ;
-  f.controls[i].onClose := '' ;
-  f.controls[i].onCreate := '' ;
+  f.controls[i].left := '' ;
+  f.controls[i].top := '' ;
+  f.controls[i].right := '' ;
+  f.controls[i].bottom := '' ;
+  f.controls[i].line := 1 ;
+  f.controls[i].col := 1 ;
+  f.controls[i].asked := '' ;
   f.controls[i].before := '' ;
   f.controls[i].inside := '' ;
   f.count := i + 1 ;
   RETURN i
 END New ;
 
-(* a control's class by its name, with the size a new one has *)
-PROCEDURE ClassOf (RO word: STR ; VAR class: Class ; VAR w, h: I64) : BOOL =
+(* a or an *)
+PROCEDURE Some (RO noun: STR) : STR =
 BEGIN
-  IF Text.Eq (word, 'Label') THEN class := Class.Label ; w := 65 ; h := 17
-  ELSIF Text.Eq (word, 'Edit') THEN class := Class.Edit ; w := 80 ; h := 23
-  ELSIF Text.Eq (word, 'Button') THEN class := Class.Button ; w := 75 ; h := 25
-  ELSIF Text.Eq (word, 'Panel') THEN class := Class.Panel ; w := 170 ; h := 50
-  ELSE RETURN FALSE
-  END ;
-  RETURN TRUE
-END ClassOf ;
+  IF Text.OneOf (SLICE (noun, 0, 1), ['A', 'E', 'I', 'O', 'U']) THEN RETURN 'an ' + noun END ;
+  RETURN 'a ' + noun
+END Some ;
+
+PROCEDURE ClassNames () : STR RAISES ValueRange =
+VAR
+  s : STR ;
+  i : I64 ;
+BEGIN
+  s := 'Label' ;
+  FOR i := 2 TO Catalog.Count () - 1 DO s := s + ', ' + NAME (Catalog.Class (i)) END ;
+  RETURN s
+END ClassNames ;
+
+PROCEDURE NoClass (RO start: Lex.Token ; RO word: STR) RAISES FormError =
+BEGIN
+  RAISE FormError (start.line, start.col, 'no control is called ' + word + ': there are ' + ClassNames ())
+EXCEPT
+| ValueRange : RAISE FormError (start.line, start.col, 'no control is called ' + word)
+END NoClass ;
+
+(* whether a control has Left, Top, Align and so on *)
+PROCEDURE Placed (RO c: Control) : BOOL =
+BEGIN
+  RETURN c.class # Catalog.Class.Window AND c.class # Catalog.Class.TabSheet AND NOT c.place.hidden
+END Placed ;
 
 (* what stands between a control's name and its end *)
 PROCEDURE Body (VAR f: Form ; VAR r: Reader ; me: I64) RAISES FormError =
 VAR
-  word, name, notes : STR ;
+  word, name, notes, asked : STR ;
   start : Lex.Token ;
-  class : Class ;
-  w, h, child : I64 ;
+  class : Catalog.Class ;
+  child : I64 ;
   taken : BOOL ;
 BEGIN
   WHILE NOT Is (r, 'end') DO
@@ -432,19 +756,21 @@ BEGIN
     Step (r) ;
     IF r.t.kind = KIdent AND NOT Is (r, 'end') THEN
       (* two names: a control *)
-      IF NOT ClassOf (word, class, w, h) THEN
-        RAISE FormError (start.line, start.col,
-                         'no control is called ' + word + ': there are Label, Edit, Button and Panel')
-      END ;
-      IF f.controls[me].class # Class.Window AND f.controls[me].class # Class.Panel THEN
-        RAISE FormError (start.line, start.col, 'only a form and a Panel hold controls, and '
-                         + f.controls[me].name + ' is neither')
+      class := Catalog.Class.Window ;
+      IF NOT Catalog.Find (word, class) OR class = Catalog.Class.Window THEN NoClass (start, word) END ;
+      IF NOT Catalog.Holds (f.controls[me].class, class) THEN
+        RAISE FormError (start.line, start.col, f.controls[me].name + ' is ' + Some (NAME (f.controls[me].class))
+                         + ', and ' + Some (word) + ' cannot stand in it')
       END ;
       taken := Find (f, r.t.text) >= 0 ;
+      asked := Text.Keep (f.pool, r.t.text) ;
       IF taken AND NOT r.rename THEN Fail (r, 'there is a ' + r.t.text + ' already') END ;
       name := Name (f, r, "a control's name") ;
       IF taken THEN name := Fresh (f, Stem (name)) END ;
-      child := New (f, class, me, name, w, h) ;
+      child := New (f, class, me, name) ;
+      f.controls[child].line := start.line ;
+      f.controls[child].col := start.col ;
+      f.controls[child].asked := asked ;
       f.controls[child].before := notes ;
       Body (f, r, child)
     ELSE
@@ -455,8 +781,8 @@ BEGIN
         Step (r)
       END ;
       Expect (r, KEq, '= after ' + word) ;
-      IF NOT OwnProperty (f, r, f.controls[me], word) THEN
-        IF f.controls[me].class = Class.Window OR NOT PlaceProperty (r, f.controls[me], word) THEN
+      IF NOT OwnProperty (f, r, me, word) THEN
+        IF NOT Placed (f.controls[me]) OR NOT PlaceProperty (f, r, f.controls[me], word) THEN
           RAISE FormError (start.line, start.col, f.controls[me].name + ' has no property ' + word
                            + '; it has ' + Known (f.controls[me].class))
         END
@@ -482,11 +808,13 @@ BEGIN
   IF NOT Is (r, 'form') THEN Fail (r, 'a form file begins with form and its name, not ' + Seen (r)) END ;
   Step (r) ;
   name := Name (f, r, "the form's name") ;
-  form := New (f, Class.Window, 0, name, 320, 240) ;
+  form := New (f, Catalog.Class.Window, 0, name) ;
   f.controls[form].before := notes ;
   Body (f, r, form) ;
   IF r.t.kind # KEOF THEN Fail (r, 'the form has ended, and here is ' + Seen (r)) END ;
-  f.after := Comments (f, r)
+  f.after := Comments (f, r) ;
+  Hold (f) ;
+  Resolve (f)
 END Read ;
 
 PROCEDURE Find (RO f: Form ; RO name: STR) : I64 =
@@ -502,7 +830,7 @@ END Find ;
 PROCEDURE Paste (VAR f: Form ; parent: I64 ; RO src: STR) : I64 RAISES FormError =
 VAR
   r : Reader ;
-  first : I64 ;
+  first, k : I64 ;
 BEGIN
   (* the controls are read as what stands in parent, up to an end *)
   Start (r, src + 0AC + 'end', TRUE) ;
@@ -510,8 +838,37 @@ BEGIN
   Body (f, r, parent) ;
   IF r.t.kind # KEOF THEN Fail (r, 'expected controls, and here is ' + Seen (r)) END ;
   IF f.count = first THEN Fail (r, 'there is no control in it') END ;
+  (* what named a control that has another name now *)
+  FOR k := first TO f.count - 1 DO
+    IF NOT Text.Eq (f.controls[k].asked, f.controls[k].name) THEN
+      Renamed (f, first, f.controls[k].asked, f.controls[k].name)
+    END
+  END ;
+  Mend (f) ;
   RETURN first
 END Paste ;
+
+(* the controls from first on that name `old' in a property name `new' *)
+PROCEDURE Renamed (VAR f: Form ; first: I64 ; RO old, new: STR) =
+VAR
+  e : Catalog.Entry ;
+  name : STR ;
+  i, k : I64 ;
+BEGIN
+  name := Text.Keep (f.pool, new) ;
+  FOR k := first TO f.count - 1 DO
+    e := Catalog.Of (f.controls[k].class) ;
+    FOR i := 0 TO LEN (e.props) - 1 DO
+      IF e.props[i].kind = Catalog.Kind.Ref AND Text.Eq (f.controls[k].values[i], old) THEN
+        f.controls[k].values[i] := name
+      END
+    END ;
+    IF Text.Eq (f.controls[k].left, old) THEN f.controls[k].left := name END ;
+    IF Text.Eq (f.controls[k].top, old) THEN f.controls[k].top := name END ;
+    IF Text.Eq (f.controls[k].right, old) THEN f.controls[k].right := name END ;
+    IF Text.Eq (f.controls[k].bottom, old) THEN f.controls[k].bottom := name END
+  END
+END Renamed ;
 
 PROCEDURE Add (VAR f: Form ; RO class: STR ; parent: I64) : I64 RAISES FormError =
 VAR
@@ -521,33 +878,39 @@ BEGIN
   name := Fresh (f, class) ;
   k := Paste (f, parent, class + ' ' + name + ' end') ;
   (* a new control shows its name, so that it can be seen *)
-  IF f.controls[k].class = Class.Label OR f.controls[k].class = Class.Button THEN
-    f.controls[k].text := Text.Keep (f.pool, Literal (name))
+  IF Catalog.PropertyOf (f.controls[k].class, 'Caption') >= 0 AND f.controls[k].class # Catalog.Class.Panel THEN
+    SetValue (f, k, 'Caption', Literal (name))
   END ;
   RETURN k
 END Add ;
+
+(* takes back one that can be; FALSE when it cannot *)
+PROCEDURE Unset (VAR f: Form ; k: I64 ; RO property: STR) : BOOL =
+BEGIN
+  IF Catalog.PropertyOf (f.controls[k].class, property) >= 0 THEN SetValue (f, k, property, '') ; RETURN TRUE END ;
+  IF Text.Eq (property, 'AnchorSideLeft.Control') THEN f.controls[k].left := '' ; RETURN TRUE END ;
+  IF Text.Eq (property, 'AnchorSideTop.Control') THEN f.controls[k].top := '' ; RETURN TRUE END ;
+  IF Text.Eq (property, 'AnchorSideRight.Control') THEN f.controls[k].right := '' ; RETURN TRUE END ;
+  IF Text.Eq (property, 'AnchorSideBottom.Control') THEN f.controls[k].bottom := '' ; RETURN TRUE END ;
+  RETURN FALSE
+END Unset ;
 
 PROCEDURE SetProperty (VAR f: Form ; k: I64 ; RO property, value: STR) RAISES FormError =
 VAR
   r : Reader ;
 BEGIN
   Start (r, value, FALSE) ;
-  IF r.t.kind = KEOF AND Text.StartsWith (property, 'On') THEN
-    IF f.controls[k].class = Class.Window AND Text.Eq (property, 'OnCreate') THEN f.controls[k].onCreate := ''
-    ELSIF f.controls[k].class = Class.Window AND Text.Eq (property, 'OnClose') THEN f.controls[k].onClose := ''
-    ELSIF f.controls[k].class = Class.Button AND Text.Eq (property, 'OnClick') THEN f.controls[k].onClick := ''
-    ELSIF f.controls[k].class = Class.Edit AND Text.Eq (property, 'OnChange') THEN f.controls[k].onChange := ''
-    ELSE Fail (r, f.controls[k].name + ' has no event ' + property)
-    END ;
-    RETURN
-  END ;
-  IF NOT OwnProperty (f, r, f.controls[k], property) THEN
-    IF f.controls[k].class = Class.Window OR NOT PlaceProperty (r, f.controls[k], property) THEN
+  IF r.t.kind = KEOF AND Unset (f, k, property) THEN Resolve (f) ; RETURN END ;
+  f.controls[k].line := 1 ;
+  IF NOT OwnProperty (f, r, k, property) THEN
+    IF NOT Placed (f.controls[k]) OR NOT PlaceProperty (f, r, f.controls[k], property) THEN
       Fail (r, f.controls[k].name + ' has no property ' + property + '; it has ' + Known (f.controls[k].class))
     END
   END ;
   IF r.t.kind # KEOF THEN Fail (r, property + ' has a value, and here is more: ' + Seen (r)) END ;
-  IF f.controls[k].place.align # Layout.Align.None THEN
+  Hold (f) ;
+  Resolve (f) ;
+  IF f.controls[k].place.align # Layout.Align.None AND Placed (f.controls[k]) THEN
     IF Text.Eq (property, 'Anchors') THEN
       Fail (r, f.controls[k].name + ' has Align = ' + NAME (f.controls[k].place.align)
                + '; Anchors is for Align = None')
@@ -568,6 +931,7 @@ BEGIN
   IF other >= 0 AND other # k THEN Fail (r, 'there is a ' + name + ' already') END ;
   s := Name (f, r, "a control's name") ;
   IF r.t.kind # KEOF THEN Fail (r, 'a name is one word, and here is ' + Seen (r)) END ;
+  Renamed (f, 0, f.controls[k].name, s) ;
   f.controls[k].name := s
 END Rename ;
 
@@ -689,6 +1053,39 @@ BEGIN
   RETURN '[' + s + ']'
 END AnchorList ;
 
+PROCEDURE List (RO lines: STR) : STR =
+VAR
+  parts : SLICE OF STR ;
+  s : STR ;
+  i : I64 ;
+BEGIN
+  IF Text.Eq (lines, '') THEN RETURN '[]' END ;
+  parts := Text.Split (lines, 0AC) ;
+  s := '' ;
+  FOR i := 0 TO LEN (parts) - 1 DO
+    IF i > 0 THEN s := s + ', ' END ;
+    s := s + Literal (parts[i])
+  END ;
+  RETURN '[' + s + ']'
+END List ;
+
+PROCEDURE Unlist (RO value: STR) : STR =
+VAR
+  lx : Lex.Lexer ;
+  t : Lex.Token ;
+  s : STR ;
+BEGIN
+  s := '' ;
+  Lex.Init (lx, value) ;
+  LOOP
+    Lex.Next (lx, t) ;
+    IF t.kind = KEOF OR t.kind = KError THEN EXIT END ;
+    IF t.kind = KStr THEN s := s + t.text END ;
+    IF t.kind = KComma THEN s := s + 0AC END
+  END ;
+  RETURN s
+END Unlist ;
+
 (* comments, each at indent.  The lines inside one stay as they are. *)
 PROCEDURE Notes (VAR o: Out ; RO notes, indent: STR) =
 VAR
@@ -711,30 +1108,45 @@ BEGIN
   IF v # 0 THEN Line (o, indent + name + ' = ' + Num (v)) END
 END Prop ;
 
-PROCEDURE Event (VAR o: Out ; RO indent, name, handler: STR) =
+PROCEDURE TieLine (VAR o: Out ; RO indent, name, to: STR ; side: Layout.Side ; across: BOOL) =
 BEGIN
-  IF NOT Text.Eq (handler, '') THEN Line (o, indent + name + ' = ' + handler) END
-END Event ;
+  IF Text.Eq (to, '') THEN RETURN END ;
+  Line (o, indent + 'AnchorSide' + name + '.Control = ' + to) ;
+  Line (o, indent + 'AnchorSide' + name + '.Side = ' + SideName (side, across))
+END TieLine ;
+
+PROCEDURE Values (VAR o: Out ; RO f: Form ; k: I64 ; RO indent: STR) =
+VAR
+  e : Catalog.Entry ;
+  v : STR ;
+  i : I64 ;
+BEGIN
+  e := Catalog.Of (f.controls[k].class) ;
+  FOR i := 0 TO LEN (e.props) - 1 DO
+    v := f.controls[k].values[i] ;
+    IF NOT Text.Eq (v, '') AND NOT Text.Eq (v, e.props[i].default) THEN
+      Line (o, indent + e.props[i].name + ' = ' + v)
+    END
+  END
+END Values ;
 
 PROCEDURE WriteControl (VAR o: Out ; RO f: Form ; k: I64 ; RO indent: STR) =
 VAR
   c : Control ;
-  in, title : STR ;
+  in : STR ;
   i : I64 ;
 BEGIN
   c := f.controls[k] ;
   in := indent + '  ' ;
   Notes (o, c.before, indent) ;
-  IF c.class = Class.Window THEN Line (o, 'form ' + c.name)
+  IF c.class = Catalog.Class.Window THEN Line (o, 'form ' + c.name)
   ELSE Line (o, indent + NAME (c.class) + ' ' + c.name) END ;
   Notes (o, c.inside, in) ;
-  title := 'Caption' ;
-  IF c.class = Class.Edit THEN title := 'Text' END ;
-  IF c.class = Class.Window THEN
-    Line (o, in + title + ' = ' + c.text) ;
+  IF c.class = Catalog.Class.Window THEN
+    IF Text.Eq (ValueOf (f, k, 'Caption'), "''") THEN Line (o, in + "Caption = ''") END ;
     Line (o, in + 'ClientWidth = ' + Num (c.place.drawn.w)) ;
     Line (o, in + 'ClientHeight = ' + Num (c.place.drawn.h))
-  ELSE
+  ELSIF Placed (c) THEN
     Line (o, in + 'Left = ' + Num (c.place.drawn.x)) ;
     Line (o, in + 'Top = ' + Num (c.place.drawn.y)) ;
     Line (o, in + 'Width = ' + Num (c.place.drawn.w)) ;
@@ -744,6 +1156,10 @@ BEGIN
     ELSIF NOT Text.Eq (AnchorList (c.place), '[Left, Top]') THEN
       Line (o, in + 'Anchors = ' + AnchorList (c.place))
     END ;
+    TieLine (o, in, 'Left', c.left, c.place.left.side, TRUE) ;
+    TieLine (o, in, 'Top', c.top, c.place.top.side, FALSE) ;
+    TieLine (o, in, 'Right', c.right, c.place.right.side, TRUE) ;
+    TieLine (o, in, 'Bottom', c.bottom, c.place.bottom.side, FALSE) ;
     Prop (o, in, 'BorderSpacing.Around', c.around) ;
     Prop (o, in, 'BorderSpacing.Left', c.place.space.left) ;
     Prop (o, in, 'BorderSpacing.Top', c.place.space.top) ;
@@ -752,15 +1168,9 @@ BEGIN
     Prop (o, in, 'Constraints.MinWidth', c.place.minW) ;
     Prop (o, in, 'Constraints.MinHeight', c.place.minH) ;
     Prop (o, in, 'Constraints.MaxWidth', c.place.maxW) ;
-    Prop (o, in, 'Constraints.MaxHeight', c.place.maxH) ;
-    IF c.class # Class.Panel AND NOT Text.Eq (c.text, "''") THEN
-      Line (o, in + title + ' = ' + c.text)
-    END
+    Prop (o, in, 'Constraints.MaxHeight', c.place.maxH)
   END ;
-  Event (o, in, 'OnCreate', c.onCreate) ;
-  Event (o, in, 'OnClose', c.onClose) ;
-  Event (o, in, 'OnClick', c.onClick) ;
-  Event (o, in, 'OnChange', c.onChange) ;
+  Values (o, f, k, in) ;
   FOR i := 1 TO f.count - 1 DO
     IF f.controls[i].parent = k THEN WriteControl (o, f, i, in) END
   END ;
@@ -787,6 +1197,111 @@ BEGIN
   WriteControl (o, f, k, '') ;
   RETURN DynStr.View (o)
 END Fragment ;
+
+(* a value that is lines, as an M9 string *)
+PROCEDURE Joined (RO value: STR) : STR =
+VAR
+  parts : SLICE OF STR ;
+  s : STR ;
+  i : I64 ;
+BEGIN
+  parts := Text.Split (Unlist (value), 0AC) ;
+  s := Literal (parts[0]) ;
+  FOR i := 1 TO LEN (parts) - 1 DO s := s + ' + 0AC + ' + Literal (parts[i]) END ;
+  RETURN s
+END Joined ;
+
+(* the text a control is made with *)
+PROCEDURE MainText (RO f: Form ; k: I64) : STR =
+VAR
+  e : Catalog.Entry ;
+  v : STR ;
+BEGIN
+  e := Catalog.Of (f.controls[k].class) ;
+  v := "''" ;
+  IF NOT Text.Eq (e.main, '') THEN v := ValueOf (f, k, e.main) END ;
+  IF Text.StartsWith (v, '[') THEN RETURN Joined (v) END ;
+  RETURN v
+END MainText ;
+
+PROCEDURE StyleBits (RO v: STR) : I64 =
+VAR
+  n : I64 ;
+BEGIN
+  n := 0 ;
+  IF Text.Contains (v, 'Bold') THEN n := n + 1 END ;
+  IF Text.Contains (v, 'Italic') THEN n := n + 2 END ;
+  IF Text.Contains (v, 'Underline') THEN n := n + 4 END ;
+  IF Text.Contains (v, 'StrikeOut') THEN n := n + 8 END ;
+  RETURN n
+END StyleBits ;
+
+PROCEDURE Number (RO p: Catalog.Property ; RO value: STR) : I64 =
+BEGIN
+  CASE p.kind OF
+  | Truth : IF Text.Eq (value, 'TRUE') THEN RETURN 1 END ; RETURN 0
+  | Number : RETURN Io.ParseI64 (value)
+  | Choice : RETURN Text.IndexOf (p.choices, value)
+  | Style : RETURN StyleBits (value)
+  ELSE RETURN 0
+  END
+EXCEPT
+| ValueRange : RETURN 0
+END Number ;
+
+(* a call for each property that is not as a new control has it *)
+PROCEDURE Setters (VAR o: Out ; RO f: Form ; k: I64 ; RO me: STR) =
+VAR
+  e : Catalog.Entry ;
+  p : Catalog.Property ;
+  v, at : STR ;
+  i : I64 ;
+BEGIN
+  e := Catalog.Of (f.controls[k].class) ;
+  FOR i := 0 TO LEN (e.props) - 1 DO
+    p := e.props[i] ;
+    v := f.controls[k].values[i] ;
+    at := ' (' + me + ', Gui.Prop.' + p.prop + ', ' ;
+    IF Text.Eq (v, '') OR Text.Eq (v, p.default) OR Text.Eq (p.name, e.main) THEN
+    ELSE
+      CASE p.kind OF
+      | Plain, Color, File : Line (o, '  Gui.SetString' + at + v + ') ;')
+      | Lines : Line (o, '  Gui.SetString' + at + Joined (v) + ') ;')
+      | Truth : Line (o, '  Gui.SetOn' + at + v + ') ;')
+      | Number : Line (o, '  Gui.SetNumber' + at + v + ') ;')
+      | Choice : Line (o, '  Gui.SetNumber' + at + Num (Number (p, v)) + ') ;   (* ' + v + ' *)')
+      | Style : Line (o, '  Gui.SetNumber' + at + Num (Number (p, v)) + ') ;   (* ' + SLICE (v, 1, Text.BLen (v) - 2) + ' *)')
+      | Numbers : Line (o, '  Gui.SetWidths (' + me + ', ' + v + ') ;')
+      | Ref, Event :
+      END
+    END
+  END
+END Setters ;
+
+PROCEDURE TieCall (VAR o: Out ; RO me, edge, to: STR ; side: Layout.Side) =
+BEGIN
+  IF Text.Eq (to, '') THEN RETURN END ;
+  Line (o, '  Gui.Tie (' + me + ', Gui.Edge.' + edge + ', ui.' + to + ', Layout.Side.' + NAME (side) + ') ;')
+END TieCall ;
+
+PROCEDURE References (VAR o: Out ; RO f: Form ; k: I64) =
+VAR
+  e : Catalog.Entry ;
+  c : Control ;
+  i : I64 ;
+BEGIN
+  c := f.controls[k] ;
+  e := Catalog.Of (c.class) ;
+  FOR i := 0 TO LEN (e.props) - 1 DO
+    IF e.props[i].kind = Catalog.Kind.Ref AND NOT Text.Eq (c.values[i], '') THEN
+      Line (o, '  Gui.SetNumber (ui.' + c.name + ', Gui.Prop.' + e.props[i].prop + ', ui.' + c.values[i] + ') ;')
+    END
+  END ;
+  TieCall (o, 'ui.' + c.name, 'Left', c.left, c.place.left.side) ;
+  TieCall (o, 'ui.' + c.name, 'Top', c.top, c.place.top.side) ;
+  TieCall (o, 'ui.' + c.name, 'Right', c.right, c.place.right.side) ;
+  TieCall (o, 'ui.' + c.name, 'Bottom', c.bottom, c.place.bottom.side)
+END References ;
 
 PROCEDURE UiModule (RO f: Form) : STR =
 VAR
@@ -826,18 +1341,31 @@ BEGIN
   Line (o, '') ;
   Line (o, 'PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError =') ;
   Line (o, 'BEGIN') ;
-  Line (o, '  Gui.Open (' + f.controls[0].text + ', ' + Num (f.controls[0].place.drawn.w)
+  Line (o, '  Gui.Open (' + ValueOf (f, 0, 'Caption') + ', ' + Num (f.controls[0].place.drawn.w)
            + ', ' + Num (f.controls[0].place.drawn.h) + ') ;') ;
   Line (o, '  ui.' + name + ' := Gui.Window ;') ;
+  Setters (o, f, 0, 'ui.' + name) ;
   FOR i := 1 TO f.count - 1 DO
     c := f.controls[i] ;
     me := 'ui.' + c.name ;
     in := 'ui.' + f.controls[c.parent].name ;
     args := Num (c.place.drawn.x) + ', ' + Num (c.place.drawn.y) + ', '
             + Num (c.place.drawn.w) + ', ' + Num (c.place.drawn.h) + ') ;' ;
-    IF c.class # Class.Panel THEN args := c.text + ', ' + args END ;
-    Line (o, '  ' + me + ' := Gui.' + NAME (c.class) + ' (' + in + ', ' + args) ;
-    IF c.place.align # Layout.Align.None THEN
+    IF c.place.hidden OR c.class = Catalog.Class.TabSheet THEN args := '0, 0, 0, 0) ;' END ;
+    CASE c.class OF
+    | Label, Edit, Button :
+        Line (o, '  ' + me + ' := Gui.' + NAME (c.class) + ' (' + in + ', ' + MainText (f, i) + ', ' + args)
+    | Panel :
+        Line (o, '  ' + me + ' := Gui.Panel (' + in + ', ' + args) ;
+        IF NOT Text.Eq (ValueOf (f, i, 'Caption'), "''") THEN
+          Line (o, '  Gui.SetText (' + me + ', ' + ValueOf (f, i, 'Caption') + ') ;')
+        END
+    ELSE
+      Line (o, '  ' + me + ' := Gui.Add (Gui.Kind.' + NAME (c.class) + ', ' + in + ', ' + MainText (f, i) + ', ' + args)
+    END ;
+    Setters (o, f, i, me) ;
+    IF NOT Placed (c) THEN
+    ELSIF c.place.align # Layout.Align.None THEN
       Line (o, '  Gui.Dock (' + me + ', Layout.Align.' + NAME (c.place.align) + ') ;')
     ELSIF c.anchored THEN
       Line (o, '  Gui.Anchor (' + me + ', ' + Truth (c.place.toLeft) + ', ' + Truth (c.place.toTop) + ', '
@@ -853,21 +1381,31 @@ BEGIN
                + Num (c.place.maxW) + ', ' + Num (c.place.maxH) + ') ;')
     END
   END ;
+  (* what names another control, when all of them are there *)
+  FOR i := 1 TO f.count - 1 DO References (o, f, i) END ;
   Line (o, 'END Build ;') ;
   Line (o, '') ;
   Line (o, 'END ' + name + 'Ui.') ;
   RETURN DynStr.View (o)
 END UiModule ;
 
-(* what c does on an event: '' is nothing *)
-PROCEDURE HandlerOf (RO c: Control ; click: BOOL) : STR =
+(* the handler control k has for one of Gui's events, or '' *)
+PROCEDURE HandlerOf (RO f: Form ; k: I64 ; RO event: STR) : STR =
+VAR
+  e : Catalog.Entry ;
+  i : I64 ;
 BEGIN
-  IF click THEN RETURN c.onClick END ;
-  RETURN c.onChange
+  e := Catalog.Of (f.controls[k].class) ;
+  FOR i := 0 TO LEN (e.props) - 1 DO
+    IF e.props[i].kind = Catalog.Kind.Event AND Text.Eq (e.props[i].prop, event) THEN
+      RETURN f.controls[k].values[i]
+    END
+  END ;
+  RETURN ''
 END HandlerOf ;
 
 (* the CASE over every control that sends one kind of event on *)
-PROCEDURE Sender (VAR o: Out ; RO f: Form ; RO title: STR ; click: BOOL) =
+PROCEDURE Sender (VAR o: Out ; RO f: Form ; RO event: STR) =
 VAR
   scratch : POOL ;
   quiet : SLICE OF STR ;
@@ -876,11 +1414,11 @@ VAR
 BEGIN
   quiet := NEW (scratch, STR, f.count) ;
   n := 0 ;
-  Line (o, 'PROCEDURE ' + title + ' (c: ' + f.controls[0].name + 'Ui.Control) RAISES Gui.GuiError =') ;
+  Line (o, 'PROCEDURE On' + event + ' (c: ' + f.controls[0].name + 'Ui.Control) RAISES Gui.GuiError =') ;
   Line (o, 'BEGIN') ;
   Line (o, '  CASE c OF') ;
   FOR i := 0 TO f.count - 1 DO
-    h := HandlerOf (f.controls[i], click) ;
+    h := HandlerOf (f, i, event) ;
     IF Text.Eq (h, '') THEN
       quiet[n] := f.controls[i].name ;
       n := n + 1
@@ -890,18 +1428,47 @@ BEGIN
   END ;
   IF n > 0 THEN Names (o, SLICE (quiet, 0, n), '  | ', '    ', ' :') END ;
   Line (o, '  END') ;
-  Line (o, 'END ' + title + ' ;') ;
+  Line (o, 'END On' + event + ' ;') ;
   Line (o, '')
 END Sender ;
+
+(* Gui's events that some control has a handler for, in the order the
+   form comes to them *)
+PROCEDURE EventsOf (VAR pool: POOL ; RO f: Form) : SLICE OF STR =
+CONST
+  Most = 40 ;                    (* more than Gui.Event has *)
+VAR
+  found : SLICE OF STR ;
+  e : Catalog.Entry ;
+  i, k, n : I64 ;
+BEGIN
+  found := NEW (pool, STR, Most) ;
+  n := 0 ;
+  FOR k := 0 TO f.count - 1 DO
+    e := Catalog.Of (f.controls[k].class) ;
+    FOR i := 0 TO LEN (e.props) - 1 DO
+      IF e.props[i].kind = Catalog.Kind.Event AND NOT Text.Eq (f.controls[k].values[i], '')
+         AND NOT Text.Eq (e.props[i].prop, 'Create') AND NOT Text.OneOf (e.props[i].prop, SLICE (found, 0, n)) THEN
+        found[n] := Text.Keep (pool, e.props[i].prop) ;
+        n := n + 1
+      END
+    END
+  END ;
+  RETURN SLICE (found, 0, n)
+END EventsOf ;
 
 PROCEDURE Program (RO f: Form) : STR =
 VAR
   scratch : POOL ;
   o : Out ;
-  name, close : STR ;
+  events : SLICE OF STR ;
+  name, create : STR ;
+  i : I64 ;
 BEGIN
   o := DynStr.New (scratch) ;
   name := f.controls[0].name ;
+  events := EventsOf (scratch, f) ;
+  create := HandlerOf (f, 0, 'Create') ;
   Head (o, name) ;
   Line (o, 'MODULE ' + name + ' ;') ;
   Line (o, '') ;
@@ -913,29 +1480,30 @@ BEGIN
   Line (o, 'VAR') ;
   Line (o, '  form : ' + name + 'Form.Form ;') ;
   Line (o, '') ;
-  Sender (o, f, 'Click', TRUE) ;
-  Sender (o, f, 'Change', FALSE) ;
+  FOR i := 0 TO LEN (events) - 1 DO Sender (o, f, events[i]) END ;
   Line (o, 'PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =') ;
-  Line (o, 'BEGIN') ;
-  Line (o, '  CASE event OF') ;
-  Line (o, '  | Click : Click (' + name + 'Ui.Control (control))') ;
-  Line (o, '  | Change : Change (' + name + 'Ui.Control (control))') ;
-  close := f.controls[0].onClose ;
-  IF Text.Eq (close, '') THEN
-    Line (o, '  | Closed :')
+  IF LEN (events) = 0 THEN
+    Line (o, 'BEGIN') ;
+    Line (o, 'END OnEvent ;')
   ELSE
-    Line (o, '  | Closed : ' + name + 'Form.' + close + ' (form, ' + name + 'Ui.Control.' + name + ')')
+    Line (o, 'VAR') ;
+    Line (o, '  c : ' + name + 'Ui.Control ;') ;
+    Line (o, 'BEGIN') ;
+    Line (o, '  c := ' + name + 'Ui.Control (control) ;') ;
+    Line (o, '  CASE event OF') ;
+    FOR i := 0 TO LEN (events) - 1 DO Line (o, '  | ' + events[i] + ' : On' + events[i] + ' (c)') END ;
+    Line (o, '  ELSE') ;
+    Line (o, '  END') ;
+    Line (o, 'EXCEPT') ;
+    Line (o, "| Gui.GuiError (why) : Io.ErrLine ('" + name + ": ' + why)") ;
+    Line (o, "| ValueRange : Io.ErrLine ('" + name + ": an event of no control')") ;
+    Line (o, 'END OnEvent ;')
   END ;
-  Line (o, '  END') ;
-  Line (o, 'EXCEPT') ;
-  Line (o, "| Gui.GuiError (why) : Io.ErrLine ('" + name + ": ' + why)") ;
-  Line (o, "| ValueRange : Io.ErrLine ('" + name + ": an event of no control')") ;
-  Line (o, 'END OnEvent ;') ;
   Line (o, '') ;
   Line (o, 'BEGIN') ;
   Line (o, '  ' + name + 'Ui.Build (form.ui) ;') ;
-  IF NOT Text.Eq (f.controls[0].onCreate, '') THEN
-    Line (o, '  ' + name + 'Form.' + f.controls[0].onCreate + ' (form, ' + name + 'Ui.Control.' + name + ') ;')
+  IF NOT Text.Eq (create, '') THEN
+    Line (o, '  ' + name + 'Form.' + create + ' (form, ' + name + 'Ui.Control.' + name + ') ;')
   END ;
   Line (o, '  Gui.Run (OnEvent)') ;
   Line (o, 'EXCEPT') ;
@@ -947,19 +1515,23 @@ END Program ;
 (* the form's handlers, each once, in the form's order *)
 PROCEDURE Handlers (VAR pool: POOL ; RO f: Form) : SLICE OF STR =
 VAR
-  found : SLICE OF STR ;
+  found, more : SLICE OF STR ;
+  e : Catalog.Entry ;
   h : STR ;
-  i, k, n : I64 ;
+  i, j, k, n : I64 ;
 BEGIN
-  found := NEW (pool, STR, 4 * f.count) ;
+  found := NEW (pool, STR, 16) ;
   n := 0 ;
-  FOR i := 0 TO f.count - 1 DO
-    FOR k := 1 TO 4 DO
-      h := f.controls[i].onCreate ;
-      IF k = 2 THEN h := f.controls[i].onClose
-      ELSIF k = 3 THEN h := f.controls[i].onClick
-      ELSIF k = 4 THEN h := f.controls[i].onChange END ;
-      IF NOT Text.Eq (h, '') AND NOT Text.OneOf (h, SLICE (found, 0, n)) THEN
+  FOR k := 0 TO f.count - 1 DO
+    e := Catalog.Of (f.controls[k].class) ;
+    FOR i := 0 TO LEN (e.props) - 1 DO
+      h := f.controls[k].values[i] ;
+      IF e.props[i].kind = Catalog.Kind.Event AND NOT Text.Eq (h, '') AND NOT Text.OneOf (h, SLICE (found, 0, n)) THEN
+        IF n = LEN (found) THEN
+          more := NEW (pool, STR, 2 * n) ;
+          FOR j := 0 TO n - 1 DO more[j] := found[j] END ;
+          found := more
+        END ;
         found[n] := h ;
         n := n + 1
       END

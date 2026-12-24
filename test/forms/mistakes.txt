@@ -2,12 +2,12 @@
 1:6: BEGIN is a word of M9, so it cannot be the form's name|form BEGIN end
 2:1: expected a property, a control or the end of F, not the end of the file|form F
 1:12: the form has ended, and here is "end"|form F end end
-1:8: no control is called Buton: there are Label, Edit, Button and Panel|form F Buton B end end
+1:8: no control is called Buton: there are Label, Edit, Button, Panel, Memo, CheckBox, RadioButton, RadioGroup, ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox, ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox, MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart|form F Buton B end end
 1:15: there is a F already|form F Button F end end
 1:28: there is a B already|form F Button B end Button B end end
-1:17: only a form and a Panel hold controls, and B is neither|form F Button B Label L end end end
-1:17: B has no property Captoin; it has Caption, OnClick, Left, Top, Width, Height, Align, Anchors, BorderSpacing.X, Constraints.X|form F Button B Captoin = 'x' end end
-1:8: F has no property Width; it has Caption, ClientWidth, ClientHeight, OnCreate, OnClose|form F Width = 3 end
+1:17: B is a Button, and a Label cannot stand in it|form F Button B Label L end end end
+1:17: B has no property Captoin; it has Caption, Default, Cancel, AutoSize, Action, Enabled, Visible, Hint, Color, Font.Color, Font.Height, Font.Style, PopupMenu, OnClick, OnEnter, OnExit, Left, Top, Width, Height, Align, Anchors, AnchorSideX.Control, AnchorSideX.Side, BorderSpacing.X, Constraints.X|form F Button B Captoin = 'x' end end
+1:8: F has no property Width; it has Caption, Color, Font.Color, Font.Height, Font.Style, OnCreate, OnClose, OnResize, ClientWidth, ClientHeight|form F Width = 3 end
 1:25: expected = after Caption, not the string 'x'|form F Button B Caption 'x' end end
 1:27: expected a string in quotes, not "x"|form F Button B Caption = x end end
 1:25: expected a number from 0 to 32767|form F Button B Width = -1 end end
@@ -17,3 +17,18 @@
 1:28: Anchors has Left, Top, Right and Bottom, not "Up"|form F Button B Anchors = [Up] end end
 1:47: B has Align and Anchors; Anchors is for Align = None|form F Button B Anchors = [Top]  Align = Left end end
 1:27: IF is a word of M9, so it cannot be a handler's name|form F Button B OnClick = IF end end
+1:25: a colour is written '#rrggbb', as '#ff8000', not 'red'|form F Button B Color = 'red' end end
+1:23: expected [, not the string 'one'|form F Memo M Lines = 'one' end end
+1:28: Alignment is Left or Center or Right, not "Middle"|form F Label L Alignment = Middle end end
+1:30: Font.Style has Bold, Italic, Underline and StrikeOut, not "Fat"|form F Label L Font.Style = [Fat] end end
+1:29: Checked is TRUE or FALSE, not "Yes"|form F CheckBox C Checked = Yes end end
+1:41: a short cut is written as 'Ctrl+O' or 'Shift+F3', not 'Control-O'|form F MainMenu M MenuItem I ShortCut = 'Control-O' end end end
+1:8: F is a Window, and a MenuItem cannot stand in it|form F MenuItem I end end
+1:22: P is a PageControl, and a Label cannot stand in it|form F PageControl P Label L end end end
+1:8: B: Action is Go, and there is no Action of that name|form F Button B Action = Go end end
+1:8: B: Action is L, and there is no Action of that name|form F Button B Action = L end Label L end end
+1:8: A: AnchorSideLeft.Control is Nobody, which is neither beside it nor what it stands in|form F Label A AnchorSideLeft.Control = Nobody end end
+1:38: a side is Left, Right or Center, not "Top"|form F Label A AnchorSideLeft.Side = Top end end
+1:8: A is centred on F, so it cannot be anchored to Right as well|form F Label A AnchorSideLeft.Control = F AnchorSideLeft.Side = Center Anchors = [Left, Right] end end
+1:16: T has no property Left; it has Enabled, Interval, OnTimer|form F Timer T Left = 3 end end
+1:33: A: AnchorSideTop.Control is In, which is neither beside it nor what it stands in|form F Panel P Label In end end Label A AnchorSideTop.Control = In end end

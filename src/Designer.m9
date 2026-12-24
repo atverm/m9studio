@@ -17,14 +17,16 @@ TYPE
     op : Op ;
     name : STR ;             (* the control it is about; not for Open *)
     prop, value : STR ;      (* SetProp; Rename and Paste use value *)
-    class : STR ;            (* AddNew: Label, Edit, Button or Panel *)
+    class : STR ;            (* AddNew: one of Catalog's *)
     x, y, w, h : I64 ;       (* AddNew, Bounds: in the parent; w = 0 is
                                 a new control's own size *)
     by : I64 ;               (* Order: -1 is earlier, 1 is later *)
   END ;
   (* AddNew and Paste put their controls in `name'; Reparent moves `name'
      into `value', to the same place on the screen where that is
-     inside.  Text and Caption are given plain, without quotes. *)
+     inside.  AddNew goes up from `name' to the first that can hold the
+     class.  A text, a colour and a file name are given plain, without
+     quotes, and lines as lines.  '' takes a property back. *)
 
 PROCEDURE Apply (VAR f: Forms.Form ; RO text: STR ; RO e: Edit) : STR RAISES Forms.FormError ;
   (* Apply reads text into f, which is new, makes the edit, and answers
@@ -32,14 +34,21 @@ PROCEDURE Apply (VAR f: Forms.Form ; RO text: STR ; RO e: Edit) : STR RAISES For
 
 PROCEDURE Model (RO f: Forms.Form) : STR ;
   (* Model is a form as JSON for the page: for each control its name,
-     class, parent, rectangle, plain text, the event a double-click
-     means, and every property as [name, value, kind]. *)
+     class, parent, rectangle, the event a double-click means, how it
+     looks as [Gui's property, value], and every property as
+     [name, value, kind, choices]. *)
+
+PROCEDURE Classes () : STR ;
+  (* Classes is Catalog as JSON for the page: for each class its name,
+     whether it has a place in the form, what may stand in it, and where
+     its inside begins. *)
 
 END Designer.
 
 
 IMPLEMENTATION MODULE Designer ;
 
+IMPORT Catalog ;
 IMPORT DynStr ;
 IMPORT Fmt ;
 IMPORT Json ;
@@ -63,14 +72,34 @@ END Place ;
 (* the place of a control that others can stand in *)
 PROCEDURE Container (RO f: Forms.Form ; RO name: STR) : I64 RAISES Forms.FormError =
 VAR
+  e : Catalog.Entry ;
   k : I64 ;
 BEGIN
   k := Place (f, name) ;
-  IF f.controls[k].class # Forms.Class.Window AND f.controls[k].class # Forms.Class.Panel THEN
-    Refuse ('only a form and a Panel hold controls, and ' + name + ' is neither')
-  END ;
+  e := Catalog.Of (f.controls[k].class) ;
+  IF LEN (e.holds) = 0 THEN Refuse (name + ' is a ' + e.name + ', and nothing can stand in one') END ;
   RETURN k
 END Container ;
+
+(* the first of k and what it stands in that can hold a `class' *)
+PROCEDURE Taker (RO f: Forms.Form ; k: I64 ; class: Catalog.Class) : I64 RAISES Forms.FormError =
+VAR
+  p : I64 ;
+  c : Catalog.Class ;
+BEGIN
+  p := k ;
+  WHILE NOT Catalog.Holds (f.controls[p].class, class) DO
+    IF p = 0 THEN
+      c := class ;
+      IF class = Catalog.Class.TabSheet THEN Refuse ('a TabSheet goes in a PageControl: choose one first')
+      ELSIF class = Catalog.Class.Action THEN Refuse ('an Action goes in an ActionList: choose one first')
+      ELSIF class = Catalog.Class.MenuItem THEN Refuse ('a MenuItem goes in a MainMenu, a PopupMenu or a MenuItem: choose one first') END ;
+      Refuse ('a ' + NAME (c) + ' cannot be added')
+    END ;
+    p := f.controls[p].parent
+  END ;
+  RETURN p
+END Taker ;
 
 PROCEDURE Items (VAR pool: POOL ; RO f: Forms.Form) : SLICE OF Layout.Item =
 VAR
@@ -177,10 +206,20 @@ BEGIN
   f.count := n
 END Rebuild ;
 
-(* where a control's inside begins, in the window *)
+(* where the inside of a class begins, as gui.css has it *)
+PROCEDURE Corner (class: Catalog.Class ; VAR x, y: I64) =
+BEGIN
+  x := 0 ;
+  y := 0 ;
+  IF class = Catalog.Class.GroupBox THEN x := 2 ; y := 18
+  ELSIF class = Catalog.Class.ScrollBox THEN x := 2 ; y := 2
+  ELSIF class = Catalog.Class.PageControl THEN x := 4 ; y := 28 END
+END Corner ;
+
+(* where a control's own corner is, in the window *)
 PROCEDURE Origin (RO f: Forms.Form ; k: I64 ; VAR x, y: I64) =
 VAR
-  p : I64 ;
+  p, dx, dy : I64 ;
 BEGIN
   x := 0 ;
   y := 0 ;
@@ -188,7 +227,10 @@ BEGIN
   WHILE p # 0 DO
     x := x + f.controls[p].place.drawn.x ;
     y := y + f.controls[p].place.drawn.y ;
-    p := f.controls[p].parent
+    p := f.controls[p].parent ;
+    Corner (f.controls[p].class, dx, dy) ;
+    x := x + dx ;
+    y := y + dy
   END
 END Origin ;
 
@@ -201,16 +243,23 @@ END Clamp ;
 
 PROCEDURE Move (VAR f: Forms.Form ; k, to: I64) RAISES Forms.FormError =
 VAR
-  x, y, tx, ty : I64 ;
+  x, y, tx, ty, dx, dy : I64 ;
 BEGIN
   IF k = 0 THEN Refuse ('the form itself cannot be moved into a control') END ;
   IF Within (f, to, k) THEN Refuse (f.controls[k].name + ' cannot be moved into itself') END ;
   Origin (f, k, x, y) ;
+  IF NOT Catalog.Holds (f.controls[to].class, f.controls[k].class) THEN
+    Refuse (f.controls[to].name + ' cannot hold a ' + NAME (f.controls[k].class))
+  END ;
   Origin (f, to, tx, ty) ;
+  Corner (f.controls[to].class, dx, dy) ;
+  tx := tx + dx ;
+  ty := ty + dy ;
   f.controls[k].place.drawn.x := Clamp (x - tx, f.controls[to].place.drawn.w - 8) ;
   f.controls[k].place.drawn.y := Clamp (y - ty, f.controls[to].place.drawn.h - 8) ;
   f.controls[k].parent := to ;
-  Rebuild (f, -1, -1, -1)
+  Rebuild (f, -1, -1, -1) ;
+  Forms.Mend (f)
 END Move ;
 
 (* the neighbour of k among its parent's controls, or -1 *)
@@ -232,9 +281,27 @@ BEGIN
   RETURN own
 END Size ;
 
+(* a value as the page gives it, as a form file writes it *)
+PROCEDURE Written (class: Catalog.Class ; RO prop, value: STR) : STR =
+VAR
+  e : Catalog.Entry ;
+  i : I64 ;
+BEGIN
+  i := Catalog.PropertyOf (class, prop) ;
+  IF i < 0 THEN RETURN value END ;
+  e := Catalog.Of (class) ;
+  CASE e.props[i].kind OF
+  | Plain : RETURN Forms.Literal (value)
+  | Color, File : IF Text.Eq (value, '') THEN RETURN '' END ; RETURN Forms.Literal (value)
+  | Lines : RETURN Forms.List (value)
+  ELSE RETURN value
+  END
+END Written ;
+
 PROCEDURE Apply (VAR f: Forms.Form ; RO text: STR ; RO e: Edit) : STR RAISES Forms.FormError =
 VAR
   k, j, i : I64 ;
+  class : Catalog.Class ;
   select : STR ;
   r : Layout.Rect ;
 BEGIN
@@ -242,7 +309,11 @@ BEGIN
   Before (f) ;
   select := f.controls[0].name ;
   IF e.op = Op.Open THEN RETURN select END ;
-  IF e.op = Op.AddNew OR e.op = Op.Paste THEN k := Container (f, e.name) ELSE k := Place (f, e.name) END ;
+  IF e.op = Op.Paste THEN k := Container (f, e.name) ELSE k := Place (f, e.name) END ;
+  IF e.op = Op.AddNew THEN
+    class := Catalog.Class.Window ;
+    IF Catalog.Find (e.class, class) AND class # Catalog.Class.Window THEN k := Taker (f, k, class) END
+  END ;
   select := f.controls[k].name ;
   CASE e.op OF
   | Open :
@@ -253,11 +324,7 @@ BEGIN
       f.controls[j].was := f.controls[j].place.drawn ;
       select := f.controls[j].name
   | SetProp :
-      IF Text.Eq (e.prop, 'Caption') OR Text.Eq (e.prop, 'Text') THEN
-        Forms.SetProperty (f, k, e.prop, Forms.Literal (e.value))
-      ELSE
-        Forms.SetProperty (f, k, e.prop, e.value)
-      END
+      Forms.SetProperty (f, k, e.prop, Written (f.controls[k].class, e.prop, e.value))
   | Bounds :
       IF k = 0 THEN
         f.controls[0].place.drawn.w := Size (e.w, 1) ;
@@ -268,7 +335,8 @@ BEGIN
   | Remove :
       IF k = 0 THEN Refuse ('the form itself cannot be deleted') END ;
       select := f.controls[f.controls[k].parent].name ;
-      Rebuild (f, k, -1, -1)
+      Rebuild (f, k, -1, -1) ;
+      Forms.Mend (f)
   | Rename :
       IF k = 0 THEN Refuse ("the form is called as its file is; rename the file to rename it") END ;
       Forms.Rename (f, k, e.value) ;
@@ -277,7 +345,7 @@ BEGIN
       Move (f, k, Container (f, e.value))
   | Order :
       j := Neighbour (f, k, e.by) ;
-      IF j > 0 THEN Rebuild (f, -1, k, j) END
+      IF j > 0 THEN Rebuild (f, -1, k, j) ; Forms.Resolve (f) END
   | Paste :
       j := Forms.Paste (f, k, e.value) ;
       FOR i := j TO f.count - 1 DO f.controls[i].was := f.controls[i].place.drawn END ;
@@ -302,34 +370,92 @@ BEGIN
   DynStr.Append (d, ',[' + Json.Quote (name) + ',' + Json.Quote (value) + ',' + Json.Quote (kind) + ']')
 END Prop ;
 
+(* one whose value is picked from a list *)
+PROCEDURE Pick (VAR d: PTR DynStr.DString ; RO name, value: STR ; RO choices: SLICE OF STR) =
+VAR
+  i : I64 ;
+BEGIN
+  DynStr.Append (d, ',[' + Json.Quote (name) + ',' + Json.Quote (value) + ',"choice",[') ;
+  FOR i := 0 TO LEN (choices) - 1 DO
+    IF i > 0 THEN DynStr.Append (d, ',') END ;
+    DynStr.Append (d, Json.Quote (choices[i]))
+  END ;
+  DynStr.Append (d, ']]')
+END Pick ;
+
 PROCEDURE Number (VAR d: PTR DynStr.DString ; RO name: STR ; v: I64) =
 BEGIN
   Prop (d, name, Fmt.I64Str (v), 'number')
 END Number ;
 
-PROCEDURE Properties (VAR d: PTR DynStr.DString ; RO c: Forms.Control) =
+(* the controls that a Ref may name, none first *)
+PROCEDURE Meant (VAR pool: POOL ; RO f: Forms.Form ; RO classes: SLICE OF STR) : SLICE OF STR =
+VAR
+  names : SLICE OF STR ;
+  i, n : I64 ;
 BEGIN
-  (* Name first, as in Lazarus' Object Inspector *)
-  DynStr.Append (d, '["Name",' + Json.Quote (c.name) + ',"name"]') ;
-  CASE c.class OF
-  | Window, Label, Button : Prop (d, 'Caption', Forms.Plain (c.text), 'text')
-  | Edit : Prop (d, 'Text', Forms.Plain (c.text), 'text')
-  | Panel :
+  names := NEW (pool, STR, f.count + 1) ;
+  names[0] := '' ;
+  n := 1 ;
+  FOR i := 1 TO f.count - 1 DO
+    IF Text.OneOf (NAME (f.controls[i].class), classes) THEN names[n] := Text.Keep (pool, f.controls[i].name) ; n := n + 1 END
   END ;
-  IF c.class = Forms.Class.Window THEN
+  RETURN SLICE (names, 0, n)
+END Meant ;
+
+(* and those that control k may be tied to *)
+PROCEDURE Ties (VAR pool: POOL ; RO f: Forms.Form ; k: I64) : SLICE OF STR =
+VAR
+  names : SLICE OF STR ;
+  i, n : I64 ;
+BEGIN
+  names := NEW (pool, STR, f.count + 1) ;
+  names[0] := '' ;
+  names[1] := Text.Keep (pool, f.controls[f.controls[k].parent].name) ;
+  n := 2 ;
+  FOR i := 1 TO f.count - 1 DO
+    IF i # k AND f.controls[i].parent = f.controls[k].parent AND NOT f.controls[i].place.hidden AND n <= f.count THEN
+      names[n] := Text.Keep (pool, f.controls[i].name) ;
+      n := n + 1
+    END
+  END ;
+  RETURN SLICE (names, 0, n)
+END Ties ;
+
+PROCEDURE TieProps (VAR d: PTR DynStr.DString ; RO f: Forms.Form ; k: I64 ; anchored: BOOL ; RO edge, to: STR ;
+                    side: Layout.Side ; across: BOOL) =
+VAR
+  scratch : POOL ;
+BEGIN
+  IF NOT anchored THEN RETURN END ;
+  Pick (d, 'AnchorSide' + edge + '.Control', to, Ties (scratch, f, k)) ;
+  IF Text.Eq (to, '') THEN RETURN END ;
+  IF across THEN Pick (d, 'AnchorSide' + edge + '.Side', Forms.SideName (side, across), ['Left', 'Right', 'Center'])
+  ELSE Pick (d, 'AnchorSide' + edge + '.Side', Forms.SideName (side, across), ['Top', 'Bottom', 'Center']) END
+END TieProps ;
+
+PROCEDURE PlaceProps (VAR d: PTR DynStr.DString ; RO f: Forms.Form ; k: I64) =
+VAR
+  c : Forms.Control ;
+BEGIN
+  c := f.controls[k] ;
+  IF k = 0 THEN
     Number (d, 'ClientWidth', c.place.drawn.w) ;
     Number (d, 'ClientHeight', c.place.drawn.h) ;
-    Prop (d, 'OnCreate', c.onCreate, 'event') ;
-    Prop (d, 'OnClose', c.onClose, 'event') ;
     RETURN
   END ;
+  IF NOT Forms.Placed (c) THEN RETURN END ;
   Number (d, 'Left', c.place.drawn.x) ;
   Number (d, 'Top', c.place.drawn.y) ;
   Number (d, 'Width', c.place.drawn.w) ;
   Number (d, 'Height', c.place.drawn.h) ;
-  Prop (d, 'Align', NAME (c.place.align), 'align') ;
+  Pick (d, 'Align', NAME (c.place.align), ['None', 'Top', 'Bottom', 'Left', 'Right', 'Client']) ;
   IF c.place.align = Layout.Align.None THEN
-    Prop (d, 'Anchors', Forms.AnchorList (c.place), 'anchors')
+    Prop (d, 'Anchors', Forms.AnchorList (c.place), 'anchors') ;
+    TieProps (d, f, k, c.place.toLeft, 'Left', c.left, c.place.left.side, TRUE) ;
+    TieProps (d, f, k, c.place.toTop, 'Top', c.top, c.place.top.side, FALSE) ;
+    TieProps (d, f, k, c.place.toRight, 'Right', c.right, c.place.right.side, TRUE) ;
+    TieProps (d, f, k, c.place.toBottom, 'Bottom', c.bottom, c.place.bottom.side, FALSE)
   END ;
   Number (d, 'BorderSpacing.Around', c.around) ;
   Number (d, 'BorderSpacing.Left', c.place.space.left) ;
@@ -339,44 +465,129 @@ BEGIN
   Number (d, 'Constraints.MinWidth', c.place.minW) ;
   Number (d, 'Constraints.MinHeight', c.place.minH) ;
   Number (d, 'Constraints.MaxWidth', c.place.maxW) ;
-  Number (d, 'Constraints.MaxHeight', c.place.maxH) ;
-  IF c.class = Forms.Class.Button THEN Prop (d, 'OnClick', c.onClick, 'event') END ;
-  IF c.class = Forms.Class.Edit THEN Prop (d, 'OnChange', c.onChange, 'event') END
+  Number (d, 'Constraints.MaxHeight', c.place.maxH)
+END PlaceProps ;
+
+PROCEDURE OwnProp (VAR d: PTR DynStr.DString ; RO f: Forms.Form ; k: I64 ; RO p: Catalog.Property) =
+VAR
+  scratch : POOL ;
+  v : STR ;
+BEGIN
+  v := Forms.ValueOf (f, k, p.name) ;
+  CASE p.kind OF
+  | Plain : Prop (d, p.name, Forms.Plain (v), 'text')
+  | Color : Prop (d, p.name, Forms.Plain (v), 'color')
+  | File : Prop (d, p.name, Forms.Plain (v), 'text')
+  | Lines : Prop (d, p.name, Forms.Unlist (v), 'lines')
+  | Truth : Pick (d, p.name, v, ['FALSE', 'TRUE'])
+  | Choice : Pick (d, p.name, v, p.choices)
+  | Number : Prop (d, p.name, v, 'number')
+  | Numbers : Prop (d, p.name, v, 'text')
+  | Style : Prop (d, p.name, v, 'style')
+  | Ref : Pick (d, p.name, v, Meant (scratch, f, p.choices))
+  | Event : Prop (d, p.name, v, 'event')
+  END
+END OwnProp ;
+
+PROCEDURE Properties (VAR d: PTR DynStr.DString ; RO f: Forms.Form ; k: I64) =
+VAR
+  e : Catalog.Entry ;
+  i : I64 ;
+BEGIN
+  (* Name first, as in Lazarus' Object Inspector, then its text and place *)
+  DynStr.Append (d, '["Name",' + Json.Quote (f.controls[k].name) + ',"name"]') ;
+  e := Catalog.Of (f.controls[k].class) ;
+  FOR i := 0 TO LEN (e.props) - 1 DO
+    IF Text.Eq (e.props[i].name, e.main) THEN OwnProp (d, f, k, e.props[i]) END
+  END ;
+  PlaceProps (d, f, k) ;
+  FOR i := 0 TO LEN (e.props) - 1 DO
+    IF NOT Text.Eq (e.props[i].name, e.main) THEN OwnProp (d, f, k, e.props[i]) END
+  END
 END Properties ;
 
-PROCEDURE DefaultEvent (class: Forms.Class) : STR =
+(* the properties that can be seen, for gui.js to set *)
+PROCEDURE Look (VAR d: PTR DynStr.DString ; RO f: Forms.Form ; k: I64) =
+VAR
+  e : Catalog.Entry ;
+  v : STR ;
+  i, n : I64 ;
 BEGIN
-  CASE class OF
-  | Window : RETURN 'OnCreate'
-  | Edit : RETURN 'OnChange'
-  | Button : RETURN 'OnClick'
-  | Label, Panel : RETURN ''
+  e := Catalog.Of (f.controls[k].class) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (e.props) - 1 DO
+    v := Forms.ValueOf (f, k, e.props[i].name) ;
+    IF e.props[i].kind # Catalog.Kind.Event AND e.props[i].kind # Catalog.Kind.Ref
+       AND (NOT Text.Eq (v, e.props[i].default) OR Text.Eq (e.props[i].name, e.main)) THEN
+      IF n > 0 THEN DynStr.Append (d, ',') END ;
+      n := n + 1 ;
+      DynStr.Append (d, '[' + Json.Quote (e.props[i].prop) + ',') ;
+      CASE e.props[i].kind OF
+      | Plain, Color, File : DynStr.Append (d, Json.Quote (Forms.Plain (v)))
+      | Lines : DynStr.Append (d, Json.Quote (Forms.Unlist (v)))
+      | Numbers : DynStr.Append (d, v)
+      ELSE DynStr.Append (d, Fmt.I64Str (Forms.Number (e.props[i], v)))
+      END ;
+      DynStr.Append (d, ']')
+    END
   END
-END DefaultEvent ;
+END Look ;
 
 PROCEDURE Model (RO f: Forms.Form) : STR =
 VAR
   scratch : POOL ;
   d : PTR DynStr.DString ;
   c : Forms.Control ;
+  e : Catalog.Entry ;
   i : I64 ;
 BEGIN
   d := DynStr.New (scratch) ;
   FOR i := 0 TO f.count - 1 DO
     c := f.controls[i] ;
+    e := Catalog.Of (c.class) ;
     IF i = 0 THEN DynStr.Append (d, '[') ELSE DynStr.Append (d, ',') END ;
     DynStr.Append (d, '{"name":' + Json.Quote (c.name) + ',"class":' + Json.Quote (NAME (c.class))) ;
     IF i > 0 THEN DynStr.Append (d, ',"parent":' + Json.Quote (f.controls[c.parent].name)) END ;
     DynStr.Append (d, ',"x":' + Fmt.I64Str (c.place.drawn.x) + ',"y":' + Fmt.I64Str (c.place.drawn.y)
                       + ',"w":' + Fmt.I64Str (c.place.drawn.w) + ',"h":' + Fmt.I64Str (c.place.drawn.h)
                       + ',"align":' + Json.Quote (NAME (c.place.align))
-                      + ',"text":' + Json.Quote (Forms.Plain (c.text))
-                      + ',"event":' + Json.Quote (DefaultEvent (c.class)) + ',"props":[') ;
-    Properties (d, c) ;
+                      + ',"event":' + Json.Quote (e.event) + ',"look":[') ;
+    Look (d, f, i) ;
+    DynStr.Append (d, '],"props":[') ;
+    Properties (d, f, i) ;
     DynStr.Append (d, ']}')
   END ;
   DynStr.Append (d, ']') ;
   RETURN DynStr.View (d)
 END Model ;
+
+PROCEDURE Classes () : STR =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString ;
+  e : Catalog.Entry ;
+  i, j, x, y : I64 ;
+  seen : STR ;
+BEGIN
+  d := DynStr.New (scratch) ;
+  FOR i := 0 TO Catalog.Count () - 1 DO
+    e := Catalog.Of (Catalog.Class (i)) ;
+    Corner (e.class, x, y) ;
+    IF i = 0 THEN DynStr.Append (d, '[') ELSE DynStr.Append (d, ',') END ;
+    seen := 'false' ;
+    IF e.visible THEN seen := 'true' END ;
+    DynStr.Append (d, '{"name":' + Json.Quote (e.name) + ',"visible":' + seen + ',"x":' + Fmt.I64Str (x)
+                      + ',"y":' + Fmt.I64Str (y) + ',"holds":[') ;
+    FOR j := 0 TO LEN (e.holds) - 1 DO
+      IF j > 0 THEN DynStr.Append (d, ',') END ;
+      DynStr.Append (d, Json.Quote (NAME (e.holds[j])))
+    END ;
+    DynStr.Append (d, ']}')
+  END ;
+  DynStr.Append (d, ']') ;
+  RETURN DynStr.View (d)
+EXCEPT
+| ValueRange : RETURN '[]'
+END Classes ;
 
 END Designer.
