@@ -88,3 +88,8 @@ holds the layout to the LCL's, control by control.
 - Windows and macOS: only Linux has been built and run.
 - `THREAD` and `TASK` in a page: they raise `OutOfMemory` and say why.
 - GTK 2 is the only widget set tried.
+
+## License
+
+M9 Studio is free software under the GNU General Public License,
+version 3 ([`LICENSE`](LICENSE)).
