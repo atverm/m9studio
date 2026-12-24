@@ -5,6 +5,7 @@
 # stderr.  browser.mjs reads the same STEPS:
 #   click X Y    in the window's inside     type TEXT
 #   key NAME     Tab, space, End            all          select all
+#   resize W H   make the window's inside this large
 #   lines N      wait until the program has printed N lines
 #   shot         a picture, when SHOT names one
 set -e
@@ -15,9 +16,17 @@ trap '[ -z "$PP" ] || kill $PP 2>/dev/null || :; [ -z "$XP" ] || kill $XP 2>/dev
 fail () { echo "native: FAIL: $1" >&2; cat "$W/out" "$W/err" >&2; exit 1; }
 
 gcc "$HERE/closewin.c" -lX11 -o "$W/closewin"
-Xvfb -displayfd 3 -screen 0 800x600x24 -nolisten tcp 3>"$W/display" 2>/dev/null & XP=$!
-i=0; while [ ! -s "$W/display" ]; do i=$((i+1)); [ $i -lt 100 ] || fail "no Xvfb"; sleep 0.1; done
-DISPLAY=:$(cat "$W/display"); export DISPLAY; unset WAYLAND_DISPLAY
+# Two servers that start together can both take the same display, so they
+# start one after another, and one has started when it answers.
+exec 9> "${TMPDIR:-/tmp}/m9studio-xvfb.lock"; flock 9
+Xvfb -displayfd 3 -screen 0 800x600x24 -nolisten tcp 3>"$W/display" 9>&- 2>/dev/null & XP=$!
+i=0
+until [ -s "$W/display" ] && xdotool getdisplaygeometry > /dev/null 2>&1; do
+  i=$((i+1)); [ $i -lt 100 ] || fail "no Xvfb"; sleep 0.1
+  DISPLAY=:$(cat "$W/display"); export DISPLAY
+done
+exec 9>&-
+unset WAYLAND_DISPLAY
 
 "$PROG" > "$W/out" 2>"$W/err" & PP=$!
 WIN=$(timeout 15 xdotool search --sync --onlyvisible --name '^M9' | head -1) || :
@@ -30,11 +39,12 @@ while read -r step arg; do
   type)  xdotool type --delay 5 -- "$arg" ;;
   key)   xdotool key "$arg" ;;
   all)   xdotool key ctrl+a ;;
+  resize) xdotool windowsize --sync "$WIN" $arg; sleep 0.3 ;;   # no window manager: it is the inside
   lines) i=0
          while [ "$(wc -l < "$W/out")" -lt "$arg" ]; do
            i=$((i+1)); [ $i -lt 100 ] || fail "no line $arg"; sleep 0.05
          done ;;
-  shot)  [ -z "$SHOT" ] || { sleep 0.3; import -window "$WIN" "$SHOT"; } ;;
+  shot)  [ -z "$SHOT" ] || { sleep 0.3; import -window "$WIN" "$SHOT"; SHOT=${SHOT%.png}2.png; } ;;
   *)     fail "no such step: $step" ;;
   esac
 done < "$STEPS"

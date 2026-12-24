@@ -1,4 +1,4 @@
-/* gui_web.c is Gui's window in a web page: the seven C names, each
+/* gui_web.c is Gui's window in a web page: its C names, each
    handed on to web/gui.js, and the two calls the page makes.  It has
    no state; the page has it. */
 
@@ -10,7 +10,10 @@
 #define PAGE(name) __attribute__ ((export_name (name)))
 
 JS ("open")     int js_open (const void *title, int n, int w, int h);
-JS ("add")      int js_add (int kind, const void *text, int n, int x, int y, int w, int h);
+JS ("add")      int js_add (int kind, int parent, const void *text, int n, int x, int y, int w, int h);
+JS ("bounds")   int js_bounds (int c, int x, int y, int w, int h);
+JS ("width")    int js_width (void);
+JS ("height")   int js_height (void);
 JS ("set_text") int js_set_text (int c, const void *text, int n);
 JS ("text_len") int js_text_len (int c);
 JS ("text")     int js_text (int c, void *buf, int cap);
@@ -18,8 +21,11 @@ JS ("show")     int js_show (void);
 JS ("park")     void js_park (void);
 
 int m9gui_open (const void *title, int n, int w, int h) { return js_open (title, n, w, h); }
-int m9gui_add (int kind, const void *text, int n, int x, int y, int w, int h)
-{ return js_add (kind, text, n, x, y, w, h); }
+int m9gui_add (int kind, int parent, const void *text, int n, int x, int y, int w, int h)
+{ return js_add (kind, parent, text, n, x, y, w, h); }
+int m9gui_bounds (int c, int x, int y, int w, int h) { return js_bounds (c, x, y, w, h); }
+int m9gui_width (void) { return js_width (); }
+int m9gui_height (void) { return js_height (); }
 int m9gui_set_text (int c, const void *text, int n) { return js_set_text (c, text, n); }
 int m9gui_text_len (int c) { return js_text_len (c); }
 int m9gui_text (int c, void *buf, int cap) { return js_text (c, buf, cap); }

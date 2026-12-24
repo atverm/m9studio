@@ -1,0 +1,58 @@
+(* The mean of a sample, drawn instead of coded: compare
+   GuiMean.m9.  Make the window larger: the field and the
+   answer grow, and the buttons stay at the bottom right. *)
+form Mean
+  Caption = 'M9: mean of a sample'
+  ClientWidth = 480
+  ClientHeight = 190
+  OnClose = MeanClose
+
+  Label Prompt
+    Align = Top
+    Height = 20
+    BorderSpacing.Around = 12
+    Caption = 'Numbers, blank or comma separated (nan for a gap):'
+  end
+  Edit Sample
+    Align = Top
+    Top = 40
+    Height = 30
+    BorderSpacing.Left = 12
+    BorderSpacing.Right = 12
+    Text = '394.98, 403.89, nan, 404.61'
+    OnChange = SampleChange
+  end
+  Panel Bar
+    Align = Bottom
+    Height = 54
+    Label Runs
+      Left = 12
+      Top = 17
+      Width = 200
+      Height = 20
+    end
+    Button ClearButton
+      Left = 278
+      Top = 12
+      Width = 90
+      Height = 30
+      Anchors = [Top, Right]
+      Caption = 'Clear'
+      OnClick = ButtonClick
+    end
+    Button MeanButton
+      Left = 378
+      Top = 12
+      Width = 90
+      Height = 30
+      Anchors = [Top, Right]
+      Caption = 'Mean'
+      OnClick = ButtonClick
+    end
+  end
+  Label Answer
+    Align = Client
+    BorderSpacing.Around = 12
+    Constraints.MinHeight = 20
+  end
+end

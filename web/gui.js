@@ -5,7 +5,8 @@
 //   start ('guimean.wasm', document.getElementById ('app'))
 
 const Click = 0, Change = 1, Closed = 2        // Gui.Event, in its order
-const KLabel = 0, KEdit = 1, KButton = 2       // Gui's kinds
+const Resized = 3                              // Gui's own
+const KLabel = 0, KEdit = 1, KButton = 2, KPanel = 3     // Gui's kinds
 const ENOSYS = 52, EBADF = 8                   // WASI's errno
 
 class Parked extends Error {}                  // thrown by park, caught by start
@@ -15,6 +16,7 @@ export async function start (url, root) {
   const items = []                             // control number -> element; 0 is the window
   const utf8 = new TextDecoder (), toUtf8 = new TextEncoder ()
   let wasm = null, stopped = false, said = ''
+  let client = null, wide = 0, high = 0        // the window's inside, and its size as Gui last heard
 
   // The memory's buffer is a new one after each growth: never keep a view.
   const view = () => new DataView (wasm.memory.buffer)
@@ -29,6 +31,9 @@ export async function start (url, root) {
     else if (el.tagName === 'INPUT') el.value = s
     else el.textContent = s
   }
+
+  const place = (el, x, y, w, h) =>
+    Object.assign (el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' })
 
   // A program that traps has lost its stack: it gets no more events, and
   // the page says so instead of going quiet.
@@ -51,30 +56,35 @@ export async function start (url, root) {
     open (p, n, w, h) {
       if (items.length > 0) return -1
       const win = document.createElement ('section')
-      win.className = 'm9-window' ; win.style.width = w + 'px'
+      win.className = 'm9-window'
       const title = document.createElement ('h1') ; title.className = 'm9-title'
-      const client = document.createElement ('div') ; client.className = 'm9-client'
-      client.style.height = h + 'px'
+      client = document.createElement ('div') ; client.className = 'm9-client'
+      client.style.width = w + 'px' ; client.style.height = h + 'px'
+      wide = w ; high = h
       win.append (title, client)
       items.push (win)
       show (win, str (p, n))
       return 0
     },
-    add (kind, p, n, x, y, w, h) {
-      if (items.length === 0) return -1
-      const el = document.createElement (kind === KLabel ? 'div' : kind === KEdit ? 'input' : 'button')
+    add (kind, parent, p, n, x, y, w, h) {
+      const into = parent === 0 ? client : items[parent]
+      if (!into || (parent !== 0 && into.className !== 'm9-panel')) return -1
+      const el = document.createElement (['div', 'input', 'button', 'div'][kind])
       const id = items.length
-      el.className = ['m9-label', 'm9-edit', 'm9-button'][kind]
+      el.className = ['m9-label', 'm9-edit', 'm9-button', 'm9-panel'][kind]
       el.dataset.control = id
-      Object.assign (el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' })
+      place (el, x, y, w, h)
       if (kind === KEdit) { el.type = 'text' ; el.addEventListener ('input', () => deliver (id, Change)) }
       if (kind === KButton) { el.type = 'button' ; el.addEventListener ('click', () => deliver (id, Click)) }
       if (kind === KLabel) el.setAttribute ('aria-live', 'polite')   // a result is read out
       items.push (el)
-      show (el, str (p, n))
-      items[0].querySelector ('.m9-client').append (el)
+      if (kind !== KPanel) show (el, str (p, n))
+      into.append (el)
       return id
     },
+    bounds (c, x, y, w, h) { if (c === 0 || !items[c]) return -1 ; place (items[c], x, y, w, h) ; return 0 },
+    width: () => wide,
+    height: () => high,
     set_text (c, p, n) { const el = items[c] ; if (!el) return -1 ; show (el, str (p, n)) ; return 0 },
     text_len (c) { const el = items[c] ; return el ? toUtf8.encode (shown (el)).length : -1 },
     text (c, p, cap) {
@@ -86,6 +96,11 @@ export async function start (url, root) {
     show () {
       if (items.length === 0) return -1
       root.append (items[0])
+      new ResizeObserver (() => {
+        if (client.clientWidth === wide && client.clientHeight === high) return
+        wide = client.clientWidth ; high = client.clientHeight
+        deliver (0, Resized)
+      }).observe (client)
       addEventListener ('pagehide', () => deliver (0, Closed), { once: true })
       return 1                                 // the page delivers
     },

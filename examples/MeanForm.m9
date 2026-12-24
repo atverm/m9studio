@@ -1,0 +1,63 @@
+STATEFUL DEFINITION MODULE MeanForm ;
+
+(* MeanForm is what the window of Mean.form does.  m9form wrote the
+   empty handlers, once; the rest is by hand. *)
+
+IMPORT Gui ;
+IMPORT MeanUi ;
+
+TYPE
+  Form = RECORD
+    ui : MeanUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+    runs : I64 ;           (* how many means were asked for *)
+  END ;
+
+PROCEDURE MeanClose (VAR f: Form ; sender: MeanUi.Control) RAISES Gui.GuiError ;
+PROCEDURE SampleChange (VAR f: Form ; sender: MeanUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ButtonClick (VAR f: Form ; sender: MeanUi.Control) RAISES Gui.GuiError ;
+
+END MeanForm.
+
+
+IMPLEMENTATION MODULE MeanForm ;
+
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Sample ;
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine (line) ;
+  Io.Flush ()
+END Say ;
+
+PROCEDURE MeanClose (VAR f: Form ; sender: MeanUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Say ('closed after ' + Fmt.I64Str (f.runs) + ' means')
+END MeanClose ;
+
+PROCEDURE SampleChange (VAR f: Form ; sender: MeanUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetText (f.ui.Answer, '')       (* the old answer is not this sample's *)
+END SampleChange ;
+
+PROCEDURE ButtonClick (VAR f: Form ; sender: MeanUi.Control) RAISES Gui.GuiError =
+VAR
+  line : STR ;
+BEGIN
+  IF sender = MeanUi.Control.ClearButton THEN
+    line := '' ;
+    Gui.SetText (f.ui.Sample, '') ;
+    Say ('cleared')
+  ELSE
+    line := Sample.Summary (Gui.GetText (f.ui.Sample)) ;
+    f.runs := f.runs + 1 ;
+    Gui.SetText (f.ui.Runs, 'means so far: ' + Fmt.I64Str (f.runs)) ;
+    Say (line)
+  END ;
+  Gui.SetText (f.ui.Answer, line)
+EXCEPT
+| ValueRange : Gui.SetText (f.ui.Answer, 'that is not text')
+END ButtonClick ;
+
+END MeanForm.

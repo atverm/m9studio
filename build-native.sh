@@ -2,15 +2,18 @@
 # build-native.sh PROG.m9 builds a desktop program: build/native/PROG,
 # and libm9gui.so beside it, which it finds there.
 #
+# PROG.form is a form file: m9form writes its program first, beside it.
 # It needs m9c, gcc, Free Pascal and the LCL's units.  On Debian and
 # Ubuntu: fp-compiler lcl-units lcl-gtk2 fp-units-misc.  LAZARUS names
 # Lazarus' directory when it is not /usr/lib/lazarus/VERSION, and
 # WIDGETSET another widget set than gtk2.  Linux only, so far.
 set -e
-[ $# -eq 1 ] || { echo "usage: build-native.sh PROG.m9"; exit 2; }
-SRC=$(realpath "$1"); NAME=$(basename "$SRC" .m9)
+[ $# -eq 1 ] || { echo "usage: build-native.sh PROG.m9 | PROG.form"; exit 2; }
+SRC=$(realpath "$1")
 cd "$(dirname "$0")"; HERE=$(pwd)
 . ./m9env.sh
+case $SRC in *.form) sh m9form.sh "$SRC"; SRC=${SRC%.form}.m9 ;; esac
+NAME=$(basename "$SRC" .m9)
 
 OUT=$HERE/build/native; mkdir -p "$OUT/lcl" "$OUT/$NAME.d"
 

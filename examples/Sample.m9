@@ -1,0 +1,59 @@
+DEFINITION MODULE Sample ;
+
+(* Sample is the arithmetic both example windows show: GuiMean, written
+   in code, and Mean, drawn as a form.  It knows of no window. *)
+
+PROCEDURE Summary (RO line: STR) : STR RAISES ValueRange ;
+  (* Summary answers one line about the numbers in line, which are blank
+     or comma separated, with nan for a gap.  Where there is no answer
+     it says why. *)
+
+END Sample.
+
+
+IMPLEMENTATION MODULE Sample ;
+
+IMPORT Fmt ;
+IMPORT Stats ;
+IMPORT Text ;
+
+PROCEDURE Summary (RO line: STR) : STR RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  parts : SLICE OF STR ;
+  xs : SLICE OF F64 ;
+  i, n : I64 ;
+  m, s : F64 ;
+  word : STR ;
+BEGIN
+  parts := Text.Fields (Text.Replace (line, ',', ' '), ' ') ;
+  xs := NEW (scratch, F64, LEN (parts)) ;
+  FOR i := 0 TO LEN (parts) - 1 DO
+    IF Text.Eq (Text.Lower (parts[i]), 'nan') THEN
+      xs[i] := 0.0 / 0.0
+    ELSE
+      BEGIN
+        xs[i] := Fmt.ParseF64 (parts[i])
+      EXCEPT
+      | ValueRange :
+          word := Text.Keep (scratch, parts[i]) ;
+          RETURN 'not a number: ' + word
+      END
+    END
+  END ;
+  n := Stats.Count (xs) ;
+  m := Stats.Mean (xs) ;
+  IF n < 2 THEN
+    RETURN 'mean ' + Fmt.Fixed (m, 3) + ' over 1 of ' + Fmt.I64Str (LEN (xs))
+           + ' values (a standard deviation needs 2)'
+  END ;
+  s := Stats.Std (xs) ;
+  RETURN 'mean ' + Fmt.Fixed (m, 3) + ', standard deviation ' + Fmt.Fixed (s, 3)
+         + ', over ' + Fmt.I64Str (n) + ' of ' + Fmt.I64Str (LEN (xs)) + ' values'
+EXCEPT
+| Stats.TooFew (got, need) :
+    RETURN 'nothing but gaps: ' + Fmt.I64Str (got) + ' values, and a mean needs '
+           + Fmt.I64Str (need)
+END Summary ;
+
+END Sample.

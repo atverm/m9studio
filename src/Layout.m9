@@ -51,6 +51,13 @@ PROCEDURE Limit (VAR it: Item ; minW, minH, maxW, maxH: I64) ;
   (* Dock, Anchor, Space and Limit set Align, Anchors, BorderSpacing and
      Constraints. *)
 
+PROCEDURE Settle (VAR items: SLICE OF Item ; w, h: I64) ;
+  (* Settle takes the size the form gives an aligned control for what it
+     comes to in the window as drawn, w by h.  A form drawn in a designer
+     says so already.  One written by hand may give a Top panel no width,
+     and its children keep their distance to its right edge all the
+     same.  Once, before the first Arrange. *)
+
 PROCEDURE Arrange (VAR items: SLICE OF Item ; drawnW, drawnH, w, h: I64) ;
   (* Arrange sets every item's `at' for a window whose inside is w by h
      and was drawn drawnW by drawnH.  A parent stands before its
@@ -328,6 +335,21 @@ BEGIN
     tries := tries + 1
   END
 END Children ;
+
+PROCEDURE Settle (VAR items: SLICE OF Item ; w, h: I64) =
+VAR
+  k, i, inW, inH : I64 ;
+BEGIN
+  FOR k := 0 TO LEN (items) DO
+    inW := w ;
+    inH := h ;
+    IF k > 0 THEN inW := items[k - 1].drawn.w ; inH := items[k - 1].drawn.h END ;
+    Children (items, k, inW, inH, inW, inH) ;
+    FOR i := 0 TO LEN (items) - 1 DO
+      IF items[i].parent = k AND items[i].align # Align.None THEN items[i].drawn := items[i].at END
+    END
+  END
+END Settle ;
 
 PROCEDURE Arrange (VAR items: SLICE OF Item ; drawnW, drawnH, w, h: I64) =
 VAR

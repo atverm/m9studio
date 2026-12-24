@@ -1,0 +1,26 @@
+(* Every has every property there is: what m9form writes for it must
+   compile, and must be the bytes in EveryUi.m9 and Every.m9 here. *)
+form Every
+  Caption = "it's " + 'a "form"'
+  ClientWidth = 640  ClientHeight = 480
+  OnCreate = EveryCreate  OnClose = EveryClose
+  Panel Outer
+    Align = Left  Width = 200
+    BorderSpacing.Left = 1  BorderSpacing.Top = 2
+    BorderSpacing.Right = 3  BorderSpacing.Bottom = 4
+    Constraints.MinWidth = 50  Constraints.MinHeight = 60
+    Constraints.MaxWidth = 700  Constraints.MaxHeight = 800
+    Panel Inner
+      Align = Client
+      Label Deep Caption = 'CO₂ (* no comment *) \n' Left = -5 end
+    end
+    Button Go Align = Bottom Caption = 'R&D' OnClick = GoClick end
+  end
+  Edit Field
+    Align = Top BorderSpacing.Around = 6 BorderSpacing.Left = 2
+    Text = '' OnChange = FieldChange
+  end
+  Label Loose Anchors = [] Caption = "" end
+  Button Right1 Align = Right OnClick = GoClick end
+  Button Plain Align = None Anchors = [Left, Top, Right, Bottom] end
+end

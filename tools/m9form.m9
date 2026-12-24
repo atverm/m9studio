@@ -1,0 +1,70 @@
+MODULE m9form ;
+
+(* m9form NAME.form writes the program a form file stands for, beside
+   it: NAMEUi.m9 and NAME.m9, and NAMEForm.m9 when there is none.
+   Forms says what they are.
+
+   A file that would not change is not touched, so a build after it has
+   nothing to do.  A NAME.m9 or NAMEUi.m9 that m9form did not write is
+   not overwritten.  Exit status 1 is a mistake in the form, given as
+   FILE:LINE:COLUMN, and 2 one with the files. *)
+
+IMPORT Io ;
+IMPORT Fmt ;
+IMPORT Text ;
+IMPORT Forms ;
+
+VAR
+  pool : POOL ;
+  path, dir, name, was : STR ;
+  form : Forms.Form ;
+  at : I64 ;
+
+(* the mark, not text of the user's that a wrong name would destroy *)
+PROCEDURE Ours (RO file: STR) RAISES ValueRange, Io.IOError =
+BEGIN
+  IF Io.Exists (file) THEN
+    IF NOT Text.StartsWith (Io.ReadFile (file), Forms.Mark) THEN
+      Io.ErrLine ('m9form: ' + file + ' was not written by m9form, and is kept.  Rename it, or the form.') ;
+      Io.Halt (2)
+    END
+  END
+END Ours ;
+
+PROCEDURE Write (RO file, text: STR) RAISES ValueRange, Io.IOError =
+BEGIN
+  IF Io.Exists (file) THEN
+    IF Text.Eq (Io.ReadFile (file), text) THEN RETURN END
+  END ;
+  Io.WriteFile (file, text) ;
+  Io.WriteLine ('m9form: wrote ' + file)
+END Write ;
+
+BEGIN
+  IF Io.ArgCount () # 2 THEN Io.ErrLine ('usage: m9form NAME.form') ; Io.Halt (2) END ;
+  path := Io.Arg (pool, 1) ;
+  IF NOT Text.EndsWith (path, '.form') THEN Io.ErrLine ('m9form: ' + path + ' is not a .form file') ; Io.Halt (2) END ;
+  was := Io.ReadFile (path) ;
+  Forms.Read (form, was) ;
+  at := Text.LastChar (path, '/') ;
+  dir := SLICE (path, 0, at + 1) ;
+  name := SLICE (path, at + 1, Text.BLen (path) - at - 1 - 5) ;
+  IF NOT Text.Eq (name, form.controls[0].name) THEN
+    Io.ErrLine (path + ': the form in it is called ' + form.controls[0].name + ', so its file is '
+                + form.controls[0].name + '.form') ;
+    Io.Halt (1)
+  END ;
+  Ours (dir + name + 'Ui.m9') ;
+  Ours (dir + name + '.m9') ;
+  Write (dir + name + 'Ui.m9', Forms.UiModule (form)) ;
+  Write (dir + name + '.m9', Forms.Program (form)) ;
+  IF NOT Io.Exists (dir + name + 'Form.m9') THEN
+    Write (dir + name + 'Form.m9', Forms.UserModule (form))
+  END
+EXCEPT
+| Forms.FormError (line, col, why) :
+    Io.ErrLine (path + ':' + Fmt.I64Str (line) + ':' + Fmt.I64Str (col) + ': ' + why) ;
+    Io.Halt (1)
+| ValueRange : Io.ErrLine ('m9form: ' + path + ' is not UTF-8 text') ; Io.Halt (2)
+| Io.IOError (p) : Io.ErrLine ('m9form: cannot read or write ' + p) ; Io.Halt (2)
+END m9form.

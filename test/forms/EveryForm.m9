@@ -1,0 +1,37 @@
+STATEFUL DEFINITION MODULE EveryForm ;
+
+IMPORT Gui ;
+IMPORT EveryUi ;
+
+TYPE
+  Form = RECORD
+    ui : EveryUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE EveryCreate (VAR f: Form ; sender: EveryUi.Control) RAISES Gui.GuiError ;
+PROCEDURE EveryClose (VAR f: Form ; sender: EveryUi.Control) RAISES Gui.GuiError ;
+PROCEDURE GoClick (VAR f: Form ; sender: EveryUi.Control) RAISES Gui.GuiError ;
+PROCEDURE FieldChange (VAR f: Form ; sender: EveryUi.Control) RAISES Gui.GuiError ;
+
+END EveryForm.
+
+
+IMPLEMENTATION MODULE EveryForm ;
+
+PROCEDURE EveryCreate (VAR f: Form ; sender: EveryUi.Control) RAISES Gui.GuiError =
+BEGIN
+END EveryCreate ;
+
+PROCEDURE EveryClose (VAR f: Form ; sender: EveryUi.Control) RAISES Gui.GuiError =
+BEGIN
+END EveryClose ;
+
+PROCEDURE GoClick (VAR f: Form ; sender: EveryUi.Control) RAISES Gui.GuiError =
+BEGIN
+END GoClick ;
+
+PROCEDURE FieldChange (VAR f: Form ; sender: EveryUi.Control) RAISES Gui.GuiError =
+BEGIN
+END FieldChange ;
+
+END EveryForm.

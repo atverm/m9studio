@@ -1,6 +1,6 @@
 library m9gui;
 
-{ m9gui is Gui's window on the desktop: the LCL behind seven C names.
+{ m9gui is Gui's window on the desktop: the LCL behind plain C names.
 
   A control is its index in a list, and text is UTF-8 octets with a
   length, so nothing of Pascal's crosses.  Nothing here calls into M9:
@@ -14,15 +14,17 @@ library m9gui;
 
 uses
   {$IFDEF LCLgtk2} xlib, InterfaceBase, Gtk2Int, {$ELSE} Interfaces, {$ENDIF}
-  Classes, SysUtils, Math, Forms, Controls, StdCtrls;
+  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ExtCtrls;
 
 const
   EvClick = 0;    { Gui.Event, in its order }
   EvChange = 1;
   EvClosed = 2;
+  EvResized = 3;  { Gui's own }
   KLabel = 0;
   KEdit = 1;
   KButton = 2;
+  KPanel = 3;
 
 type
   TEvent = record
@@ -32,6 +34,7 @@ type
   TSink = class
     procedure Click(Sender: TObject);
     procedure Change(Sender: TObject);
+    procedure Resize(Sender: TObject);
     procedure Close(Sender: TObject; var Action: TCloseAction);
   end;
 
@@ -42,6 +45,8 @@ var
   Queue: array of TEvent;
   Setting: Boolean = False;    { SetText is at work: its change is not the user's }
   Shown: Boolean = False;
+  Wide: Integer = 0;           { the inside, as Gui last heard of it }
+  High_: Integer = 0;
 
 procedure Push(C, E: LongInt);
 begin
@@ -58,6 +63,18 @@ end;
 procedure TSink.Change(Sender: TObject);
 begin
   if not Setting then Push(TControl(Sender).Tag, EvChange);
+end;
+
+{ One is enough in the queue: Gui asks for the size when it gets there. }
+procedure TSink.Resize(Sender: TObject);
+var
+  I: Integer;
+begin
+  if (Form.ClientWidth = Wide) and (Form.ClientHeight = High_) then Exit;
+  Wide := Form.ClientWidth;
+  High_ := Form.ClientHeight;
+  for I := 0 to High(Queue) do if Queue[I].Event = EvResized then Exit;
+  Push(0, EvResized);
 end;
 
 { The window is hidden, not freed: the Closed handler may still read it. }
@@ -129,19 +146,23 @@ begin
     Form.ClientHeight := H;
     Form.Position := poScreenCenter;
     Form.OnClose := @Sink.Close;
+    Wide := W;
+    High_ := H;
+    Form.OnResize := @Sink.Resize;
     Result := 0;
   except
     on E: Exception do Result := Failed('open', E);
   end;
 end;
 
-function m9gui_add(Kind: LongInt; Text: PChar; N, X, Y, W, H: LongInt): LongInt; cdecl;
+function m9gui_add(Kind, Parent: LongInt; Text: PChar; N, X, Y, W, H: LongInt): LongInt; cdecl;
 var
-  C: TControl;
+  C, P: TControl;
   S: string;
 begin
   Result := -1;
-  if Form = nil then Exit;
+  P := ItemAt(Parent);
+  if not ((P is TForm) or (P is TPanel)) then Exit;
   try
     S := TextOf(Text, N);
     case Kind of
@@ -166,16 +187,46 @@ begin
           TButton(C).Caption := StringReplace(S, '&', '&&', [rfReplaceAll]);
           TButton(C).OnClick := @Sink.Click;
         end;
+      KPanel:
+        begin
+          C := TPanel.Create(Form);
+          TPanel(C).BevelOuter := bvNone;   { its inside is all of it, as in a page }
+        end;
     else
       Exit;
     end;
     C.Tag := Items.Count;
     C.SetBounds(X, Y, W, H);
-    C.Parent := Form;
+    C.Parent := TWinControl(P);
     Result := Items.Add(C);
   except
     on E: Exception do Result := Failed('add', E);
   end;
+end;
+
+function m9gui_bounds(Control, X, Y, W, H: LongInt): LongInt; cdecl;
+var
+  C: TControl;
+begin
+  Result := -1;
+  C := ItemAt(Control);
+  if (C = nil) or (C = Form) then Exit;
+  try
+    C.SetBounds(X, Y, W, H);
+    Result := 0;
+  except
+    on E: Exception do Result := Failed('bounds', E);
+  end;
+end;
+
+function m9gui_width: LongInt; cdecl;
+begin
+  if Form = nil then Result := 0 else Result := Form.ClientWidth;
+end;
+
+function m9gui_height: LongInt; cdecl;
+begin
+  if Form = nil then Result := 0 else Result := Form.ClientHeight;
 end;
 
 function m9gui_set_text(Control: LongInt; Text: PChar; N: LongInt): LongInt; cdecl;
@@ -289,7 +340,7 @@ begin
 end;
 
 exports
-  m9gui_open, m9gui_add, m9gui_set_text, m9gui_text_len, m9gui_text,
+  m9gui_open, m9gui_add, m9gui_bounds, m9gui_width, m9gui_height, m9gui_set_text, m9gui_text_len, m9gui_text,
   m9gui_show, m9gui_next, m9gui_park;
 
 begin

@@ -1,0 +1,19 @@
+1:1: a form file begins with form and its name, not "window"|window F end
+1:6: BEGIN is a word of M9, so it cannot be the form's name|form BEGIN end
+2:1: expected a property, a control or the end of F, not the end of the file|form F
+1:12: the form has ended, and here is "end"|form F end end
+1:8: no control is called Buton: there are Label, Edit, Button and Panel|form F Buton B end end
+1:15: there is a F already|form F Button F end end
+1:28: there is a B already|form F Button B end Button B end end
+1:17: only a form and a Panel hold controls, and B is neither|form F Button B Label L end end end
+1:17: B has no property Captoin; it has Caption, OnClick, Left, Top, Width, Height, Align, Anchors, BorderSpacing.X, Constraints.X|form F Button B Captoin = 'x' end end
+1:8: F has no property Width; it has Caption, ClientWidth, ClientHeight, OnCreate, OnClose|form F Width = 3 end
+1:25: expected = after Caption, not the string 'x'|form F Button B Caption 'x' end end
+1:27: expected a string in quotes, not "x"|form F Button B Caption = x end end
+1:25: expected a number from 0 to 32767|form F Button B Width = -1 end end
+1:25: expected a number from 0 to 32767|form F Button B Width = 32768 end end
+1:16: underscore is not part of an identifier in M9|form F Button B_1 end end
+1:25: Align is None, Top, Bottom, Left, Right or Client, not "Middle"|form F Button B Align = Middle end end
+1:28: Anchors has Left, Top, Right and Bottom, not "Up"|form F Button B Anchors = [Up] end end
+1:47: B has Align and Anchors; Anchors is for Align = None|form F Button B Anchors = [Top]  Align = Left end end
+1:27: IF is a word of M9, so it cannot be a handler's name|form F Button B OnClick = IF end end
