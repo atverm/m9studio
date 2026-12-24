@@ -35,5 +35,10 @@ sleep 1
 build/macmouse $PP 200 45 620 480 "" || :
 sleep 1; screencapture -x "$SHOTS/after.png" || :
 echo "after typing and a click:"; sed '1,/^three ticks/d' "$O" | head -20
+# small, in the log, for who cannot fetch the artifact
+if [ -n "${CI:-}" ] && [ -f "$SHOTS/after.png" ]; then
+  sips -s format jpeg -s formatOptions 60 -Z 1100 "$SHOTS/after.png" --out "$SHOTS/small.jpg" > /dev/null
+  echo "picture:"; base64 -b 200 -i "$SHOTS/small.jpg"; echo "end of picture"
+fi
 [ $rc -eq 0 ] || fail "not what All.expect says"
 echo "macos: $(wc -l < "$SHOTS/wanted.txt" | tr -d ' ') lines, as expected"

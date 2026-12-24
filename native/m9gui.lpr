@@ -11,8 +11,10 @@ library m9gui;
   Build: build-native.sh. }
 
 {$mode objfpc}{$H+}
+{$IFDEF LCLcocoa}{$modeswitch objectivec1}{$ENDIF}
 
 uses
+  {$IFDEF LCLcocoa} CocoaAll, {$ENDIF}
   {$IFDEF LCLgtk2} xlib, InterfaceBase, Gtk2Int, {$ELSE} Interfaces, {$ENDIF}
   Classes, SysUtils, Math, LCLType, LCLProc, LazFileUtils, Graphics, Forms, Controls, StdCtrls,
   ExtCtrls, ComCtrls, Spin, EditBtn, Grids, Menus, ActnList, Dialogs;
@@ -108,12 +110,25 @@ var
   Asked: array of TItem;       { dialogs to show }
   Setting: Boolean = False;    { the program is at work: the change is not the user's }
   Shown: Boolean = False;
+  WindowTitle: string;         { macOS takes an & out of the one it shows }
   Wide: Integer = 0;           { the inside, as Gui last heard of it }
   High_: Integer = 0;
 
 function TItem.Control: TControl;
 begin
   if C is TControl then Result := TControl(C) else Result := nil;
+end;
+
+{ On macOS a timer rings while the program waits for the mouse or a key,
+  and the wait goes on: the event would lie in the queue until the mouse
+  moves.  One of our own ends it. }
+procedure Wake;
+begin
+  {$IFDEF LCLcocoa}
+  NSApp.postEvent_atStart(
+    NSEvent.otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+      NSApplicationDefined, NSZeroPoint, 0, 0, 0, nil, 0, 0, 0), False);
+  {$ENDIF}
 end;
 
 procedure Push(Id, E: LongInt; X: LongInt = 0; Y: LongInt = 0; Button: LongInt = 0);
@@ -125,6 +140,7 @@ begin
   { the mouse moves faster than a program looks }
   if (E = Ord(eMouseMove)) and (N >= 0) and (Queue[N].Control = Id) and (Queue[N].Event = E) then Dec(N);
   Inc(N);
+  if N = 0 then Wake;
   SetLength(Queue, N + 1);
   Queue[N].Control := Id;
   Queue[N].Event := E;
@@ -432,7 +448,11 @@ var
   D: TDateTime;
 begin
   case T.Kind of
-    kWindow: Form.Caption := S;
+    kWindow:
+      begin
+        WindowTitle := S;
+        Form.Caption := {$IFDEF LCLcocoa} Marked(S) {$ELSE} S {$ENDIF};
+      end;
     kEdit: TEdit(T.C).Text := S;
     kMemo: TMemo(T.C).Text := S;
     kLabel: TLabel(T.C).Caption := S;
@@ -460,7 +480,7 @@ end;
 function ReadText(T: TItem): string;
 begin
   case T.Kind of
-    kWindow: Result := Form.Caption;
+    kWindow: Result := WindowTitle;
     kEdit: Result := TEdit(T.C).Text;
     kMemo: Result := StringReplace(TMemo(T.C).Text, #13#10, #10, [rfReplaceAll]);
     kLabel: Result := TLabel(T.C).Caption;
@@ -527,7 +547,7 @@ begin
     T.Kind := kWindow;
     T.C := Form;
     Items.Add(T);
-    Form.Caption := TextOf(Title, N);
+    PutText(T, TextOf(Title, N));
     Form.ClientWidth := W;
     Form.ClientHeight := H;
     Form.Position := poScreenCenter;
@@ -786,11 +806,21 @@ begin
   if Form = nil then Result := 0 else Result := Form.ClientHeight;
 end;
 
+{ where the program is.  A library on macOS is not told its name. }
+function Home: string;
+begin
+  {$IFDEF LCLcocoa}
+  Result := ExtractFilePath(string(NSBundle.mainBundle.executablePath.UTF8String));
+  {$ELSE}
+  Result := ExtractFilePath(ParamStr(0));
+  {$ENDIF}
+end;
+
 { a picture's file is beside the program }
 function PathOf(const S: string): string;
 begin
   if FilenameIsAbsolute(S) then Result := S
-  else Result := ExtractFilePath(ParamStr(0)) + S;
+  else Result := Home + S;
 end;
 
 function PutString(T: TItem; Prop, I, J: LongInt; const S: string): Boolean;
@@ -1367,6 +1397,11 @@ begin
       the other for ever.  Made anew, it knows all that is in it. }
     if Form.HandleAllocated then TOpenWin(Form).DestroyHandle;
     Form.Show;
+    {$IFDEF LCLcocoa}
+    { started by its name and not from a bundle, it would stay behind }
+    NSApp.setActivationPolicy(NSApplicationActivationPolicyRegular);
+    NSApp.activateIgnoringOtherApps(True);
+    {$ENDIF}
     Shown := True;
     Result := 0;
   except
