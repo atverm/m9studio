@@ -11,7 +11,7 @@
 #   Windows    the same form, steps and lines under Wine (test/win64.sh),
 #              when MinGW, Wine and Free Pascal's sources are here
 #
-# macOS is not tested.  SHOTS=DIR keeps pictures.
+# macOS has a test of its own, test/macos.sh.  SHOTS=DIR keeps pictures.
 set -e
 cd "$(dirname "$0")/.."
 . ./m9env.sh

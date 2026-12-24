@@ -8,8 +8,9 @@
 # Ubuntu: fp-compiler lcl-units lcl-gtk2 fp-units-misc.  LAZARUS names
 # Lazarus' directory when it is not /usr/lib/lazarus/VERSION, and
 # WIDGETSET another widget set than gtk2.
-# For Windows there is build-windows.sh.  What is here for macOS was
-# written without a Mac, and has never run.
+# For Windows there is build-windows.sh.  On macOS, LAZARUS names a
+# Lazarus with the LCL compiled for cocoa, and CC Homebrew's gcc;
+# .github/workflows/macos.yml makes both, on Apple silicon.
 set -e
 [ $# -eq 1 ] || { echo "usage: build-native.sh PROG.m9 | PROG.form"; exit 2; }
 SRC=$(realpath "$1")

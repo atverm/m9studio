@@ -100,6 +100,11 @@ Code is not translated: only the form is.
 `sh m9form.sh NAME.form` writes the modules without building. It never
 changes `NAMEForm.m9` once that exists.
 
+On a Mac with Apple silicon, `brew install fpc gcc` gives the compilers.
+The LCL comes from Lazarus' own source, 4.8 so far, compiled for Cocoa:
+`.github/workflows/macos.yml` has the commands. `LAZARUS` then names that
+folder, and `CC` Homebrew's gcc.
+
 The page needs an m9c whose runtime has `m9wasm.h`. At the time of
 writing that is the branch `claude/practical-brown-lypjgl` of `m9c`.
 
@@ -111,7 +116,7 @@ On Ubuntu 24.04 the rest is:
 | web | `gcc clang lld wasi-libc libclang-rt-18-dev-wasm32` |
 | Windows, built on Linux | `gcc-mingw-w64-x86-64 fp-compiler fpc-source lazarus-src lcl-units` |
 | its test | `wine64` |
-| the test | `xvfb xdotool libx11-dev nodejs`, Playwright with Chromium |
+| the test on Linux | `xvfb xdotool libx11-dev nodejs`, Playwright with Chromium |
 
 ## What is where
 
@@ -128,6 +133,7 @@ On Ubuntu 24.04 the rest is:
 | `web/gui_web.c`, `web/gui.js` | the page's half, behind the same names |
 | `native/m9gui_win64.c` | keeps the registers Free Pascal loses on Windows |
 | `test/stage0.sh` to `stage3.sh` | the gates |
+| `test/macos.sh`, `.github/workflows/macos.yml` | one of every control on a Mac, started by hand on GitHub |
 | `test/lcl/` | what the LCL does with 399 random forms, and the program that recorded it |
 
 The gates build each program both ways and feed it the same mouse and
@@ -149,8 +155,12 @@ four minutes.
   `Anchors` on an aligned control.
 - Windows itself: programs for it have run under Wine only. Building is
   done on Linux.
-- macOS: nothing has been built or run there. `build-native.sh` has what
-  it should need, written without a Mac.
+- macOS has had less testing than Linux. On Apple silicon, macOS 15, the
+  form with one of every control is built and run: every property reads
+  back as elsewhere, the timer rings, and one text field and one button
+  hear the keyboard and the mouse. The rest of the mouse and keyboard
+  steps, the dialogs, the designer and Intel Macs have not been tried.
+  A program is a file with its library beside it, not yet an `.app`.
 - `THREAD` and `TASK` in a page: they raise `OutOfMemory` and say why.
 - GTK 2 is the only widget set tried on Linux.
 
