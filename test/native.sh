@@ -12,7 +12,11 @@
 #   resize W H   make the window's inside this large
 #   lines N      wait until the program has printed N lines
 #   desktop STEP, page STEP, linux STEP, windows STEP   only there
-#   offset X Y   where the inside begins (desktop: a menu is above it)
+#   offset X Y   where the window's inside begins (desktop: a menu is above it)
+#   window TITLE from here on, what is in this window, once it is seen;
+#                without a title, the main one
+#   gone         wait until that window is not seen, and go to the main one
+#   close        close it as a user does
 #   shot         a picture, when SHOT names one
 set -e
 PROG=$(realpath "$1"); STEPS=$(realpath "$2"); SHOT=${3:-}
@@ -43,11 +47,12 @@ case $PROG in
   (cd "$(dirname "$PROG")" && exec "$WINE" "$(basename "$PROG")") > "$W/out" 2>"$W/err" & PP=$! ;;
 *) "$PROG" > "$W/out" 2>"$W/err" & PP=$! ;;
 esac
-WIN=$(timeout 15 xdotool search --sync --onlyvisible --name '^M9' | head -1) || :
+WIN=$(timeout 40 xdotool search --sync --onlyvisible --name '^M9' | head -1) || :
 [ -n "$WIN" ] || fail "no window"
+MAIN=$WIN
 xdotool windowfocus --sync "$WIN" 2>/dev/null || :
 
-OX=0; OY=0
+OX=0; OY=0; MX=0; MY=0
 to () { xdotool mousemove --window "$WIN" $(($1 + OX)) $(($2 + OY)); }
 # As long as a finger takes.  With no time between, the first click in a
 # memo reached the LCL release first, and it then kept the mouse: 16 of 16
@@ -73,7 +78,19 @@ while read -r step arg; do
   windows) case $PROG in *.exe) ;; *) continue ;; esac; step=${arg%% *}; arg=${arg#* } ;;
   esac
   case $step in
-  offset) OX=${arg% *}; OY=${arg#* } ;;
+  window) if [ -z "$arg" ]; then WIN=$MAIN; OX=$MX; OY=$MY; else
+            OX=0; OY=0
+            WIN=$(timeout 10 xdotool search --sync --onlyvisible --name "^$arg\$" | tail -1) || :
+            [ -n "$WIN" ] || fail "no window $arg"
+          fi
+          sleep 0.3; xdotool windowfocus --sync "$WIN" 2>/dev/null || : ;;
+  gone)   i=0
+          while xdotool search --onlyvisible --name '.' | grep -qx "$WIN"; do
+            i=$((i+1)); [ $i -lt 100 ] || fail "a window is still seen"; sleep 0.05
+          done
+          WIN=$MAIN; OX=$MX; OY=$MY; sleep 0.2; xdotool windowfocus --sync "$WIN" 2>/dev/null || : ;;
+  close)  "$W/closewin" "$WIN" ;;
+  offset) OX=${arg% *}; OY=${arg#* }; [ "$WIN" != "$MAIN" ] || { MX=$OX; MY=$OY; } ;;
   click) to $arg; press 1 ;;
   rclick) to $arg; press 3; sleep 0.2 ;;
   drag)  set -- $arg; to $1 $2; xdotool mousedown 1; sleep 0.05
@@ -94,7 +111,8 @@ while read -r step arg; do
   esac
 done < "$STEPS"
 
-"$W/closewin" "$WIN"
+# steps that end the program may be ending it now, so its window may be gone
+[ ! -d "/proc/$PP" ] || "$W/closewin" "$MAIN" 2>/dev/null || :
 i=0; while kill -0 $PP 2>/dev/null; do i=$((i+1)); [ $i -lt 100 ] || fail "closing the window did not end the program"; sleep 0.05; done
 for f in "$W"/save/*; do [ ! -f "$f" ] || printf 'file %s: %s\n' "${f##*/}" "$(cat "$f")" >> "$W/out"; done
 rc=0; wait $PP || rc=$?; PP=

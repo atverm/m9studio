@@ -31,13 +31,21 @@ try {
   page.on ('pageerror', (e) => need (false, 'page error: ' + e))
   await page.goto (`http://127.0.0.1:${server.address ().port}/`)
   const chooser = page.waitForEvent ('filechooser') ; chooser.catch (() => {})
-  let inside = await page.locator ('.m9-client').boundingBox ()
+  let win = page.locator ('.m9-window').first ()
+  let inside = await win.locator ('.m9-client').boundingBox ()
   for (const line of fs.readFileSync (steps, 'utf8').trimEnd ().split ('\n')) {
     const part = (s) => { const at = s.indexOf (' ') ; return at < 0 ? [s, ''] : [s.slice (0, at), s.slice (at + 1)] }
     let [step, arg] = part (line)
     if (['desktop', 'linux', 'windows'].includes (step)) continue
     if (step === 'page') [step, arg] = part (arg)
-    if (step === 'click' || step === 'rclick') {
+    if (step === 'window') {
+      win = arg ? page.locator ('.m9-window[open]').filter ({ has: page.locator ('.m9-title').getByText (arg, { exact: true }) }) : page.locator ('.m9-window').first ()
+      inside = await win.locator ('.m9-client').boundingBox ()
+    } else if (step === 'gone') {
+      await win.waitFor ({ state: 'hidden' })
+      win = page.locator ('.m9-window').first () ; inside = await win.locator ('.m9-client').boundingBox ()
+    } else if (step === 'close') await win.locator ('.m9-close').click ()
+    else if (step === 'click' || step === 'rclick') {
       const [x, y] = arg.split (' ').map (Number)
       await page.mouse.click (inside.x + x, inside.y + y, { button: step === 'click' ? 'left' : 'right' })
     } else if (step === 'drag') {
@@ -56,9 +64,9 @@ try {
     else if (step === 'all') await page.keyboard.press ('Control+a')
     else if (step === 'resize') {
       // what dragging the window's corner does
-      await page.locator ('.m9-client').evaluate ((el, [w, h]) => { el.style.width = w + 'px' ; el.style.height = h + 'px' }, arg.split (' '))
+      await win.locator ('.m9-client').evaluate ((el, [w, h]) => { el.style.width = w + 'px' ; el.style.height = h + 'px' }, arg.split (' '))
       await page.waitForTimeout (100)
-      inside = await page.locator ('.m9-client').boundingBox ()
+      inside = await win.locator ('.m9-client').boundingBox ()
     } else if (step === 'lines') {
       for (let i = 0 ; printed < Number (arg) && i < 100 ; i++) await page.waitForTimeout (50)
       need (printed >= Number (arg), 'no line ' + arg)

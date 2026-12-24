@@ -1,0 +1,23 @@
+form Find
+  Caption = 'Find a note'
+  ClientWidth = 300
+  ClientHeight = 52
+  OnClose = FindClose
+
+  Edit What
+    Left = 12
+    Top = 12
+    Width = 176
+    Height = 28
+    TextHint = 'part of a title'
+  end
+  Button NextButton
+    Left = 198
+    Top = 11
+    Width = 90
+    Height = 30
+    Caption = 'Next'
+    Default = TRUE
+    OnClick = NextClick
+  end
+end

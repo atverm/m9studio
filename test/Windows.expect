@@ -1,0 +1,24 @@
+refused: the main window cannot be shown with ShowModal
+refused: control 2, a Window, has no Visible: use Show and Close
+refused: control 1 is a Button, not a Window
+show main
+show other
+closed other
+show first
+show second
+not yet
+show third
+refused: ShowModal: the window is shown already
+closed third
+second hears of third: All
+closed second
+first hears of second: Yes
+closed first
+main hears of first: Retry
+show first
+show second
+closed second
+first hears of second: Cancel
+closed first
+main hears of first: Cancel
+closed main

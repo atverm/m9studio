@@ -36,6 +36,7 @@ form StationForm
     Anchors = [Top, Right]
     Caption = 'OK'
     Default = TRUE
+    ModalResult = Ok
     OnClick = OkClick
   end
   Label Label1
@@ -106,6 +107,7 @@ form StationForm
       BorderSpacing.Around = 6
       Caption = 'OK'
       Default = TRUE
+      ModalResult = Ok
     end
     Button CancelButton
       Left = 90
@@ -116,6 +118,7 @@ form StationForm
       BorderSpacing.Around = 6
       Caption = 'Cancel'
       Cancel = TRUE
+      ModalResult = Cancel
       OnClick = CancelClick
     end
   end

@@ -1,0 +1,58 @@
+STATEFUL DEFINITION MODULE FindForm ;
+
+(* FindForm stays beside the main window, and chooses in its list. *)
+
+
+IMPORT Gui ;
+IMPORT FindUi ;
+
+TYPE
+  Form = RECORD
+    ui : FindUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE FindClose (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
+PROCEDURE NextClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
+
+END FindForm.
+
+
+IMPLEMENTATION MODULE FindForm ;
+
+IMPORT Io ;
+IMPORT Text ;
+IMPORT MainUi ;
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine (line) ;
+  Io.Flush ()
+END Say ;
+
+PROCEDURE FindClose (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Say ('the search is closed')
+END FindClose ;
+
+PROCEDURE NextClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
+VAR
+  titles : SLICE OF STR ;
+  what : STR ;
+  list, i, k : I64 ;
+BEGIN
+  list := MainUi.Get ().Titles ;
+  titles := Text.Split (Gui.GetString (list, Gui.Prop.Items), 0AC) ;
+  what := Text.Lower (Gui.GetText (f.ui.What)) ;
+  k := Gui.GetNumber (list, Gui.Prop.ItemIndex) ;
+  FOR i := 1 TO LEN (titles) DO
+    k := (k + 1) MOD LEN (titles) ;
+    IF Text.Contains (Text.Lower (titles[k]), what) THEN
+      Gui.SetNumber (list, Gui.Prop.ItemIndex, k) ;
+      Say ('found ' + titles[k]) ;
+      RETURN
+    END
+  END ;
+  Say ('not found')
+END NextClick ;
+
+END FindForm.

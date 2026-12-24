@@ -1,18 +1,57 @@
 STATEFUL DEFINITION MODULE Project ;
 
-(* Project writes the files a form becomes, for m9form and the
-   designer. *)
+(* Project writes the files that forms become, for m9form, the import
+   and the designer, and reads the file that says which forms a program
+   of several has:
+
+     project Notes
+       form Main
+       form Settings
+     end
+
+   The first is the main form.  Each is FORM.form beside the project, and
+   becomes FORMUi.m9 and FORMForm.m9, as Forms says.  The program is one
+   for them all: NAME.m9. *)
 
 IMPORT Forms ;
 IMPORT Io ;
 
+TYPE
+  Plan = RECORD
+    pool : POOL ;
+    name : STR ;
+    forms : SLICE OF STR ;       (* the first `count' of them *)
+    count : I64 ;
+  END ;
+
 EXCEPTION
   NotOurs (RO file: STR) ;
+  ProjectError (line, col: I64 ; RO why: STR) ;
+  (* a form of the project has a mistake; file is its form file *)
+  BadForm (RO file: STR ; line, col: I64 ; RO why: STR) ;
 
 PROCEDURE Generate (RO dir: STR ; RO f: Forms.Form) RAISES NotOurs, ValueRange, Io.IOError ;
-  (* Generate writes NAMEUi.m9 and NAME.m9 into dir, which is '' or ends
-     in a slash.  It raises NotOurs, and writes neither, when one of them
-     is there and was not generated. *)
+  (* Generate writes NAMEUi.m9 and NAME.m9, a program of one form, into
+     dir, which is '' or ends in a slash.  It raises NotOurs, and writes
+     neither, when one of them is there and was not generated. *)
+
+PROCEDURE Read (VAR p: Plan ; RO src: STR) RAISES ProjectError ;
+
+PROCEDURE Load (VAR f: Forms.Form ; RO dir, name: STR) RAISES BadForm, ValueRange, Io.IOError ;
+  (* Load reads dir + name + '.form', and holds the form to its name. *)
+
+PROCEDURE GenerateAll (RO dir: STR ; RO p: Plan) RAISES NotOurs, BadForm, ValueRange, Io.IOError ;
+  (* GenerateAll writes a project's program, the Ui module of each form,
+     and FORMForm.m9 where there is none. *)
+
+PROCEDURE MayWrite (RO dir: STR ; RO p: Plan) RAISES NotOurs, ValueRange, Io.IOError ;
+  (* MayWrite raises NotOurs when a file that GenerateAll writes each time
+     was not generated. *)
+
+PROCEDURE With (RO src, form: STR) : STR RAISES ProjectError ;
+PROCEDURE Without (RO src, form: STR) : STR RAISES ProjectError ;
+  (* With and Without answer a project's text with one form more, at the
+     end, or one less.  The rest of it stays as it is. *)
 
 PROCEDURE Put (RO file, text: STR) RAISES ValueRange, Io.IOError ;
   (* Put writes a file, and says so, unless it holds text already: so a
@@ -23,6 +62,8 @@ END Project.
 
 IMPLEMENTATION MODULE Project ;
 
+IMPORT DynStr ;
+IMPORT Lex ;
 IMPORT Text ;
 
 PROCEDURE Ours (RO file: STR) RAISES NotOurs, ValueRange, Io.IOError =
@@ -51,5 +92,246 @@ BEGIN
   Put (dir + name + 'Ui.m9', Forms.UiModule (f)) ;
   Put (dir + name + '.m9', Forms.Program (f))
 END Generate ;
+
+(* ---- the project file ---- *)
+
+CONST
+  (* Lex's codes, which it promises never to change *)
+  KEOF = 0 ; KError = 1 ; KIdent = 2 ;
+
+TYPE
+  Scan = RECORD
+    lx : Lex.Lexer ;
+    t : Lex.Token ;
+    from, to : I64 ;             (* where t begins and ends, in bytes *)
+  END ;
+
+(* where a form's line stands, and where the last word does *)
+TYPE
+  Spots = RECORD
+    from, to : I64 ;             (* of `form NAME', for the name asked for *)
+    end : I64 ;
+  END ;
+
+PROCEDURE Fail (RO s: Scan ; RO why: STR) RAISES ProjectError =
+BEGIN
+  RAISE ProjectError (s.t.line, s.t.col, why)
+END Fail ;
+
+PROCEDURE Step (VAR s: Scan) RAISES ProjectError =
+BEGIN
+  Lex.Next (s.lx, s.t) ;
+  IF s.t.kind = KError THEN Fail (s, s.t.text) END ;
+  s.to := s.lx.pos ;
+  s.from := s.to - Text.BLen (s.t.text)
+END Step ;
+
+PROCEDURE Word (VAR s: Scan ; RO word: STR) RAISES ProjectError =
+BEGIN
+  IF NOT Text.Eq (s.t.text, word) THEN Fail (s, 'expected ' + word + ', not "' + s.t.text + '"') END ;
+  Step (s)
+END Word ;
+
+PROCEDURE Name (VAR p: Plan ; RO s: Scan ; RO what: STR) : STR RAISES ProjectError =
+BEGIN
+  IF s.t.kind = KEOF THEN Fail (s, 'expected ' + what + ', not the end of the file') END ;
+  IF Lex.IsKeyword (s.t.text) THEN Fail (s, s.t.text + ' is a word of M9, so it cannot be ' + what) END ;
+  IF s.t.kind # KIdent THEN Fail (s, 'expected ' + what + ', not "' + s.t.text + '"') END ;
+  RETURN Text.Keep (p.pool, s.t.text)
+END Name ;
+
+(* two files of these names are one on Windows and on macOS *)
+PROCEDURE Same (RO a, b: STR) : BOOL =
+BEGIN
+  RETURN Text.Eq (Text.Lower (a), Text.Lower (b))
+END Same ;
+
+PROCEDURE Scanned (VAR p: Plan ; RO src, form: STR) : Spots RAISES ProjectError =
+VAR
+  s : Scan ;
+  at : Spots ;
+  i, from : I64 ;
+BEGIN
+  at.from := -1 ;
+  at.to := -1 ;
+  p.count := 0 ;
+  p.forms := NEW (p.pool, STR, Text.BLen (src) DIV 5 + 1) ;      (* `form' and a blank *)
+  Lex.Init (s.lx, src) ;
+  Step (s) ;
+  Word (s, 'project') ;
+  p.name := Name (p, s, "the project's name") ;
+  Step (s) ;
+  WHILE Text.Eq (s.t.text, 'form') DO
+    from := s.from ;
+    Step (s) ;
+    p.forms[p.count] := Name (p, s, "a form's name") ;
+    FOR i := 0 TO p.count - 1 DO
+      IF Same (p.forms[i], p.forms[p.count]) THEN Fail (s, 'there is a form ' + p.forms[i] + ' already') END
+    END ;
+    IF Same (p.forms[p.count], p.name) OR Same (p.forms[p.count] + 'Ui', p.name)
+       OR Same (p.forms[p.count] + 'Form', p.name) THEN
+      Fail (s, 'the program will be ' + p.name + '.m9, so the form ' + p.forms[p.count] + ' needs another name')
+    END ;
+    IF Text.Eq (p.forms[p.count], form) THEN at.from := from ; at.to := s.to END ;
+    p.count := p.count + 1 ;
+    Step (s)
+  END ;
+  IF p.count = 0 THEN Fail (s, 'a project has a form at least: form NAME') END ;
+  IF NOT Text.Eq (s.t.text, 'end') THEN Fail (s, 'expected form or end, not "' + s.t.text + '"') END ;
+  at.end := s.from ;
+  Step (s) ;
+  IF s.t.kind # KEOF THEN Fail (s, 'there is something after end') END ;
+  FOR i := 0 TO p.count - 1 DO Clash (p, i, s) END ;
+  RETURN at
+END Scanned ;
+
+(* form A's module AUi, and a form that is called AUi *)
+PROCEDURE Clash (RO p: Plan ; k: I64 ; RO s: Scan) RAISES ProjectError =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO p.count - 1 DO
+    IF Same (p.forms[k] + 'Ui', p.forms[i]) OR Same (p.forms[k] + 'Form', p.forms[i]) THEN
+      Fail (s, 'the form ' + p.forms[i] + ' has the name of a module of ' + p.forms[k])
+    END
+  END
+END Clash ;
+
+PROCEDURE Read (VAR p: Plan ; RO src: STR) RAISES ProjectError =
+VAR
+  at : Spots ;
+BEGIN
+  at := Scanned (p, src, '')
+END Read ;
+
+(* where the line of byte i begins, when there are only blanks before it;
+   else i *)
+PROCEDURE Margin (RO s: STR ; i: I64) : I64 =
+VAR
+  k : I64 ;
+BEGIN
+  k := i ;
+  WHILE k > 0 AND Text.BIs (s, k - 1, ' ') DO k := k - 1 END ;
+  IF k = 0 THEN RETURN 0 END ;
+  IF Text.BIs (s, k - 1, 0AC) THEN RETURN k END ;
+  RETURN i
+END Margin ;
+
+PROCEDURE With (RO src, form: STR) : STR RAISES ProjectError =
+VAR
+  p, q : Plan ;
+  at, now : Spots ;
+  m : I64 ;
+  out, line : STR ;
+BEGIN
+  at := Scanned (p, src, form) ;
+  m := Margin (src, at.end) ;
+  line := '  form ' + form + 0AC ;
+  IF m = at.end AND m > 0 THEN
+    IF NOT Text.BIs (src, m - 1, 0AC) THEN line := 0AC + line END
+  END ;
+  out := SLICE (src, 0, m) + line + SLICE (src, m, Text.BLen (src) - m) ;
+  now := Scanned (q, out, form) ;        (* its name is as good as one written by hand *)
+  RETURN out
+END With ;
+
+PROCEDURE Without (RO src, form: STR) : STR RAISES ProjectError =
+VAR
+  p, q : Plan ;
+  at, now : Spots ;
+  from, to : I64 ;
+  out : STR ;
+BEGIN
+  at := Scanned (p, src, form) ;
+  IF at.from < 0 THEN RETURN src END ;
+  from := Margin (src, at.from) ;
+  to := at.to ;
+  WHILE to < Text.BLen (src) AND Text.BIs (src, to, ' ') DO to := to + 1 END ;
+  IF to < Text.BLen (src) AND from < at.from THEN
+    IF Text.BIs (src, to, 0AC) THEN to := to + 1 ELSE from := at.from END
+  END ;
+  out := SLICE (src, 0, from) + SLICE (src, to, Text.BLen (src) - to) ;
+  now := Scanned (q, out, '') ;
+  RETURN out
+END Without ;
+
+(* ---- its program ---- *)
+
+PROCEDURE Load (VAR f: Forms.Form ; RO dir, name: STR) RAISES BadForm, ValueRange, Io.IOError =
+VAR
+  file : STR ;
+BEGIN
+  file := dir + name + '.form' ;
+  Forms.Read (f, Io.ReadFile (file)) ;
+  IF NOT Text.Eq (f.controls[0].name, name) THEN
+    RAISE BadForm (file, 1, 1, 'the form in it is called ' + f.controls[0].name + ', and must be called ' + name)
+  END
+EXCEPT
+| Forms.FormError (line, col, why) : RAISE BadForm (dir + name + '.form', line, col, why)
+END Load ;
+
+PROCEDURE Program (RO dir: STR ; RO p: Plan) : STR RAISES BadForm, ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  f : Forms.Form ;
+  imports, vars, sending, builds, creates, pick, name, var : STR ;
+  i : I64 ;
+BEGIN
+  imports := '' ; vars := '' ; sending := '' ; builds := '' ; creates := '' ; pick := '' ;
+  FOR i := 0 TO p.count - 1 DO
+    name := p.forms[i] ;
+    var := 'the' + name ;
+    Load (f, dir, name) ;
+    imports := imports + 'IMPORT ' + name + 'Ui ;' + 0AC + 'IMPORT ' + name + 'Form ;' + 0AC ;
+    vars := vars + '  ' + var + ' : ' + name + 'Form.Form ;' + 0AC ;
+    sending := sending + Forms.Sending (f, name, var) ;
+    builds := builds + '  ' + name + 'Ui.Build (' + var + '.ui) ;' + 0AC ;
+    creates := creates + Forms.Creating (f, var) ;
+    IF i = 0 THEN pick := '  ' + name + 'OnEvent (control, event)' + 0AC
+    ELSE
+      pick := '  IF control >= ' + var + '.ui.' + name + ' THEN ' + name + 'OnEvent (control - ' + var + '.ui.' + name
+              + ', event) ; RETURN END ;' + 0AC + pick
+    END
+  END ;
+  RETURN Forms.Mark + p.name + '.project.  Change the project, not this:' + 0AC
+         + '   it is written anew each time. *)' + 0AC + 0AC
+         + 'MODULE ' + p.name + ' ;' + 0AC + 0AC
+         + 'IMPORT Io ;' + 0AC + 'IMPORT Gui ;' + 0AC + imports + 0AC
+         + 'VAR' + 0AC + vars + 0AC
+         + sending
+         + "(* the controls of a form are numbered one after the other *)" + 0AC
+         + 'PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =' + 0AC + 'BEGIN' + 0AC + pick
+         + 'END OnEvent ;' + 0AC + 0AC
+         + 'BEGIN' + 0AC + builds + creates + '  Gui.Run (OnEvent)' + 0AC
+         + 'EXCEPT' + 0AC
+         + "| Gui.GuiError (why) : Io.ErrLine ('" + p.name + ": ' + why) ; Io.Halt (1)" + 0AC
+         + 'END ' + p.name + '.' + 0AC
+END Program ;
+
+PROCEDURE MayWrite (RO dir: STR ; RO p: Plan) RAISES NotOurs, ValueRange, Io.IOError =
+VAR
+  i : I64 ;
+BEGIN
+  Ours (dir + p.name + '.m9') ;
+  FOR i := 0 TO p.count - 1 DO Ours (dir + p.forms[i] + 'Ui.m9') END
+END MayWrite ;
+
+PROCEDURE GenerateAll (RO dir: STR ; RO p: Plan) RAISES NotOurs, BadForm, ValueRange, Io.IOError =
+VAR
+  f : Forms.Form ;
+  program : STR ;
+  i : I64 ;
+BEGIN
+  MayWrite (dir, p) ;
+  program := Program (dir, p) ;          (* it has read every form, so what follows will not find a mistake *)
+  FOR i := 0 TO p.count - 1 DO
+    Load (f, dir, p.forms[i]) ;
+    Put (dir + p.forms[i] + 'Ui.m9', Forms.UiModule (f)) ;
+    IF NOT Io.Exists (dir + p.forms[i] + 'Form.m9') THEN
+      Put (dir + p.forms[i] + 'Form.m9', Forms.UserModule (f))
+    END
+  END ;
+  Put (dir + p.name + '.m9', program)
+END GenerateAll ;
 
 END Project.

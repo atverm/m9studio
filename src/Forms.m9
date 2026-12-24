@@ -145,6 +145,13 @@ PROCEDURE AnchorList (RO it: Layout.Item) : STR ;
 
 PROCEDURE UiModule (RO f: Form) : STR ;
 PROCEDURE Program (RO f: Form) : STR ;
+PROCEDURE Sending (RO f: Form ; RO before, var: STR) : STR ;
+PROCEDURE Creating (RO f: Form ; RO var: STR) : STR ;
+  (* Sending and Creating are the form's parts of a program of several:
+     the procedures that send its events on, each name beginning with
+     before, and its OnCreate.  var is the variable with its data.  In
+     them control counts from the form, which is 0. *)
+
 PROCEDURE UserModule (RO f: Form) : STR ;
   (* UiModule, Program and UserModule are the text of NAMEUi.m9,
      NAME.m9 and a first NAMEForm.m9. *)
@@ -1368,7 +1375,10 @@ BEGIN
   Line (o, '  END ;') ;
   Line (o, '') ;
   Line (o, 'PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;') ;
-  Line (o, '  (* Build opens the window and makes its controls. *)') ;
+  Line (o, '  (* Build makes the window and its controls. *)') ;
+  Line (o, '') ;
+  Line (o, 'PROCEDURE Get () : Ui ;') ;
+  Line (o, '  (* Get is for the other forms: Gui.Show (' + name + 'Ui.Get ().' + name + '). *)') ;
   Line (o, '') ;
   Line (o, 'END ' + name + 'Ui.') ;
   Line (o, '') ;
@@ -1377,11 +1387,13 @@ BEGIN
   Line (o, '') ;
   Line (o, 'IMPORT Layout ;') ;
   Line (o, '') ;
+  Line (o, 'VAR') ;
+  Line (o, '  made : Ui ;') ;
+  Line (o, '') ;
   Line (o, 'PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError =') ;
   Line (o, 'BEGIN') ;
-  Line (o, '  Gui.Open (' + ValueOf (f, 0, 'Caption') + ', ' + Num (f.controls[0].place.drawn.w)
+  Line (o, '  ui.' + name + ' := Gui.Form (' + ValueOf (f, 0, 'Caption') + ', ' + Num (f.controls[0].place.drawn.w)
            + ', ' + Num (f.controls[0].place.drawn.h) + ') ;') ;
-  Line (o, '  ui.' + name + ' := Gui.Window ;') ;
   Setters (o, f, 0, 'ui.' + name) ;
   FOR i := 1 TO f.count - 1 DO
     c := f.controls[i] ;
@@ -1421,7 +1433,13 @@ BEGIN
   END ;
   (* what names another control, when all of them are there *)
   FOR i := 1 TO f.count - 1 DO References (o, f, i) END ;
+  Line (o, '  made := ui') ;
   Line (o, 'END Build ;') ;
+  Line (o, '') ;
+  Line (o, 'PROCEDURE Get () : Ui =') ;
+  Line (o, 'BEGIN') ;
+  Line (o, '  RETURN made') ;
+  Line (o, 'END Get ;') ;
   Line (o, '') ;
   Line (o, 'END ' + name + 'Ui.') ;
   RETURN DynStr.View (o)
@@ -1443,7 +1461,7 @@ BEGIN
 END HandlerOf ;
 
 (* the CASE over every control that sends one kind of event on *)
-PROCEDURE Sender (VAR o: Out ; RO f: Form ; RO event: STR) =
+PROCEDURE Sender (VAR o: Out ; RO f: Form ; RO event, before, var: STR) =
 VAR
   scratch : POOL ;
   quiet : SLICE OF STR ;
@@ -1452,7 +1470,7 @@ VAR
 BEGIN
   quiet := NEW (scratch, STR, f.count) ;
   n := 0 ;
-  Line (o, 'PROCEDURE On' + event + ' (c: ' + f.controls[0].name + 'Ui.Control) RAISES Gui.GuiError =') ;
+  Line (o, 'PROCEDURE ' + before + 'On' + event + ' (c: ' + f.controls[0].name + 'Ui.Control) RAISES Gui.GuiError =') ;
   Line (o, 'BEGIN') ;
   Line (o, '  CASE c OF') ;
   FOR i := 0 TO f.count - 1 DO
@@ -1461,12 +1479,12 @@ BEGIN
       quiet[n] := f.controls[i].name ;
       n := n + 1
     ELSE
-      Line (o, '  | ' + f.controls[i].name + ' : ' + f.controls[0].name + 'Form.' + h + ' (form, c)')
+      Line (o, '  | ' + f.controls[i].name + ' : ' + f.controls[0].name + 'Form.' + h + ' (' + var + ', c)')
     END
   END ;
   IF n > 0 THEN Names (o, SLICE (quiet, 0, n), '  | ', '    ', ' :') END ;
   Line (o, '  END') ;
-  Line (o, 'END On' + event + ' ;') ;
+  Line (o, 'END ' + before + 'On' + event + ' ;') ;
   Line (o, '')
 END Sender ;
 
@@ -1499,14 +1517,10 @@ PROCEDURE Program (RO f: Form) : STR =
 VAR
   scratch : POOL ;
   o : Out ;
-  events : SLICE OF STR ;
-  name, create : STR ;
-  i : I64 ;
+  name : STR ;
 BEGIN
   o := DynStr.New (scratch) ;
   name := f.controls[0].name ;
-  events := EventsOf (scratch, f) ;
-  create := HandlerOf (f, 0, 'Create') ;
   Head (o, name) ;
   Line (o, 'MODULE ' + name + ' ;') ;
   Line (o, '') ;
@@ -1518,37 +1532,59 @@ BEGIN
   Line (o, 'VAR') ;
   Line (o, '  form : ' + name + 'Form.Form ;') ;
   Line (o, '') ;
-  FOR i := 0 TO LEN (events) - 1 DO Sender (o, f, events[i]) END ;
-  Line (o, 'PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =') ;
-  IF LEN (events) = 0 THEN
-    Line (o, 'BEGIN') ;
-    Line (o, 'END OnEvent ;')
-  ELSE
-    Line (o, 'VAR') ;
-    Line (o, '  c : ' + name + 'Ui.Control ;') ;
-    Line (o, 'BEGIN') ;
-    Line (o, '  c := ' + name + 'Ui.Control (control) ;') ;
-    Line (o, '  CASE event OF') ;
-    FOR i := 0 TO LEN (events) - 1 DO Line (o, '  | ' + events[i] + ' : On' + events[i] + ' (c)') END ;
-    Line (o, '  ELSE') ;
-    Line (o, '  END') ;
-    Line (o, 'EXCEPT') ;
-    Line (o, "| Gui.GuiError (why) : Io.ErrLine ('" + name + ": ' + why)") ;
-    Line (o, "| ValueRange : Io.ErrLine ('" + name + ": an event of no control')") ;
-    Line (o, 'END OnEvent ;')
-  END ;
-  Line (o, '') ;
+  DynStr.Append (o, Sending (f, '', 'form')) ;
   Line (o, 'BEGIN') ;
   Line (o, '  ' + name + 'Ui.Build (form.ui) ;') ;
-  IF NOT Text.Eq (create, '') THEN
-    Line (o, '  ' + name + 'Form.' + create + ' (form, ' + name + 'Ui.Control.' + name + ') ;')
-  END ;
+  DynStr.Append (o, Creating (f, 'form')) ;
   Line (o, '  Gui.Run (OnEvent)') ;
   Line (o, 'EXCEPT') ;
   Line (o, "| Gui.GuiError (why) : Io.ErrLine ('" + name + ": ' + why) ; Io.Halt (1)") ;
   Line (o, 'END ' + name + '.') ;
   RETURN DynStr.View (o)
 END Program ;
+
+PROCEDURE Creating (RO f: Form ; RO var: STR) : STR =
+VAR
+  create, name : STR ;
+BEGIN
+  name := f.controls[0].name ;
+  create := HandlerOf (f, 0, 'Create') ;
+  IF Text.Eq (create, '') THEN RETURN '' END ;
+  RETURN '  ' + name + 'Form.' + create + ' (' + var + ', ' + name + 'Ui.Control.' + name + ') ;' + 0AC
+END Creating ;
+
+PROCEDURE Sending (RO f: Form ; RO before, var: STR) : STR =
+VAR
+  scratch : POOL ;
+  o : Out ;
+  events : SLICE OF STR ;
+  name : STR ;
+  i : I64 ;
+BEGIN
+  o := DynStr.New (scratch) ;
+  name := f.controls[0].name ;
+  events := EventsOf (scratch, f) ;
+  FOR i := 0 TO LEN (events) - 1 DO Sender (o, f, events[i], before, var) END ;
+  Line (o, 'PROCEDURE ' + before + 'OnEvent (control: I64 ; event: Gui.Event) =') ;
+  IF LEN (events) = 0 THEN
+    Line (o, 'BEGIN')
+  ELSE
+    Line (o, 'VAR') ;
+    Line (o, '  c : ' + name + 'Ui.Control ;') ;
+    Line (o, 'BEGIN') ;
+    Line (o, '  c := ' + name + 'Ui.Control (control) ;') ;
+    Line (o, '  CASE event OF') ;
+    FOR i := 0 TO LEN (events) - 1 DO Line (o, '  | ' + events[i] + ' : ' + before + 'On' + events[i] + ' (c)') END ;
+    Line (o, '  ELSE') ;
+    Line (o, '  END') ;
+    Line (o, 'EXCEPT') ;
+    Line (o, "| Gui.GuiError (why) : Io.ErrLine ('" + name + ": ' + why)") ;
+    Line (o, "| ValueRange : Io.ErrLine ('" + name + ": an event of no control')")
+  END ;
+  Line (o, 'END ' + before + 'OnEvent ;') ;
+  Line (o, '') ;
+  RETURN DynStr.View (o)
+END Sending ;
 
 (* the form's handlers, each once, in the form's order *)
 PROCEDURE Handlers (VAR pool: POOL ; RO f: Form) : SLICE OF STR =

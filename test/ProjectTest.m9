@@ -1,0 +1,53 @@
+MODULE ProjectTest ;
+
+(* What With and Without make of a project's text: everything else in it
+   stays, comments too. *)
+
+IMPORT Io ;
+IMPORT Project ;
+IMPORT Text ;
+
+VAR
+  bad : I64 ;
+
+PROCEDURE Is (RO got, want: STR) =
+BEGIN
+  IF Text.Eq (got, want) THEN RETURN END ;
+  bad := bad + 1 ;
+  Io.ErrLine ('got' + 0AC + got + 0AC + 'and not' + 0AC + want)
+END Is ;
+
+PROCEDURE Refused (RO src, form: STR) RAISES ValueRange =
+VAR
+  s : STR ;
+BEGIN
+  s := Project.With (src, form) ;
+  bad := bad + 1 ;
+  Io.ErrLine (form + ' was taken')
+EXCEPT
+| Project.ProjectError (line, col, why) :
+END Refused ;
+
+VAR
+  src : STR ;
+
+BEGIN
+  bad := 0 ;
+  src := '(* one *)' + 0AC + 'project P' + 0AC + '  form A   (* first *)' + 0AC + '  form B' + 0AC + 'end' + 0AC ;
+  Is (Project.With (src, 'C'), Text.Replace (src, 'end' + 0AC, '  form C' + 0AC + 'end' + 0AC)) ;
+  Is (Project.Without (src, 'B'), Text.Replace (src, '  form B' + 0AC, '')) ;
+  Is (Project.Without (src, 'A'), Text.Replace (src, 'form A   ', '')) ;
+  Is (Project.Without (src, 'C'), src) ;
+  Is (Project.With ('project P form A end', 'B'), 'project P form A ' + 0AC + '  form B' + 0AC + 'end') ;
+  Is (Project.With (Project.Without (src, 'B'), 'B'), src) ;
+  Refused (src, 'a') ;
+  Refused (src, 'P') ;
+  Refused (src, 'AUi') ;
+  Refused (src, 'WHILE') ;
+  Refused (src, 'X Y') ;
+  Refused (src, '') ;
+  IF bad > 0 THEN Io.Halt (1) END
+EXCEPT
+| Project.ProjectError (line, col, why) : Io.ErrLine (why) ; Io.Halt (1)
+| ValueRange : Io.Halt (1)
+END ProjectTest.

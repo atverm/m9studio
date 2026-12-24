@@ -1,7 +1,8 @@
 MODULE m9studio ;
 
-(* m9studio HOME FORM PORT serves the form designer for one form to a web
-   browser on this machine.  m9studio.sh starts it: HOME is this
+(* m9studio HOME FILE PORT serves the form designer to a web browser on
+   this machine, for one form or for a project of several: FILE is a .form
+   or a .project.  A request says in a header which form it is about.  m9studio.sh starts it: HOME is this
    repository, and M9STUDIO_TOKEN is the session's secret.
 
    WHO MAY ASK.  The designer writes files and runs what is in them, so
@@ -36,7 +37,9 @@ IMPORT Text ;
 
 VAR
   pool : POOL ;
-  home, token, dir, name, m9c : STR ;
+  home, token, dir, m9c : STR ;
+  name : STR ;               (* the form that a request is about *)
+  project : STR ;            (* the project's name, or '' *)
   origin : STR ;
   router : PTR HttpServer.Router ;
   cfg : HttpServer.Config ;
@@ -108,8 +111,50 @@ VAR
 BEGIN
   from := HttpServer.Header (q, 'Origin') ;
   IF NOT Text.Eq (from, '') AND NOT Text.Eq (from, origin) THEN RETURN FALSE END ;
-  RETURN Text.Eq (HttpServer.Header (q, 'X-M9-Token'), token)
+  IF NOT Text.Eq (HttpServer.Header (q, 'X-M9-Token'), token) THEN RETURN FALSE END ;
+  RETURN Known (HttpServer.Header (q, 'X-M9-Form'))
 END May ;
+
+PROCEDURE ProjectFile () : STR =
+BEGIN
+  RETURN dir + project + '.project'
+END ProjectFile ;
+
+(* Known has the request's form be `name'.  Only a form of the project can
+   be: the name becomes the name of a file. *)
+PROCEDURE Known (RO form: STR) : BOOL RAISES ValueRange =
+VAR
+  p : Project.Plan ;
+  i : I64 ;
+BEGIN
+  IF Text.Eq (project, '') THEN RETURN Text.Eq (form, '') OR Text.Eq (form, name) END ;
+  IF Text.Eq (form, name) AND NOT Text.Eq (name, '') THEN RETURN TRUE END ;
+  Project.Read (p, Read (ProjectFile ())) ;
+  FOR i := 0 TO p.count - 1 DO
+    IF Text.Eq (form, p.forms[i]) OR Text.Eq (form, '') AND i = 0 THEN name := Text.Keep (pool, p.forms[i]) ; RETURN TRUE END
+  END ;
+  RETURN FALSE
+EXCEPT
+| Project.ProjectError (line, col, why) : RETURN Text.Eq (form, '')     (* Open tells what is wrong *)
+END Known ;
+
+(* the program, and the forms it has *)
+PROCEDURE Several () : STR RAISES ValueRange, Project.ProjectError =
+VAR
+  p : Project.Plan ;
+  out : STR ;
+  i : I64 ;
+BEGIN
+  IF Text.Eq (project, '') THEN RETURN '"program":' + Json.Quote (name) + ',"forms":[]' END ;
+  Project.Read (p, Read (ProjectFile ())) ;
+  IF NOT Text.Eq (p.name, project) THEN RAISE Project.ProjectError (1, 1, 'the project must be called ' + project) END ;
+  out := '"program":' + Json.Quote (project) + ',"forms":[' ;
+  FOR i := 0 TO p.count - 1 DO
+    IF i > 0 THEN out := out + ',' END ;
+    out := out + Json.Quote (p.forms[i])
+  END ;
+  RETURN out + ']'
+END Several ;
 
 PROCEDURE Forbidden () : HttpServer.Response =
 BEGIN
@@ -143,9 +188,10 @@ END OpEdit ;
 PROCEDURE Open (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
 VAR
   f : Forms.Form ;
-  text, disk, code, select : STR ;
+  text, disk, code, select, several : STR ;
 BEGIN
   IF NOT May (q) THEN RETURN Forbidden () END ;
+  several := Several () ;
   disk := Read (FormFile ()) ;
   text := disk ;
   IF Text.Eq (Text.Trim (text), '') THEN text := Blank () END ;
@@ -154,14 +200,73 @@ BEGIN
     RETURN Refusal (FormFile () + ': the form in it is called ' + f.controls[0].name + ', and must be called ' + name)
   END ;
   code := Read (CodeFile ()) ;
-  RETURN Answer ('{"name":' + Json.Quote (name) + ',"dir":' + Json.Quote (dir)
+  RETURN Answer ('{"name":' + Json.Quote (name) + ',' + several + ',"dir":' + Json.Quote (dir)
                  + ',"diskForm":' + Json.Quote (disk) + ',"diskCode":' + Json.Quote (code)
                  + ',"classes":' + Designer.Classes ()
                  + ',"newCode":' + Json.Quote (Forms.UserModule (f)) + ',' + View (f, select, text) + '}')
 EXCEPT
 | Forms.FormError (line, col, why) :
     RETURN Refusal (FormFile () + ':' + Fmt.I64Str (line) + ':' + Fmt.I64Str (col) + ': ' + why)
+| Project.ProjectError (line, col, why) : RETURN Wrong (line, col, why)
 END Open ;
+
+PROCEDURE Wrong (line, col: I64 ; RO why: STR) : HttpServer.Response =
+BEGIN
+  RETURN Refusal (ProjectFile () + ':' + Fmt.I64Str (line) + ':' + Fmt.I64Str (col) + ': ' + why)
+END Wrong ;
+
+(* A form more, or one less.  A new one's file is written at once, for the
+   project names it.  The files of one that is taken out are kept. *)
+PROCEDURE Members (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  body : PTR Json.Node ;
+  form, text : STR ;
+BEGIN
+  IF NOT May (q) THEN RETURN Forbidden () END ;
+  IF Text.Eq (project, '') THEN RETURN Refusal ('this is one form; a project has several') END ;
+  body := Json.ParseIn (scratch, Text.FromUtf8 (q.body)) ;
+  form := Str (body, 'form') ;
+  IF Text.Eq (Str (body, 'op'), 'remove') THEN
+    text := Project.Without (Read (ProjectFile ()), form) ;
+    name := ''
+  ELSE
+    text := Project.With (Read (ProjectFile ()), form) ;       (* it is a good name, or this refuses it *)
+    IF Io.Exists (dir + form + 'Form.m9') AND NOT Io.Exists (dir + form + '.form') THEN
+      RETURN Refusal ('there is a ' + form + 'Form.m9 already, which is not of a form')
+    END ;
+    name := Text.Keep (pool, form) ;
+    IF NOT Io.Exists (FormFile ()) THEN Project.Put (FormFile (), Blank ()) END
+  END ;
+  Project.Put (ProjectFile (), text) ;
+  RETURN Answer ('{' + Several () + '}')
+EXCEPT
+| Project.ProjectError (line, col, why) : RETURN Refusal (why)
+| Io.IOError (p) : RETURN Refusal ('cannot write ' + p)
+| Json.ParseError (a, b) : RETURN HttpServer.ReplyError (400, 'not JSON')
+END Members ;
+
+(* the forms of the program that has the form `name' *)
+PROCEDURE AllForms () : STR RAISES ValueRange, Project.ProjectError =
+VAR
+  p : Project.Plan ;
+  out : STR ;
+  i : I64 ;
+BEGIN
+  IF Text.Eq (project, '') THEN RETURN name END ;
+  Project.Read (p, Read (ProjectFile ())) ;
+  out := name ;
+  FOR i := 0 TO p.count - 1 DO
+    IF NOT Text.Eq (p.forms[i], name) THEN out := out + ' ' + p.forms[i] END
+  END ;
+  RETURN out
+END AllForms ;
+
+PROCEDURE ProgramName () : STR =
+BEGIN
+  IF Text.Eq (project, '') THEN RETURN name END ;
+  RETURN project
+END ProgramName ;
 
 PROCEDURE OpOf (RO s: STR) : Designer.Op =
 BEGIN
@@ -284,17 +389,17 @@ BEGIN
   RETURN Answer (Diag.LexJson (Text.FromUtf8 (q.body)))
 END Lexed ;
 
-(* What m9c says of the program, '' when nothing.  The user's module
-   first: the program's own complaint about it would only be that it
+(* What m9c says of the program, '' when nothing.  The users' modules
+   first, and the one that was saved before the others: the program's own complaint about it would only be that it
    does not compile. *)
-PROCEDURE Verdict () : STR RAISES ValueRange =
+PROCEDURE Verdict () : STR RAISES ValueRange, Project.ProjectError =
 VAR
   scratch : POOL ;
   r : System.Result ;
 BEGIN
   r := System.Exec (scratch, 'sh',
-                    ['-c', 'cd "$1" && "$2" -I "$3/src" --check "$4Form.m9" && "$2" -I "$3/src" --check "$4.m9"',
-                     'check', dir, m9c, home, name], '', NEW (scratch, STR, 0)) ;
+                    ['-c', 'cd "$1" && for f in $5; do "$2" -I "$3/src" --check "${f}Form.m9" || exit 1; done && "$2" -I "$3/src" --check "$4.m9"',
+                     'check', dir, m9c, home, ProgramName (), AllForms ()], '', NEW (scratch, STR, 0)) ;
   IF r.status = 0 THEN RETURN '' END ;
   RETURN r.out + r.err
 EXCEPT
@@ -306,6 +411,7 @@ VAR
   scratch : POOL ;
   body : PTR Json.Node ;
   f : Forms.Form ;
+  p : Project.Plan ;
   form, code, changed : STR ;
 BEGIN
   IF NOT May (q) THEN RETURN Forbidden () END ;
@@ -326,14 +432,23 @@ BEGIN
     END ;
     IF NOT Text.Eq (changed, '') THEN RETURN Answer ('{"changed":' + Json.Quote (changed) + '}') END
   END ;
-  Project.Generate (dir, f) ;
+  IF Text.Eq (project, '') THEN Project.Generate (dir, f)
+  ELSE
+    Project.Read (p, Read (ProjectFile ())) ;
+    Project.MayWrite (dir, p)
+  END ;
   Project.Put (FormFile (), form) ;
   Project.Put (CodeFile (), code) ;
+  IF Text.Eq (Str (body, 'more'), 'yes') THEN RETURN Answer ('{"saved":true,"verdict":""}') END ;
+  IF NOT Text.Eq (project, '') THEN Project.GenerateAll (dir, p) END ;
   RETURN Answer ('{"saved":true,"verdict":' + Json.Quote (Verdict ()) + '}')
 EXCEPT
 | Project.NotOurs (file) :
     RETURN Refusal (file + ' was not generated, and is kept.  Rename it, or the form.')
-| Io.IOError (p) : RETURN Refusal ('cannot write ' + p)
+| Project.ProjectError (line, col, why) : RETURN Wrong (line, col, why)
+| Project.BadForm (file, line, col, why) :
+    RETURN Refusal (file + ':' + Fmt.I64Str (line) + ':' + Fmt.I64Str (col) + ': ' + why)
+| Io.IOError (path) : RETURN Refusal ('cannot read or write ' + path)
 | Forms.FormError (line, col, why) : RETURN Refusal (why)
 | Json.ParseError (a, b) : RETURN HttpServer.ReplyError (400, 'not JSON')
 END Save ;
@@ -342,10 +457,13 @@ END Save ;
 
 PROCEDURE Script (RO what: STR) RAISES ValueRange, Io.IOError =
 VAR
+  file : STR ;
   scratch : POOL ;
   r : System.Result ;
 BEGIN
-  r := System.Exec (scratch, 'sh', [home + '/studio-run.sh', what, dir, name], '', NEW (scratch, STR, 0)) ;
+  file := name + '.form' ;
+  IF NOT Text.Eq (project, '') THEN file := project + '.project' END ;
+  r := System.Exec (scratch, 'sh', [home + '/studio-run.sh', what, dir, file], '', NEW (scratch, STR, 0)) ;
   IF r.status # 0 THEN Io.ErrLine ('m9studio: studio-run.sh ' + what + ': ' + r.err) END
 END Script ;
 
@@ -397,7 +515,7 @@ END Page ;
 
 PROCEDURE Usage () =
 BEGIN
-  Io.ErrLine ('m9studio: start it with m9studio.sh NAME.form') ;
+  Io.ErrLine ('m9studio: start it with m9studio.sh NAME.form or NAME.project') ;
   Io.Halt (2)
 END Usage ;
 
@@ -412,9 +530,21 @@ BEGIN
   token := Io.Env (pool, 'M9STUDIO_TOKEN') ;
   m9c := Io.Env (pool, 'M9C') ;
   at := Text.LastChar (path, '/') ;
-  IF Text.BLen (token) < 32 OR at < 0 OR NOT Text.EndsWith (path, '.form') THEN Usage () END ;
+  IF Text.BLen (token) < 32 OR at < 0 THEN Usage () END ;
   dir := SLICE (path, 0, at + 1) ;
-  name := SLICE (path, at + 1, Text.BLen (path) - at - 1 - 5) ;
+  name := '' ;
+  project := '' ;
+  IF Text.EndsWith (path, '.form') THEN name := SLICE (path, at + 1, Text.BLen (path) - at - 1 - 5)
+  ELSIF Text.EndsWith (path, '.project') THEN
+    project := SLICE (path, at + 1, Text.BLen (path) - at - 1 - 8) ;
+    IF NOT Io.Exists (path) THEN
+      name := 'Main' ;
+      Project.Put (path, 'project ' + project + 0AC + '  form Main' + 0AC + 'end' + 0AC) ;
+      IF NOT Io.Exists (FormFile ()) THEN Project.Put (FormFile (), Blank ()) END ;
+      name := ''
+    END
+  ELSE Usage ()
+  END ;
   cfg := HttpServer.Defaults () ;
   cfg.port := Io.ParseI64 (Io.Arg (pool, 3)) ;
   cfg.workers := 1 ;
@@ -425,6 +555,7 @@ BEGIN
   HttpServer.AddHandler (router, 'GET', '/', Page, 'text/html', 'the designer') ;
   HttpServer.AddHandler (router, 'POST', '/api/open', Open, 'application/json', 'the files') ;
   HttpServer.AddHandler (router, 'POST', '/api/edit', Edit, 'application/json', 'one edit') ;
+  HttpServer.AddHandler (router, 'POST', '/api/forms', Members, 'application/json', 'a form more or less') ;
   HttpServer.AddHandler (router, 'POST', '/api/copy', Copy, 'application/json', 'a control as text') ;
   HttpServer.AddHandler (router, 'POST', '/api/picture', Picture, 'application/json', 'a picture') ;
   HttpServer.AddHandler (router, 'POST', '/api/handler', Handler, 'application/json', 'handlers') ;

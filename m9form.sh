@@ -1,8 +1,8 @@
 #!/bin/sh
-# m9form.sh NAME.form runs m9form, building it first when its source is
+# m9form.sh NAME.form|NAME.project runs m9form, building it first when its source is
 # newer.  tools/m9form.m9 says what it writes.
 set -e
-[ $# -eq 1 ] || { echo "usage: m9form.sh NAME.form"; exit 2; }
+[ $# -eq 1 ] || { echo "usage: m9form.sh NAME.form | NAME.project"; exit 2; }
 FORM=$(realpath "$1")
 cd "$(dirname "$0")"; HERE=$(pwd)
 BIN=$HERE/build/tools/m9form

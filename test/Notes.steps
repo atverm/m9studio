@@ -1,0 +1,42 @@
+desktop offset 0 28
+lines 2
+click 157 235
+lines 3
+click 57 235
+lines 4
+window New note
+shot
+key Enter
+lines 5
+type Lake
+key Tab
+type cold
+key Enter
+type deep
+click 163 193
+gone
+lines 8
+click 157 235
+lines 9
+window Edit note
+key Escape
+gone
+lines 10
+key Control+f
+window Find a note
+type tow
+key Enter
+lines 11
+key Enter
+lines 12
+shot
+close
+gone
+lines 13
+click 157 235
+lines 14
+window Edit note
+close
+gone
+lines 15
+key Control+q

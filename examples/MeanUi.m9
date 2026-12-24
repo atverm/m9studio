@@ -17,7 +17,10 @@ TYPE
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
-  (* Build opens the window and makes its controls. *)
+  (* Build makes the window and its controls. *)
+
+PROCEDURE Get () : Ui ;
+  (* Get is for the other forms: Gui.Show (MeanUi.Get ().Mean). *)
 
 END MeanUi.
 
@@ -26,10 +29,12 @@ IMPLEMENTATION MODULE MeanUi ;
 
 IMPORT Layout ;
 
+VAR
+  made : Ui ;
+
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError =
 BEGIN
-  Gui.Open ('M9: mean of a sample', 480, 190) ;
-  ui.Mean := Gui.Window ;
+  ui.Mean := Gui.Form ('M9: mean of a sample', 480, 190) ;
   ui.Prompt := Gui.Label (ui.Mean, 'Numbers, blank or comma separated (nan for a gap):', 0, 0, 65, 20) ;
   Gui.Dock (ui.Prompt, Layout.Align.Top) ;
   Gui.Space (ui.Prompt, 12, 12, 12, 12) ;
@@ -47,6 +52,12 @@ BEGIN
   Gui.Dock (ui.Answer, Layout.Align.Client) ;
   Gui.Space (ui.Answer, 12, 12, 12, 12) ;
   Gui.Limit (ui.Answer, 0, 20, 0, 0) ;
+  made := ui
 END Build ;
+
+PROCEDURE Get () : Ui =
+BEGIN
+  RETURN made
+END Get ;
 
 END MeanUi.

@@ -42,7 +42,7 @@ until [ -s "$W/display" ] && xdotool getdisplaygeometry > /dev/null 2>&1; do
 done
 exec 9>&-
 unset WAYLAND_DISPLAY
-mkdir "$W/new" "$W/mean" "$W/all"; cp test/all/check.png "$W/all"; cp examples/*.m9 examples/*.form "$W/mean"
+mkdir "$W/new" "$W/mean" "$W/all"; cp test/all/check.png "$W/all"; cp examples/* "$W/mean"
 export M9STUDIO_BROWSER=none
 # started LOG: waits until a designer answers, and sets U to its address
 started () {
@@ -65,7 +65,7 @@ node test/palette.mjs "$U3" "$W/all" > "$W/palette" 2>&1 & Q=$!
 A=http://127.0.0.1:$P2; T=${U2#*#}
 code () { curl -s -o "$W/body" -w '%{http_code}' "$@"; }
 [ ${#T} = 48 ] && [ "$T" != "${U1#*#}" ] || fail "every session has a token of its own"
-for p in open edit copy handler lex save run status; do
+for p in open forms edit copy handler lex save run status; do
   [ "$(code -X POST -d '{}' "$A/api/$p")" = 403 ] || fail "/api/$p answers without the token" "$W/body"
   [ "$(code -X POST -d '{}' -H "X-M9-Token: ${T%?}" "$A/api/$p")" = 403 ] || fail "/api/$p answers part of the token" "$W/body"
   [ "$(code -X POST -d '{}' -H "X-M9-Token: $T" -H "Origin: http://127.0.0.1:$P1" "$A/api/$p")" = 403 ] || fail "/api/$p answers another page" "$W/body"

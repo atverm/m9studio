@@ -1,0 +1,23 @@
+form About
+  Caption = 'About Notes'
+  ClientWidth = 260
+  ClientHeight = 110
+
+  Label Says
+    Align = Top
+    Height = 44
+    BorderSpacing.Around = 12
+    Alignment = Center
+    Caption = 'One program, four forms.'
+  end
+  Button CloseButton
+    Left = 85
+    Top = 68
+    Width = 90
+    Height = 30
+    Caption = 'Close'
+    Default = TRUE
+    Cancel = TRUE
+    ModalResult = Close
+  end
+end

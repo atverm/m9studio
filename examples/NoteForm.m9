@@ -1,0 +1,47 @@
+STATEFUL DEFINITION MODULE NoteForm ;
+
+(* NoteForm asks for one note.  Who shows it fills in the fields, and reads
+   them when Gui.GetResult is Ok. *)
+
+
+IMPORT Gui ;
+IMPORT NoteUi ;
+
+TYPE
+  Form = RECORD
+    ui : NoteUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE NoteShow (VAR f: Form ; sender: NoteUi.Control) RAISES Gui.GuiError ;
+PROCEDURE OkClick (VAR f: Form ; sender: NoteUi.Control) RAISES Gui.GuiError ;
+
+END NoteForm.
+
+
+IMPLEMENTATION MODULE NoteForm ;
+
+IMPORT Io ;
+IMPORT Text ;
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine (line) ;
+  Io.Flush ()
+END Say ;
+
+PROCEDURE NoteShow (VAR f: Form ; sender: NoteUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetText (f.ui.Why, '') ;
+  Say ('asks: ' + Gui.GetText (f.ui.Note))
+END NoteShow ;
+
+PROCEDURE OkClick (VAR f: Form ; sender: NoteUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF Text.Eq (Text.Trim (Gui.GetText (f.ui.TitleEdit)), '') THEN
+    Gui.SetText (f.ui.Why, 'needs a title') ;
+    Gui.SetResult (f.ui.Note, Gui.Result.None) ;      (* so it stays *)
+    Say ('no title')
+  END
+END OkClick ;
+
+END NoteForm.

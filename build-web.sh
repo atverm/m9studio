@@ -3,18 +3,19 @@
 # plain files for any web server (a file: address will not do, since a
 # page may not load WebAssembly from one).
 #
-# PROG.form is a form file: m9form writes its program first, beside it.
+# PROG.form is a form file, and PROG.project names several: m9form writes
+# their program first, beside it.
 # M9STUDIO_OUT names another folder than build/.
 # It needs m9c with the runtime's WebAssembly branch (m9wasm.h), gcc,
 # clang, lld and wasi-libc.  On Debian and Ubuntu: clang lld wasi-libc
 # libclang-rt-dev-wasm32.  WASM_CC names another clang, and may carry a
 # --sysroot.
 set -e
-[ $# -eq 1 ] || { echo "usage: build-web.sh PROG.m9 | PROG.form"; exit 2; }
+[ $# -eq 1 ] || { echo "usage: build-web.sh PROG.m9 | PROG.form | PROG.project"; exit 2; }
 SRC=$(realpath "$1")
 cd "$(dirname "$0")"; HERE=$(pwd)
 . ./m9env.sh
-case $SRC in *.form) sh m9form.sh "$SRC"; SRC=${SRC%.form}.m9 ;; esac
+case $SRC in *.form|*.project) sh m9form.sh "$SRC"; SRC=${SRC%.*}.m9 ;; esac
 NAME=$(basename "$SRC" .m9)
 [ -f "$M9RUNTIME/m9wasm.h" ] || { echo "build-web.sh: this m9c's runtime has no m9wasm.h: a newer m9c is needed"; exit 1; }
 

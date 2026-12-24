@@ -1,0 +1,147 @@
+STATEFUL DEFINITION MODULE MainForm ;
+
+(* MainForm is what the main window of Notes does.  It has the notes, and
+   shows the other forms.  m9form wrote the empty handlers, once; the
+   rest is by hand.
+
+   Another form is reached through its Ui module: NoteUi.Get () has the
+   numbers of its controls.  ShowModal does not wait, so what is to be
+   done with the answer stands in OnReturn. *)
+
+
+IMPORT Gui ;
+IMPORT MainUi ;
+
+TYPE
+  Form = RECORD
+    ui : MainUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+    pool : POOL ;
+    bodies : ARRAY 100 OF STR ;    (* the titles are in the list *)
+    count : I64 ;
+    editing : I64 ;                (* the note NoteForm has, or -1: a new one *)
+  END ;
+
+PROCEDURE MainCreate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE MainReturn (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE NewClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE QuitClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE FindClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE AboutClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE EditClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+
+END MainForm.
+
+
+IMPLEMENTATION MODULE MainForm ;
+
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Text ;
+IMPORT AboutUi ;
+IMPORT FindUi ;
+IMPORT NoteUi ;
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine (line) ;
+  Io.Flush ()
+END Say ;
+
+PROCEDURE Title (RO f: Form ; k: I64) : STR RAISES Gui.GuiError =
+VAR
+  titles : SLICE OF STR ;
+BEGIN
+  titles := Text.Split (Gui.GetString (f.ui.Titles, Gui.Prop.Items), 0AC) ;
+  IF k < LEN (titles) THEN RETURN titles[k] END ;
+  RETURN ''
+END Title ;
+
+(* note k, which may be the first that is not there yet *)
+PROCEDURE Keep (VAR f: Form ; k: I64 ; RO title, body: STR) RAISES Gui.GuiError =
+VAR
+  items : STR ;
+  i : I64 ;
+BEGIN
+  IF k = f.count THEN f.count := f.count + 1 END ;
+  items := '' ;
+  FOR i := 0 TO f.count - 1 DO
+    IF i > 0 THEN items := items + 0AC END ;
+    IF i = k THEN items := items + title ELSE items := items + Title (f, i) END
+  END ;
+  Gui.SetString (f.ui.Titles, Gui.Prop.Items, items) ;
+  f.bodies[k] := Text.Keep (f.pool, body)
+END Keep ;
+
+PROCEDURE Told (RO f: Form) RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  Gui.SetText (f.ui.Count, Fmt.I64Str (f.count) + ' notes') ;
+  FOR i := 0 TO f.count - 1 DO Say (Title (f, i) + ': ' + Text.Replace (f.bodies[i], '' + 0AC, ' / ')) END
+END Told ;
+
+PROCEDURE Ask (VAR f: Form ; k: I64 ; RO caption, title, body: STR) RAISES Gui.GuiError =
+VAR
+  note : NoteUi.Ui ;
+BEGIN
+  note := NoteUi.Get () ;
+  f.editing := k ;
+  Gui.SetText (note.Note, caption) ;
+  Gui.SetText (note.TitleEdit, title) ;
+  Gui.SetText (note.Body, body) ;
+  Gui.ShowModal (note.Note)
+END Ask ;
+
+PROCEDURE MainCreate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Keep (f, 0, 'Tower', 'Check the inlet at 150 m') ;
+  Keep (f, 1, 'Harbour', 'The ship leaves on Friday') ;
+  Told (f)
+END MainCreate ;
+
+PROCEDURE MainReturn (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+VAR
+  note : NoteUi.Ui ;
+  k : I64 ;
+BEGIN
+  IF Gui.Returned () = AboutUi.Get ().About THEN Say ('read') ; RETURN END ;
+  note := NoteUi.Get () ;
+  IF Gui.GetResult (note.Note) # Gui.Result.Ok THEN Say ('as it was') ; RETURN END ;
+  k := f.editing ;
+  IF k < 0 THEN k := f.count END ;
+  Keep (f, k, Gui.GetText (note.TitleEdit), Gui.GetText (note.Body)) ;
+  Gui.SetNumber (f.ui.Titles, Gui.Prop.ItemIndex, k) ;
+  Told (f)
+END MainReturn ;
+
+PROCEDURE NewClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF f.count = LEN (f.bodies) THEN Say ('that is enough notes') ; RETURN END ;
+  Ask (f, -1, 'New note', '', '')
+END NewClick ;
+
+PROCEDURE QuitClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.Close (f.ui.Main)
+END QuitClick ;
+
+PROCEDURE FindClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.Show (FindUi.Get ().Find)
+END FindClick ;
+
+PROCEDURE AboutClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.ShowModal (AboutUi.Get ().About)
+END AboutClick ;
+
+PROCEDURE EditClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Gui.GetNumber (f.ui.Titles, Gui.Prop.ItemIndex) ;
+  IF k < 0 THEN Say ('choose a note first') ; RETURN END ;
+  Ask (f, k, 'Edit note', Title (f, k), f.bodies[k])
+END EditClick ;
+
+END MainForm.

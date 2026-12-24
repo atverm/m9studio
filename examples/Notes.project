@@ -1,0 +1,8 @@
+(* A program of four windows.  Main is the first, so it is the one that is
+   there when the program starts, and closing it ends the program. *)
+project Notes
+  form Main
+  form Note      (* one note, asked for with ShowModal *)
+  form Find      (* stays beside Main, with Show *)
+  form About
+end

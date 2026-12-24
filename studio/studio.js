@@ -9,20 +9,22 @@ const token = location.hash.slice (1)
 const Grid = 8
 
 let name = '', form = '', model = [], picked = ''
-let diskForm = '', diskCode = ''                 // what the files held when we last knew
+let diskForm = '', diskCode = '', newCode = ''                 // what the files held when we last knew
 let past = [], future = [], lastKey = '', lastTime = 0
 let placing = '', tab = 'props', handlers = []
 let badLine = 0
+let program = '', forms = []                      // the program, and a project's forms
+const others = new Map ()                         // the forms that are open and not on the screen
 let classes = {}                                 // Catalog, by name
 const turned = {}                                // the page each PageControl shows here
 const pictures = {}                              // file -> address, once it is read
 
 // ---- asking the server ----
 
-async function ask (what, body) {
-  const r = await fetch ('/api/' + what, { method: 'POST', headers: { 'X-M9-Token': token },
+async function ask (what, body, about = name) {
+  const r = await fetch ('/api/' + what, { method: 'POST', headers: { 'X-M9-Token': token, 'X-M9-Form': about },
     body: typeof body === 'string' ? body : JSON.stringify (body ?? {}) })
-  if (r.status === 403) throw new Error ('this page is from an earlier session: open the address m9studio.sh printed')
+  if (r.status === 403) throw new Error ('this page is from an earlier session, or its form was taken out of the project: open the address m9studio.sh printed')
   if (!r.ok) throw new Error ('the designer answered ' + r.status + ': ' + await r.text ())
   return r.json ()
 }
@@ -140,8 +142,9 @@ function draw () {
   if (!root ()) return
   drawForm () ; drawTray () ; drawTree () ; drawProps () ; marks ()
   const dirty = form !== diskForm || code () !== diskCode
-  $ ('title').textContent = (dirty ? '• ' : '') + name
-  document.title = (dirty ? '• ' : '') + name + ' – M9 Studio'
+  const called = forms.length > 0 ? program + ': ' + name : name
+  $ ('title').textContent = (dirty ? '• ' : '') + called
+  document.title = (dirty ? '• ' : '') + called + ' – M9 Studio'
   $ ('undo').disabled = past.length === 0
   $ ('redo').disabled = future.length === 0
   for (const b of ['earlier', 'later', 'remove']) $ (b).disabled = picked === root ().name
@@ -695,11 +698,78 @@ function goto (line, col) {
 
 // ---- files ----
 
+// ---- a project's forms ----
+
+const dirtyOf = (o) => o.form !== o.diskForm || o.code !== (o.diskCode || o.newCode)
+
+function drawForms () {
+  $ ('forms').hidden = forms.length === 0
+  $ ('forms').replaceChildren (...forms.map ((f) => {
+    const b = document.createElement ('button')
+    b.setAttribute ('role', 'tab') ; b.setAttribute ('aria-selected', f === name) ; b.dataset.form = f
+    b.textContent = (others.has (f) && dirtyOf (others.get (f)) ? '• ' : '') + f
+    b.onclick = () => turnTo (f)
+    return b
+  }), ...[['New form', 'Add a form to the project', addForm], ['Remove form', 'Take this form out of the project; its files stay', dropForm]].map (([label, title, f]) => {
+    const b = document.createElement ('button') ; b.className = 'add' ; b.textContent = label ; b.title = title ; b.onclick = f ; return b
+  }))
+}
+
+// what is on the screen, put away; every form keeps its own undo
+function putAway () {
+  if (name) others.set (name, { name, form, model, picked, diskForm, diskCode, newCode, code: code (), past, future, line: $ ('code').scrollTop })
+}
+
+function turnTo (f) {
+  return inTurn (async () => {
+    if (f === name) return
+    let r = null
+    if (!others.has (f)) {
+      r = await ask ('open', {}, f)
+      if (r.error) { say (r.error, 'bad') ; status ('that form cannot be opened', true) ; return }
+    }
+    putAway () ; choose ('') ; status ('')
+    lastKey = '' ; badLine = 0 ; picks++
+    if (r) { past = [] ; future = [] ; name = '' ; load (r) ; return }
+    const o = others.get (f) ; others.delete (f)
+    ;({ name, form, model, picked, diskForm, diskCode, newCode, past, future } = o)
+    setCode (o.code) ; draw () ; drawForms () ; learn ()
+    $ ('code').scrollTop = o.line ; scroll ()
+  })
+}
+
+async function addForm () {
+  const f = prompt ('The new form is called', '')
+  if (!f) return
+  let good = false
+  await inTurn (async () => {
+    const r = await ask ('forms', { op: 'add', form: f.trim () })
+    if (r.error) { status (r.error, true) ; return }
+    forms = r.forms ; good = true
+  })
+  if (good) turnTo (f.trim ())
+}
+
+async function dropForm () {
+  const f = name
+  if (!confirm ('Take ' + f + ' out of the project?  Its files stay where they are.')) return
+  let next = ''
+  await inTurn (async () => {
+    const r = await ask ('forms', { op: 'remove', form: f })
+    if (r.error) { status (r.error, true) ; return }
+    forms = r.forms ; next = forms[0]
+  })
+  if (!next) return
+  await turnTo (next)
+  others.delete (f) ; drawForms ()
+}
+
 function load (r) {
   if ($ ('groups').childElementCount === 0) { classes = Object.fromEntries (r.classes.map ((c) => [c.name, c])) ; drawPalette () }
-  name = r.name ; diskForm = r.diskForm ; diskCode = r.diskCode
+  name = r.name ; diskForm = r.diskForm ; diskCode = r.diskCode ; newCode = r.newCode
+  program = r.program ; forms = r.forms ; others.delete (name)
   setCode (r.diskCode || r.newCode)
-  take (r) ; learn ()
+  take (r) ; drawForms () ; learn ()
 }
 
 function notice (text, ...buttons) {
@@ -733,24 +803,37 @@ window.addEventListener ('focus', () => inTurn (async () => {
   if (form === diskForm && code () === diskCode) { queueMicrotask (reload) ; return }
   changedOutside ([r.diskForm !== diskForm && name + '.form', r.diskCode !== diskCode && name + 'Form.m9'].filter (Boolean).join (' and '))
 }))
-window.addEventListener ('beforeunload', (e) => { if (name && (form !== diskForm || code () !== diskCode)) e.preventDefault () })
+window.addEventListener ('beforeunload', (e) => { if (name && (form !== diskForm || code () !== diskCode) || [...others.values ()].some (dirtyOf)) e.preventDefault () })
 
 // TRUE when the files are written, and the compiler has nothing to say
 function save (force) {
-  let fine = false
+  let fine = false, stuck = ''
   return inTurn (async () => {
     const mine = code (), saved = form
     status ('saving and checking')
+    // the project's other forms first: the check is of them all
+    for (const o of others.values ()) {
+      if (!dirtyOf (o)) continue
+      const r = await ask ('save', { form: o.form, code: o.code, diskForm: o.diskForm, diskCode: o.diskCode, more: 'yes' }, o.name)
+      if (r.saved) { o.diskForm = o.form ; o.diskCode = o.code ; continue }
+      stuck = o.name ; return
+    }
     const r = await ask ('save', { form, code: mine, diskForm, diskCode, force: force ? 'yes' : '' })
     clear ()
     if (r.error) { say (r.error, 'bad') ; status ('not saved', true) ; return }
     if (r.changed) { status ('not saved', true) ; changedOutside (r.changed) ; return }
     diskForm = saved ; diskCode = mine
+    for (const o of others.values ()) o.diskCode ||= o.newCode      // it has been written now
+    drawForms ()
     fine = r.verdict === ''
     if (fine) say ('Saved.  The form and its code agree.', 'good') ; else report (r.verdict)
     status (fine ? 'saved' : 'saved, with mistakes', !fine)
     draw ()
-  }).then (() => fine)
+  }).then (async () => {
+    // it is told where it can be answered
+    if (stuck) { await turnTo (stuck) ; return save (false) }
+    return fine
+  })
 }
 
 // ---- messages ----
@@ -761,16 +844,17 @@ function say (text, cls = '') {
   return d
 }
 
-// what m9c says; a line about the user's module leads there
+// what m9c says; a line about a module of the user's leads there
 function report (text) {
   badLine = 0
   for (const l of text.trimEnd ().split ('\n')) {
     const m = l.match (/^(?:.*\/)?(\w+)\.m9:(\d+):(\d+): (.*)$/)
-    if (!m || m[1] !== name + 'Form') { say (l, m ? 'bad' : '') ; continue }
+    const f = m && [name, ...forms].find ((n) => m[1] === n + 'Form')
+    if (!f) { say (l, m ? 'bad' : '') ; continue }
     const d = say (''), b = document.createElement ('button')
-    b.textContent = l ; b.onclick = () => goto (+m[2], +m[3])
+    b.textContent = l ; b.onclick = async () => { await turnTo (f) ; goto (+m[2], +m[3]) }
     d.append (b)
-    badLine ||= +m[2]
+    if (f === name) badLine ||= +m[2]
   }
   gutter ()
 }
@@ -801,7 +885,7 @@ async function run (target) {
     status (r.state === 'ready' ? 'the page is built' : r.state === 'failed' ? 'the build failed'
       : r.state.startsWith ('done') ? 'the program ended' + (r.state === 'done 0' ? '' : ' with status ' + r.state.slice (5)) : r.state, r.state === 'failed')
     if (r.state === 'ready') {
-      const url = '/web/' + name + '/index.html'
+      const url = '/web/' + program + '/index.html'
       if (page && !page.closed) page.location.replace (url)
       const a = document.createElement ('a')
       a.href = url ; a.target = '_blank' ; a.rel = 'noopener' ; a.textContent = 'Open ' + url

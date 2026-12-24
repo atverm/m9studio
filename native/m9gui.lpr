@@ -15,8 +15,8 @@ library m9gui;
 
 uses
   {$IFDEF LCLcocoa} CocoaAll, {$ENDIF}
-  {$IFDEF LCLgtk2} xlib, InterfaceBase, Gtk2Int, {$ELSE} Interfaces, {$ENDIF}
-  Classes, SysUtils, Math, LCLType, LCLProc, LazFileUtils, Graphics, Forms, Controls, StdCtrls,
+  {$IFDEF LCLgtk2} xlib, gtk2, Gtk2Int, {$ELSE} Interfaces, {$ENDIF}
+  InterfaceBase, WSForms, Classes, SysUtils, Math, LCLType, LCLPlatformDef, LCLProc, LazFileUtils, Graphics, Forms, Controls, StdCtrls,
   ExtCtrls, ComCtrls, Spin, EditBtn, Grids, Menus, ActnList, Dialogs;
 
 type
@@ -32,10 +32,11 @@ type
     pDefault, pCancel, pAction, pBevelOuter, pChecked, pItems, pItemIndex, pColumns, pComboStyle,
     pMinValue, pMaxValue, pValue, pIncrement, pPicture, pStretch, pProportional, pCenter, pActivePage,
     pColCount, pRowCount, pFixedCols, pFixedRows, pDefaultColWidth, pTitles, pEditing, pRow, pCol,
-    pShortCut, pInterval, pTitle, pFilter, pDefaultExt, pChartStyle, pBottomTitle, pLeftTitle);
+    pShortCut, pInterval, pTitle, pFilter, pDefaultExt, pChartStyle, pBottomTitle, pLeftTitle,
+    pModalResult);
 
   TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
-    eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed);
+    eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn);
 
 const
   EvResized = 100;      { Gui's own }
@@ -53,6 +54,7 @@ const
   NoValue = Low(LongInt);
   DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
   DClear = 7; DShow = 8;
+  WShow = 1; WModal = 2; WClose = 3;
 
 type
   TEvent = record
@@ -64,6 +66,11 @@ type
     Kind: TKind;
     C: TComponent;
     Id: LongInt;
+    Win: TItem;                  { the window it stands in; a window's is itself }
+    Title: string;               { of a window: macOS takes an & out of the one it shows }
+    Wide, High: Integer;         { of a window: its inside, as Gui last heard of it }
+    Modal, Seen: Boolean;        { of a window: it is, and it was shown before }
+    Disabled: TList;             { of a modal one: the windows that wait }
     Picture: TBitmap;            { of a PaintBox: what was drawn }
     Grab: Integer;               { of a Splitter: where the mouse has it }
     Across: Boolean;
@@ -110,9 +117,6 @@ var
   Asked: array of TItem;       { dialogs to show }
   Setting: Boolean = False;    { the program is at work: the change is not the user's }
   Shown: Boolean = False;
-  WindowTitle: string;         { macOS takes an & out of the one it shows }
-  Wide: Integer = 0;           { the inside, as Gui last heard of it }
-  High_: Integer = 0;
 
 function TItem.Control: TControl;
 begin
@@ -288,17 +292,29 @@ end;
 { Gui asks for the size when it gets there. }
 procedure TItem.Resize(Sender: TObject);
 begin
-  if (Form.ClientWidth = Wide) and (Form.ClientHeight = High_) then Exit;
-  Wide := Form.ClientWidth;
-  High_ := Form.ClientHeight;
-  PushOnce(0, EvResized);
+  if (TForm(C).ClientWidth = Wide) and (TForm(C).ClientHeight = High) then Exit;
+  Wide := TForm(C).ClientWidth;
+  High := TForm(C).ClientHeight;
+  PushOnce(Id, EvResized);
+end;
+
+{ The others hear the user again.  This comes before the window is gone:
+  Windows would else give the keyboard to another program. }
+procedure EndModal(T: TItem);
+begin
+  if not T.Modal then Exit;
+  T.Modal := False;
+  TWSCustomFormClass(TForm(T.C).WidgetSetClass).CloseModal(TForm(T.C));
+  if T.Disabled <> nil then Screen.EnableForms(T.Disabled);
+  T.Disabled := nil;
 end;
 
 { The window is hidden, not freed: the Closed handler may still read it. }
 procedure TItem.Close(Sender: TObject; var Action: TCloseAction);
 begin
   Action := caHide;
-  Push(0, Ord(eClosed));
+  EndModal(Self);
+  Push(Id, Ord(eClosed));
 end;
 
 function Failed(const Where: string; E: Exception): LongInt;
@@ -450,8 +466,8 @@ begin
   case T.Kind of
     kWindow:
       begin
-        WindowTitle := S;
-        Form.Caption := {$IFDEF LCLcocoa} Marked(S) {$ELSE} S {$ENDIF};
+        T.Title := S;
+        TForm(T.C).Caption := {$IFDEF LCLcocoa} Marked(S) {$ELSE} S {$ENDIF};
       end;
     kEdit: TEdit(T.C).Text := S;
     kMemo: TMemo(T.C).Text := S;
@@ -480,7 +496,7 @@ end;
 function ReadText(T: TItem): string;
 begin
   case T.Kind of
-    kWindow: Result := WindowTitle;
+    kWindow: Result := T.Title;
     kEdit: Result := TEdit(T.C).Text;
     kMemo: Result := StringReplace(TMemo(T.C).Text, #13#10, #10, [rfReplaceAll]);
     kLabel: Result := TLabel(T.C).Caption;
@@ -521,6 +537,24 @@ begin
   TOpenWin(T.C).OnExit := @T.Leave;
 end;
 
+{ what every window needs; T.C is there }
+procedure MakeWindow(T: TItem; const Title: string; W, H: Integer);
+var
+  F: TForm;
+begin
+  F := TForm(T.C);
+  T.Win := T;
+  F.ShowHint := True;
+  PutText(T, Title);
+  F.ClientWidth := W;
+  F.ClientHeight := H;
+  if F = Form then F.Position := poScreenCenter else F.Position := poMainFormCenter;
+  F.OnClose := @T.Close;
+  T.Wide := W;
+  T.High := H;
+  F.OnResize := @T.Resize;
+end;
+
 function m9gui_open(Title: PChar; N, W, H: LongInt): LongInt; cdecl;
 var
   T: TItem;
@@ -543,20 +577,12 @@ begin
     DefaultFormatSettings.DateSeparator := '-';
     Application.CreateForm(TForm, Form);
     Application.ShowHint := True;
-    Form.ShowHint := True;
     Items := TList.Create;
     T := TItem.Create;
     T.Kind := kWindow;
     T.C := Form;
     Items.Add(T);
-    PutText(T, TextOf(Title, N));
-    Form.ClientWidth := W;
-    Form.ClientHeight := H;
-    Form.Position := poScreenCenter;
-    Form.OnClose := @T.Close;
-    Wide := W;
-    High_ := H;
-    Form.OnResize := @T.Resize;
+    MakeWindow(T, TextOf(Title, N), W, H);
     Result := 0;
   except
     on E: Exception do Result := Failed('open', E);
@@ -567,11 +593,13 @@ end;
 procedure Make(T, P: TItem);
 var
   M: TMenuItem;
+  F: TForm;
 begin
+  F := TForm(T.Win.C);           { it finds the actions whose short cuts it knows }
   case T.Kind of
     kLabel:
       begin
-        T.C := TLabel.Create(Form);
+        T.C := TLabel.Create(F);
         TLabel(T.C).AutoSize := False;
         TLabel(T.C).WordWrap := True;
         TLabel(T.C).ShowAccelChar := False;
@@ -579,7 +607,7 @@ begin
       end;
     kEdit:
       begin
-        T.C := TEdit.Create(Form);
+        T.C := TEdit.Create(F);
         TEdit(T.C).AutoSize := False;
         TEdit(T.C).OnChange := @T.Change;
         TEdit(T.C).OnEditingDone := @T.EditingDone;
@@ -587,19 +615,19 @@ begin
       end;
     kButton:
       begin
-        T.C := TButton.Create(Form);
+        T.C := TButton.Create(F);
         TButton(T.C).OnClick := @T.Click;
         Focuses(T);
       end;
     kPanel:
       begin
-        T.C := TPanel.Create(Form);
+        T.C := TPanel.Create(F);
         TPanel(T.C).BevelOuter := bvNone;   { its inside is all of it, as in a page }
         Mouses(T);
       end;
     kMemo:
       begin
-        T.C := TMemo.Create(Form);
+        T.C := TMemo.Create(F);
         TMemo(T.C).ScrollBars := ssAutoVertical;
         TMemo(T.C).OnChange := @T.Change;
         TMemo(T.C).OnEditingDone := @T.EditingDone;
@@ -607,26 +635,26 @@ begin
       end;
     kCheckBox:
       begin
-        T.C := TCheckBox.Create(Form);
+        T.C := TCheckBox.Create(F);
         TCheckBox(T.C).AutoSize := False;
         TCheckBox(T.C).OnChange := @T.Toggle;
         Focuses(T);
       end;
     kRadioButton:
       begin
-        T.C := TRadioButton.Create(Form);
+        T.C := TRadioButton.Create(F);
         TRadioButton(T.C).AutoSize := False;
         TRadioButton(T.C).OnChange := @T.Toggle;
         Focuses(T);
       end;
     kRadioGroup:
       begin
-        T.C := TRadioGroup.Create(Form);
+        T.C := TRadioGroup.Create(F);
         TRadioGroup(T.C).OnSelectionChanged := @T.Click;
       end;
     kComboBox:
       begin
-        T.C := TComboBox.Create(Form);
+        T.C := TComboBox.Create(F);
         TComboBox(T.C).AutoSize := False;
         TComboBox(T.C).OnChange := @T.Change;
         TComboBox(T.C).OnSelect := @T.Select;
@@ -635,7 +663,7 @@ begin
       end;
     kListBox:
       begin
-        T.C := TListBox.Create(Form);
+        T.C := TListBox.Create(F);
         TListBox(T.C).OnClick := @T.Click;
         TListBox(T.C).OnDblClick := @T.DblClick;
         TListBox(T.C).OnSelectionChange := @T.SelectionChange;
@@ -643,7 +671,7 @@ begin
       end;
     kSpinEdit:
       begin
-        T.C := TSpinEdit.Create(Form);
+        T.C := TSpinEdit.Create(F);
         TSpinEdit(T.C).AutoSize := False;
         TSpinEdit(T.C).MaxValue := 100;
         TSpinEdit(T.C).OnChange := @T.Change;
@@ -652,39 +680,39 @@ begin
       end;
     kDateEdit:
       begin
-        T.C := TDateEdit.Create(Form);
+        T.C := TDateEdit.Create(F);
         TDateEdit(T.C).AutoSize := False;
         TDateEdit(T.C).DateOrder := doYMD;
         TDateEdit(T.C).OnChange := @T.Change;
         Focuses(T);
       end;
-    kProgressBar: T.C := TProgressBar.Create(Form);
+    kProgressBar: T.C := TProgressBar.Create(F);
     kTrackBar:
       begin
-        T.C := TTrackBar.Create(Form);
+        T.C := TTrackBar.Create(F);
         TTrackBar(T.C).OnChange := @T.Change;
         Focuses(T);
       end;
     kImage:
       begin
-        T.C := TImage.Create(Form);
+        T.C := TImage.Create(F);
         Mouses(T);
       end;
-    kGroupBox: T.C := TGroupBox.Create(Form);
-    kScrollBox: T.C := TScrollBox.Create(Form);
+    kGroupBox: T.C := TGroupBox.Create(F);
+    kScrollBox: T.C := TScrollBox.Create(F);
     kPageControl:
       begin
-        T.C := TPageControl.Create(Form);
+        T.C := TPageControl.Create(F);
         TPageControl(T.C).OnChange := @T.Change;
       end;
     kTabSheet:
       begin
-        T.C := TTabSheet.Create(Form);
+        T.C := TTabSheet.Create(F);
         TTabSheet(T.C).PageControl := TPageControl(P.C);
       end;
     kSplitter:
       begin
-        T.C := TPanel.Create(Form);
+        T.C := TPanel.Create(F);
         TPanel(T.C).BevelOuter := bvNone;
         TPanel(T.C).OnMouseDown := @T.DragDown;
         TPanel(T.C).OnMouseMove := @T.Drag;
@@ -694,7 +722,7 @@ begin
       end;
     kStringGrid:
       begin
-        T.C := TStringGrid.Create(Form);
+        T.C := TStringGrid.Create(F);
         TStringGrid(T.C).AutoAdvance := aaNone;    { Enter ends the editing where it is }
         TStringGrid(T.C).OnSelection := @T.SelectCell;
         TStringGrid(T.C).OnDblClick := @T.DblClick;
@@ -704,7 +732,7 @@ begin
       end;
     kTreeView:
       begin
-        T.C := TTreeView.Create(Form);
+        T.C := TTreeView.Create(F);
         TTreeView(T.C).ReadOnly := True;
         TTreeView(T.C).OnSelectionChanged := @T.Select;
         TTreeView(T.C).OnClick := @T.Click;
@@ -713,40 +741,40 @@ begin
       end;
     kPaintBox, kChart:
       begin
-        T.C := TPaintBox.Create(Form);
+        T.C := TPaintBox.Create(F);
         TPaintBox(T.C).OnPaint := @T.Paint;
         Mouses(T);
       end;
     kMainMenu:
       begin
-        T.C := TMainMenu.Create(Form);
-        Form.Menu := TMainMenu(T.C);
+        T.C := TMainMenu.Create(F);
+        F.Menu := TMainMenu(T.C);
       end;
-    kPopupMenu: T.C := TPopupMenu.Create(Form);
+    kPopupMenu: T.C := TPopupMenu.Create(F);
     kMenuItem:
       begin
-        M := TMenuItem.Create(Form);
+        M := TMenuItem.Create(F);
         T.C := M;
         M.OnClick := @T.Click;
         if P.C is TMenu then TMenu(P.C).Items.Add(M) else TMenuItem(P.C).Add(M);
       end;
-    kActionList: T.C := TActionList.Create(Form);
+    kActionList: T.C := TActionList.Create(F);
     kAction:
       begin
-        T.C := TAction.Create(Form);
+        T.C := TAction.Create(F);
         TAction(T.C).ActionList := TActionList(P.C);
         TAction(T.C).DisableIfNoHandler := False;
         TAction(T.C).OnExecute := @T.Click;
       end;
     kTimer:
       begin
-        T.C := TTimer.Create(Form);
+        T.C := TTimer.Create(F);
         TTimer(T.C).OnTimer := @T.Tick;
       end;
-    kOpenDialog: T.C := TOpenDialog.Create(Form);
+    kOpenDialog: T.C := TOpenDialog.Create(F);
     kSaveDialog:
       begin
-        T.C := TSaveDialog.Create(Form);
+        T.C := TSaveDialog.Create(F);
         TSaveDialog(T.C).Options := TSaveDialog(T.C).Options + [ofOverwritePrompt];
       end;
   end;
@@ -758,13 +786,20 @@ var
 begin
   Result := -1;
   P := ItemAt(Parent);
-  if (P = nil) or (Kind < 1) or (Kind > Ord(High(TKind))) then Exit;
+  if (P = nil) or (Kind < 0) or (Kind > Ord(High(TKind))) then Exit;
   Setting := True;
   try
     try
       T := TItem.Create;
       T.Kind := TKind(Kind);
       T.Id := Items.Count;
+      if T.Kind = kWindow then
+      begin
+        T.C := TForm.CreateNew(Application);
+        MakeWindow(T, TextOf(Text, N), W, H);
+        Exit(Items.Add(T));
+      end;
+      T.Win := P.Win;
       Make(T, P);
       if T.Kind <> kTabSheet then
         if T.Control <> nil then
@@ -798,14 +833,20 @@ begin
   end;
 end;
 
-function m9gui_width: LongInt; cdecl;
+function m9gui_width(Window: LongInt): LongInt; cdecl;
+var
+  T: TItem;
 begin
-  if Form = nil then Result := 0 else Result := Form.ClientWidth;
+  T := ItemAt(Window);
+  if (T = nil) or (T.Kind <> kWindow) then Result := 0 else Result := TForm(T.C).ClientWidth;
 end;
 
-function m9gui_height: LongInt; cdecl;
+function m9gui_height(Window: LongInt): LongInt; cdecl;
+var
+  T: TItem;
 begin
-  if Form = nil then Result := 0 else Result := Form.ClientHeight;
+  T := ItemAt(Window);
+  if (T = nil) or (T.Kind <> kWindow) then Result := 0 else Result := TForm(T.C).ClientHeight;
 end;
 
 { where the program is.  A library on macOS is not told its name. }
@@ -1388,16 +1429,77 @@ begin
   end;
 end;
 
+{ The window was made with its first control.  With a menu, GTK 2 then has
+  two sizes for it, with the menu and without, and goes from one to the
+  other for ever.  Made anew, it knows all that is in it. }
+procedure Fresh(T: TItem);
+begin
+  if not T.Seen and TForm(T.C).HandleAllocated then TOpenWin(T.C).DestroyHandle;
+  T.Seen := True;
+end;
+
+{ A modal window is what the LCL's ShowModal makes of it, but for the
+  loop in it: that waits for the answer, and here the program's own loop
+  goes on, which hears of this window alone. }
+function m9gui_window(Control, What, By: LongInt): LongInt; cdecl;
+var
+  T, B: TItem;
+  F: TForm;
+begin
+  Result := -1;
+  T := ItemAt(Control);
+  if (T = nil) or (T.Kind <> kWindow) then Exit;
+  F := TForm(T.C);
+  try
+    Result := 0;
+    if What = WClose then
+    begin
+      if F.Visible then F.Close;
+      Exit;
+    end;
+    if F.Visible then
+    begin
+      F.ShowOnTop;
+      Exit;
+    end;
+    B := ItemAt(By);
+    if (What = WModal) and (B <> nil) and (B.C is TForm) and TForm(B.C).Visible then
+    begin
+      F.PopupMode := pmExplicit;
+      F.PopupParent := TForm(B.C);
+    end
+    else F.PopupMode := pmNone;
+    F.ActiveControl := nil;       { the first field has the keyboard, each time }
+    Fresh(T);
+    if What = WModal then
+    begin
+      if WidgetSet.GetLCLCapability(lcModalWindow) = LCL_CAPABILITY_NO then T.Disabled := Screen.DisableForms(F);
+      T.Modal := True;
+    end;
+    F.Show;
+    if What = WModal then
+    begin
+      {$IFDEF LCLgtk2}
+      gtk_window_set_modal(PGtkWindow(F.Handle), True);
+      {$ENDIF}
+      TWSCustomFormClass(F.WidgetSetClass).ShowModal(F);
+    end;
+  except
+    on E: Exception do
+    begin
+      EndModal(T);
+      Result := Failed('window', E);
+    end;
+  end;
+end;
+
 { 0: ask m9gui_next for the events.  (The page answers 1.) }
 function m9gui_show: LongInt; cdecl;
 begin
   Result := -1;
   if Form = nil then Exit;
   try
-    { The window was made with its first control.  With a menu, GTK 2 then
-      has two sizes for it, with the menu and without, and goes from one to
-      the other for ever.  Made anew, it knows all that is in it. }
-    if Form.HandleAllocated then TOpenWin(Form).DestroyHandle;
+    Fresh(ItemAt(0));
     Form.Show;
     {$IFDEF LCLcocoa}
     { started by its name and not from a bundle, it would stay behind }
@@ -1467,7 +1569,7 @@ end;
 
 exports
   m9gui_open, m9gui_add, m9gui_bounds, m9gui_width, m9gui_height, m9gui_set_str, m9gui_str_len, m9gui_str,
-  m9gui_set_int, m9gui_int, m9gui_draw, m9gui_show, m9gui_next, m9gui_park;
+  m9gui_set_int, m9gui_int, m9gui_draw, m9gui_window, m9gui_show, m9gui_next, m9gui_park;
 
 begin
 end.

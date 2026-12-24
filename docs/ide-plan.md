@@ -1,0 +1,155 @@
+# An IDE for M9, made with M9 Studio
+
+A plan. Nothing of it is built yet, except what it says is there.
+
+## The aim
+
+One desktop program in which a person writes, draws, checks, runs and
+debugs M9, as one does Pascal in Lazarus. It is itself a project of
+M9 Studio: its windows are `.form` files, its code is M9, and it is
+opened, changed and rebuilt in itself.
+
+That is also the best test the Studio can have. What the IDE misses in
+`Gui`, every serious program would miss.
+
+## What a user sees
+
+```
++--------------------------------------------------------------+
+| File  Edit  Search  View  Project  Run  Tools  Help          |
+| [New] [Open] [Save]  |  [Check] [Run] [Stop]  | Desktop v    |
++-----------+--------------------------------------+-----------+
+| Project   | NoteForm.m9 | Note.form | Main.m9    | Inspector |
+|  Notes    |                                      |           |
+|   Main    |   the text, or the form being drawn  |  Caption  |
+|   Note    |                                      |  Width    |
+|   Find    |                                      |  OnClick  |
+|  Outline  +--------------------------------------+           |
+|   OkClick | Messages | Output | Search | Variables           |
++-----------+--------------------------------------------------+
+```
+
+A Lazarus user finds the same keys: F9 runs, F12 goes from a form to
+its code and back, Ctrl+F9 builds, Ctrl+click goes to a declaration,
+F5 sets a breakpoint, F8 steps over and F7 steps into.
+
+## What is there already
+
+| Needed | There |
+| --- | --- |
+| Windows, dialogs, menus, trees, tabs, splitters, grids | `Gui`, on Linux, Windows, macOS and in a page |
+| Several forms in a program | `.project` files, just made |
+| Every edit to a form | `Designer.m9` and `Forms.m9`; the browser page only draws |
+| Adding a handler without touching the rest of the code | `Handlers.m9` |
+| Colours that agree with the compiler | `Lex`, the compiler's own, in the library |
+| Errors with their place | `m9c --check`, read by `Diag`. 0.4 s for `Forms.m9`, the largest module here |
+| Why an error is one, and what to do | `m9c --explain` |
+| What a module offers, for completion and hints | `m9c --doc --json` |
+| An editor in a page | `M9Cell` and `M9Hover` in `m9c/tools/edit`, which the tutorial and `m9edit` use: colours, line numbers, errors to click on, documentation under the mouse, layout |
+| Layout of the text | `M9fmt` |
+| What was proved and what a person decided | `m9c --review`. No other IDE has this page |
+| Debugging | `m9c -g` and `gdb`, tried on Linux for this plan: it stops at a line of M9, and shows the M9 variables and records by name |
+
+## What is missing
+
+1. **A code editor on the desktop.** In a page it is almost there: the
+   tutorial's `M9Cell`. What that lacks for an IDE is finding and
+   replacing, indenting several lines, undo that survives the layout
+   being changed, completion, and marks for breakpoints. The Studio's
+   own code pane does the same as `M9Cell` a second time. It goes, so
+   that the tutorial, `m9edit` and the Studio have one editor.
+
+   `M9Cell` is HTML, so a desktop window cannot show it. What it is
+   asked and what it answers can be the same there: a control
+   `CodeEdit` gets its text, its colours from `Lex`, its errors and its
+   hints from the program, and says what was typed and where the cursor
+   is. In a page `M9Cell` is behind it. On the desktop something has to
+   draw the text and handle the cursor, the clipboard and undo, and for
+   that part only there is SynEdit, the editor in Lazarus itself.
+   Neither knows M9: that stays with the compiler's own lexer.
+2. **A program that runs beside.** `System.Exec` waits until the other
+   program ends. The IDE needs one that is started, stopped, written
+   to, and whose lines arrive as events: Lazarus' `TAsyncProcess`.
+3. **A surface to draw forms on.** The one we have is in JavaScript.
+   The IDE needs a control that shows a form's controls dead, with
+   handles, and says what the mouse did. `Designer.m9` does the rest.
+4. **Small things.** A tool bar and a status bar, giving a control the
+   keyboard, key events, choosing a folder, asking before a window
+   closes (`OnCloseQuery`), and taking controls away while a program
+   runs.
+
+All but the surface are what users' own programs need too, so each
+becomes an ordinary control in the palette, with its import from
+Lazarus.
+
+## Stages
+
+Each ends in something that can be used, with a gate that is run.
+
+**1. An editor that checks.** `CodeEdit` on both sides, the process, the tool
+bar and the small things. The IDE opens a project, edits its files in
+tabs, checks as one types, lists the errors and goes to them, builds
+and runs for the desktop and the page, and shows the output.
+*Done when* the IDE's own source is edited, checked and rebuilt in it.
+
+**2. The designer inside.** The surface, the palette and the object
+inspector, over `Designer.m9`. F12 between form and code.
+*Done when* it passes every step that the browser designer's gates
+hold now, and the IDE's own forms are drawn in it.
+
+**3. It knows the code.** Completion, hints with a procedure's
+documentation, go to declaration, find uses, rename, outline, layout,
+`--explain` beside an error, and the review page.
+*Done when* each works across the modules of the IDE itself.
+
+**4. Debugger.** Breakpoints, stepping, variables, the call stack, and
+stopping where an exception is raised. Over `gdb` on Linux and
+Windows, and `lldb` on macOS. Its own names for things (`m9res` and
+so on) are hidden, and a string is shown as text.
+*Done when* a planted mistake is found with it on Linux and Windows.
+
+**5. To hand out.** Packages with the compiler in them for Linux,
+Windows and macOS, a first project to open, and a guide for people who
+come from Lazarus.
+
+Stage 1 is the largest step in worth, stage 2 in work. The debugger is
+the least certain.
+
+## Honest limits
+
+- **In a browser** the same forms run, but a page has no files and no C
+  compiler. It would need a program on the machine behind it, as the
+  browser designer has now. The desktop comes first.
+- **`m9c --check` reads files.** To check as one types, the IDE writes
+  the unsaved text to a folder of its own and checks it there. A
+  module's neighbours are found with `-I`.
+- **It needs a C compiler on the user's machine** to build, as `m9c`
+  does. Packages for Windows must bring one.
+- **Debugging a page** is left to the browser.
+
+## Risks
+
+- *Two designers.* Until stage 2 is done there are the browser one and
+  a half one. The browser one stays the one to use, and is removed only
+  when the other does all it does.
+- *SynEdit for Windows* has to be compiled from source, as the rest of
+  the LCL is now. Its licence is MPL 1.1 or GPL 2 and later, so it fits
+  GPL-3. Programs made with the Studio under the runtime exception
+  would use it under the MPL. To keep that simple it can be a library
+  of its own, which only programs with a code editor carry.
+- *Drawing a form on a form.* The controls on the surface must not
+  react. The LCL has a way (`csDesigning`), which Lazarus uses. It is to
+  be tried on GTK, Windows and macOS before stage 2 is promised.
+
+## Decisions
+
+1. **Desktop first**, the page later. *Recommended: yes.*
+2. **The tutorial's editor sets what `CodeEdit` does.** The page uses it
+   as it is, and grows it. The desktop does the same with SynEdit as its
+   text area. *Recommended: yes.* The other ways are a browser inside
+   the desktop window, which is a large thing to carry to three systems,
+   and a text area of our own, which would take longer than the rest of
+   stage 1.
+3. **It lives in this repository and replaces the browser designer** at
+   the end of stage 2, so that there is one Studio and not two.
+   *Recommended: yes.*

@@ -4,6 +4,10 @@ MODULE m9form ;
    it: NAMEUi.m9 and NAME.m9, and NAMEForm.m9 when there is none.
    Forms says what they are.
 
+   m9form NAME.project does so for a program of several forms, which the
+   project names: FORMUi.m9 and FORMForm.m9 for each, and one program for
+   them all, NAME.m9.  Project says how.
+
    A file that would not change is not touched, so a build after it has
    nothing to do.  A NAME.m9 or NAMEUi.m9 that m9form did not write is
    not overwritten.  Exit status 1 is a mistake in the form, given as
@@ -21,14 +25,41 @@ VAR
   form : Forms.Form ;
   at : I64 ;
 
+PROCEDURE Mistake (RO file: STR ; line, col: I64 ; RO why: STR) =
 BEGIN
-  IF Io.ArgCount () # 2 THEN Io.ErrLine ('usage: m9form NAME.form') ; Io.Halt (2) END ;
+  Io.ErrLine (file + ':' + Fmt.I64Str (line) + ':' + Fmt.I64Str (col) + ': ' + why) ;
+  Io.Halt (1)
+END Mistake ;
+
+(* a program of several forms *)
+PROCEDURE Several () RAISES Project.NotOurs, ValueRange, Io.IOError =
+VAR
+  p : Project.Plan ;
+BEGIN
+  Project.Read (p, was) ;
+  IF NOT Text.Eq (name, p.name) THEN
+    Mistake (path, 1, 1, 'the project in it is called ' + p.name + ', so its file is ' + p.name + '.project')
+  END ;
+  Project.GenerateAll (dir, p)
+EXCEPT
+| Project.ProjectError (line, col, why) : Mistake (path, line, col, why)
+| Project.BadForm (file, line, col, why) : Mistake (file, line, col, why)
+END Several ;
+
+BEGIN
+  IF Io.ArgCount () # 2 THEN Io.ErrLine ('usage: m9form NAME.form | NAME.project') ; Io.Halt (2) END ;
   path := Io.Arg (pool, 1) ;
-  IF NOT Text.EndsWith (path, '.form') THEN Io.ErrLine ('m9form: ' + path + ' is not a .form file') ; Io.Halt (2) END ;
-  was := Io.ReadFile (path) ;
-  Forms.Read (form, was) ;
   at := Text.LastChar (path, '/') ;
   dir := SLICE (path, 0, at + 1) ;
+  IF Text.EndsWith (path, '.project') THEN
+    was := Io.ReadFile (path) ;
+    name := SLICE (path, at + 1, Text.BLen (path) - at - 1 - 8) ;
+    Several () ;
+    RETURN
+  END ;
+  IF NOT Text.EndsWith (path, '.form') THEN Io.ErrLine ('m9form: ' + path + ' is not a .form or .project file') ; Io.Halt (2) END ;
+  was := Io.ReadFile (path) ;
+  Forms.Read (form, was) ;
   name := SLICE (path, at + 1, Text.BLen (path) - at - 1 - 5) ;
   IF NOT Text.Eq (name, form.controls[0].name) THEN
     Io.ErrLine (path + ': the form in it is called ' + form.controls[0].name + ', so its file is '

@@ -247,7 +247,8 @@ BEGIN
   Enter (Class.Window, 320, 240, TRUE,
          Inside + ',MainMenu,PopupMenu,ActionList,Timer,OpenDialog,SaveDialog', 'Caption',
          'Caption:Plain>Text Color:Color Font.Color:Color Font.Height:Number=0 Font.Style:Style=[]'
-         + ' OnCreate:Event=Create OnClose:Event=Closed OnResize:Event=Resize') ;
+         + ' OnCreate:Event=Create OnShow:Event=Show OnClose:Event=Closed OnResize:Event=Resize'
+         + ' OnReturn:Event=Return') ;
   Enter (Class.Label, 65, 17, TRUE, '', 'Caption',
          'Caption:Plain>Text Alignment:Choice(Left,Center,Right) Layout:Choice(Top,Center,Bottom)>VerticalAlign'
          + ' WordWrap:Truth=TRUE AutoSize:Truth' + Look + Mouse) ;
@@ -256,7 +257,8 @@ BEGIN
          + ' Alignment:Choice(Left,Center,Right)' + Look
          + ' OnChange:Event=Change OnEditingDone:Event=EditingDone' + Focus) ;
   Enter (Class.Button, 75, 25, TRUE, '', 'Caption',
-         'Caption:Plain>Text Default:Truth Cancel:Truth AutoSize:Truth Action:Ref(Action)' + Look
+         'Caption:Plain>Text Default:Truth Cancel:Truth AutoSize:Truth Action:Ref(Action)'
+         + ' ModalResult:Choice(None,Ok,Cancel,Abort,Retry,Ignore,Yes,No,All,NoToAll,YesToAll,Close)' + Look
          + ' OnClick:Event=Click' + Focus) ;
   Enter (Class.Panel, 170, 50, TRUE, Inside, 'Caption',
          'Caption:Plain>Text BevelOuter:Choice(None,Lowered,Raised) Alignment:Choice(Center,Left,Right)' + Look + Mouse) ;

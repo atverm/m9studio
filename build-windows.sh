@@ -1,5 +1,5 @@
 #!/bin/sh
-# build-windows.sh PROG.m9 | PROG.form builds a program for 64-bit Windows,
+# build-windows.sh PROG.m9 | PROG.form | PROG.project builds a program for 64-bit Windows,
 # on Linux: build/windows/PROG/PROG.exe, with m9gui.dll and its pictures
 # beside it.  The folder is all there is to give to somebody.
 #
@@ -10,11 +10,11 @@
 # lazarus-src.  FPCSRC and LAZARUS say where the sources are when they are
 # not in /usr/share/fpcsrc/VERSION and /usr/lib/lazarus/VERSION.
 set -e
-[ $# -eq 1 ] || { echo "usage: build-windows.sh PROG.m9 | PROG.form"; exit 2; }
+[ $# -eq 1 ] || { echo "usage: build-windows.sh PROG.m9 | PROG.form | PROG.project"; exit 2; }
 SRC=$(realpath "$1")
 cd "$(dirname "$0")"; HERE=$(pwd)
 . ./m9env.sh
-case $SRC in *.form) sh m9form.sh "$SRC"; SRC=${SRC%.form}.m9 ;; esac
+case $SRC in *.form|*.project) sh m9form.sh "$SRC"; SRC=${SRC%.*}.m9 ;; esac
 NAME=$(basename "$SRC" .m9)
 W64=x86_64-w64-mingw32
 command -v $W64-gcc > /dev/null || { echo "build-windows.sh: no $W64-gcc"; exit 1; }

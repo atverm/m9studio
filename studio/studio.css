@@ -35,6 +35,7 @@ aside h2 { margin: 0; padding: 8px 10px 4px; font-size: 12px; font-weight: 600; 
 #tree small { opacity: .75; }
 .small { padding: 5px 8px; }
 .small button { padding: 2px 8px; }
+#forms .add { margin-left: 8px; } #forms button.add { color: var(--pick); }
 .tabs { display: flex; gap: 2px; padding: 4px 8px 0; background: var(--bar); border-bottom: 1px solid var(--edge); }
 .tabs button { border-radius: 4px 4px 0 0; border-bottom: 0; background: none; border-color: transparent; }
 .tabs button[aria-selected=true] { background: var(--back); border-color: var(--edge); font-weight: 600; }
@@ -53,7 +54,8 @@ aside h2 { margin: 0; padding: 8px 10px 4px; font-size: 12px; font-weight: 600; 
 .none { padding: 10px; color: var(--dim); }
 
 main { display: grid; grid-template-rows: auto auto 1fr minmax(60px, 24%); min-width: 0; min-height: 0; }
-main > .tabs { grid-row: 1; }
+main > .top { grid-row: 1; min-width: 0; }
+#forms { flex-wrap: wrap; }
 #notice { grid-row: 2; display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: var(--hit); border-bottom: 1px solid var(--edge); }
 #design { grid-row: 3; overflow: auto; padding: 24px; background: var(--desk); outline: none; }
 #window { width: max-content; overflow: visible; box-shadow: 0 6px 24px #0003; }

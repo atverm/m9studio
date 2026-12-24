@@ -15,9 +15,10 @@ const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint P
   'Default Cancel Action BevelOuter Checked Items ItemIndex Columns ComboStyle ' +
   'MinValue MaxValue Value Increment Picture Stretch Proportional Center ActivePage ' +
   'ColCount RowCount FixedCols FixedRows DefaultColWidth Titles Editing Row Col ' +
-  'ShortCut Interval Title Filter DefaultExt ChartStyle BottomTitle LeftTitle').split (' ')
+  'ShortCut Interval Title Filter DefaultExt ChartStyle BottomTitle LeftTitle ' +
+  'ModalResult').split (' ')
 const Events = ('Click DblClick Change EditingDone Selection Enter Exit MouseDown MouseMove ' +
-  'MouseUp Paint Timer Accept Resize Closed').split (' ')
+  'MouseUp Paint Timer Accept Resize Closed Show Return').split (' ')
 // Gui's own
 Props[100] = 'Cell' ; Props[101] = 'Width' ; Props[102] = 'Content' ; Props[103] = 'Run'
 Props[104] = 'WantW' ; Props[105] = 'WantH' ; Props[106] = 'Moved'
@@ -496,8 +497,8 @@ export async function start (url, root) {
   const items = []                             // control number -> control; 0 is the window
   const utf8 = new TextDecoder (), toUtf8 = new TextEncoder ()
   let wasm = null, stopped = false, said = ''
-  let client = null, wide = 0, high = 0        // the window's inside, and its size as Gui last heard
-  let bar = null, title = null                 // the main menu, and the window's title
+  const shown = []                             // the windows that are seen, the front one last
+  let aside = false                            // the keyboard leaves a field and comes back at once
   let setting = false                          // the program is at work: the change is not the user's
   const mouse = { x: 0, y: 0, button: 0 }, moved = { by: 0 }
   const asked = new Set ()                     // paint boxes that are to be drawn
@@ -517,6 +518,7 @@ export async function start (url, root) {
     console.error (why)
     const p = document.createElement ('pre')
     p.className = 'm9-stopped' ; p.setAttribute ('role', 'alert')
+    for (const w of shown) if (w.id > 0) w.el.close ()      // it would lie over this
     p.textContent = 'The program stopped.\n' + said + (why && why.message ? why.message : why)
     root.append (p)
   }
@@ -529,7 +531,7 @@ export async function start (url, root) {
     queue.push ([control, event])
     if (busy) return
     busy = true
-    while (queue.length > 0 && !stopped) send (...queue.shift ())
+    while (queue.length > 0 && !stopped) { const e = queue.shift () ; if (e) send (...e) ; else over () }
     busy = false
   }
   function send (control, event) {
@@ -545,7 +547,7 @@ export async function start (url, root) {
   }
 
   function listen (id, c) {
-    c.on = (name) => tell (id, name)
+    c.on = (name) => { if (!aside || (name !== 'Enter' && name !== 'Exit')) tell (id, name) }
     if (!['Label', 'Panel', 'Image', 'PaintBox', 'Chart'].includes (c.kind)) return
     const at = (e) => {
       const r = c.el.getBoundingClientRect ()
@@ -573,19 +575,23 @@ export async function start (url, root) {
     })
   }
   let open = null                              // the menu that is down
-  const shut = () => { open?.remove () ; open = null ; bar?.querySelector ('.m9-down')?.classList.remove ('m9-down') }
+  const shut = () => { open?.remove () ; open = null ; document.querySelector ('.m9-down')?.classList.remove ('m9-down') }
   function drop (id, x, y) {
     shut ()
     open = make ('div', 'm9-menu m9-drop') ; open.setAttribute ('role', 'menu')
     open.append (...entries (id, shut))
     open.style.left = x + 'px' ; open.style.top = y + 'px'
-    document.body.append (open)
+    // in its window: what is outside a modal one is behind it, and dead
+    const win = windowOf (id)
+    if (win.id === 0) { document.body.append (open) ; return }
+    Object.assign (open.style, { position: 'fixed', left: x - scrollX + 'px', top: y - scrollY + 'px' })     // or the window would cut it off
+    win.el.append (open)
   }
-  addEventListener ('mousedown', (e) => { if (open && !open.contains (e.target) && !bar?.contains (e.target)) shut () })
-  function menubar () {
-    const main = items.findIndex ((c) => c.kind === 'MainMenu')
+  addEventListener ('mousedown', (e) => { if (open && !open.contains (e.target) && !e.target.closest?.('.m9-top')) shut () })
+  function menubar (win) {
+    const main = items.findIndex ((c) => c.kind === 'MainMenu' && c.parent === win.id)
     if (main < 0) return
-    bar.replaceChildren (...childrenOf (main).filter (([c]) => !c.unseen).map (([c, k]) => {
+    win.bar.replaceChildren (...childrenOf (main).filter (([c]) => !c.unseen).map (([c, k]) => {
       const b = make ('button', 'm9-top', c.text) ; b.type = 'button' ; b.setAttribute ('role', 'menuitem') ; b.disabled = !!c.off
       b.addEventListener ('click', () => {
         if (childrenOf (k).length === 0) { shut () ; tell (k, 'Click') ; return }
@@ -596,7 +602,7 @@ export async function start (url, root) {
     }))
   }
   let barDue = false
-  const rebar = () => { if (barDue || !bar) return ; barDue = true ; queueMicrotask (() => { barDue = false ; menubar () }) }
+  const rebar = () => { if (barDue) return ; barDue = true ; queueMicrotask (() => { barDue = false ; items.filter ((c) => c.kind === 'Window').forEach (menubar) }) }
 
   addEventListener ('keydown', (e) => {
     if (open) {
@@ -610,15 +616,118 @@ export async function start (url, root) {
       e.preventDefault () ; return
     }
     const key = keyOf (e)
-    const hit = items.findIndex ((c) => c.shortCut && !c.off && ordered (c.shortCut) === key)
+    // the front window's, and else the main one's
+    const front = shown.at (-1), of = (win) => items.findIndex ((c, k) => c.shortCut && !c.off && ordered (c.shortCut) === key && windowOf (k) === win)
+    let hit = of (front)
+    if (hit < 0 && !front?.modal) hit = of (items[0])
     if (hit > 0) { e.preventDefault () ; tell (hit, 'Click') ; return }
     const press = (which) => {
-      const b = items.find ((c) => c[which] && !c.off && c.el.offsetParent)
-      if (b) { e.preventDefault () ; document.activeElement?.blur?.() ; b.el.focus () ; b.el.click () }
+      const b = items.find ((c, k) => c[which] && !c.off && c.el.offsetParent && windowOf (k) === front)
+      if (!b) return
+      // a field that has changed says so, and keeps the keyboard, as on the desktop
+      const was = document.activeElement
+      e.preventDefault () ; aside = true ; was?.blur?.() ; was?.focus?.({ preventScroll: true }) ; aside = false
+      b.el.click ()
     }
     if (key === 'Enter' && !['BUTTON', 'TEXTAREA'].includes (e.target.tagName)) press ('isDefault')
     if (key === 'Esc') press ('isCancel')
   })
+
+  // --- windows.  The main one is part of the page, and stays.  Another is a
+  // dialog element, which has the browser keep the user in it when it is
+  // modal.  Before it is shown it stands aside, unseen: AutoSize measures.
+  function windowOf (id) {
+    let c = items[id]
+    while (c && c.kind !== 'Window') c = items[c.parent]
+    return c
+  }
+  function newWindow (text, w, h) {
+    const id = items.length, win = control ('Window')
+    win.id = id ; win.wide = w ; win.high = h
+    win.el = make (id === 0 ? 'section' : 'dialog', 'm9-window')
+    const title = make ('h1', 'm9-title') ; title.id = 'm9w' + ++serial
+    win.bar = make ('div', 'm9-bar') ; win.bar.setAttribute ('role', 'menubar')
+    const client = win.client = win.inside = make ('div', 'm9-client')
+    client.style.width = w + 'px' ; client.style.height = h + 'px'
+    win.prop.Text = [(s) => { title.textContent = s ; if (id === 0) document.title = s }, () => title.textContent]
+    win.prop.Color = [(s) => { client.style.background = s }]
+    win.prop.FontColor = [(s) => { client.style.color = s }]
+    win.prop.FontHeight = [(v) => { client.style.fontSize = v ? Math.abs (v) + 'px' : '' }]
+    win.prop.FontStyle = [(v) => { client.style.fontWeight = v & 1 ? 'bold' : '' ; client.style.fontStyle = v & 2 ? 'italic' : '' }]
+    win.prop.Visible = [null, () => shown.includes (win) ? 1 : 0]
+    if (id === 0) win.el.append (title, win.bar, client)
+    else {
+      win.el.setAttribute ('aria-labelledby', title.id) ; win.el.inert = true
+      const top = make ('div', 'm9-head'), x = make ('button', 'm9-close', '\u00d7') ; x.type = 'button' ; x.setAttribute ('aria-label', 'Close')
+      x.addEventListener ('click', () => close (win))
+      top.append (title, x) ; win.el.append (top, win.bar, client)
+      win.el.addEventListener ('cancel', (e) => e.preventDefault ())      // Escape is the Cancel button's
+      let grab = null
+      title.addEventListener ('pointerdown', (e) => { const r = win.el.getBoundingClientRect () ; grab = [e.clientX - r.left, e.clientY - r.top] ; title.setPointerCapture (e.pointerId) })
+      title.addEventListener ('pointermove', (e) => { if (grab && title.hasPointerCapture (e.pointerId)) putAt (win, e.clientX - grab[0], e.clientY - grab[1]) })
+      title.addEventListener ('pointerup', () => { grab = null })
+    }
+    for (const what of ['pointerdown', 'focusin']) win.el.addEventListener (what, () => { if (shown.includes (win)) raise (win) }, true)
+    items.push (win)
+    win.prop.Text[0] (text)
+    root.append (win.el)
+    return win
+  }
+  // the title stays where it can be reached
+  const putAt = (win, x, y) => Object.assign (win.el.style, {
+    left: Math.min (Math.max (x, 40 - win.el.offsetWidth), innerWidth - 40) + 'px', top: Math.min (Math.max (y, 0), innerHeight - 24) + 'px' })
+  function raise (win) {
+    const k = shown.indexOf (win) ; if (k >= 0) shown.splice (k, 1)
+    shown.push (win)
+    shown.forEach ((w, i) => { if (w.id > 0) w.el.style.zIndex = i + 1 })
+  }
+  function watch (win) {
+    win.watch ??= new ResizeObserver (() => {
+      const c = win.client
+      if (!shown.includes (win) || (c.clientWidth === win.wide && c.clientHeight === win.high)) return
+      win.wide = c.clientWidth ; win.high = c.clientHeight
+      deliver (win.id, Resized)
+    })
+    win.watch.observe (win.client)
+  }
+  // the first field has the keyboard, as on the desktop
+  function firstFocus (win) {
+    const first = items.find ((c, k) => c.focus && c.el.offsetParent && !c.off && windowOf (k) === win)
+    if (first) first.focus.focus ({ preventScroll: true })
+  }
+  function show (win, modal) {
+    if (shown.includes (win)) { raise (win) ; firstFocus (win) ; return }
+    shut ()
+    win.from = document.activeElement
+    win.modal = modal ; win.el.inert = false
+    raise (win)
+    if (modal) win.el.showModal () ; else win.el.show ()
+    if (!win.placed) {
+      const r = items[0].el.getBoundingClientRect (), m = win.el.getBoundingClientRect ()      // over the main one
+      putAt (win, Math.max (r.left + (r.width - m.width) / 2, 0), Math.max (r.top + (r.height - m.height) / 2, 0)) ; win.placed = true
+    }
+    watch (win) ; firstFocus (win)
+  }
+  function close (win) {
+    if (!shown.includes (win)) return
+    shut ()
+    shown.splice (shown.indexOf (win), 1)
+    if (win.id === 0) {
+      // a page cannot close itself: it says that this is the end of it
+      deliver (0, Ev.Closed)
+      queue.push (null)
+      if (!busy) over ()
+      return
+    }
+    win.el.close () ; win.el.inert = true ; win.modal = false
+    if (win.from?.isConnected) win.from.focus ({ preventScroll: true })
+    deliver (win.id, Ev.Closed)
+  }
+  function over () {
+    stopped = true
+    for (const c of items) { if (c.kind === 'Timer') c.prop.Enabled[0] (0) ; if (c.kind === 'Window' && c.id > 0) c.el.remove () }
+    items[0].el.replaceWith (make ('p', 'm9-over', 'The program has ended.  Reload the page to start it again.'))
+  }
 
   // --- what is not to be seen
   function hidden (c, id) {
@@ -726,28 +835,14 @@ export async function start (url, root) {
   const gui = {
     open (p, n, w, h) {
       if (items.length > 0) return -1
-      const win = control ('Window')
-      win.el = make ('section', 'm9-window')
-      title = make ('h1', 'm9-title')
-      bar = make ('div', 'm9-bar') ; bar.setAttribute ('role', 'menubar')
-      client = win.inside = make ('div', 'm9-client')
-      client.style.width = w + 'px' ; client.style.height = h + 'px'
-      wide = w ; high = h
-      win.el.append (title, bar, client)
-      win.prop.Text = [(s) => { title.textContent = s ; document.title = s }, () => title.textContent]
-      win.prop.Color = [(s) => { client.style.background = s }]
-      win.prop.FontColor = [(s) => { client.style.color = s }]
-      win.prop.FontHeight = [(v) => { client.style.fontSize = v ? Math.abs (v) + 'px' : '' }]
-      win.prop.FontStyle = [(v) => { client.style.fontWeight = v & 1 ? 'bold' : '' ; client.style.fontStyle = v & 2 ? 'italic' : '' }]
+      const win = newWindow (str (p, n), w, h)
       win.prop.MouseX = [null, () => mouse.x] ; win.prop.MouseY = [null, () => mouse.y]
       win.prop.MouseButton = [null, () => mouse.button] ; win.prop.Moved = [null, () => moved.by]
-      items.push (win)
-      win.prop.Text[0] (str (p, n))
-      root.append (win.el)                     // now, so that AutoSize can be measured; show makes it seen
-      win.el.style.visibility = 'hidden'
+      win.el.style.visibility = 'hidden'       // it is there, so that AutoSize can be measured; show makes it seen
       return 0
     },
     add (kind, parent, p, n, x, y, w, h) {
+      if (kind === 0) return newWindow (str (p, n), w, h).id
       const into = items[parent]
       if (!into || !(kind > 0 && kind < Kinds.length)) return -1
       return during (() => {
@@ -785,8 +880,8 @@ export async function start (url, root) {
       if (items[c].kind !== 'TabSheet') place (items[c].el, x, y, w, h)
       return 0
     },
-    width: () => wide,
-    height: () => high,
+    width: (c) => items[c]?.wide ?? 0,
+    height: (c) => items[c]?.high ?? 0,
     set_str (c, prop, i, j, p, n) {
       const f = propOf (c, prop) ; if (!f || !f[0]) return -1
       const s = str (p, n) ; during (() => f[0] (s, i, j)) ; return 0
@@ -810,21 +905,18 @@ export async function start (url, root) {
       if (what === 0) { if (asked.size === 0) requestAnimationFrame (repaint) ; asked.add (c) ; return 0 }
       return draw (it, what, x1, y1, x2, y2, str (p, n))
     },
+    window (c, what, by) {
+      const win = items[c] ; if (win?.kind !== 'Window') return -1
+      if (what === 3) close (win) ; else show (win, what === 2)
+      return 0
+    },
     show () {
       if (items.length === 0) return -1
       items[0].el.style.visibility = ''
-      new ResizeObserver (() => {
-        if (client.clientWidth === wide && client.clientHeight === high) return
-        wide = client.clientWidth ; high = client.clientHeight
-        deliver (0, Resized)
-      }).observe (client)
-      // the first field has the keyboard, as on the desktop, once the
-      // program is parked and can hear of it
-      setTimeout (() => {
-        const first = items.find ((c) => c.focus && c.el.offsetParent && !c.off)
-        if (first && !root.contains (document.activeElement)) first.focus.focus ({ preventScroll: true })
-      })
-      addEventListener ('pagehide', () => deliver (0, Ev.Closed), { once: true })
+      raise (items[0]) ; watch (items[0])
+      // once the program is parked and can hear of it
+      setTimeout (() => { if (shown.length === 1 && !root.contains (document.activeElement)) firstFocus (items[0]) })
+      addEventListener ('pagehide', () => { if (!stopped) deliver (0, Ev.Closed) }, { once: true })
       return 1                                 // the page delivers
     },
     park () { throw new Parked () },

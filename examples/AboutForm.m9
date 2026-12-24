@@ -1,0 +1,17 @@
+STATEFUL DEFINITION MODULE AboutForm ;
+
+IMPORT Gui ;
+IMPORT AboutUi ;
+
+TYPE
+  Form = RECORD
+    ui : AboutUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+
+END AboutForm.
+
+
+IMPLEMENTATION MODULE AboutForm ;
+
+END AboutForm.

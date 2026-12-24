@@ -1,7 +1,7 @@
 station.lfm, as StationForm.form
 
 18 components: 17 here, 1 left out.
-119 properties: 88 brought over, 17 that say nothing here, 14 lost.
+119 properties: 89 brought over, 17 that say nothing here, 13 lost.
 
 Components that are another here, or none:
   OkButton: TBitBtn                               the nearest is a Button
@@ -17,7 +17,6 @@ Names that are others here:
 
 Brought over, but not quite as it was:
   Label_1.Caption = '&Name:'                      without the & for a key
-  OkButton.Kind = bkOK                            a button here closes nothing by itself: write its OnClick
   OkButton.OnClick = Ok_Click                     the handler is OkClick
   Table.Columns = <2 items>                       their titles and widths, and nothing else of them
   Table.Options = [goFixedVertLine, goEditing]    of these, goEditing
@@ -33,7 +32,6 @@ Lost:
   Station_Form.Constraints.MinWidth = 200         a Window has none
   Station_Form.OnDestroy = FormDestroy            a Window has none
   Label_1.FocusControl = NameEdit                 a Label has none
-  OkButton.ModalResult = 1                        a Button has none
   NameEdit.OnKeyDown = NameEditKeyDown            an Edit has none
   Editor.Gutter.Width = 57                        a Panel has none
   Editor.Keystrokes = <1 item>                    a Panel has none

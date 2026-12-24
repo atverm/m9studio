@@ -847,8 +847,11 @@ BEGIN
   IF NOT Has (t, node, 'Caption') THEN Give (f, k, 'Caption', Forms.Literal (word)) END ;
   IF Text.OneOf (low, ['bkok', 'bkyes']) THEN Give (f, k, 'Default', 'TRUE') END ;
   IF Text.OneOf (low, ['bkcancel', 'bkno']) THEN Give (f, k, 'Cancel', 'TRUE') END ;
-  counts.brought := counts.brought + 1 ;
-  Altered (t, node, p, 'a button here closes nothing by itself: write its OnClick')
+  word := Text.Replace (word, ' ', '') ;
+  IF Text.Eq (word, 'OK') THEN word := 'Ok' ELSIF Text.Eq (word, 'Notoall') THEN word := 'NoToAll'
+  ELSIF Text.Eq (word, 'Yestoall') THEN word := 'YesToAll' END ;
+  IF NOT Has (t, node, 'ModalResult') AND NOT Text.Eq (word, 'Help') THEN Give (f, k, 'ModalResult', word) END ;
+  counts.brought := counts.brought + 1
 END Standard ;
 
 (* ---- a ButtonPanel becomes a Panel with Buttons ---- *)
@@ -880,8 +883,9 @@ BEGIN
           Give (f, k, 'Left', Fmt.I64Str (at)) ;
           Give (f, k, 'BorderSpacing.Around', '6') ;
           IF i = 3 THEN Give (f, k, 'Align', 'Left') ELSE Give (f, k, 'Align', 'Right') END ;
-          IF i = 0 THEN Give (f, k, 'Default', 'TRUE') END ;
-          IF i = 1 THEN Give (f, k, 'Cancel', 'TRUE') END ;
+          IF i = 0 THEN Give (f, k, 'Default', 'TRUE') ; Give (f, k, 'ModalResult', 'Ok') END ;
+          IF i = 1 THEN Give (f, k, 'Cancel', 'TRUE') ; Give (f, k, 'ModalResult', 'Cancel') END ;
+          IF i = 2 THEN Give (f, k, 'ModalResult', 'Close') END ;
           at := at + 90 ;
           Tell (renamed, Called (t, node) + '.' + word + 'Button', f.controls[k].name)
         END
@@ -960,6 +964,10 @@ BEGIN
       IF v.kind = Lfm.Kind.Real AND Text.AllIn (Fraction (v.text), '0') THEN value := Whole (v.text) END
   | Choice :
       value := Bare (v.text) ;
+      IF Text.Eq (q.name, 'ModalResult') AND v.kind = Lfm.Kind.Number THEN
+        i := NumberOr (v.text, -1) ;
+        IF i >= 0 AND i < LEN (q.choices) THEN value := q.choices[i] END
+      END ;
       IF Text.Eq (value, 'LeftJustify') THEN value := 'Left' END ;
       IF Text.Eq (value, 'RightJustify') THEN value := 'Right' END
   | Lines :

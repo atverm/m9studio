@@ -1,6 +1,6 @@
 STATEFUL DEFINITION MODULE Gui ;
 
-(* Gui is a window of controls, the same program on the desktop and in
+(* Gui is windows of controls, the same program on the desktop and in
    a web page.
 
    On the desktop the controls are the LCL's (native/m9gui.lpr), so
@@ -17,6 +17,9 @@ STATEFUL DEFINITION MODULE Gui ;
    the events, and the program's variables stay as they are.  So
    nothing that must happen at the end may follow Run: it belongs in
    the Closed event.
+
+   A program has a main window, and may have others: Form makes each.
+   Closing the main one ends the program, and closing another hides it.
 
    A window can be resized, and its controls then move by Lazarus'
    rules: Dock, Anchor, Space and Limit say how, and Layout has the
@@ -37,7 +40,7 @@ TYPE
      has the properties and events of each. *)
 
   Event = (Click, DblClick, Change, EditingDone, Selection, Enter, Exit, MouseDown, MouseMove,
-           MouseUp, Paint, Timer, Accept, Resize, Closed) ;
+           MouseUp, Paint, Timer, Accept, Resize, Closed, Show, Return) ;
   (* What the USER did; a program's own SetText or SetNumber sends
      nothing.
        Click        pressed, by mouse or keyboard; an Action executed
@@ -50,20 +53,30 @@ TYPE
        Accept       a file was chosen in a dialog
        Resize       the window has another size; everything has its place
        Closed       the window was closed
-     Resize and Closed are the Window's. *)
+       Show         the window is about to be seen
+       Return       a window this one showed with ShowModal was closed;
+                    Returned says which, and GetResult how
+     Resize and the ones after it are a Window's. *)
 
   Prop = (Text, Color, FontColor, FontHeight, FontStyle, Enabled, Visible, Hint, PopupMenu,
           Alignment, VerticalAlign, WordWrap, AutoSize, ReadOnly, MaxLength, TextHint, EchoMode,
           Default, Cancel, Action, BevelOuter, Checked, Items, ItemIndex, Columns, ComboStyle,
           MinValue, MaxValue, Value, Increment, Picture, Stretch, Proportional, Center, ActivePage,
           ColCount, RowCount, FixedCols, FixedRows, DefaultColWidth, Titles, Editing, Row, Col,
-          ShortCut, Interval, Title, Filter, DefaultExt, ChartStyle, BottomTitle, LeftTitle) ;
+          ShortCut, Interval, Title, Filter, DefaultExt, ChartStyle, BottomTitle, LeftTitle,
+          ModalResult) ;
   (* A Prop is a property that SetString, SetNumber or SetOn sets.  Those
      Catalog has are as there; Row and Col are the chosen cell of a
      StringGrid.  Items are lines, each but the last with a line end; in
-     a TreeView two blanks before one put it under the line above. *)
+     a TreeView two blanks before one put it under the line above.
+     ModalResult is a Button's, and a Result: a click on it closes the
+     modal window it stands in. *)
 
   Edge = (Left, Top, Right, Bottom) ;
+
+  Result = (None, Ok, Cancel, Abort, Retry, Ignore, Yes, No, All, NoToAll, YesToAll, Close) ;
+  (* A Result is how a modal window was answered: Lazarus' mrOk is Ok,
+     and the numbers are the same. *)
 
   Handler = PROCEDURE (control: I64 ; event: Event) ;
   (* A Handler declares no exception, so it handles what its body can
@@ -72,7 +85,7 @@ TYPE
      program: Run reports it and goes on, as the LCL does. *)
 
 CONST
-  Window = 0 ;        (* the control number of the window itself *)
+  Window = 0 ;        (* the control number of the main window *)
 
 EXCEPTION
   GuiError (RO why: STR) ;
@@ -81,6 +94,41 @@ PROCEDURE Open (RO title: STR ; width, height: I64) RAISES GuiError ;
   (* Open makes the program's window, width by height pixels inside
      its border.  It is shown by Run.  It raises GuiError when there is
      no display, and when a window is open already. *)
+
+PROCEDURE Form (RO title: STR ; width, height: I64) : I64 RAISES GuiError ;
+  (* Form makes a window and answers its number.  The first is the main
+     window, as Open makes it, and is number 0.  Every other one is kept
+     from sight until Show or ShowModal, and can be shown again after it
+     was closed.  It is a parent for controls as the main one is. *)
+
+PROCEDURE Show (window: I64) RAISES GuiError ;
+PROCEDURE ShowModal (window: I64) RAISES GuiError ;
+PROCEDURE Close (window: I64) RAISES GuiError ;
+PROCEDURE IsShown (window: I64) : BOOL RAISES GuiError ;
+  (* Show shows a window beside the others, or brings it to the front.
+
+     ShowModal shows one that has to be answered first: the others do
+     not hear the user until it is closed.  It returns AT ONCE, as
+     Execute does, for a page cannot wait.  So what Lazarus writes after
+     ShowModal goes in the Return event of the window that called it.
+
+     The Show event comes before the window is seen, and before Show or
+     ShowModal returns: fill in the fields there.  Both may be called
+     before Run, which then shows them after the main window, and in a
+     Show event: that window is seen first, and the other over it.
+
+     Close does what the user does by closing the window. *)
+
+PROCEDURE SetResult (window: I64 ; result: Result) RAISES GuiError ;
+PROCEDURE GetResult (window: I64) : Result RAISES GuiError ;
+PROCEDURE Returned () : I64 ;
+  (* A modal window closes at the end of the event in which its result
+     becomes another one than None: by SetResult, or by a click on a
+     Button with a ModalResult.  The button sets it before its own Click
+     event, so a handler that finds a mistake takes it back with None,
+     and the window stays.  Closed in another way, the result is Cancel.
+     ShowModal sets it to None.  Returned is, in a Return event, the
+     window that was closed. *)
 
 PROCEDURE Label (parent: I64 ; RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError ;
 PROCEDURE Edit (parent: I64 ; RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError ;
@@ -180,14 +228,15 @@ PROCEDURE COpen    = "m9gui_open"     (title: C.ConstPtr ; n: C.Int ; w, h: C.In
 PROCEDURE CAdd     = "m9gui_add"      (kind, parent: C.Int ; text: C.ConstPtr ; n: C.Int ;
                                        x, y, w, h: C.Int) : C.Int  [SERIAL] ;
 PROCEDURE CBounds  = "m9gui_bounds"   (c, x, y, w, h: C.Int) : C.Int  [SERIAL] ;
-PROCEDURE CWidth   = "m9gui_width"    () : C.Int  [SERIAL] ;    (* of the window's inside *)
-PROCEDURE CHeight  = "m9gui_height"   () : C.Int  [SERIAL] ;
+PROCEDURE CWidth   = "m9gui_width"    (window: C.Int) : C.Int  [SERIAL] ;    (* of the window's inside *)
+PROCEDURE CHeight  = "m9gui_height"   (window: C.Int) : C.Int  [SERIAL] ;
 PROCEDURE CSetStr  = "m9gui_set_str"  (c, prop, i, j: C.Int ; text: C.ConstPtr ; n: C.Int) : C.Int  [SERIAL] ;
 PROCEDURE CStrLen  = "m9gui_str_len"  (c, prop, i, j: C.Int) : C.Int  [SERIAL] ;
 PROCEDURE CStr     = "m9gui_str"      (c, prop, i, j: C.Int ; buf: C.MutPtr ; cap: C.Int) : C.Int  [SERIAL] ;
 PROCEDURE CSetInt  = "m9gui_set_int"  (c, prop, i, v: C.Int) : C.Int  [SERIAL] ;
 PROCEDURE CInt     = "m9gui_int"      (c, prop, i: C.Int) : C.Int  [SERIAL] ;   (* NoValue is a failure *)
 PROCEDURE CDraw    = "m9gui_draw"     (c, what, x1, y1, x2, y2: C.Int ; text: C.ConstPtr ; n: C.Int) : C.Int  [SERIAL] ;
+PROCEDURE CWindow  = "m9gui_window"   (window, what, by: C.Int) : C.Int  [SERIAL] ;
 PROCEDURE CShow    = "m9gui_show"     () : C.Int  [SERIAL] ;
 PROCEDURE CNext    = "m9gui_next"     (control: C.MutPtr) : C.Int  [SERIAL] ;
 
@@ -215,7 +264,7 @@ UNSAFE IMPLEMENTATION MODULE Gui ;
 IMPORT Io ;
 IMPORT Fmt ;
 IMPORT Text ;
-FROM cgui IMPORT COpen, CAdd, CBounds, CWidth, CHeight, CSetStr, CStrLen, CStr, CSetInt, CInt, CDraw, CShow, CNext ;
+FROM cgui IMPORT COpen, CAdd, CBounds, CWidth, CHeight, CSetStr, CStrLen, CStr, CSetInt, CInt, CDraw, CWindow, CShow, CNext ;
 FROM cpage IMPORT Park ;
 
 CONST
@@ -233,6 +282,9 @@ CONST
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
   DClear = 7 ; DShow = 8 ;
+  (* what m9gui_window does with a window *)
+  WShow = 1 ; WModal = 2 ; WClose = 3 ;
+  Nowhere = -1 ;                 (* the parent of a window *)
   Narrow = 20 ;                  (* no splitter makes a control smaller *)
 
 TYPE
@@ -242,6 +294,11 @@ TYPE
     action : I64 ;               (* the Action it does, or 0 *)
     auto, wraps, own : BOOL ;    (* AutoSize, WordWrap; it has a text of its own *)
     chart : I64 ;                (* its place in charts *)
+    result : I64 ;               (* a Button's ModalResult, or a window's *)
+    (* of a window that is not the main one *)
+    shown, modal, closing : BOOL ;
+    opener : I64 ;               (* the window that showed it *)
+    due : I64 ;                  (* WShow or WModal, when Run is to do it *)
   END ;
 
   Data = RECORD
@@ -260,7 +317,10 @@ VAR
   charts : SLICE OF Data ;
   chartCount : I64 ;
   drawnW, drawnH : I64 ;
-  running : BOOL ;
+  opened, running, up : BOOL ;   (* a main window is there; Run runs; it is shown *)
+  showing : BOOL ;               (* a window's Show event is being heard *)
+  here : I64 ;                   (* the window whose event it is *)
+  back : I64 ;                   (* the one that Return is about *)
 
 PROCEDURE Open (RO title: STR ; width, height: I64) RAISES GuiError =
 VAR
@@ -271,15 +331,32 @@ BEGIN
     RAISE GuiError ('no window could be opened: is there a display, and is this the first Open?')
   END ;
   drawnW := width ;
-  drawnH := height
+  drawnH := height ;
+  opened := TRUE
 EXCEPT
 | ValueRange : RAISE GuiError ('a window size or title out of range')
 END Open ;
 
+PROCEDURE Form (RO title: STR ; width, height: I64) : I64 RAISES GuiError =
+VAR
+  b : SLICE OF BYTE ;
+  c : I64 ;
+BEGIN
+  IF NOT opened THEN Open (title, width, height) ; RETURN Window END ;
+  b := OCTETS (title) ;
+  c := I64 (CAdd (C.Int (ORD (Kind.Window)), C.Int (0), ADR (b), C.Int (LEN (b)),
+                  C.Int (0), C.Int (0), C.Int (width), C.Int (height))) ;
+  IF c < 0 THEN RAISE GuiError ('no other window could be made') END ;
+  Keep (Kind.Window, Nowhere, 0, 0, width, height) ;
+  RETURN c
+EXCEPT
+| ValueRange : RAISE GuiError ('a window size or title out of range')
+END Form ;
+
 (* Seen: it has a place in the window. *)
 PROCEDURE Seen (kind: Kind) : BOOL =
 BEGIN
-  RETURN ORD (kind) <= ORD (Kind.PaintBox) OR kind = Kind.Chart
+  RETURN kind # Kind.Window AND ORD (kind) <= ORD (Kind.PaintBox) OR kind = Kind.Chart
 END Seen ;
 
 (* Keep notes a new control's place for Layout. *)
@@ -307,6 +384,12 @@ BEGIN
   owns[count].wraps := TRUE ;
   owns[count].own := FALSE ;
   owns[count].chart := 0 ;
+  owns[count].result := 0 ;
+  owns[count].shown := FALSE ;
+  owns[count].modal := FALSE ;
+  owns[count].closing := FALSE ;
+  owns[count].opener := Window ;
+  owns[count].due := 0 ;
   IF kind = Kind.Chart THEN
     IF chartCount = LEN (charts) THEN
       data := NEW (pool, Data, 2 * chartCount + 4) ;
@@ -412,6 +495,128 @@ BEGIN
   RETURN k
 END Only ;
 
+(* the window a control stands in, or the control itself *)
+PROCEDURE WindowOf (control: I64) : I64 =
+VAR
+  k : I64 ;
+BEGIN
+  k := control ;
+  WHILE k > 0 AND k <= count DO
+    IF items[k - 1].parent = Nowhere THEN RETURN k END ;
+    k := items[k - 1].parent
+  END ;
+  RETURN Window
+END WindowOf ;
+
+(* the place of a window that is not the main one *)
+PROCEDURE Other (window: I64) : I64 RAISES GuiError =
+BEGIN
+  IF window = Window THEN RAISE GuiError ('this is not for the main window') END ;
+  RETURN Only (window, Kind.Window)
+END Other ;
+
+PROCEDURE Bring (window, what: I64) RAISES GuiError =
+VAR
+  k, by, answer : I64 ;
+BEGIN
+  IF window = Window THEN
+    IF up AND what = WShow THEN answer := I64 (CWindow (C.Int (Window), C.Int (WShow), C.Int (Window))) END ;
+    IF what = WModal THEN RAISE GuiError ('the main window cannot be shown with ShowModal') END ;
+    RETURN
+  END ;
+  k := Other (window) ;
+  IF owns[k].shown THEN
+    IF what = WModal THEN RAISE GuiError ('ShowModal: the window is shown already') END ;
+    answer := I64 (CWindow (C.Int (window), C.Int (WShow), C.Int (Window))) ;
+    RETURN
+  END ;
+  IF owns[k].due = 0 THEN owns[k].opener := here END ;
+  IF NOT up OR showing THEN owns[k].due := what ; RETURN END ;
+  by := owns[k].opener ;
+  owns[k].due := 0 ;
+  owns[k].shown := TRUE ;
+  owns[k].modal := what = WModal ;
+  owns[k].closing := FALSE ;
+  owns[k].result := 0 ;
+  showing := TRUE ;
+  Deliver (window, ORD (Event.Show)) ;
+  showing := FALSE ;
+  IF I64 (CWindow (C.Int (window), C.Int (what), C.Int (by))) < 0 THEN
+    owns[k].shown := FALSE ;
+    owns[k].modal := FALSE ;
+    RAISE GuiError ('window ' + Fmt.I64Str (window) + ' could not be shown')
+  END ;
+  Answered () ;                  (* its Show event may have done that already *)
+  Owed ()
+EXCEPT
+| ValueRange : NoControl (window)
+END Bring ;
+
+(* Owed shows the windows that were asked for before the one that asks was
+   seen itself: they are to lie over it. *)
+PROCEDURE Owed () RAISES GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO count - 1 DO
+    IF owns[i].due # 0 THEN Bring (i + 1, owns[i].due) END
+  END
+END Owed ;
+
+PROCEDURE Show (window: I64) RAISES GuiError = BEGIN Bring (window, WShow) END Show ;
+PROCEDURE ShowModal (window: I64) RAISES GuiError = BEGIN Bring (window, WModal) END ShowModal ;
+
+PROCEDURE Close (window: I64) RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  IF window # Window THEN
+    k := Other (window) ;
+    owns[k].due := 0 ;
+    IF NOT owns[k].shown OR owns[k].closing THEN RETURN END ;
+    owns[k].closing := TRUE
+  ELSIF NOT up THEN RAISE GuiError ('the main window is not shown yet')
+  END ;
+  IF I64 (CWindow (C.Int (window), C.Int (WClose), C.Int (Window))) < 0 THEN
+    RAISE GuiError ('window ' + Fmt.I64Str (window) + ' could not be closed')
+  END
+EXCEPT
+| ValueRange : NoControl (window)
+END Close ;
+
+PROCEDURE IsShown (window: I64) : BOOL RAISES GuiError =
+BEGIN
+  IF window = Window THEN RETURN up END ;
+  RETURN owns[Other (window)].shown
+END IsShown ;
+
+PROCEDURE SetResult (window: I64 ; result: Result) RAISES GuiError =
+BEGIN
+  owns[Other (window)].result := ORD (result)
+END SetResult ;
+
+PROCEDURE GetResult (window: I64) : Result RAISES GuiError =
+BEGIN
+  RETURN Result (owns[Other (window)].result)
+EXCEPT
+| ValueRange : RETURN Result.None
+END GetResult ;
+
+PROCEDURE Returned () : I64 =
+BEGIN
+  RETURN back
+END Returned ;
+
+(* Answered closes the modal windows that have a result. *)
+PROCEDURE Answered () RAISES GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO count - 1 DO
+    IF owns[i].modal AND owns[i].shown AND owns[i].result # 0 THEN Close (i + 1) END
+  END
+END Answered ;
+
 PROCEDURE Dock (control: I64 ; align: Layout.Align) RAISES GuiError =
 BEGIN
   Layout.Dock (items[At (control)], align) ;
@@ -503,8 +708,14 @@ BEGIN
   FOR i := 0 TO count - 1 DO was[i] := items[i].at END ;
   all := SLICE (items, 0, count) ;
   IF first THEN Layout.Settle (all, drawnW, drawnH) END ;
-  w := I64 (CWidth ()) ;
-  h := I64 (CHeight ()) ;
+  w := I64 (CWidth (C.Int (Window))) ;
+  h := I64 (CHeight (C.Int (Window))) ;
+  FOR i := 0 TO count - 1 DO
+    IF owns[i].kind = Kind.Window THEN
+      items[i].at.w := I64 (CWidth (C.Int (i + 1))) ;
+      items[i].at.h := I64 (CHeight (C.Int (i + 1)))
+    END
+  END ;
   IF Measure () THEN END ;
   Layout.Arrange (all, drawnW, drawnH, w, h) ;
   (* the height of a label that wraps goes by the width it got *)
@@ -701,6 +912,14 @@ VAR
 BEGIN
   IF control < 0 OR control > count THEN NoControl (control) END ;
   IF prop = Prop.Action THEN Link (control, value) ; RETURN END ;
+  IF prop = Prop.ModalResult THEN
+    IF KindOf (control) # Kind.Button THEN NoProp (control, 'ModalResult: SetResult is for a window') END ;
+    owns[control - 1].result := ORD (Result (value)) ;
+    RETURN
+  END ;
+  IF KindOf (control) = Kind.Window AND (prop = Prop.Visible OR prop = Prop.Enabled) THEN
+    NoProp (control, NAME (prop) + ': use Show and Close')
+  END ;
   IF prop = Prop.ChartStyle AND KindOf (control) = Kind.Chart THEN
     charts[owns[At (control)].chart].style := Chart.Style (value) ;
     Invalidate (control) ;
@@ -758,6 +977,7 @@ VAR
   v : I64 ;
 BEGIN
   IF control < 0 OR control > count THEN NoControl (control) END ;
+  IF prop = Prop.ModalResult AND KindOf (control) = Kind.Button THEN RETURN owns[control - 1].result END ;
   v := I64 (CInt (C.Int (control), C.Int (ORD (prop)), C.Int (0))) ;
   IF v = NoValue THEN NoProp (control, NAME (prop)) END ;
   RETURN v
@@ -973,11 +1193,16 @@ PROCEDURE Send (h: Handler ; control, event: I64) RAISES ValueRange, GuiError =
 VAR
   to : I64 ;
 BEGIN
-  IF event = Resized THEN Fit (FALSE) ; h (Window, Event.Resize) ; RETURN END ;
+  IF event = Resized THEN Fit (FALSE) ; h (control, Event.Resize) ; RETURN END ;
   IF event = Moved THEN Pull (control, Now (PMoved)) ; RETURN END ;
   to := control ;
   IF event = ORD (Event.Click) AND control > 0 THEN
-    IF owns[control - 1].action > 0 THEN to := owns[control - 1].action END
+    IF owns[control - 1].action > 0 THEN to := owns[control - 1].action END ;
+    IF owns[control - 1].result # 0 AND here # Window THEN owns[here - 1].result := owns[control - 1].result END
+  END ;
+  IF event = ORD (Event.Closed) AND control > 0 THEN
+    owns[control - 1].shown := FALSE ;
+    IF owns[control - 1].modal AND owns[control - 1].result = 0 THEN owns[control - 1].result := ORD (Result.Cancel) END
   END ;
   IF event = ORD (Event.Paint) THEN
     Mark (control, DClear, 0, 0, 0, 0, '') ;
@@ -988,7 +1213,33 @@ BEGIN
   h (to, Event (event))
 END Send ;
 
+(* After is what follows an event, also one whose handler failed. *)
+PROCEDURE After (control, event: I64) =
+BEGIN
+  IF event = ORD (Event.Closed) AND control > 0 THEN
+    IF owns[control - 1].modal THEN
+      owns[control - 1].modal := FALSE ;
+      back := control ;
+      Deliver (owns[control - 1].opener, ORD (Event.Return))
+    END
+  END ;
+  Answered ()
+EXCEPT
+| GuiError (why) : Io.ErrLine ('gui: ' + why)
+END After ;
+
 PROCEDURE Deliver (control: I64 ; event: I64) =
+VAR
+  was : I64 ;
+BEGIN
+  was := here ;                  (* a Show event comes within another one *)
+  here := WindowOf (control) ;
+  Pass (control, event) ;
+  After (control, event) ;
+  here := was
+END Deliver ;
+
+PROCEDURE Pass (control: I64 ; event: I64) =
 BEGIN
   IF handler IS SOME h THEN Send (h, control, event) END
 EXCEPT
@@ -998,7 +1249,7 @@ EXCEPT
 | Overflow : Fault ('Overflow', control)
 | OutOfMemory : Fault ('OutOfMemory', control)
 | Poisoned : Fault ('Poisoned', control)
-END Deliver ;
+END Pass ;
 
 PROCEDURE Run (h: Handler) RAISES GuiError =
 VAR
@@ -1009,14 +1260,17 @@ BEGIN
   handler := SOME (h) ;
   Fit (TRUE) ;
   running := TRUE ;
+  Deliver (Window, ORD (Event.Show)) ;
   how := I64 (CShow ()) ;
   IF how < 0 THEN RAISE GuiError ('Run needs an open window') END ;
+  up := TRUE ;
+  Owed () ;
   IF how = PageDelivers THEN Park () END ;
   LOOP
     event := I64 (CNext (ADR (control))) ;
     IF event < 0 THEN EXIT END ;
     Deliver (I64 (control), event) ;
-    IF event = ORD (Event.Closed) THEN EXIT END
+    IF event = ORD (Event.Closed) AND I64 (control) = Window THEN EXIT END
   END
 EXCEPT
 | ValueRange : RAISE GuiError ('a control has no place in the window')

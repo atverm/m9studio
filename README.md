@@ -5,13 +5,15 @@ and run it as a desktop program and as a web page.
 
     export M9C=/path/to/m9c/out/m9c           # or have m9c on PATH
     sh m9studio.sh examples/Mean.form         # or the name of a new form
+    sh m9studio.sh examples/Notes.project     # a program of several forms
 
 ![The designer](docs/designer.png)
 
 This is stages 0 to 3 of the
 [plan](https://github.com/atverm/m9c/blob/claude/practical-brown-lypjgl/docs/gui-plan.md):
 the designer with 32 kinds of control, menus and dialogs, and the import of
-Lazarus forms.
+Lazarus forms. Programs of several forms came after them. What is next is
+an [IDE for M9, made with this](docs/ide-plan.md): a plan so far.
 
 A form (`examples/Mean.form`), with Lazarus' names for things:
 
@@ -46,6 +48,47 @@ written in code, without a form.
 On the desktop these are the controls of Lazarus' LCL. In a page they
 are HTML elements, and the program is WebAssembly.
 
+## Several forms
+
+A project file names them, the main one first:
+
+```
+project Notes
+  form Main
+  form Note      (* one note, asked for with ShowModal *)
+  form Find      (* stays beside Main, with Show *)
+  form About
+end
+```
+
+Each is a form as above, with its own code, and `Notes.m9` is the one
+program. A form reaches another through its Ui module:
+
+```
+Gui.SetText (NoteUi.Get ().TitleEdit, '') ;
+Gui.ShowModal (NoteUi.Get ().Note)
+```
+
+`Show`, `ShowModal`, `Close` and a button's `ModalResult` are Lazarus'.
+One thing is not: **`ShowModal` does not wait**, for a web page cannot.
+What stands after it in Lazarus goes in the `OnReturn` of the form that
+called it:
+
+```
+PROCEDURE MainReturn (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF Gui.GetResult (NoteUi.Get ().Note) = Gui.Result.Ok THEN ... END
+END MainReturn ;
+```
+
+A button sets its result before its own `OnClick`, so a handler that
+finds a mistake calls `Gui.SetResult (f.ui.Note, Gui.Result.None)`, and
+the form stays. Closing the main form ends the program.
+
+Every form is made when the program starts. A Lazarus project file
+(`.lpr`) is not imported yet: import its forms one by one, and name them
+in a project.
+
 ## The designer
 
 It is a page in your web browser, served by a program on your own
@@ -61,6 +104,9 @@ none. The other keys are Lazarus' where a browser leaves them free:
 | F12 | form or code |
 | Ctrl+S | save, and check with `m9c` |
 | F9, Ctrl+F9, Ctrl+F2 | run on the desktop, in the browser, stop |
+
+For a project there is a row of its forms, where one is added or taken
+out. Each keeps its own undo, and Save is for all of them.
 
 It adds handlers to `NAMEForm.m9` and changes nothing else there: every
 other byte stays, and so do the comments in a form file. When another
@@ -86,7 +132,7 @@ value and the reason. A control M9 has none for becomes the nearest one,
 or a panel in the same place, and is listed.
 
 Of the 131,978 properties in the 885 forms that come with Lazarus 3.0,
-71% are brought over, 12% say nothing here and 18% are lost and listed.
+71% are brought over, 12% say nothing here and 17% are lost and listed.
 Code is not translated: only the form is.
 
 ## Build and run
@@ -97,7 +143,7 @@ Code is not translated: only the form is.
 
     sh build-windows.sh examples/Mean.form    # build/windows/Mean, a folder to give away
 
-`sh m9form.sh NAME.form` writes the modules without building. It never
+All of them take a `.project` as well. `sh m9form.sh NAME.form` writes the modules without building. It never
 changes `NAMEForm.m9` once that exists.
 
 On a Mac with Apple silicon, `brew install fpc gcc` gives the compilers.
@@ -132,7 +178,8 @@ On Ubuntu 24.04 the rest is:
 | `native/m9gui.lpr` | the desktop half: the LCL behind plain C names |
 | `web/gui_web.c`, `web/gui.js` | the page's half, behind the same names |
 | `native/m9gui_win64.c` | keeps the registers Free Pascal loses on Windows |
-| `test/stage0.sh` to `stage3.sh` | the gates |
+| `src/Project.m9` | the project file, and what is written for a program |
+| `test/stage0.sh` to `stage4.sh` | the gates |
 | `test/windrive.c`, `.github/workflows/windows.yml` | the same steps on Windows itself, started by hand on GitHub |
 | `test/macos.sh`, `.github/workflows/macos.yml` | one of every control on a Mac, started by hand on GitHub |
 | `test/lcl/` | what the LCL does with 399 random forms, and the program that recorded it |
@@ -145,13 +192,14 @@ form in the designer, writes its handler, and runs it on both sides.
 `stage3.sh` does so with one of every control, on Windows' side under
 Wine too, and imports every `.lfm` of Lazarus: a second reader, in
 Python, counts that no property went missing without a word. It takes
-four minutes.
+four minutes. `stage4.sh` is for programs of several forms.
 
 ## Not yet
 
 - Choosing several controls at once in the designer, and undo for the
   code and the form together: each has its own.
-- One form is one program.
+- Importing a Lazarus project whole. Several forms have run on Linux, in
+  Chromium and under Wine, but not yet on Windows itself or on a Mac.
 - `AutoSize` of a container and `ChildSizing` in the layout, and
   `Anchors` on an aligned control.
 - Building for Windows is done on Linux. The programs have run on Windows

@@ -1,0 +1,93 @@
+MODULE Windows ;
+
+(* The windows of a program made by hand, in the ways that go wrong:
+   asked for before Run, from a Show event, one modal over another, a
+   result that a handler takes back, and calls that are refused. *)
+
+IMPORT Fmt ;
+IMPORT Gui ;
+IMPORT Io ;
+
+VAR
+  main, first, second, third, other : I64 ;
+  open, yes, no, deeper, done, never, field : I64 ;
+  tries : I64 ;
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine (line) ;
+  Io.Flush ()
+END Say ;
+
+PROCEDURE Named (window: I64) : STR =
+BEGIN
+  IF window = main THEN RETURN 'main' END ;
+  IF window = first THEN RETURN 'first' END ;
+  IF window = second THEN RETURN 'second' END ;
+  IF window = third THEN RETURN 'third' END ;
+  IF window = other THEN RETURN 'other' END ;
+  RETURN Fmt.I64Str (window)
+END Named ;
+
+PROCEDURE Refused (window: I64 ; what: I64) =
+BEGIN
+  IF what = 1 THEN Gui.ShowModal (window) ELSIF what = 2 THEN Gui.SetNumber (window, Gui.Prop.Visible, 0)
+  ELSE Gui.Show (window) END ;
+  Say ('not refused')
+EXCEPT
+| Gui.GuiError (why) : Say ('refused: ' + why)
+END Refused ;
+
+PROCEDURE Heard (control: I64 ; event: Gui.Event) RAISES Gui.GuiError =
+BEGIN
+  CASE event OF
+  | Show :
+      Say ('show ' + Named (control)) ;
+      IF control = first THEN Gui.ShowModal (second) END
+  | Closed : Say ('closed ' + Named (control))
+  | Return :
+      Say (Named (control) + ' hears of ' + Named (Gui.Returned ()) + ': ' + NAME (Gui.GetResult (Gui.Returned ())))
+  | Click :
+      IF control = open THEN Gui.ShowModal (first) END ;
+      IF control = deeper THEN Gui.ShowModal (third) ; Refused (third, 1) END ;
+      IF control = never THEN Gui.SetResult (first, Gui.Result.Retry) END ;
+      IF control = yes THEN
+        tries := tries + 1 ;
+        IF tries = 1 THEN Gui.SetResult (second, Gui.Result.None) ; Say ('not yet') END
+      END
+  ELSE
+  END
+END Heard ;
+
+PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =
+BEGIN
+  Heard (control, event)
+EXCEPT
+| Gui.GuiError (why) : Say ('error: ' + why)
+END OnEvent ;
+
+BEGIN
+  tries := 0 ;
+  main := Gui.Form ('M9 windows', 300, 200) ;
+  open := Gui.Button (main, 'Open', 10, 10, 80, 30) ;
+  first := Gui.Form ('First', 240, 120) ;
+  never := Gui.Button (first, 'Retry', 10, 10, 80, 30) ;
+  second := Gui.Form ('Second', 220, 90) ;
+  yes := Gui.Button (second, 'Yes', 10, 10, 60, 30) ;
+  no := Gui.Button (second, 'No', 80, 10, 60, 30) ;
+  deeper := Gui.Button (second, 'More', 150, 10, 60, 30) ;
+  Gui.SetNumber (yes, Gui.Prop.ModalResult, ORD (Gui.Result.Yes)) ;
+  Gui.SetNumber (no, Gui.Prop.ModalResult, ORD (Gui.Result.No)) ;
+  third := Gui.Form ('Third', 160, 80) ;
+  done := Gui.Button (third, 'All', 10, 10, 60, 30) ;
+  Gui.SetNumber (done, Gui.Prop.ModalResult, ORD (Gui.Result.All)) ;
+  other := Gui.Form ('Other', 180, 60) ;
+  field := Gui.Edit (other, '', 10, 10, 100, 28) ;
+  Gui.Show (other) ;
+  Refused (main, 1) ;
+  Refused (first, 2) ;
+  Refused (open, 3) ;
+  Gui.Run (OnEvent)
+EXCEPT
+| Gui.GuiError (why) : Say ('error: ' + why)
+END Windows.

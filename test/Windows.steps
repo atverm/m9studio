@@ -1,0 +1,32 @@
+lines 5
+window Other
+close
+gone
+lines 6
+click 50 25
+lines 8
+window Second
+click 40 25
+lines 9
+click 180 25
+lines 11
+window Third
+click 40 25
+lines 13
+window Second
+click 40 25
+lines 15
+window First
+shot
+click 50 25
+lines 17
+window
+click 50 25
+lines 19
+window Second
+close
+lines 21
+window First
+close
+gone
+lines 23
