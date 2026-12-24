@@ -1,0 +1,69 @@
+# Builds the form with one of every control for Windows, on Linux as
+# build-windows.sh does, and runs it on Windows itself with the same mouse,
+# keyboard and expected lines as the other sides.  It starts by hand only.
+name: Windows
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: m9studio }
+      - uses: actions/checkout@v4
+        with: { repository: atverm/m9c, ref: claude/practical-brown-lypjgl, path: m9c }
+      - name: Compilers and sources
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64 fp-compiler fpc-source lazarus-src lcl-units libssl-dev > log 2>&1 || { tail -30 log; exit 1; }
+      - name: m9c
+        run: cd m9c && ./build.sh > log 2>&1 || { tail -40 log; exit 1; }
+      - name: The program and its test
+        run: |
+          export M9C="$PWD/m9c/out/m9c"; cd m9studio
+          sh build-windows.sh test/all/All.form
+          L=build/windows.d/lib; T=build/try; mkdir $T
+          x86_64-w64-mingw32-gcc -O1 -w test/windrive.c -static -lgdi32 -o $T/windrive.exe
+          x86_64-w64-mingw32-gcc -O1 -w test/win64.c native/m9gui_win64.c $L/m9gui.dll -static -o $T/registers.exe
+          cp build/windows/All/* test/all/All.steps test/all/All.expect test/all/in.txt $T
+      - uses: actions/upload-artifact@v4
+        with: { name: program, path: m9studio/build/try, if-no-files-found: error }
+  run:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: program, path: try }
+      - name: Every control
+        shell: bash
+        working-directory: try
+        run: |
+          cmd //c ver; rc=0
+          ./windrive.exe All.exe All.steps shot > output.txt 2> errors.txt || rc=1
+          cat errors.txt
+          tr -d '\r' < output.txt > got.txt; tr -d '\r' < All.expect > wanted.txt
+          diff wanted.txt got.txt || rc=1
+          ./registers.exe | tee registers.txt; grep -q '^kept' registers.txt || rc=1
+          [ $rc -eq 0 ] && echo "windows: $(wc -l < wanted.txt) lines, as expected; the library keeps the registers"
+          exit $rc
+      - name: Pictures, small, in the log for who cannot fetch the artifact
+        if: always()
+        shell: pwsh
+        working-directory: try
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($f in Get-ChildItem *.bmp) {
+            $b = [Drawing.Image]::FromFile($f.FullName)
+            $b.Save("$PWD\$($f.BaseName).png", [Drawing.Imaging.ImageFormat]::Png)
+            $b.Save("$PWD\small.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $b.Dispose()
+            "picture: $($f.BaseName)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\small.jpg")) -split '(.{200})' -ne ''
+            "end of picture"
+          }
+          Remove-Item *.bmp, small.jpg -ErrorAction Ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows, path: try }
