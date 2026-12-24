@@ -19,7 +19,15 @@ DEFINITION MODULE Layout ;
 
    A control with Align None keeps its distance to each edge it is
    anchored to.  Anchored to both sides it stretches; to neither, its
-   centre keeps its share of the way across.                         *)
+   centre keeps its share of the way across.  An anchor may be tied to
+   a side of a control beside it, or of the parent (AnchorSide): it then
+   keeps to that side, and BorderSpacing is the distance.
+
+   A hidden control has no place: what is aligned closes up, and what is
+   tied to it is tied to what it is tied to itself.
+
+   A GroupBox, a PageControl and the like have an inside smaller than
+   they are; lessW and lessH say by how much.                        *)
 
 TYPE
   Align = (None, Top, Bottom, Left, Right, Client) ;
@@ -28,16 +36,31 @@ TYPE
 
   Edges = RECORD left, top, right, bottom : I64 END ;
 
+  Side = (First, Last, Center) ;
+  (* First is a control's left or top, Last its right or bottom, for an
+     anchor of either. *)
+
+  Tie = RECORD
+    to : I64 ;                   (* 0 the parent, k is items[k - 1]; Loose is none *)
+    side : Side ;
+  END ;
+
   Item = RECORD
     parent : I64 ;               (* 0 is the window, k is items[k - 1] *)
     align : Align ;
     toLeft, toTop, toRight, toBottom : BOOL ;    (* Anchors, for Align None *)
+    left, top, right, bottom : Tie ;    (* AnchorSide, for those *)
+    hidden : BOOL ;
+    lessW, lessH : I64 ;         (* the frame around its inside *)
     space : Edges ;              (* BorderSpacing, Around added in *)
     minW, minH : I64 ;           (* Constraints; 0 is no limit *)
     maxW, maxH : I64 ;
     drawn : Rect ;               (* where the form file puts it *)
     at : Rect ;                  (* where it is now, in its parent *)
   END ;
+
+CONST
+  Loose = -1 ;
 
 PROCEDURE Place (VAR it: Item ; parent, x, y, w, h: I64) ;
   (* Place starts an item: in parent, drawn at x, y with size w, h,
@@ -80,6 +103,13 @@ PROCEDURE Place (VAR it: Item ; parent, x, y, w, h: I64) =
 BEGIN
   it.parent := parent ;
   it.align := Align.None ;
+  it.left := Tie (Loose, Side.First) ;
+  it.top := Tie (Loose, Side.First) ;
+  it.right := Tie (Loose, Side.First) ;
+  it.bottom := Tie (Loose, Side.First) ;
+  it.hidden := FALSE ;
+  it.lessW := 0 ;
+  it.lessH := 0 ;
   Anchor (it, TRUE, TRUE, FALSE, FALSE) ;
   Space (it, 0, 0, 0, 0) ;
   Limit (it, 0, 0, 0, 0) ;
@@ -187,18 +217,106 @@ BEGIN
   RETURN (p + c DIV 2) DIV c
 END Scaled ;
 
+(* The next tie to follow from a control that is tied to: `mine' is its
+   anchor of the same name as the one that asks, `other' the opposite. *)
+PROCEDURE Follow (RO c: Item ; across, wantLast: BOOL ; side: Side) : Tie =
+VAR
+  first, last : Tie ;
+  hasFirst, hasLast : BOOL ;
+BEGIN
+  IF across THEN
+    first := c.left ; last := c.right ; hasFirst := c.toLeft ; hasLast := c.toRight
+  ELSE
+    first := c.top ; last := c.bottom ; hasFirst := c.toTop ; hasLast := c.toBottom
+  END ;
+  IF c.align # Align.None THEN hasFirst := FALSE ; hasLast := FALSE END ;
+  IF side = Side.Center THEN
+    IF hasFirst AND first.to # Loose AND first.side = Side.Center THEN RETURN first END ;
+    IF hasLast AND last.to # Loose AND last.side = Side.Center THEN RETURN last END ;
+    RETURN Tie (Loose, Side.First)
+  END ;
+  IF side = Side.Last THEN
+    IF hasLast THEN RETURN last ELSIF hasFirst THEN RETURN first END
+  ELSE
+    IF hasFirst THEN RETURN first ELSIF hasLast THEN RETURN last END
+  END ;
+  RETURN Tie (Loose, Side.First)
+END Follow ;
+
+(* Where a tied anchor of items[k] is; FALSE when it is tied to nothing,
+   or in a circle.  across is left and right, last is right or bottom.
+   inside is the parent's inside. *)
+PROCEDURE Tied (RO items: SLICE OF Item ; k: I64 ; across, last: BOOL ; inside: I64 ;
+                VAR at: I64) : BOOL =
+VAR
+  t : Tie ;
+  own, theirs, p, n, size, steps : I64 ;
+  found : BOOL ;
+BEGIN
+  IF across THEN
+    size := items[k].at.w ;
+    IF last THEN t := items[k].right ; own := items[k].space.right
+    ELSE t := items[k].left ; own := items[k].space.left END
+  ELSE
+    size := items[k].at.h ;
+    IF last THEN t := items[k].bottom ; own := items[k].space.bottom
+    ELSE t := items[k].top ; own := items[k].space.top END
+  END ;
+  found := FALSE ;
+  steps := 0 ;
+  WHILE t.to # Loose DO
+    steps := steps + 1 ;
+    IF t.to = k + 1 OR steps > LEN (items) + 1 THEN RETURN FALSE END ;     (* a circle *)
+    IF t.to > 0 THEN
+      IF items[t.to - 1].parent # items[k].parent THEN RETURN FALSE END
+    END ;
+    IF NOT found AND (t.to = 0 OR NOT items[Max (t.to, 1) - 1].hidden) THEN
+      found := TRUE ;
+      p := 0 ;
+      n := inside ;
+      theirs := 0 ;
+      IF t.to > 0 THEN
+        IF across THEN
+          p := items[t.to - 1].at.x ; n := items[t.to - 1].at.w ;
+          IF last THEN theirs := items[t.to - 1].space.left ELSE theirs := items[t.to - 1].space.right END
+        ELSE
+          p := items[t.to - 1].at.y ; n := items[t.to - 1].at.h ;
+          IF last THEN theirs := items[t.to - 1].space.top ELSE theirs := items[t.to - 1].space.bottom END
+        END
+      END ;
+      CASE t.side OF
+      | First :
+          IF last THEN at := p - Max (own, theirs) ELSE at := p + own END
+      | Last :
+          IF last THEN at := p + n - own ELSE at := p + n + Max (own, theirs) END
+      | Center :
+          IF last THEN at := p + n DIV 2 + size DIV 2 ELSE at := p + n DIV 2 - size DIV 2 END
+      END
+    END ;
+    IF t.to = 0 THEN
+      t := Tie (Loose, Side.First)
+    ELSE
+      t := Follow (items[t.to - 1], across, last, t.side)
+    END
+  END ;
+  RETURN found
+END Tied ;
+
 (* one axis of a control that is not aligned: its place and size, from
-   where it was drawn (p, n) in a parent drawn `drawn' and now `now' *)
-PROCEDURE Float (first, last: BOOL ; p, n, drawn, now, size, least, most: I64 ;
+   where it was drawn (p, n) in a parent drawn `drawn' and now `now'.
+   tiedFirst and tiedLast say that an anchor is tied, to a and b. *)
+PROCEDURE Float (first, last, tiedFirst, tiedLast: BOOL ; a, b: I64 ; p, n, drawn, now, size, least, most: I64 ;
                  VAR at, len: I64) =
 VAR
   far : I64 ;
 BEGIN
   len := Within (size, least, most) ;
   far := now - (drawn - (p + n)) ;
+  IF tiedLast THEN far := b END ;
   IF first THEN
     at := p ;
-    IF last THEN len := Within (far - p, least, most) END
+    IF tiedFirst THEN at := a END ;
+    IF last THEN len := Within (far - at, least, most) END
   ELSIF last THEN
     at := far - len
   ELSIF drawn > 0 THEN
@@ -214,19 +332,28 @@ END Float ;
    out on the left, not on the right.  So it is inside a parent aligned
    Right, because the LCL looks at the wrong Align there (Align for
    AAlign, in DoPosition).  A form should look here as it does there. *)
-PROCEDURE Put (VAR it: Item ; VAR f: Free ; overLeft: BOOL ; drawnW, drawnH, w, h: I64) : BOOL =
+PROCEDURE Put (VAR items: SLICE OF Item ; k: I64 ; VAR f: Free ; overLeft: BOOL ; drawnW, drawnH, w, h: I64) : BOOL =
 VAR
+  it : Item ;
+  a, b, c, d : I64 ;
+  tl, tt, tr, tb : BOOL ;
   g : Free ;
   r : Rect ;
   moved : BOOL ;
 BEGIN
+  it := items[k] ;
   g := f ;
   Keep (g, it.space) ;
   r := it.at ;
   CASE it.align OF
   | None :
-      Float (it.toLeft, it.toRight, it.drawn.x, it.drawn.w, drawnW, w, it.at.w, it.minW, it.maxW, r.x, r.w) ;
-      Float (it.toTop, it.toBottom, it.drawn.y, it.drawn.h, drawnH, h, it.at.h, it.minH, it.maxH, r.y, r.h)
+      a := 0 ; b := 0 ; c := 0 ; d := 0 ;
+      tl := Tied (items, k, TRUE, FALSE, w, a) ;
+      tr := Tied (items, k, TRUE, TRUE, w, b) ;
+      tt := Tied (items, k, FALSE, FALSE, h, c) ;
+      tb := Tied (items, k, FALSE, TRUE, h, d) ;
+      Float (it.toLeft, it.toRight, tl, tr, a, b, it.drawn.x, it.drawn.w, drawnW, w, it.at.w, it.minW, it.maxW, r.x, r.w) ;
+      Float (it.toTop, it.toBottom, tt, tb, c, d, it.drawn.y, it.drawn.h, drawnH, h, it.at.h, it.minH, it.maxH, r.y, r.h)
   | Top :
       r := Rect (g.l, g.t, Within (g.r - g.l, it.minW, it.maxW), Within (it.at.h, it.minH, it.maxH)) ;
       f.t := Min (r.y + r.h, f.b) ;
@@ -259,7 +386,7 @@ BEGIN
     END
   END ;
   moved := r.x # it.at.x OR r.y # it.at.y OR r.w # it.at.w OR r.h # it.at.h ;
-  it.at := r ;
+  items[k].at := r ;
   RETURN moved
 END Put ;
 
@@ -306,7 +433,7 @@ BEGIN
     ELSIF k = 5 THEN al := Align.Client END ;
     n := 0 ;
     FOR i := 0 TO LEN (items) - 1 DO
-      IF items[i].parent = parent AND items[i].align = al THEN
+      IF items[i].parent = parent AND items[i].align = al AND NOT items[i].hidden THEN
         x := n ;
         WHILE x > 0 AND Before (items[i], items[order[x - 1]], al) DO
           order[x] := order[x - 1] ;
@@ -317,7 +444,7 @@ BEGIN
       END
     END ;
     FOR x := 0 TO n - 1 DO
-      IF Put (items[order[x]], f, overLeft, drawnW, drawnH, w, h) THEN
+      IF Put (items, order[x], f, overLeft, drawnW, drawnH, w, h) THEN
         moved := TRUE
       END
     END
@@ -344,6 +471,13 @@ BEGIN
   END
 END Children ;
 
+(* the size of a control's inside, when the control is as large as r *)
+PROCEDURE Inside (RO it: Item ; r: Rect ; VAR w, h: I64) =
+BEGIN
+  w := Max (r.w - it.lessW, 0) ;
+  h := Max (r.h - it.lessH, 0)
+END Inside ;
+
 PROCEDURE Settle (VAR items: SLICE OF Item ; w, h: I64) =
 VAR
   k, i, inW, inH : I64 ;
@@ -351,7 +485,7 @@ BEGIN
   FOR k := 0 TO LEN (items) DO
     inW := w ;
     inH := h ;
-    IF k > 0 THEN inW := items[k - 1].drawn.w ; inH := items[k - 1].drawn.h END ;
+    IF k > 0 THEN Inside (items[k - 1], items[k - 1].drawn, inW, inH) END ;
     Children (items, k, inW, inH, inW, inH) ;
     FOR i := 0 TO LEN (items) - 1 DO
       IF items[i].parent = k AND items[i].align # Align.None THEN items[i].drawn := items[i].at END
@@ -368,8 +502,8 @@ BEGIN
   FOR k := 0 TO LEN (items) DO
     oldW := wasW ; oldH := wasH ; newW := w ; newH := h ;
     IF k > 0 THEN
-      oldW := was[k - 1].w ; oldH := was[k - 1].h ;
-      newW := items[k - 1].drawn.w ; newH := items[k - 1].drawn.h
+      Inside (items[k - 1], was[k - 1], oldW, oldH) ;
+      Inside (items[k - 1], items[k - 1].drawn, newW, newH)
     END ;
     Children (items, k, oldW, oldH, newW, newH) ;
     FOR i := 0 TO LEN (items) - 1 DO
@@ -380,11 +514,13 @@ END Redraw ;
 
 PROCEDURE Arrange (VAR items: SLICE OF Item ; drawnW, drawnH, w, h: I64) =
 VAR
-  k : I64 ;
+  k, oldW, oldH, newW, newH : I64 ;
 BEGIN
   Children (items, 0, drawnW, drawnH, w, h) ;
   FOR k := 0 TO LEN (items) - 1 DO
-    Children (items, k + 1, items[k].drawn.w, items[k].drawn.h, items[k].at.w, items[k].at.h)
+    Inside (items[k], items[k].drawn, oldW, oldH) ;
+    Inside (items[k], items[k].at, newW, newH) ;
+    Children (items, k + 1, oldW, oldH, newW, newH)
   END
 END Arrange ;
 

@@ -11,6 +11,6 @@ fpc -l- -v0we -dLCL "-dLCL$WS" "-Fu$LAZARUS/lcl/units/$CPU" "-Fu$LAZARUS/lcl/uni
     "-FU$W" "-o$W/oracle" oracle.lpr > "$W/log" 2>&1 || { cat "$W/log"; exit 1; }
 xvfb-run -a "$W/oracle" > "$W/layout.txt" 2> "$W/err" || { cat "$W/err"; exit 1; }
 tail -1 "$W/layout.txt" | grep -q '^left' "$W/layout.txt" || { echo "record.sh: the recording is not complete, layout.txt is kept" >&2; exit 1; }
-! grep -qvE '^(form|c|at|r|left)( +-?[0-9]+)+$' "$W/layout.txt" || { echo "record.sh: a line that is not numbers, layout.txt is kept" >&2; exit 1; }
+! grep -qvE '^(form|c|t|at|r|left)( +-?[0-9]+)+$' "$W/layout.txt" || { echo "record.sh: a line that is not numbers, layout.txt is kept" >&2; exit 1; }
 mv "$W/layout.txt" layout.txt
 echo "record.sh: $(grep -c '^form' layout.txt) forms, $(grep -c '^r' layout.txt) places, $(tail -1 layout.txt | cut -d' ' -f2) the LCL cannot lay out"

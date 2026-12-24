@@ -4,7 +4,10 @@ program oracle;
   Run it as test/lcl/record.sh does; test/lcl/layout.txt is its answer.
 
     form N W H                 N controls in a parent drawn W by H
-    c PARENT ALIGN ANCHORS X Y W H  L T R B  MINW MINH MAXW MAXH    one each
+    c PARENT ALIGN ANCHORS X Y W H  L T R B  MINW MINH MAXW MAXH  HIDDEN  one each
+    t K SIDE TO AT             control K's anchor SIDE (0 left 1 top 2 right
+                               3 bottom) is tied to control TO, or 0 for the
+                               parent: AT 0 first 1 last 2 center
     at W H                     the parent is now W by H
     r X Y W H                  each control's place, in the same order
 
@@ -33,8 +36,10 @@ var
   Root: TPanel;
   C: array of TPanel;
   Pa: array of Integer;
-  N, I, K, T, W, H, Al, An, X, Y, CW, CH, MinW, MinH, MaxW, MaxH: Integer;
+  N, I, J, K, T, Q, W, H, Al, An, X, Y, CW, CH, MinW, MinH, MaxW, MaxH: Integer;
   Anchors: TAnchors;
+  Kind: TAnchorKind;
+  Order: array of Integer;     { a tie goes to an earlier one in it: no circles }
   Text: string;
   Left: Integer = 0;
 
@@ -67,7 +72,7 @@ end;
 begin
   RandSeed := 20261224;
   Application.Initialize;
-  for K := 1 to 400 do
+  for K := 1 to 1000 do
   begin
     { a window of its own: a form given up on is not used again }
     Form := TForm.CreateNew(Application);
@@ -130,6 +135,39 @@ begin
       C[I].Constraints.MaxWidth := MaxW;
       C[I].Constraints.MaxHeight := MaxH;
     end;
+    { ties, in the last 600 }
+    if K > 400 then
+    begin
+      SetLength(Order, N);
+      for I := 0 to N - 1 do
+      begin
+        J := Random(I + 1);
+        Order[I] := Order[J];
+        Order[J] := I;
+      end;
+      for I := 0 to N - 1 do
+        if C[Order[I]].Align = alNone then
+          for Kind := Low(TAnchorKind) to High(TAnchorKind) do
+            if (Kind in C[Order[I]].Anchors) and (Random(3) > 0) then
+            begin
+              J := Random(I + 1);
+              if J = I then
+                C[Order[I]].AnchorSide[Kind].Control := C[Order[I]].Parent
+              else if C[Order[J]].Parent = C[Order[I]].Parent then
+                C[Order[I]].AnchorSide[Kind].Control := C[Order[J]];
+              if C[Order[I]].AnchorSide[Kind].Control <> nil then
+              begin
+                Q := Random(7);
+                if Q > 2 then Q := Q mod 2;
+                { a centre and the opposite side as well: where the control
+                  goes then depends on its width, and that on where it
+                  goes, and the LCL's answer on what it did before }
+                if (Q = 2) and (OppositeAnchor[Kind] in C[Order[I]].Anchors) then Q := 0;
+                C[Order[I]].AnchorSide[Kind].Side := TAnchorSideReference(Q);
+              end;
+            end;
+      for I := 0 to N - 1 do if Random(6) = 0 then C[I].Visible := False;
+    end;
     try
     Root.EnableAlign;
     for I := 0 to N - 1 do with C[I] do
@@ -145,8 +183,19 @@ begin
               '  ', BorderSpacing.Left, ' ', BorderSpacing.Top,
               ' ', BorderSpacing.Right, ' ', BorderSpacing.Bottom,
               '  ', Constraints.EffectiveMinWidth, ' ', Constraints.EffectiveMinHeight,
-              ' ', Constraints.EffectiveMaxWidth, ' ', Constraints.EffectiveMaxHeight]);
+              ' ', Constraints.EffectiveMaxWidth, ' ', Constraints.EffectiveMaxHeight,
+              '  ', 1 - Ord(Visible)]);
     end;
+    for I := 0 to N - 1 do
+      for Kind := Low(TAnchorKind) to High(TAnchorKind) do
+        if (Kind in C[I].Anchors) and (C[I].AnchorSide[Kind].Control <> nil) then
+        begin
+          Q := 0;
+          for J := 0 to N - 1 do if C[I].AnchorSide[Kind].Control = C[J] then Q := J + 1;
+          if C[I].AnchorSide[Kind].Control = C[I].Parent then Q := 0;
+          case Kind of akLeft: J := 0; akTop: J := 1; akRight: J := 2; akBottom: J := 3; end;
+          Say(['t ', I + 1, ' ', J, ' ', Q, ' ', Ord(C[I].AnchorSide[Kind].Side)]);
+        end;
     Tell;
     for T := 1 to 4 do
     begin

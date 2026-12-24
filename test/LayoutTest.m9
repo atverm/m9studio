@@ -30,8 +30,39 @@ BEGIN
   a := Num (f, 3) ;
   Layout.Anchor (it, a MOD 2 = 1, a DIV 2 MOD 2 = 1, a DIV 4 MOD 2 = 1, a DIV 8 = 1) ;
   Layout.Space (it, Num (f, 8), Num (f, 9), Num (f, 10), Num (f, 11)) ;
-  Layout.Limit (it, Num (f, 12), Num (f, 13), Num (f, 14), Num (f, 15))
+  Layout.Limit (it, Num (f, 12), Num (f, 13), Num (f, 14), Num (f, 15)) ;
+  it.hidden := Num (f, 16) = 1
 END Read ;
+
+(* t K SIDE TO AT *)
+PROCEDURE Tie (RO f: SLICE OF STR) RAISES ValueRange =
+VAR
+  t : Layout.Tie ;
+  k : I64 ;
+BEGIN
+  t := Layout.Tie (Num (f, 3), Layout.Side (Num (f, 4))) ;
+  k := Num (f, 1) - 1 ;
+  CASE Num (f, 2) OF
+  | 0 : items[k].left := t
+  | 1 : items[k].top := t
+  | 2 : items[k].right := t
+  | 3 : items[k].bottom := t
+  ELSE RAISE ValueRange
+  END
+END Tie ;
+
+(* a control nobody sees is anywhere *)
+PROCEDURE Seen (k: I64) : BOOL =
+VAR
+  c : I64 ;
+BEGIN
+  c := k + 1 ;
+  WHILE c > 0 DO
+    IF items[c - 1].hidden THEN RETURN FALSE END ;
+    c := items[c - 1].parent
+  END ;
+  RETURN TRUE
+END Seen ;
 
 PROCEDURE Show (r: Layout.Rect) : STR =
 BEGIN
@@ -44,9 +75,9 @@ VAR
   got : STR ;
 BEGIN
   FOR k := 0 TO LEN (items) - 1 DO
-    places := places + 1 ;
+    IF Seen (k) THEN places := places + 1 END ;
     got := 'r ' + Show (items[k].at) ;
-    IF NOT Text.Eq (got, lines[at + 1 + k]) THEN
+    IF Seen (k) AND NOT Text.Eq (got, lines[at + 1 + k]) THEN
       bad := bad + 1 ;
       IF bad <= 12 THEN
         Io.WriteLine ('form ' + Fmt.I64Str (forms) + ', ' + lines[at] + ', control ' + Fmt.I64Str (k + 1)
@@ -72,6 +103,9 @@ BEGIN
       items := NEW (pool, Layout.Item, n) ;
       FOR k := 0 TO n - 1 DO Read (items[k], lines[i + 1 + k]) END ;
       i := i + 1 + n
+    ELSIF Text.Eq (f[0], 't') THEN
+      Tie (f) ;
+      i := i + 1
     ELSE
       before := bad ;
       Layout.Arrange (items, w, h, Num (f, 1), Num (f, 2)) ;
