@@ -49,14 +49,14 @@ const seen = (c) => c === root () || kind (c).visible
 function take (r) { form = r.form ; model = r.model ; picked = r.select ; draw () }
 
 // An edit.  key joins quick repeats, such as a held arrow key, into one undo.
-// An edit that waits while a control is renamed is still about that control.
-let waiting = 0, renamed = {}
+// An edit names a control as it is called on the screen, and may wait while
+// the ones before it are answered: a rename among those renames it there.
+const waiting = new Set ()
 function edit (e, key = '') {
-  waiting++
+  e = { ...e }
+  waiting.add (e)
   const before = picks
   return inTurn (async () => {
-    e = { ...e, name: renamed[e.name] ?? e.name }
-    if (e.op === 'reparent') e.value = renamed[e.value] ?? e.value
     const r = await ask ('edit', { form, ...Object.fromEntries (Object.entries (e).map (([k, v]) => [k, String (v)])) })
     if (r.error) { status (r.error, true) ; draw () ; return false }
     if (r.form !== form) {
@@ -66,13 +66,21 @@ function edit (e, key = '') {
       future = []
     }
     status ('')
-    if (e.op === 'rename') { renamed[e.name] = r.select ; if (shownOf === e.name) shownOf = r.select }
+    if (e.op === 'rename') {
+      const from = e.name
+      for (const w of waiting) {
+        if (w === e) continue
+        if (w.name === from) w.name = r.select
+        if (w.op === 'reparent' && w.value === from) w.value = r.select
+      }
+      if (shownOf === from) shownOf = r.select
+      if (picked === from) picked = r.select
+    }
     // what was chosen while the answer was on its way stays chosen
-    const later = renamed[picked] ?? picked
-    if (picks !== before && r.model.some ((c) => c.name === later)) r.select = later
+    if (picks !== before && r.model.some ((c) => c.name === picked)) r.select = picked
     take (r)
     return true
-  }).finally (() => { if (--waiting === 0) renamed = {} })
+  }).finally (() => waiting.delete (e))
 }
 
 function travel (from, to) {

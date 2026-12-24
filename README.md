@@ -8,9 +8,10 @@ and run it as a desktop program and as a web page.
 
 ![The designer](docs/designer.png)
 
-This is stages 0 to 2 of the
+This is stages 0 to 3 of the
 [plan](https://github.com/atverm/m9c/blob/claude/practical-brown-lypjgl/docs/gui-plan.md):
-the designer, with a window, labels, edits, buttons and panels.
+the designer with 32 kinds of control, menus and dialogs, and the import of
+Lazarus forms.
 
 A form (`examples/Mean.form`), with Lazarus' names for things:
 
@@ -71,11 +72,30 @@ and nothing is sandboxed. So the designer answers 127.0.0.1 only, and
 only requests that carry the session's token, which is in the address
 `m9studio.sh` prints. Do not pass that address on.
 
+## From Lazarus
+
+    sh m9import.sh path/to/unit1.lfm newfolder
+
+writes `NAME.form` and `NAMEForm.m9` there, with each event handler's
+Pascal from `unit1.pas` as a comment where its M9 is to be. Nothing that
+exists is written over.
+
+It also writes `NAME.import.txt`, which accounts for every component and
+every property: brought over, or saying nothing here, or lost, with its
+value and the reason. A control M9 has none for becomes the nearest one,
+or a panel in the same place, and is listed.
+
+Of the 131,978 properties in the 885 forms that come with Lazarus 3.0,
+71% are brought over, 12% say nothing here and 18% are lost and listed.
+Code is not translated: only the form is.
+
 ## Build and run
 
     sh build-native.sh examples/Mean.form && build/native/Mean
     sh build-web.sh examples/Mean.form
     python3 -m http.server -d build/web/Mean
+
+    sh build-windows.sh examples/Mean.form    # build/windows/Mean, a folder to give away
 
 `sh m9form.sh NAME.form` writes the modules without building. It never
 changes `NAMEForm.m9` once that exists.
@@ -89,6 +109,8 @@ On Ubuntu 24.04 the rest is:
 |---|---|
 | desktop | `gcc fp-compiler lcl-units lcl-gtk2 lcl-utils fp-units-misc` |
 | web | `gcc clang lld wasi-libc libclang-rt-18-dev-wasm32` |
+| Windows, built on Linux | `gcc-mingw-w64-x86-64 fp-compiler fpc-source lazarus-src lcl-units` |
+| its test | `wine64` |
 | the test | `xvfb xdotool libx11-dev nodejs`, Playwright with Chromium |
 
 ## What is where
@@ -98,32 +120,39 @@ On Ubuntu 24.04 the rest is:
 | `src/Gui.m9` | the module a program imports |
 | `src/Layout.m9` | Align, Anchors, BorderSpacing and Constraints, for both sides |
 | `src/Forms.m9`, `tools/m9form.m9` | the form file's reader and the generator |
+| `src/Lfm.m9`, `src/FromLfm.m9`, `tools/m9import.m9` | the import: reading a `.lfm`, and making a form of it |
 | `src/Designer.m9`, `src/Handlers.m9` | what each edit does to a form, and adding a handler |
 | `m9studio.sh`, `tools/m9studio.m9`, `studio/` | the designer: how it starts, its server, its page |
 | `studio-run.sh` | builds and runs a form for it, in `build/` beside the form |
 | `native/m9gui.lpr` | the desktop half: the LCL behind plain C names |
 | `web/gui_web.c`, `web/gui.js` | the page's half, behind the same names |
-| `test/stage0.sh`, `stage1.sh`, `stage2.sh` | the gates |
+| `native/m9gui_win64.c` | keeps the registers Free Pascal loses on Windows |
+| `test/stage0.sh` to `stage3.sh` | the gates |
 | `test/lcl/` | what the LCL does with 399 random forms, and the program that recorded it |
 
 The gates build each program both ways and feed it the same mouse and
 keyboard steps, in a window on a virtual display and in Chromium. What
 it prints must match one expected file, byte for byte. `stage1.sh` also
-holds the layout to the LCL's, control by control, and `stage2.sh` draws a form in the designer, writes
-its handler, and runs it on both sides.
+holds the layout to the LCL's, control by control. `stage2.sh` draws a
+form in the designer, writes its handler, and runs it on both sides.
+`stage3.sh` does so with one of every control, on Windows' side under
+Wine too, and imports every `.lfm` of Lazarus: a second reader, in
+Python, counts that no property went missing without a word. It takes
+four minutes.
 
 ## Not yet
 
 - Choosing several controls at once in the designer, and undo for the
   code and the form together: each has its own.
 - One form is one program.
-
-- More controls, menus and dialogs: stage 3 of the plan.
-- `AutoSize`, `AnchorSide` and `ChildSizing` in the layout, and `Anchors`
-  on an aligned control.
-- Windows and macOS: only Linux has been built and run.
+- `AutoSize` of a container and `ChildSizing` in the layout, and
+  `Anchors` on an aligned control.
+- Windows itself: programs for it have run under Wine only. Building is
+  done on Linux.
+- macOS: nothing has been built or run there. `build-native.sh` has what
+  it should need, written without a Mac.
 - `THREAD` and `TASK` in a page: they raise `OutOfMemory` and say why.
-- GTK 2 is the only widget set tried.
+- GTK 2 is the only widget set tried on Linux.
 
 ## License
 

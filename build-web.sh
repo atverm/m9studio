@@ -21,19 +21,7 @@ NAME=$(basename "$SRC" .m9)
 TO=${M9STUDIO_OUT:-$HERE/build}; OUT=$TO/web/$NAME; W=$TO/web.d/$NAME
 rm -rf "$W"; mkdir -p "$OUT" "$W"; cd "$W"
 
-# The program and its closure as C.  --make leaves one NAME.h for each
-# module of the closure, which is the list; its host objects are not
-# wanted.
-"$M9C" -I "$HERE/src" --make --dev -c "$SRC"
-rm -f ./*.o ./*.c
-for h in ./*.h; do
-  n=$(basename "$h" .h)
-  if [ "$n" = "$NAME" ]; then f=$SRC
-  elif [ -f "$(dirname "$SRC")/$n.m9" ]; then f=$(dirname "$SRC")/$n.m9
-  elif [ -f "$HERE/src/$n.m9" ]; then f=$HERE/src/$n.m9
-  else f=$M9LIBRARY/$n.m9; fi
-  "$M9C" -I "$HERE/src" --out-dir . "$f"
-done
+closure "$SRC"
 cp "$M9RUNTIME/m9rt.c" "$HERE/web/gui_web.c" .
 
 CC="${WASM_CC:-clang} --target=wasm32-wasi"

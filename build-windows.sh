@@ -1,0 +1,71 @@
+#!/bin/sh
+# build-windows.sh PROG.m9 | PROG.form builds a program for 64-bit Windows,
+# on Linux: build/windows/PROG/PROG.exe, with m9gui.dll and its pictures
+# beside it.  The folder is all there is to give to somebody.
+#
+# M9STUDIO_OUT names another folder than build/.
+# It needs m9c, MinGW's gcc, Free Pascal, and the sources of Free Pascal
+# and of the LCL, for no distribution has their units for Windows.  On
+# Debian and Ubuntu: gcc-mingw-w64-x86-64 fp-compiler fpc-source lcl-units
+# lazarus-src.  FPCSRC and LAZARUS say where the sources are when they are
+# not in /usr/share/fpcsrc/VERSION and /usr/lib/lazarus/VERSION.
+set -e
+[ $# -eq 1 ] || { echo "usage: build-windows.sh PROG.m9 | PROG.form"; exit 2; }
+SRC=$(realpath "$1")
+cd "$(dirname "$0")"; HERE=$(pwd)
+. ./m9env.sh
+case $SRC in *.form) sh m9form.sh "$SRC"; SRC=${SRC%.form}.m9 ;; esac
+NAME=$(basename "$SRC" .m9)
+W64=x86_64-w64-mingw32
+command -v $W64-gcc > /dev/null || { echo "build-windows.sh: no $W64-gcc"; exit 1; }
+
+LIB=$HERE/build/windows.d/lib
+if [ ! -f "$LIB/m9gui.dll" ] || [ native/m9gui.lpr -nt "$LIB/m9gui.dll" ]; then
+  FPCSRC=${FPCSRC:-/usr/share/fpcsrc/$(fpc -iV)}
+  LAZARUS=${LAZARUS:-$(ls -d /usr/lib/lazarus/[0-9]* 2>/dev/null | tail -1)}
+  R=$FPCSRC/rtl; P=$FPCSRC/packages
+  [ -f "$R/win64/system.pp" ] || { echo "build-windows.sh: no Free Pascal sources in '$FPCSRC': set FPCSRC"; exit 1; }
+  [ -d "$LAZARUS/lcl/interfaces/win32" ] || { echo "build-windows.sh: no LCL sources in '$LAZARUS': set LAZARUS"; exit 1; }
+  mkdir -p "$LIB/rtl" "$LIB/lcl"
+  pascal () { fpc -n -Twin64 -Px86_64 -O2 -v0we -XP$W64- "$@" >> "$LIB/log" 2>&1 ||
+              { grep -i 'error\|fatal' "$LIB/log" | head -5; echo "build-windows.sh: FAIL: $LIB/log"; exit 1; }; }
+  : > "$LIB/log"
+
+  # Free Pascal's run-time library, when it is not there from last time
+  if [ ! -f "$LIB/rtl/buildrtl.ppu" ]; then
+    set --
+    for d in win inc x86_64 win64 objpas objpas/sysutils objpas/classes win/wininc; do set -- "$@" "-Fi$R/$d"; done
+    for d in win win64 inc objpas x86_64 charmaps; do set -- "$@" "-Fu$R/$d"; done
+    pascal "$@" "-FU$LIB/rtl" -Us -Sg "$R/win64/system.pp"
+    for u in inc/uuchar objpas/objpas win64/sysinit inc/fpintres inc/strings win64/buildrtl; do
+      pascal "$@" "-FU$LIB/rtl" "$R/$u.pp"
+    done
+  fi
+
+  # the packages, the LCL and our library, from their sources
+  set -- "-Fu$LIB/rtl"
+  for d in rtl-objpas/src/inc rtl-objpas/src/win rtl-objpas/src/common rtl-extra/src/inc rtl-extra/src/win \
+           rtl-unicode/src/inc rtl-generics/src rtl-generics/src/inc winunits-base/src winunits-jedi/src fcl-base/src \
+           fcl-base/src/win fcl-image/src fcl-xml/src fcl-process/src fcl-process/src/win fcl-process/src/winall \
+           fcl-json/src fcl-registry/src fcl-res/src paszlib/src pasjpeg/src hash/src regexpr/src chm/src; do
+    [ ! -d "$P/$d" ] || set -- "$@" "-Fu$P/$d" "-Fi$P/$d"
+  done
+  for d in lcl lcl/interfaces/win32 lcl/widgetset lcl/forms components/lazutils components/freetype; do
+    set -- "$@" "-Fu$LAZARUS/$d"
+  done
+  for d in lcl/include lcl/interfaces/win32 components/lazutils; do set -- "$@" "-Fi$LAZARUS/$d"; done
+  pascal "$@" -Mobjfpc -Schgi -Cg -XX -Xs -dLCL -dLCLwin32 "-FU$LIB/lcl" "-o$LIB/m9gui.dll" native/m9gui.lpr
+fi
+
+TO=${M9STUDIO_OUT:-$HERE/build}; OUT=$TO/windows/$NAME; W=$TO/windows.d/$NAME
+rm -rf "$W"; mkdir -p "$OUT" "$W"; cd "$W"
+closure "$SRC"
+cp "$M9RUNTIME/m9rt.c" "$HERE/native/m9gui_win64.c" .
+export M9RUNTIME W64
+ls ./*.c | xargs -P "$J" -I{} sh -c '$W64-gcc -std=gnu11 -O2 -w -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
+echo "1 24 \"$HERE/native/m9gui.manifest\"" > manifest.rc
+$W64-windres manifest.rc -o manifest.o
+$W64-gcc ./*.o "$LIB/m9gui.dll" -static -lpthread -lbcrypt -lws2_32 -lpsapi -s -mwindows -o "$OUT/$NAME.exe"
+cp "$LIB/m9gui.dll" "$OUT/"
+pictures "$SRC" "$OUT"
+echo "build-windows.sh: built $OUT/$NAME.exe"

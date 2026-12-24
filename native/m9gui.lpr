@@ -83,6 +83,8 @@ type
     procedure Move(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure Up(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure Drag(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure DragUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure Dragged;
     procedure DragDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure Paint(Sender: TObject);
     procedure Tick(Sender: TObject);
@@ -229,7 +231,8 @@ begin
 end;
 
 { A splitter tells how far the mouse is from where it took hold.  When
-  Gui has moved the splitter there, that is nothing again. }
+  Gui has moved the splitter there, that is nothing again.  X and Y may be
+  of before the last move, so the mouse is asked where it is now. }
 procedure TItem.DragDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   if Across then Grab := X else Grab := Y;
@@ -237,8 +240,22 @@ end;
 
 procedure TItem.Drag(Sender: TObject; Shift: TShiftState; X, Y: Integer);
 begin
-  if not (ssLeft in Shift) then Exit;
-  if not Across then X := Y;
+  if ssLeft in Shift then Dragged;
+end;
+
+{ the last move may be part of letting go, and not told by itself }
+procedure TItem.DragUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbLeft then Dragged;
+end;
+
+procedure TItem.Dragged;
+var
+  P: TPoint;
+  X: Integer;
+begin
+  P := Control.ScreenToClient(Mouse.CursorPos);
+  if Across then X := P.X else X := P.Y;
   if X <> Grab then PushOnce(Id, EvMoved, X - Grab);
 end;
 
@@ -456,7 +473,10 @@ begin
       else Result := FormatDateTime('yyyy"-"mm"-"dd', TDateEdit(T.C).Date);
     kMenuItem: Result := Unmarked(TMenuItem(T.C).Caption);
     kAction: Result := Unmarked(TAction(T.C).Caption);
-    kOpenDialog, kSaveDialog: Result := TOpenDialog(T.C).FileName;
+    kOpenDialog, kSaveDialog:
+      { with / on Windows too, which takes it: a handler that looks for the
+        last one is then right everywhere }
+      Result := StringReplace(TOpenDialog(T.C).FileName, PathDelim, '/', [rfReplaceAll]);
   else
     Result := '';
   end;
@@ -646,6 +666,7 @@ begin
         TPanel(T.C).BevelOuter := bvNone;
         TPanel(T.C).OnMouseDown := @T.DragDown;
         TPanel(T.C).OnMouseMove := @T.Drag;
+        TPanel(T.C).OnMouseUp := @T.DragUp;
         T.Across := True;
         TPanel(T.C).Cursor := crHSplit;
       end;

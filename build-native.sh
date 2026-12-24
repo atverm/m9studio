@@ -7,7 +7,9 @@
 # It needs m9c, gcc, Free Pascal and the LCL's units.  On Debian and
 # Ubuntu: fp-compiler lcl-units lcl-gtk2 fp-units-misc.  LAZARUS names
 # Lazarus' directory when it is not /usr/lib/lazarus/VERSION, and
-# WIDGETSET another widget set than gtk2.  Linux only, so far.
+# WIDGETSET another widget set than gtk2.
+# For Windows there is build-windows.sh.  What is here for macOS was
+# written without a Mac, and has never run.
 set -e
 [ $# -eq 1 ] || { echo "usage: build-native.sh PROG.m9 | PROG.form"; exit 2; }
 SRC=$(realpath "$1")
@@ -16,27 +18,34 @@ cd "$(dirname "$0")"; HERE=$(pwd)
 case $SRC in *.form) sh m9form.sh "$SRC"; SRC=${SRC%.form}.m9 ;; esac
 NAME=$(basename "$SRC" .m9)
 
+SO=so; WIDGETS=gtk2; RPATH='-Wl,-rpath,$ORIGIN'; NAMED=
+if [ "$(uname)" = Darwin ]; then
+  SO=dylib; WIDGETS=cocoa; RPATH=-Wl,-rpath,@executable_path; NAMED=-k-install_name\ -k@rpath/libm9gui.dylib
+  LAZARUS=${LAZARUS:-$(ls -d /Applications/Lazarus /Library/Lazarus 2>/dev/null | tail -1)}
+fi
 LIB=$HERE/build/native; OUT=${M9STUDIO_OUT:-$HERE/build}/native; mkdir -p "$LIB/lcl" "$OUT/$NAME.d"
 
 # the library, when it is older than its source
-if [ ! -f "$LIB/libm9gui.so" ] || [ native/m9gui.lpr -nt "$LIB/libm9gui.so" ]; then
+if [ ! -f "$LIB/libm9gui.$SO" ] || [ native/m9gui.lpr -nt "$LIB/libm9gui.$SO" ]; then
   LAZARUS=${LAZARUS:-$(ls -d /usr/lib/lazarus/[0-9]* 2>/dev/null | tail -1)}
-  WIDGETSET=${WIDGETSET:-gtk2}
+  WIDGETSET=${WIDGETSET:-$WIDGETS}
   CPU=$(fpc -iTP)-$(fpc -iTO)
   [ -d "$LAZARUS/lcl/units/$CPU/$WIDGETSET" ] ||
     { echo "build-native.sh: no LCL units for $WIDGETSET in '$LAZARUS': set LAZARUS"; exit 1; }
-  fpc -l- -v0we -Cg -O2 -XX -Xs -dLCL "-dLCL$WIDGETSET" \
+  fpc -l- -v0we $NAMED -Cg -O2 -XX -Xs -dLCL "-dLCL$WIDGETSET" \
       "-Fu$LAZARUS/lcl/units/$CPU" "-Fu$LAZARUS/lcl/units/$CPU/$WIDGETSET" \
       "-Fu$LAZARUS/components/lazutils/lib/$CPU" "-Fu$LAZARUS/packager/units/$CPU" \
-      "-FU$LIB/lcl" "-o$LIB/libm9gui.so" native/m9gui.lpr > "$LIB/lcl/log" 2>&1 ||
-    { cat "$LIB/lcl/log"; echo "build-native.sh: FAIL building libm9gui.so"; exit 1; }
+      "-FU$LIB/lcl" "-o$LIB/libm9gui.$SO" native/m9gui.lpr > "$LIB/lcl/log" 2>&1 ||
+    { cat "$LIB/lcl/log"; echo "build-native.sh: FAIL building libm9gui.$SO"; exit 1; }
 fi
 
-[ "$LIB/libm9gui.so" -ef "$OUT/libm9gui.so" ] || cp -u "$LIB/libm9gui.so" "$OUT/"
+# by its name, so that a program that has the old one open keeps it
+cmp -s "$LIB/libm9gui.$SO" "$OUT/libm9gui.$SO" ||
+  { cp "$LIB/libm9gui.$SO" "$OUT/new.$$"; mv "$OUT/new.$$" "$OUT/libm9gui.$SO"; }
 
 cd "$OUT/$NAME.d"
 "$M9C" -I "$HERE/src" --make --dev -c "$SRC"
 [ m9rt.o -nt "$M9RUNTIME/m9rt.c" ] || gcc -O2 -w -c "$M9RUNTIME/m9rt.c" -iquote "$M9RUNTIME" -o m9rt.o
-gcc ./*.o -L"$OUT" -lm9gui -lpthread -lm '-Wl,-rpath,$ORIGIN' -o "$OUT/$NAME"
+gcc ./*.o -L"$OUT" -lm9gui -lpthread -lm "$RPATH" -o "$OUT/$NAME"
 pictures "$SRC" "$OUT"
 echo "build-native.sh: built $OUT/$NAME"

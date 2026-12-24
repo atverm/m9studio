@@ -1,0 +1,1252 @@
+STATEFUL DEFINITION MODULE FromLfm ;
+
+(* FromLfm makes an M9 form of a Lazarus form, and a report that
+   accounts for all of it: a property is brought over, or it is one that
+   says nothing here, or it is in the report with the reason.
+
+   A component M9 has no control for gets a Panel in its place when it
+   can be seen, so that the rest of the form stays where it was, and is
+   left out when it cannot.
+
+   It is STATEFUL because Forms is, and because it makes one form at a
+   time. *)
+
+IMPORT Forms ;
+IMPORT Lfm ;
+
+TYPE
+  Picture = RECORD
+    file : STR ;                 (* beside the form *)
+    data : STR ;                 (* hexadecimal *)
+  END ;
+
+  Counts = RECORD
+    components, left : I64 ;     (* in the file; not in the form *)
+    properties, brought, needless, lost : I64 ;
+                                 (* in the file; the last is what is in
+                                    the report, those of components left
+                                    out among them *)
+  END ;
+
+PROCEDURE Make (VAR f: Forms.Form ; RO t: Lfm.Tree) RAISES Forms.FormError ;
+  (* Make makes the form in f, which is new.  A FormError is a fault of
+     this module and not of the file. *)
+
+PROCEDURE Pictures () : SLICE OF Picture ;
+PROCEDURE Report (RO source: STR) : STR ;
+PROCEDURE Count () : Counts ;
+  (* Pictures, Report and Count are of the last Make. *)
+
+PROCEDURE UserModule (RO f: Forms.Form ; RO pascal, file: STR) : STR ;
+  (* UserModule is Forms.UserModule, with the Pascal of each handler, from
+     the text of the unit called file, as a comment where its M9 is to
+     be. *)
+
+END FromLfm.
+
+
+IMPLEMENTATION MODULE FromLfm ;
+
+IMPORT Catalog ;
+IMPORT DynStr ;
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Layout ;
+IMPORT Lex ;
+IMPORT Text ;
+
+CONST
+  (* TClass=Control is the same thing; TClass~Control is one that stands in
+     for it; TClass- cannot be seen, and has nothing here. *)
+  ClassTable =
+    'TLabel=Label TEdit=Edit TButton=Button TPanel=Panel TMemo=Memo TCheckBox=CheckBox '
+    + 'TRadioButton=RadioButton TRadioGroup=RadioGroup TComboBox=ComboBox TListBox=ListBox '
+    + 'TSpinEdit=SpinEdit TSpinEditEx=SpinEdit TDateEdit=DateEdit TProgressBar=ProgressBar '
+    + 'TTrackBar=TrackBar TImage=Image TGroupBox=GroupBox TScrollBox=ScrollBox '
+    + 'TPageControl=PageControl TTabSheet=TabSheet TSplitter=Splitter TStringGrid=StringGrid '
+    + 'TTreeView=TreeView TPaintBox=PaintBox TMainMenu=MainMenu TPopupMenu=PopupMenu '
+    + 'TMenuItem=MenuItem TActionList=ActionList TAction=Action TTimer=Timer '
+    + 'TOpenDialog=OpenDialog TSaveDialog=SaveDialog TChart=Chart TFrame=Panel '
+    + 'TStaticText~Label TDividerBevel~Label TBitBtn~Button TSpeedButton~Button TToolButton~Button '
+    + 'TColorButton~Button TToggleBox~CheckBox TToolBar~Panel TStatusBar~Panel TBevel~Panel '
+    + 'TButtonPanel~Panel TShape~Panel TFileNameEdit~Edit TDirectoryEdit~Edit TEditButton~Edit '
+    + 'TMaskEdit~Edit TLabeledEdit~Edit TFloatSpinEdit~Edit TFloatSpinEditEx~Edit TTreeFilterEdit~Edit '
+    + 'TListFilterEdit~Edit TDBEdit~Edit TDBMemo~Memo TDBText~Label TDBCheckBox~CheckBox '
+    + 'TDBComboBox~ComboBox TCheckListBox~ListBox TColorBox~ComboBox TComboBoxEx~ComboBox '
+    + 'TListView~StringGrid TDBGrid~StringGrid TDrawGrid~StringGrid TValueListEditor~StringGrid '
+    + 'TNotebook~PageControl TPage~TabSheet TOpenPictureDialog~OpenDialog TSavePictureDialog~SaveDialog '
+    + 'TImageList- TApplicationProperties- TDataSource- TIdleTimer~Timer' ;
+
+  (* what a property of one class is called here *)
+  NameTable =
+    'TFloatSpinEdit.Value>Text TFloatSpinEditEx.Value>Text TStatusBar.SimpleText>Caption '
+    + 'TTreeView.OnChange>OnSelectionChanged TListView.OnSelectItem>OnSelection '
+    + 'TStringGrid.OnSelectCell>OnSelection TDBGrid.OnSelectCell>OnSelection '
+    + 'TFileNameEdit.FileName>Text TDirectoryEdit.Directory>Text '
+    + 'TRadioGroup.OnSelectionChanged>OnClick TIdleTimer.OnTimer>OnTimer' ;
+
+  (* what says nothing here, whatever its value *)
+  Needless =
+    'lclversion designleft designtop designsize textheight oldcreateorder horzscrollbar.page '
+    + 'vertscrollbar.page itemheight numglyphs parentcolor parentfont parentshowhint parentbidimode '
+    + 'helpbutton.name okbutton.name closebutton.name cancelbutton.name helpbutton.defaultcaption '
+    + 'okbutton.defaultcaption closebutton.defaultcaption cancelbutton.defaultcaption menu' ;
+
+  Colors =
+    'clblack=#000000 clmaroon=#800000 clgreen=#008000 clolive=#808000 clnavy=#000080 clpurple=#800080 '
+    + 'clteal=#008080 clgray=#808080 clgrey=#808080 clsilver=#c0c0c0 clred=#ff0000 cllime=#00ff00 '
+    + 'clyellow=#ffff00 clblue=#0000ff clfuchsia=#ff00ff claqua=#00ffff clltgray=#c0c0c0 cldkgray=#808080 '
+    + 'clwhite=#ffffff clmoneygreen=#c0dcc0 clskyblue=#a6caf0 clcream=#fffbf0 clmedgray=#a0a0a4' ;
+
+  Out = -1 ;                     (* the control of a node that is left out *)
+
+TYPE
+  Piece = RECORD                 (* what is known of each node *)
+    class : Catalog.Class ;
+    exact : BOOL ;
+    left : BOOL ;
+    why : STR ;                  (* left out, or a Panel in its place *)
+    name : STR ;                 (* here *)
+    control : I64 ;
+  END ;
+
+  Handler = RECORD
+    here, there : STR ;          (* its name in M9, and in Pascal *)
+  END ;
+
+VAR
+  pool : POOL ;
+  pieces : SLICE OF Piece ;
+  counts : Counts ;
+  pictures : SLICE OF Picture ;
+  pictureCount : I64 ;
+  handlers : SLICE OF Handler ;
+  handlerCount : I64 ;
+  became, renamed, altered, lost : PTR DynStr.DString IN pool ;
+  idle : SLICE OF STR ;          (* names of what says nothing here *)
+  idleTimes : SLICE OF I64 ;
+  idleCount : I64 ;
+  next : I64 ;                   (* the place of the next control *)
+  rest : I64 ;                   (* the line where the file goes on, or 0 *)
+  why : STR ;                    (* of the last refusal *)
+
+(* ---- small things ---- *)
+
+(* what follows `key' and one more character in a table; '' if it is not there *)
+PROCEDURE Entry (RO table, key: STR ; VAR mark: STR) : STR =
+VAR
+  words : SLICE OF STR ;
+  i, n : I64 ;
+BEGIN
+  mark := '' ;
+  words := Text.Fields (table, ' ') ;
+  n := Text.BLen (key) ;
+  FOR i := 0 TO LEN (words) - 1 DO
+    IF Text.StartsWith (Text.Lower (words[i]), key) AND Text.BLen (words[i]) > n THEN
+      mark := SLICE (words[i], n, 1) ;
+      IF Text.OneOf (mark, ['=', '~', '-', '>']) THEN
+        RETURN SLICE (words[i], n + 1, Text.BLen (words[i]) - n - 1)
+      END
+    END
+  END ;
+  mark := '' ;
+  RETURN ''
+END Entry ;
+
+PROCEDURE Value (RO t: Lfm.Tree ; node: I64 ; RO name: STR) : STR =
+VAR
+  p : I64 ;
+BEGIN
+  p := Lfm.Find (t, node, name) ;
+  IF p < 0 THEN RETURN '' END ;
+  RETURN t.props[p].text
+END Value ;
+
+PROCEDURE Has (RO t: Lfm.Tree ; node: I64 ; RO name: STR) : BOOL =
+BEGIN
+  RETURN Lfm.Find (t, node, name) >= 0
+END Has ;
+
+(* what a node is called in the report *)
+PROCEDURE Called (RO t: Lfm.Tree ; node: I64) : STR =
+BEGIN
+  IF Text.Eq (t.nodes[node].name, '') THEN RETURN 'a ' + t.nodes[node].class + ' in line ' + Fmt.I64Str (t.nodes[node].line) END ;
+  RETURN t.nodes[node].name
+END Called ;
+
+PROCEDURE Some (n: I64 ; RO one, many: STR) : STR =
+BEGIN
+  IF n = 1 THEN RETURN '1 ' + one END ;
+  RETURN Fmt.I64Str (n) + ' ' + many
+END Some ;
+
+(* a value, short enough for a line *)
+PROCEDURE Shown (RO p: Lfm.Prop) : STR =
+VAR
+  s : STR ;
+BEGIN
+  CASE p.kind OF
+  | Text : s := Text.Join (Text.Split (p.text, 0AC), ' ') ; s := "'" + s + "'"
+  | Set : s := '[' + p.text + ']'
+  | Number, Real, Name : s := p.text
+  | Lines : s := '(' + Some (p.count, 'line', 'lines') + ')'
+  | List : s := '(' + Some (p.count, 'value', 'values') + ')'
+  | Items : s := '<' + Some (p.count, 'item', 'items') + '>'
+  | Data : s := '{' + Some (Text.BLen (p.text) DIV 2, 'byte', 'bytes') + '}'
+  END ;
+  IF Text.CpCount (s) > 48 THEN s := Head (s, 45) + '...' END ;
+  RETURN s
+END Shown ;
+
+(* the first n characters *)
+PROCEDURE Head (RO s: STR ; n: I64) : STR =
+VAR
+  at, i : I64 ;
+  c : CHAR ;
+BEGIN
+  at := 0 ;
+  FOR i := 1 TO n DO c := Text.NextCp (s, at) END ;
+  RETURN SLICE (s, 0, at)
+END Head ;
+
+PROCEDURE Tell (VAR d: PTR DynStr.DString ; RO what, reason: STR) =
+VAR
+  pad : I64 ;
+BEGIN
+  DynStr.Append (d, '  ' + what) ;
+  FOR pad := Text.CpCount (what) TO 45 DO DynStr.Append (d, ' ') END ;
+  DynStr.Append (d, '  ' + reason) ;
+  DynStr.AppendChar (d, 0AC)
+END Tell ;
+
+PROCEDURE Lost (RO t: Lfm.Tree ; node, p: I64 ; RO reason: STR) =
+BEGIN
+  counts.lost := counts.lost + 1 ;
+  Tell (lost, Called (t, node) + '.' + t.props[p].name + ' = ' + Shown (t.props[p]), reason)
+END Lost ;
+
+(* brought over, but not quite as it was *)
+PROCEDURE Altered (RO t: Lfm.Tree ; node, p: I64 ; RO how: STR) =
+BEGIN
+  Tell (altered, Called (t, node) + '.' + t.props[p].name + ' = ' + Shown (t.props[p]), how)
+END Altered ;
+
+PROCEDURE Idle (RO name: STR) =
+VAR
+  i : I64 ;
+BEGIN
+  counts.needless := counts.needless + 1 ;
+  FOR i := 0 TO idleCount - 1 DO
+    IF Text.Eq (Text.Lower (idle[i]), Text.Lower (name)) THEN idleTimes[i] := idleTimes[i] + 1 ; RETURN END
+  END ;
+  IF idleCount < LEN (idle) THEN
+    idle[idleCount] := Text.Keep (pool, name) ;
+    idleTimes[idleCount] := 1 ;
+    idleCount := idleCount + 1
+  END
+END Idle ;
+
+(* ---- which control ---- *)
+
+PROCEDURE Visible (RO t: Lfm.Tree ; node: I64) : BOOL =
+BEGIN
+  RETURN Has (t, node, 'Width') AND Has (t, node, 'Height')
+END Visible ;
+
+(* the control for a node, whose parent has one already *)
+PROCEDURE Classify (RO t: Lfm.Tree ; node: I64) =
+VAR
+  p : Piece ;
+  target, mark, style : STR ;
+  up : I64 ;
+BEGIN
+  p.class := Catalog.Class.Window ;
+  p.exact := TRUE ;
+  p.left := FALSE ;
+  p.why := '' ;
+  p.name := '' ;
+  p.control := Out ;
+  IF node = 0 THEN pieces[0] := p ; RETURN END ;
+  up := t.nodes[node].parent ;
+  target := Entry (ClassTable, Text.Lower (t.nodes[node].class), mark) ;
+  IF pieces[up].left THEN
+    p.left := TRUE ;
+    p.why := Text.Keep (pool, Called (t, up) + ' holds it, and is left out')
+  ELSIF Text.Eq (mark, '-') THEN
+    p.left := TRUE ;
+    p.why := 'there is nothing like it here'
+  ELSIF Text.Eq (target, '') THEN
+    IF Text.Eq (t.nodes[node].how, 'inline') OR Visible (t, node) THEN
+      p.class := Catalog.Class.Panel ;
+      p.exact := FALSE ;
+      p.why := 'a Panel keeps its place; there is no such control here'
+    ELSE
+      p.left := TRUE ;
+      p.why := 'there is nothing like it here'
+    END
+  ELSE
+    IF NOT Catalog.Find (target, p.class) THEN p.left := TRUE ; p.why := 'a fault in the table' END ;
+    IF Text.Eq (mark, '~') THEN
+      p.exact := FALSE ;
+      p.why := Text.Keep (pool, 'the nearest is a ' + target)
+    END ;
+    style := Text.Lower (Value (t, node, 'Style')) ;
+    IF Text.Eq (t.nodes[node].class, 'TToolButton') AND Text.OneOf (style, ['tbsseparator', 'tbsdivider']) THEN
+      p.class := Catalog.Class.Panel ;
+      p.why := 'an empty Panel keeps the gap'
+    END
+  END ;
+  IF NOT p.left AND NOT Catalog.Holds (pieces[up].class, p.class) THEN
+    p.left := TRUE ;
+    p.why := Text.Keep (pool, 'a ' + NAME (pieces[up].class) + ' cannot hold it')
+  END ;
+  pieces[node] := p
+EXCEPT
+| ValueRange : pieces[node] := p
+END Classify ;
+
+(* ---- names ---- *)
+
+(* Pascal's name as one in M9: letters and digits, the first a letter;
+   the letter after a _ is a capital *)
+PROCEDURE Clean (RO name: STR) : STR =
+VAR
+  s, c : STR ;
+  i : I64 ;
+  up : BOOL ;
+BEGIN
+  s := '' ;
+  up := FALSE ;
+  FOR i := 0 TO Text.BLen (name) - 1 DO
+    IF I64 (Text.BAt (name, i)) < 128 THEN
+      c := SLICE (name, i, 1) ;
+      IF Text.AllAlnum (c) THEN
+        IF up THEN c := Text.Upper (c) END ;
+        s := s + c ;
+        up := FALSE
+      ELSE up := Text.BLen (s) > 0
+      END
+    END
+  END ;
+  IF Text.BLen (s) = 0 THEN RETURN 'Nameless' END ;
+  IF Text.AllDigits (SLICE (s, 0, 1)) THEN s := 'N' + s END ;
+  IF Lex.IsKeyword (s) THEN s := s + 'X' END ;
+  RETURN s
+END Clean ;
+
+PROCEDURE Taken (n: I64 ; RO name: STR) : BOOL =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO n - 1 DO
+    IF Text.Eq (Text.Lower (pieces[i].name), Text.Lower (name)) THEN RETURN TRUE END
+  END ;
+  RETURN FALSE
+END Taken ;
+
+(* a name that is one in M9 stays, and one that is not yields to it *)
+PROCEDURE NameAll (RO t: Lfm.Tree) =
+VAR
+  base, name : STR ;
+  i, n, pass : I64 ;
+  good : BOOL ;
+BEGIN
+  FOR pass := 0 TO 1 DO
+    FOR i := 0 TO t.nodeCount - 1 DO
+      IF Text.Eq (t.nodes[i].name, '') THEN base := NAME (pieces[i].class) + '1' ELSE base := Clean (t.nodes[i].name) END ;
+      good := Text.Eq (base, t.nodes[i].name) AND NOT Taken (t.nodeCount, base) ;
+      IF NOT pieces[i].left AND Text.Eq (pieces[i].name, '') AND (good OR pass = 1) THEN
+        name := base ;
+        n := 2 ;
+        WHILE Taken (t.nodeCount, name) DO name := base + 'N' + Fmt.I64Str (n) ; n := n + 1 END ;
+        pieces[i].name := Text.Keep (pool, name) ;
+        IF NOT Text.Eq (name, t.nodes[i].name) THEN Tell (renamed, Called (t, i), name) END
+      END
+    END
+  END
+END NameAll ;
+
+(* the node a name means at `from': one beside it before one elsewhere,
+   for a frame in a form may have the same names.  Capitals make no
+   difference. *)
+PROCEDURE NodeOf (RO t: Lfm.Tree ; from: I64 ; RO name: STR) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO t.nodeCount - 1 DO
+    IF t.nodes[i].parent = t.nodes[from].parent AND Text.Eq (Text.Lower (t.nodes[i].name), Text.Lower (name)) THEN RETURN i END
+  END ;
+  FOR i := 0 TO t.nodeCount - 1 DO
+    IF Text.Eq (Text.Lower (t.nodes[i].name), Text.Lower (name)) THEN RETURN i END
+  END ;
+  RETURN -1
+END NodeOf ;
+
+(* ---- the form without its properties ---- *)
+
+PROCEDURE NumberOr (RO s: STR ; other: I64) : I64 =
+BEGIN
+  RETURN Io.ParseI64 (s)
+EXCEPT
+| ValueRange : RETURN other
+END NumberOr ;
+
+PROCEDURE Aligned (RO t: Lfm.Tree ; node: I64) : BOOL =
+VAR
+  a : STR ;
+BEGIN
+  a := Text.Lower (Value (t, node, 'Align')) ;
+  IF Text.Eq (a, '') THEN
+    RETURN Text.OneOf (t.nodes[node].class, ['TSplitter', 'TToolBar', 'TStatusBar', 'TButtonPanel'])
+  END ;
+  RETURN NOT Text.Eq (a, 'alnone')
+END Aligned ;
+
+(* the nodes in `up', in the order of the Tab key: that is the order in the
+   form here.  Aligned ones stay where they are, for it is also the order
+   in which they find their places. *)
+PROCEDURE Children (RO t: Lfm.Tree ; up: I64) : SLICE OF I64 =
+VAR
+  kids : SLICE OF I64 ;
+  i, k, n, a : I64 ;
+BEGIN
+  n := 0 ;
+  FOR i := up + 1 TO t.nodeCount - 1 DO IF t.nodes[i].parent = up AND NOT pieces[i].left THEN n := n + 1 END END ;
+  kids := NEW (I64, n) ;
+  n := 0 ;
+  FOR i := up + 1 TO t.nodeCount - 1 DO
+    IF t.nodes[i].parent = up AND NOT pieces[i].left THEN kids[n] := i ; n := n + 1 END
+  END ;
+  FOR i := 1 TO n - 1 DO
+    IF Movable (t, kids[i]) THEN
+      k := i ;
+      LOOP
+        a := k - 1 ;
+        WHILE a >= 0 AND NOT Movable (t, kids[a]) DO a := a - 1 END ;
+        IF a < 0 THEN EXIT END ;
+        IF Tab (t, kids[a]) <= Tab (t, kids[k]) THEN EXIT END ;
+        Swap (kids, a, k) ;
+        k := a
+      END
+    END
+  END ;
+  RETURN kids
+END Children ;
+
+(* the Tab key comes to this node where it did *)
+PROCEDURE InOrder (RO t: Lfm.Tree ; node: I64 ; RO f: Forms.Form) : BOOL =
+VAR
+  i : I64 ;
+BEGIN
+  IF NOT Forms.Placed (f.controls[pieces[node].control]) THEN RETURN FALSE END ;
+  FOR i := 1 TO t.nodeCount - 1 DO
+    IF t.nodes[i].parent = t.nodes[node].parent AND NOT pieces[i].left AND Has (t, i, 'TabOrder')
+       AND (Tab (t, i) < Tab (t, node)) # (pieces[i].control < pieces[node].control) AND i # node THEN RETURN FALSE END
+  END ;
+  RETURN TRUE
+END InOrder ;
+
+PROCEDURE Swap (VAR kids: SLICE OF I64 ; a, b: I64) =
+VAR
+  was : I64 ;
+BEGIN
+  was := kids[a] ;
+  kids[a] := kids[b] ;
+  kids[b] := was
+END Swap ;
+
+PROCEDURE Movable (RO t: Lfm.Tree ; node: I64) : BOOL =
+BEGIN
+  RETURN Has (t, node, 'TabOrder') AND NOT Aligned (t, node)
+END Movable ;
+
+PROCEDURE Tab (RO t: Lfm.Tree ; node: I64) : I64 =
+BEGIN
+  RETURN NumberOr (Value (t, node, 'TabOrder'), 0)
+END Tab ;
+
+PROCEDURE Skeleton (RO t: Lfm.Tree ; node: I64 ; VAR d: PTR DynStr.DString) =
+VAR
+  kids : SLICE OF I64 ;
+  i : I64 ;
+BEGIN
+  IF node = 0 THEN DynStr.Append (d, 'form ') ELSE DynStr.Append (d, NAME (pieces[node].class) + ' ') END ;
+  DynStr.Append (d, pieces[node].name) ;
+  DynStr.AppendChar (d, 0AC) ;
+  pieces[node].control := next ;
+  next := next + 1 ;
+  kids := Children (t, node) ;
+  FOR i := 0 TO LEN (kids) - 1 DO Skeleton (t, kids[i], d) END ;
+  DynStr.Append (d, 'end') ;
+  DynStr.AppendChar (d, 0AC)
+END Skeleton ;
+
+(* ---- values ---- *)
+
+(* sets a property as a form file would have it; FALSE, and why, if Forms
+   refuses it, and then it is as it was not given *)
+PROCEDURE Put (VAR f: Forms.Form ; k: I64 ; RO name, value: STR) : BOOL =
+BEGIN
+  Forms.SetProperty (f, k, name, value) ;
+  RETURN TRUE
+EXCEPT
+| Forms.FormError (line, col, reason) :
+    why := Text.Keep (pool, reason) ;
+    Take (f, k, name) ;
+    RETURN FALSE
+END Put ;
+
+PROCEDURE Take (VAR f: Forms.Form ; k: I64 ; RO name: STR) =
+BEGIN
+  Forms.SetProperty (f, k, name, '')
+EXCEPT
+| Forms.FormError (line, col, reason) :
+END Take ;
+
+PROCEDURE Give (VAR f: Forms.Form ; k: I64 ; RO name, value: STR) =
+VAR
+  ok : BOOL ;
+BEGIN
+  ok := Put (f, k, name, value)
+END Give ;
+
+(* taRightJustify, csDropDownList, asrCenter: without the first small letters *)
+PROCEDURE Bare (RO s: STR) : STR =
+VAR
+  i : I64 ;
+BEGIN
+  i := 0 ;
+  WHILE i < Text.BLen (s) AND Text.AllLower (SLICE (s, i, 1)) DO i := i + 1 END ;
+  RETURN SLICE (s, i, Text.BLen (s) - i)
+END Bare ;
+
+(* a set's names bare: Left, Top *)
+PROCEDURE BareSet (RO s: STR) : STR =
+VAR
+  parts : SLICE OF STR ;
+  out : STR ;
+  i : I64 ;
+BEGIN
+  parts := Text.Fields (Text.Replace (s, ' ', ''), ',') ;
+  out := '' ;
+  FOR i := 0 TO LEN (parts) - 1 DO
+    IF i > 0 THEN out := out + ', ' END ;
+    out := out + Bare (parts[i])
+  END ;
+  RETURN '[' + out + ']'
+END BareSet ;
+
+(* 'clRed' or 255 as '#ff0000'; '' for one of the system's *)
+PROCEDURE ColorOf (RO p: Lfm.Prop) : STR =
+VAR
+  v : I64 ;
+  mark : STR ;
+BEGIN
+  IF p.kind = Lfm.Kind.Name THEN RETURN Entry (Colors, Text.Lower (p.text), mark) END ;
+  v := NumberOr (p.text, -1) ;
+  IF v < 0 OR v > 16777215 THEN RETURN '' END ;
+  RETURN '#' + Two (v MOD 256) + Two (v DIV 256 MOD 256) + Two (v DIV 65536)
+END ColorOf ;
+
+PROCEDURE Two (v: I64) : STR =
+CONST
+  Digits = '0123456789abcdef' ;
+BEGIN
+  RETURN SLICE (Digits, v DIV 16, 1) + SLICE (Digits, v MOD 16, 1)
+END Two ;
+
+(* 16463 as Ctrl+O; '' when the key has no name here *)
+PROCEDURE ShortCutOf (v: I64) : STR =
+CONST
+  Named = '8=BkSp 9=Tab 13=Enter 27=Esc 32=Space 33=PgUp 34=PgDn 35=End 36=Home 37=Left 38=Up 39=Right '
+          + '40=Down 45=Ins 46=Del' ;
+VAR
+  key : I64 ;
+  s, k, mark : STR ;
+BEGIN
+  key := v MOD 4096 ;
+  s := '' ;
+  IF v DIV 16384 MOD 2 = 1 THEN s := s + 'Ctrl+' END ;
+  IF v DIV 8192 MOD 2 = 1 THEN s := s + 'Shift+' END ;
+  IF v DIV 32768 MOD 2 = 1 THEN s := s + 'Alt+' END ;
+  IF v DIV 4096 MOD 2 = 1 THEN s := s + 'Meta+' END ;
+  IF (key >= 48 AND key <= 57) OR (key >= 65 AND key <= 90) THEN
+    k := SLICE ('0123456789       ABCDEFGHIJKLMNOPQRSTUVWXYZ', key - 48, 1)
+  ELSIF key >= 112 AND key <= 123 THEN k := 'F' + Fmt.I64Str (key - 111)
+  ELSE k := Entry (Named, Fmt.I64Str (key), mark)
+  END ;
+  IF Text.Eq (k, '') THEN RETURN '' END ;
+  RETURN s + k
+END ShortCutOf ;
+
+(* days since 1899-12-30, as Pascal's TDateTime, as 2026-02-28 *)
+PROCEDURE DateOf (days: I64) : STR =
+VAR
+  z, era, doe, yoe, doy, mp, y, m, d : I64 ;
+BEGIN
+  z := days - 25569 + 719468 ;
+  era := z DIV 146097 ;
+  doe := z MOD 146097 ;
+  yoe := (doe - doe DIV 1460 + doe DIV 36524 - doe DIV 146096) DIV 365 ;
+  doy := doe - (365 * yoe + yoe DIV 4 - yoe DIV 100) ;
+  mp := (5 * doy + 2) DIV 153 ;
+  d := doy - (153 * mp + 2) DIV 5 + 1 ;
+  IF mp < 10 THEN m := mp + 3 ELSE m := mp - 9 END ;
+  y := yoe + era * 400 ;
+  IF m <= 2 THEN y := y + 1 END ;
+  RETURN Fmt.I64Str (y) + '-' + SLICE (Fmt.I64Str (100 + m), 1, 2) + '-' + SLICE (Fmt.I64Str (100 + d), 1, 2)
+END DateOf ;
+
+(* a caption without its & marks; && is one & *)
+PROCEDURE Unmarked (RO s: STR) : STR =
+VAR
+  parts : SLICE OF STR ;
+BEGIN
+  parts := Text.Split (Text.Replace (s, '&&', '' + 01C), '&') ;
+  RETURN Text.Replace (Text.Join (parts, ''), '' + 01C, '&')
+END Unmarked ;
+
+(* ---- one property ---- *)
+
+(* names that need the other controls to have theirs *)
+PROCEDURE Later (RO low: STR) : BOOL =
+BEGIN
+  RETURN Text.StartsWith (low, 'anchorside') OR Text.OneOf (low, ['action', 'popupmenu', 'activepage'])
+END Later ;
+
+(* a side: its Control first, for a side of nothing says nothing *)
+PROCEDURE Side (VAR f: Forms.Form ; RO t: Lfm.Tree ; node, p: I64 ; RO low: STR) =
+VAR
+  edge, side, name : STR ;
+  at, other : I64 ;
+BEGIN
+  name := t.props[p].name ;
+  at := Text.FindChar (name, '.') ;
+  edge := SLICE (name, 10, at - 10) ;
+  IF Text.EndsWith (low, '.control') THEN
+    other := NodeOf (t, node, t.props[p].text) ;
+    IF Text.Eq (t.props[p].text, 'Owner') THEN other := 0 END ;
+    IF other < 0 THEN Lost (t, node, p, 'there is no such control in the file') ; RETURN END ;
+    IF pieces[other].left THEN Lost (t, node, p, 'that one is left out') ; RETURN END ;
+    IF Put (f, pieces[node].control, 'AnchorSide' + edge + '.Control', pieces[other].name) THEN
+      counts.brought := counts.brought + 1
+    ELSE Lost (t, node, p, why) END
+  ELSE
+    IF Text.Eq (Tied (f.controls[pieces[node].control], edge), '') THEN
+      (* its Control was not given, or is in the report already *)
+      Idle (t.props[p].name) ; RETURN
+    END ;
+    side := Bare (t.props[p].text) ;
+    IF Text.Eq (side, 'Center') THEN
+    ELSIF Text.OneOf (edge, ['Left', 'Right']) THEN
+      IF Text.OneOf (side, ['Top', 'Left']) THEN side := 'Left' ELSE side := 'Right' END
+    ELSIF Text.OneOf (side, ['Top', 'Left']) THEN side := 'Top' ELSE side := 'Bottom'
+    END ;
+    IF Put (f, pieces[node].control, 'AnchorSide' + edge + '.Side', side) THEN counts.brought := counts.brought + 1
+    ELSE Lost (t, node, p, why) END
+  END
+END Side ;
+
+PROCEDURE Tied (RO c: Forms.Control ; RO edge: STR) : STR =
+BEGIN
+  IF Text.Eq (edge, 'Left') THEN RETURN c.left END ;
+  IF Text.Eq (edge, 'Top') THEN RETURN c.top END ;
+  IF Text.Eq (edge, 'Right') THEN RETURN c.right END ;
+  RETURN c.bottom
+END Tied ;
+
+(* where a control is; FALSE when the property is not of that kind *)
+PROCEDURE Place (VAR f: Forms.Form ; RO t: Lfm.Tree ; node, p: I64 ; RO low: STR) : BOOL =
+VAR
+  c : Catalog.Class ;
+  value, name : STR ;
+BEGIN
+  c := pieces[node].class ;
+  value := t.props[p].text ;
+  name := t.props[p].name ;
+  IF c = Catalog.Class.Window THEN
+    IF Text.OneOf (low, ['left', 'top']) THEN Lost (t, node, p, 'a window opens in the middle of the screen') ; RETURN TRUE END ;
+    IF Text.OneOf (low, ['width', 'height']) THEN
+      IF Has (t, node, 'Client' + name) THEN Idle (name) ; RETURN TRUE END ;
+      name := 'Client' + SLICE (Text.Upper (name), 0, 1) + SLICE (low, 1, Text.BLen (low) - 1)
+    ELSIF NOT Text.OneOf (low, ['clientwidth', 'clientheight']) THEN RETURN FALSE
+    END
+  ELSIF Text.OneOf (low, ['clientwidth', 'clientheight']) THEN Idle (name) ; RETURN TRUE
+  ELSIF NOT Forms.Placed (f.controls[pieces[node].control]) THEN
+    IF Text.OneOf (low, ['left', 'top', 'width', 'height', 'align', 'anchors']) THEN Idle (name) ; RETURN TRUE END ;
+    RETURN FALSE
+  ELSIF Text.Eq (low, 'align') THEN value := Bare (value)
+  ELSIF Text.Eq (low, 'anchors') THEN
+    IF Aligned (t, node) THEN Idle (name) ; RETURN TRUE END ;
+    value := BareSet (value)
+  ELSIF Text.OneOf (low, ['left', 'top', 'width', 'height']) THEN
+    name := SLICE (Text.Upper (name), 0, 1) + SLICE (low, 1, Text.BLen (low) - 1)
+  ELSIF NOT Text.OneOf (low, ['borderspacing.around', 'borderspacing.left', 'borderspacing.top',
+                              'borderspacing.right', 'borderspacing.bottom', 'constraints.minwidth',
+                              'constraints.minheight', 'constraints.maxwidth', 'constraints.maxheight']) THEN
+    RETURN FALSE
+  END ;
+  IF Put (f, pieces[node].control, name, value) THEN counts.brought := counts.brought + 1
+  ELSE Lost (t, node, p, why) END ;
+  RETURN TRUE
+END Place ;
+
+PROCEDURE Done (VAR f: Forms.Form ; RO t: Lfm.Tree ; node, p: I64 ; RO name, value: STR) =
+BEGIN
+  IF Put (f, pieces[node].control, name, value) THEN counts.brought := counts.brought + 1
+  ELSE Lost (t, node, p, why) END
+END Done ;
+
+(* the columns of a grid or a list view: their titles and widths *)
+PROCEDURE Columns (VAR f: Forms.Form ; RO t: Lfm.Tree ; node, p: I64) =
+VAR
+  items, parts : SLICE OF STR ;
+  titles, widths, usual : STR ;
+  i, k, fixed : I64 ;
+BEGIN
+  k := pieces[node].control ;
+  IF t.props[p].count = 0 THEN Idle (t.props[p].name) ; RETURN END ;
+  items := Text.Split (t.props[p].text, 0AC) ;
+  fixed := 0 ;
+  usual := '64' ;
+  IF Text.Eq (t.nodes[node].class, 'TListView') THEN
+    usual := '50' ;
+    Give (f, k, 'RowCount', '1')
+  ELSE fixed := NumberOr (Value (t, node, 'FixedCols'), 1)
+  END ;
+  titles := '' ;
+  widths := '' ;
+  FOR i := 0 TO fixed - 1 DO widths := widths + '64, ' END ;
+  FOR i := 0 TO LEN (items) - 1 DO
+    parts := Text.Split (items[i], 09C) ;
+    IF i > 0 THEN titles := titles + 0AC ; widths := widths + ', ' END ;
+    titles := titles + parts[0] ;
+    IF Text.Eq (parts[1], '') THEN widths := widths + usual ELSE widths := widths + parts[1] END
+  END ;
+  Give (f, k, 'FixedCols', Fmt.I64Str (fixed)) ;
+  Give (f, k, 'ColCount', Fmt.I64Str (fixed + LEN (items))) ;
+  Give (f, k, 'ColWidths', '[' + widths + ']') ;
+  Done (f, t, node, p, 'Columns', Forms.List (titles)) ;
+  Altered (t, node, p, 'their titles and widths, and nothing else of them')
+END Columns ;
+
+(* a PNG or a JPEG is written beside the form *)
+PROCEDURE Image (VAR f: Forms.Form ; RO t: Lfm.Tree ; node, p: I64) =
+VAR
+  hex, file : STR ;
+  at : I64 ;
+BEGIN
+  hex := t.props[p].text ;
+  at := Text.Find (Text.Upper (SLICE (hex, 0, IMIN (Text.BLen (hex), 200))), '89504E470D0A1A0A') ;
+  file := '.png' ;
+  IF at < 0 THEN
+    at := Text.Find (Text.Upper (SLICE (hex, 0, IMIN (Text.BLen (hex), 200))), 'FFD8FF') ;
+    file := '.jpg'
+  END ;
+  IF at < 0 OR at MOD 2 # 0 THEN Lost (t, node, p, 'the picture is no PNG and no JPEG') ; RETURN END ;
+  file := pieces[0].name + pieces[node].name + file ;
+  Done (f, t, node, p, 'Picture', Forms.Literal (file)) ;
+  pictures[pictureCount].file := Text.Keep (pool, file) ;
+  pictures[pictureCount].data := Text.Keep (pool, SLICE (hex, at, Text.BLen (hex) - at)) ;
+  pictureCount := pictureCount + 1 ;
+  Altered (t, node, p, 'it is in ' + file)
+END Image ;
+
+PROCEDURE IMIN (a, b: I64) : I64 =
+BEGIN
+  IF a < b THEN RETURN a END ;
+  RETURN b
+END IMIN ;
+
+(* what has no counterpart by name; FALSE when it is not one of these *)
+PROCEDURE Special (VAR f: Forms.Form ; RO t: Lfm.Tree ; node, p: I64 ; RO low: STR) : BOOL =
+VAR
+  c : Catalog.Class ;
+  value, class : STR ;
+  k : I64 ;
+BEGIN
+  c := pieces[node].class ;
+  k := pieces[node].control ;
+  value := t.props[p].text ;
+  class := t.nodes[node].class ;
+  IF Text.OneOf (low, Text.Fields (Needless, ' ')) THEN Idle (t.props[p].name) ; RETURN TRUE END ;
+  IF Text.OneOf (low, ['pixelsperinch', 'designtimeppi']) THEN
+    IF Text.Eq (value, '96') THEN Idle (t.props[p].name)
+    ELSE Lost (t, node, p, 'the sizes are as they were drawn, for that many dots to the inch') END ;
+    RETURN TRUE
+  END ;
+  IF Text.Eq (low, 'taborder') THEN
+    IF InOrder (t, node, f) THEN counts.brought := counts.brought + 1
+    ELSE Lost (t, node, p, 'the order in the form is the order of the Tab key') END ;
+    RETURN TRUE
+  END ;
+  (* the IDE writes these for every RadioGroup; Columns says the same *)
+  IF c = Catalog.Class.RadioGroup AND (Text.StartsWith (low, 'childsizing.') OR Text.Eq (low, 'autofill')) THEN
+    Idle (t.props[p].name) ; RETURN TRUE
+  END ;
+  IF Text.Eq (low, 'showhint') AND Text.Eq (Text.Lower (value), 'true') THEN Idle (t.props[p].name) ; RETURN TRUE END ;
+  IF Text.Eq (low, 'position') AND c = Catalog.Class.Window THEN
+    IF Text.OneOf (Text.Lower (value), ['poscreencenter', 'podesktopcenter', 'pomainformcenter', 'poownerformcenter']) THEN
+      Idle (t.props[p].name)
+    ELSE Lost (t, node, p, 'a window opens in the middle of the screen') END ;
+    RETURN TRUE
+  END ;
+  IF Text.Eq (low, 'tabindex') AND c = Catalog.Class.PageControl AND Has (t, node, 'ActivePage') THEN
+    Idle (t.props[p].name) ; RETURN TRUE
+  END ;
+  IF Text.Eq (low, 'state') AND Text.OneOf (class, ['TCheckBox', 'TToggleBox']) THEN
+    IF Has (t, node, 'Checked') THEN Idle (t.props[p].name)
+    ELSIF Text.Eq (Text.Lower (value), 'cbchecked') THEN Done (f, t, node, p, 'Checked', 'TRUE')
+    ELSIF Text.Eq (Text.Lower (value), 'cbunchecked') THEN Done (f, t, node, p, 'Checked', 'FALSE')
+    ELSE Lost (t, node, p, 'a CheckBox is checked or not') END ;
+    RETURN TRUE
+  END ;
+  IF Text.Eq (low, 'passwordchar') AND c = Catalog.Class.Edit THEN Done (f, t, node, p, 'EchoMode', 'Password') ; RETURN TRUE END ;
+  IF Text.Eq (low, 'kind') AND Text.Eq (class, 'TBitBtn') THEN Standard (f, t, node, p) ; RETURN TRUE END ;
+  IF Text.Eq (low, 'columns') AND t.props[p].kind = Lfm.Kind.Items AND c = Catalog.Class.StringGrid THEN
+    Columns (f, t, node, p) ; RETURN TRUE
+  END ;
+  IF Text.Eq (low, 'options') AND c = Catalog.Class.StringGrid THEN
+    IF Text.Contains (Text.Lower (value), 'goediting') THEN
+      Done (f, t, node, p, 'Editing', 'TRUE') ;
+      Altered (t, node, p, 'of these, goEditing')
+    ELSE Lost (t, node, p, 'a StringGrid has none') END ;
+    RETURN TRUE
+  END ;
+  IF Text.OneOf (low, ['colcount', 'fixedcols', 'colwidths']) AND c = Catalog.Class.StringGrid
+     AND t.props[p].kind # Lfm.Kind.Data AND Lfm.Find (t, node, 'Columns') >= 0 THEN
+    IF t.props[Lfm.Find (t, node, 'Columns')].count > 0 THEN Idle (t.props[p].name) ; RETURN TRUE END
+  END ;
+  IF Text.Eq (low, 'colwidths') AND c = Catalog.Class.StringGrid AND t.props[p].kind = Lfm.Kind.List THEN
+    Done (f, t, node, p, 'ColWidths', '[' + Text.Join (Text.Split (value, 0AC), ', ') + ']') ; RETURN TRUE
+  END ;
+  IF Text.Eq (low, 'picture.data') AND c = Catalog.Class.Image THEN Image (f, t, node, p) ; RETURN TRUE END ;
+  IF Text.Eq (class, 'TButtonPanel') THEN
+    IF Text.Eq (low, 'showbuttons') THEN counts.brought := counts.brought + 1 ; RETURN TRUE END ;
+    RETURN Bottom (f, t, node, p, low)
+  END ;
+  IF Text.Eq (low, 'caption') AND Text.Eq (t.nodes[node].class, 'TToolButton') AND c = Catalog.Class.Panel THEN
+    Idle (t.props[p].name) ; RETURN TRUE
+  END ;
+  RETURN FALSE
+END Special ;
+
+(* bkOK and the like: the caption it stands for, and what Enter and Esc do *)
+PROCEDURE Standard (VAR f: Forms.Form ; RO t: Lfm.Tree ; node, p: I64) =
+CONST
+  Words = 'bkok=OK bkcancel=Cancel bkyes=Yes bkno=No bkhelp=Help bkclose=Close bkabort=Abort bkretry=Retry '
+          + 'bkignore=Ignore bkall=All bknotoall=No_to_all bkyestoall=Yes_to_all' ;
+VAR
+  low, word, mark : STR ;
+  k : I64 ;
+BEGIN
+  low := Text.Lower (t.props[p].text) ;
+  k := pieces[node].control ;
+  word := Text.Replace (Entry (Words, low, mark), '_', ' ') ;
+  IF Text.Eq (word, '') THEN Idle (t.props[p].name) ; RETURN END ;
+  IF NOT Has (t, node, 'Caption') THEN Give (f, k, 'Caption', Forms.Literal (word)) END ;
+  IF Text.OneOf (low, ['bkok', 'bkyes']) THEN Give (f, k, 'Default', 'TRUE') END ;
+  IF Text.OneOf (low, ['bkcancel', 'bkno']) THEN Give (f, k, 'Cancel', 'TRUE') END ;
+  counts.brought := counts.brought + 1 ;
+  Altered (t, node, p, 'a button here closes nothing by itself: write its OnClick')
+END Standard ;
+
+(* ---- a ButtonPanel becomes a Panel with Buttons ---- *)
+
+PROCEDURE Buttons (VAR f: Forms.Form ; RO t: Lfm.Tree) RAISES Forms.FormError =
+CONST
+  Kinds = 'pbok pbcancel pbclose pbhelp' ;
+VAR
+  kinds : SLICE OF STR ;
+  shown, name, word : STR ;
+  node, i, k, at : I64 ;
+  p : I64 ;
+BEGIN
+  kinds := Text.Fields (Kinds, ' ') ;
+  FOR node := 1 TO t.nodeCount - 1 DO
+    IF Text.Eq (t.nodes[node].class, 'TButtonPanel') AND NOT pieces[node].left THEN
+      p := Lfm.Find (t, node, 'ShowButtons') ;
+      IF p < 0 THEN shown := Kinds ELSE shown := Text.Lower (t.props[p].text) END ;
+      at := 0 ;
+      FOR i := 0 TO 3 DO
+        IF Text.Contains (shown, kinds[i]) THEN
+          word := SLICE ('OK    CancelClose Help  ', 6 * i, 6) ;
+          word := Text.Replace (word, ' ', '') ;
+          name := word + 'Button' ;
+          IF Forms.Find (f, name) >= 0 THEN name := name + pieces[node].name END ;
+          k := Forms.Paste (f, pieces[node].control, 'Button ' + name + ' end') ;
+          Give (f, k, 'Caption', "'" + word + "'") ;
+          Give (f, k, 'Width', '80') ;
+          Give (f, k, 'Left', Fmt.I64Str (at)) ;
+          Give (f, k, 'BorderSpacing.Around', '6') ;
+          IF i = 3 THEN Give (f, k, 'Align', 'Left') ELSE Give (f, k, 'Align', 'Right') END ;
+          IF i = 0 THEN Give (f, k, 'Default', 'TRUE') END ;
+          IF i = 1 THEN Give (f, k, 'Cancel', 'TRUE') END ;
+          at := at + 90 ;
+          Tell (renamed, Called (t, node) + '.' + word + 'Button', f.controls[k].name)
+        END
+      END
+    END
+  END
+END Buttons ;
+
+(* OKButton.OnClick and the like: of the Button it became *)
+PROCEDURE Bottom (VAR f: Forms.Form ; RO t: Lfm.Tree ; node, p: I64 ; RO low: STR) : BOOL =
+VAR
+  name, rest : STR ;
+  at, k, i : I64 ;
+BEGIN
+  at := Text.FindChar (low, '.') ;
+  IF at < 0 THEN RETURN FALSE END ;
+  name := SLICE (low, 0, at) ;
+  IF NOT Text.OneOf (name, ['okbutton', 'cancelbutton', 'closebutton', 'helpbutton']) THEN RETURN FALSE END ;
+  rest := SLICE (t.props[p].name, at + 1, Text.BLen (low) - at - 1) ;
+  k := -1 ;
+  FOR i := 1 TO f.count - 1 DO
+    IF f.controls[i].parent = pieces[node].control AND Text.StartsWith (Text.Lower (f.controls[i].name), name) THEN k := i END
+  END ;
+  IF k < 0 THEN Idle (t.props[p].name)     (* that button is not shown *)
+  ELSE Common (f, t, node, p, k, rest) END ;
+  RETURN TRUE
+END Bottom ;
+
+(* ---- a property that has a counterpart ---- *)
+
+(* gives control k its property `name', which Catalog may have *)
+PROCEDURE Common (VAR f: Forms.Form ; RO t: Lfm.Tree ; node, p, k: I64 ; RO asked: STR) =
+VAR
+  e : Catalog.Entry ;
+  q : Catalog.Property ;
+  v : Lfm.Prop ;
+  name, value, plain, mark, low : STR ;
+  i, at, other : I64 ;
+BEGIN
+  v := t.props[p] ;
+  name := asked ;
+  IF k = pieces[node].control THEN
+    value := Entry (NameTable, Text.Lower (t.nodes[node].class + '.' + asked), mark) ;
+    IF NOT Text.Eq (value, '') THEN name := value ; Altered (t, node, p, 'it is ' + name + ' here') END
+  END ;
+  IF Text.EndsWith (name, '.Strings') THEN name := SLICE (name, 0, Text.BLen (name) - 8) END ;
+  e := Catalog.Of (f.controls[k].class) ;
+  at := -1 ;
+  FOR i := 0 TO LEN (e.props) - 1 DO IF Text.Eq (Text.Lower (e.props[i].name), Text.Lower (name)) THEN at := i END END ;
+  IF at < 0 THEN Lost (t, node, p, Article (e.name) + ' has none') ; RETURN END ;
+  q := e.props[at] ;
+  low := Text.Lower (v.text) ;
+  value := '' ;
+  CASE q.kind OF
+  | Plain, File :
+      IF Text.Eq (q.name, 'ShortCut') AND v.kind = Lfm.Kind.Number THEN
+        value := ShortCutOf (NumberOr (v.text, 0)) ;
+        IF Text.Eq (value, '') THEN Lost (t, node, p, 'that key has no name here') ; RETURN END
+      ELSIF Text.Eq (q.name, 'Date') AND (v.kind = Lfm.Kind.Number OR v.kind = Lfm.Kind.Real) THEN
+        value := DateOf (NumberOr (Whole (v.text), 0))
+      ELSIF v.kind = Lfm.Kind.Text OR v.kind = Lfm.Kind.Number OR v.kind = Lfm.Kind.Real THEN
+        value := v.text ;
+        IF Text.Eq (q.name, 'Caption') AND Marks (t, node, f.controls[k].class) THEN
+          plain := Unmarked (value) ;
+          IF NOT Text.Eq (plain, value) AND NOT Text.Eq (Text.Replace (value, '&&', '&'), plain) THEN
+            Altered (t, node, p, 'without the & for a key')
+          END ;
+          value := plain
+        END
+      ELSE Lost (t, node, p, 'its value is of another kind') ; RETURN
+      END ;
+      value := Forms.Literal (value)
+  | Truth : value := Text.Upper (v.text)
+  | Number :
+      value := v.text ;
+      IF v.kind = Lfm.Kind.Real AND Text.AllIn (Fraction (v.text), '0') THEN value := Whole (v.text) END
+  | Choice :
+      value := Bare (v.text) ;
+      IF Text.Eq (value, 'LeftJustify') THEN value := 'Left' END ;
+      IF Text.Eq (value, 'RightJustify') THEN value := 'Right' END
+  | Lines :
+      IF v.kind # Lfm.Kind.Lines AND v.kind # Lfm.Kind.Text THEN Lost (t, node, p, 'its value is of another kind') ; RETURN END ;
+      value := Forms.List (v.text)
+  | Numbers : value := '[' + Text.Join (Text.Split (v.text, 0AC), ', ') + ']'
+  | Color :
+      value := ColorOf (v) ;
+      IF Text.Eq (value, '') THEN Lost (t, node, p, 'a colour of the system: a control has that by itself') ; RETURN END ;
+      value := Forms.Literal (value)
+  | Style : value := BareSet (v.text)
+  | Ref :
+      other := NodeOf (t, node, v.text) ;
+      IF other < 0 THEN Lost (t, node, p, 'there is no such component in the file') ; RETURN END ;
+      IF pieces[other].left THEN Lost (t, node, p, 'that one is left out') ; RETURN END ;
+      value := pieces[other].name
+  | Event :
+      value := Clean (v.text) ;
+      IF Text.OneOf (value, ['Form', 'Gui', 'Io', 'Text']) THEN value := value + 'Handler' END ;
+      IF NOT Text.Eq (value, v.text) THEN Altered (t, node, p, 'the handler is ' + value) END ;
+      Known (value, v.text)
+  END ;
+  IF Put (f, k, q.name, value) THEN counts.brought := counts.brought + 1 ELSE Lost (t, node, p, why) END
+END Common ;
+
+PROCEDURE Article (RO noun: STR) : STR =
+BEGIN
+  IF Text.OneOf (SLICE (noun, 0, 1), ['A', 'E', 'I']) THEN RETURN 'an ' + noun END ;
+  RETURN 'a ' + noun
+END Article ;
+
+PROCEDURE Known (RO here, there: STR) =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO handlerCount - 1 DO IF Text.Eq (handlers[i].here, here) THEN RETURN END END ;
+  handlers[handlerCount].here := Text.Keep (pool, here) ;
+  handlers[handlerCount].there := Text.Keep (pool, there) ;
+  handlerCount := handlerCount + 1
+END Known ;
+
+PROCEDURE Whole (RO s: STR) : STR =
+VAR
+  at : I64 ;
+BEGIN
+  at := Text.FindChar (s, '.') ;
+  IF at < 0 THEN RETURN s END ;
+  RETURN SLICE (s, 0, at)
+END Whole ;
+
+(* what is behind the point; x when it has an exponent or no point *)
+PROCEDURE Fraction (RO s: STR) : STR =
+VAR
+  at : I64 ;
+BEGIN
+  at := Text.FindChar (s, '.') ;
+  IF at < 0 THEN RETURN 'x' END ;
+  RETURN SLICE (s, at + 1, Text.BLen (s) - at - 1)
+END Fraction ;
+
+(* an & in its caption marks a key *)
+PROCEDURE Marks (RO t: Lfm.Tree ; node: I64 ; class: Catalog.Class) : BOOL =
+BEGIN
+  IF class = Catalog.Class.Label THEN RETURN NOT Text.Eq (Text.Lower (Value (t, node, 'ShowAccelChar')), 'false') END ;
+  RETURN Text.OneOf (NAME (class), ['Button', 'CheckBox', 'RadioButton', 'GroupBox', 'RadioGroup', 'MenuItem', 'Action'])
+END Marks ;
+
+(* what a new one has in Lazarus and not here *)
+PROCEDURE Defaults (VAR f: Forms.Form ; RO t: Lfm.Tree ; node: I64) =
+VAR
+  k : I64 ;
+  class : STR ;
+BEGIN
+  k := pieces[node].control ;
+  class := t.nodes[node].class ;
+  CASE pieces[node].class OF
+  | Label : Give (f, k, 'AutoSize', 'TRUE') ; Give (f, k, 'WordWrap', 'FALSE')
+  | CheckBox, RadioButton : Give (f, k, 'AutoSize', 'TRUE')
+  | Splitter : Give (f, k, 'Align', 'Left')
+  | Panel :
+      IF Text.Eq (class, 'TPanel') THEN Give (f, k, 'BevelOuter', 'Raised')
+      ELSIF Text.Eq (class, 'TToolBar') THEN Give (f, k, 'Align', 'Top')
+      ELSIF Text.OneOf (class, ['TStatusBar', 'TButtonPanel']) THEN Give (f, k, 'Align', 'Bottom')
+      ELSIF Text.OneOf (class, ['TBevel', 'TShape']) THEN Give (f, k, 'BevelOuter', 'Lowered')
+      ELSIF NOT pieces[node].exact AND NOT Text.Eq (class, 'TToolButton') AND NOT Text.Eq (t.nodes[node].how, 'inline') THEN
+        Give (f, k, 'Caption', Forms.Literal (class))
+      END
+  ELSE
+  END ;
+  IF NOT pieces[node].exact AND node > 0 THEN
+    f.controls[k].before := Text.Keep (f.pool, '(* was a ' + class + ' *)' + 0AC)
+  END
+END Defaults ;
+
+(* ---- all of it ---- *)
+
+PROCEDURE Make (VAR f: Forms.Form ; RO t: Lfm.Tree) RAISES Forms.FormError =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString IN scratch ;
+  node, p, pass : I64 ;
+  low : STR ;
+BEGIN
+  became := DynStr.New (pool) ;
+  renamed := DynStr.New (pool) ;
+  altered := DynStr.New (pool) ;
+  lost := DynStr.New (pool) ;
+  idle := NEW (pool, STR, 64) ;
+  idleTimes := NEW (pool, I64, 64) ;
+  idleCount := 0 ;
+  pictures := NEW (pool, Picture, t.nodeCount) ;
+  pictureCount := 0 ;
+  handlers := NEW (pool, Handler, t.propCount) ;
+  handlerCount := 0 ;
+  rest := t.rest ;
+  counts.components := t.nodeCount ;
+  counts.left := 0 ;
+  counts.properties := t.propCount ;
+  counts.brought := 0 ;
+  counts.needless := 0 ;
+  counts.lost := 0 ;
+  pieces := NEW (pool, Piece, t.nodeCount) ;
+  FOR node := 0 TO t.nodeCount - 1 DO
+    Classify (t, node) ;
+    IF pieces[node].left THEN
+      counts.left := counts.left + 1 ;
+      counts.lost := counts.lost + t.nodes[node].props ;
+      Tell (became, Called (t, node) + ': ' + t.nodes[node].class,
+            'left out, with ' + Some (t.nodes[node].props, 'property', 'properties') + ': ' + pieces[node].why)
+    ELSIF node > 0 AND NOT pieces[node].exact THEN
+      Tell (became, Called (t, node) + ': ' + t.nodes[node].class, pieces[node].why)
+    END
+  END ;
+  NameAll (t) ;
+  next := 0 ;
+  d := DynStr.New (scratch) ;
+  Skeleton (t, 0, d) ;
+  Forms.Read (f, DynStr.View (d)) ;
+  Buttons (f, t) ;
+  FOR node := 0 TO t.nodeCount - 1 DO IF NOT pieces[node].left THEN Defaults (f, t, node) END END ;
+  FOR pass := 0 TO 2 DO
+    FOR node := 0 TO t.nodeCount - 1 DO
+      IF NOT pieces[node].left THEN
+        FOR p := t.nodes[node].first TO t.nodes[node].first + t.nodes[node].props - 1 DO
+          low := Text.Lower (t.props[p].name) ;
+          IF PassOf (low) = pass THEN
+            IF Text.StartsWith (low, 'anchorside') THEN Side (f, t, node, p, low)
+            ELSIF Special (f, t, node, p, low) THEN
+            ELSIF Place (f, t, node, p, low) THEN
+            ELSE Common (f, t, node, p, pieces[node].control, t.props[p].name)
+            END
+          END
+        END
+      END
+    END
+  END
+END Make ;
+
+(* first what names no other control, then what does, then the sides *)
+PROCEDURE PassOf (RO low: STR) : I64 =
+BEGIN
+  IF NOT Later (low) THEN RETURN 0 END ;
+  IF Text.StartsWith (low, 'anchorside') AND Text.EndsWith (low, '.side') THEN RETURN 2 END ;
+  RETURN 1
+END PassOf ;
+
+PROCEDURE Pictures () : SLICE OF Picture =
+VAR
+  out : SLICE OF Picture ;
+  i : I64 ;
+BEGIN
+  out := NEW (Picture, pictureCount) ;
+  FOR i := 0 TO pictureCount - 1 DO out[i] := pictures[i] END ;
+  RETURN out
+END Pictures ;
+
+PROCEDURE Count () : Counts =
+BEGIN
+  RETURN counts
+END Count ;
+
+PROCEDURE Section (VAR d: PTR DynStr.DString ; RO title: STR ; what: PTR DynStr.DString) =
+BEGIN
+  IF DynStr.BLen (what) > 0 THEN
+    DynStr.Append (d, 0AC + title + 0AC + DynStr.View (what))
+  END
+END Section ;
+
+PROCEDURE Report (RO source: STR) : STR =
+VAR
+  scratch : POOL ;
+  d, names : PTR DynStr.DString IN scratch ;
+  i : I64 ;
+BEGIN
+  d := DynStr.New (scratch) ;
+  DynStr.Append (d, source + ', as ' + pieces[0].name + '.form' + 0AC + 0AC) ;
+  DynStr.Append (d, Some (counts.components, 'component', 'components') + ': ' + Fmt.I64Str (counts.components - counts.left)
+                    + ' here, ' + Fmt.I64Str (counts.left) + ' left out.' + 0AC) ;
+  DynStr.Append (d, Some (counts.properties, 'property', 'properties') + ': ' + Fmt.I64Str (counts.brought) + ' brought over, '
+                    + Fmt.I64Str (counts.needless) + ' that say nothing here, ' + Fmt.I64Str (counts.lost) + ' lost.' + 0AC) ;
+  IF rest > 0 THEN
+    DynStr.Append (d, 0AC + 'The form ends before line ' + Fmt.I64Str (rest)
+                      + '.  Lazarus reads no further, and neither was it done here.' + 0AC)
+  END ;
+  Section (d, 'Components that are another here, or none:', became) ;
+  Section (d, 'Names that are others here:', renamed) ;
+  Section (d, 'Brought over, but not quite as it was:', altered) ;
+  Section (d, 'Lost:', lost) ;
+  IF idleCount > 0 THEN
+    names := DynStr.New (scratch) ;
+    FOR i := 0 TO idleCount - 1 DO DynStr.Append (names, '  ' + idle[i] + ' ' + Fmt.I64Str (idleTimes[i]) + 0AC) END ;
+    Section (d, 'Say nothing here, and how often each is there:', names)
+  END ;
+  RETURN DynStr.View (d)
+END Report ;
+
+(* ---- the handlers' Pascal ---- *)
+
+(* a line that ends the procedure before it *)
+PROCEDURE Begins (RO low: STR) : BOOL =
+VAR
+  words : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  words := Text.Fields ('procedure |function |constructor |destructor |class procedure|class function|'
+                        + 'initialization|finalization|end.|{$r |{$i ', '|') ;
+  FOR i := 0 TO LEN (words) - 1 DO IF Text.StartsWith (low, words[i]) THEN RETURN TRUE END END ;
+  RETURN FALSE
+END Begins ;
+
+(* the Pascal of the method `name', and its line; '' if it is not there *)
+PROCEDURE Method (RO lines: SLICE OF STR ; RO name: STR ; VAR line: I64) : STR =
+VAR
+  low : STR ;
+  i, k, at : I64 ;
+BEGIN
+  line := 0 ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    low := Text.Lower (lines[i]) ;
+    IF Text.StartsWith (low, 'procedure ') THEN
+      at := Text.Find (low, '.' + Text.Lower (name)) ;
+      IF at > 0 AND NOT Text.AllIn (SLICE (low + ' ', at + 1 + Text.BLen (name), 1), 'a-z0-9_') THEN
+        k := i + 1 ;
+        WHILE k < LEN (lines) AND NOT Begins (Text.Lower (lines[k])) DO k := k + 1 END ;
+        WHILE k > i + 1 AND Text.Eq (TrimmedRight (lines[k - 1]), '') DO k := k - 1 END ;
+        line := i + 1 ;
+        RETURN Text.Join (SLICE (lines, i, k - i), '' + 0AC)
+      END
+    END
+  END ;
+  RETURN ''
+END Method ;
+
+PROCEDURE TrimmedRight (RO s: STR) : STR =
+BEGIN
+  RETURN Text.TrimRightUtf (s)
+END TrimmedRight ;
+
+PROCEDURE UserModule (RO f: Forms.Form ; RO pascal, file: STR) : STR =
+VAR
+  lines, done : SLICE OF STR ;
+  e : Catalog.Entry ;
+  text, was, code, asked : STR ;
+  k, i, line, n : I64 ;
+BEGIN
+  text := Forms.UserModule (f) ;
+  IF Text.Eq (pascal, '') THEN RETURN text END ;
+  lines := Text.Split (Text.Join (Text.Fields (pascal, 0DC), ''), 0AC) ;
+  FOR k := 0 TO f.count - 1 DO
+    e := Catalog.Of (f.controls[k].class) ;
+    FOR i := 0 TO LEN (e.props) - 1 DO
+      was := f.controls[k].values[i] ;
+      IF e.props[i].kind = Catalog.Kind.Event AND NOT Text.Eq (was, '') THEN
+        code := '' ;
+        line := 0 ;
+        FOR n := 0 TO handlerCount - 1 DO IF Text.Eq (handlers[n].here, was) THEN code := Method (lines, handlers[n].there, line) END END ;
+        IF line > 0 THEN
+          (* a comment in a comment has to be closed as well *)
+          code := Text.Replace (Text.Replace (code, '(*', '( *'), '*)', '* )') ;
+          asked := 'BEGIN' + 0AC + 'END ' + was + ' ;' ;
+          text := Text.Replace (text, asked, 'BEGIN' + 0AC + '  (* ' + file + ', line ' + Fmt.I64Str (line) + ':' + 0AC + 0AC
+                                + code + 0AC + '  *)' + 0AC + 'END ' + was + ' ;')
+        END
+      END
+    END
+  END ;
+  RETURN text
+END UserModule ;
+
+END FromLfm.

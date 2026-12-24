@@ -17,6 +17,10 @@ const context = await browser.newContext ({ viewport: { width: 1280, height: 860
 await context.grantPermissions (['clipboard-read', 'clipboard-write'], { origin: new URL (url).origin })
 const page = await context.newPage ()
 page.setDefaultTimeout (10000)
+// Each edit is answered late, by up to LAG ms: what is done in the meantime
+// must not be lost, nor go to another control.
+const lag = Number (process.env.LAG ?? 250)
+await page.route ('**/api/edit', async (r) => { await new Promise ((k) => setTimeout (k, lag * Math.random ())) ; await r.continue () })
 const errors = []
 page.on ('pageerror', (e) => errors.push (e.message))
 const shot = async (n) => { if (process.env.SHOTS) await page.screenshot ({ path: process.env.SHOTS + '/studio-' + n + '.png' }) }

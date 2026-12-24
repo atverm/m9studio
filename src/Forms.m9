@@ -122,8 +122,8 @@ PROCEDURE Find (RO f: Form ; RO name: STR) : I64 ;
 
 PROCEDURE Literal (RO s: STR) : STR ;
 PROCEDURE Plain (RO text: STR) : STR ;
-  (* Literal writes s as M9 does, in quotes, and Plain is what a text in
-     that form says. *)
+  (* Literal writes s as M9 does, in quotes and with 0AC for a line end,
+     and Plain is what a text in that form says. *)
 
 PROCEDURE List (RO lines: STR) : STR ;
 PROCEDURE Unlist (RO value: STR) : STR ;
@@ -167,6 +167,7 @@ IMPORT Text ;
 (* ---- reading ---- *)
 
 CONST
+  LineEnd = '0AC' ;
   (* Lex's codes, which it promises never to change *)
   KEOF = 0 ; KError = 1 ; KIdent = 2 ; KInt = 3 ; KStr = 6 ;
   KEq = 201 ; KPlus = 207 ; KMinus = 208 ; KLBrack = 216 ; KRBrack = 217 ;
@@ -264,15 +265,18 @@ BEGIN
   RETURN v
 END Whole ;
 
-(* a string, or several joined by +, kept as the M9 it is *)
+(* a string, or several joined by +, kept as the M9 it is.  Among them
+   0AC is a line end, as in M9. *)
 PROCEDURE String (VAR f: Form ; VAR r: Reader) : STR RAISES FormError =
 VAR
   s : STR ;
 BEGIN
   s := '' ;
   LOOP
-    IF r.t.kind # KStr THEN Fail (r, 'expected a string in quotes, not ' + Seen (r)) END ;
-    s := s + Quoted (r.t.text) ;
+    IF Text.Eq (r.t.text, LineEnd) AND r.t.kind # KStr AND NOT Text.Eq (s, '') THEN s := s + LineEnd
+    ELSIF r.t.kind = KStr THEN s := s + Quoted (r.t.text)
+    ELSE Fail (r, 'expected a string in quotes, not ' + Seen (r))
+    END ;
     Step (r) ;
     IF r.t.kind # KPlus THEN EXIT END ;
     s := s + ' + ' ;
@@ -1019,6 +1023,22 @@ END Head ;
    with both is several, joined. *)
 PROCEDURE Literal (RO s: STR) : STR =
 VAR
+  lines : SLICE OF STR ;
+  out : STR ;
+  i : I64 ;
+BEGIN
+  IF Text.FindChar (s, 0AC) < 0 THEN RETURN OneLine (s) END ;
+  lines := Text.Split (s, 0AC) ;
+  out := OneLine (lines[0]) ;
+  FOR i := 1 TO LEN (lines) - 1 DO
+    out := out + ' + ' + LineEnd ;
+    IF Text.BLen (lines[i]) > 0 THEN out := out + ' + ' + OneLine (lines[i]) END
+  END ;
+  RETURN out
+END Literal ;
+
+PROCEDURE OneLine (RO s: STR) : STR =
+VAR
   out : STR ;
   i, from, n : I64 ;
   single, double : BOOL ;
@@ -1039,7 +1059,7 @@ BEGIN
     IF Text.BIs (s, i, '"') THEN double := TRUE END
   END ;
   RETURN out + Quoted (SLICE (s, from, n - from))
-END Literal ;
+END OneLine ;
 
 PROCEDURE Plain (RO text: STR) : STR =
 VAR
@@ -1052,7 +1072,8 @@ BEGIN
   LOOP
     Lex.Next (lx, t) ;
     IF t.kind = KEOF OR t.kind = KError THEN EXIT END ;
-    IF t.kind = KStr THEN s := s + t.text END
+    IF t.kind = KStr THEN s := s + t.text
+    ELSIF Text.Eq (t.text, LineEnd) THEN s := s + 0AC END
   END ;
   RETURN s
 END Plain ;

@@ -1,0 +1,111 @@
+MODULE m9import ;
+
+(* m9import NAME.lfm DIR makes an M9 project in DIR of a Lazarus form:
+
+     FORM.form         the form, under the name it has in the file
+     FORMForm.m9       a handler for each event, with its Pascal in it
+                       from the unit beside the .lfm
+     FORMUi.m9, FORM.m9   as m9form writes them
+     FORM.import.txt   what became of every component and property
+     pictures          those that were in the file
+
+   Nothing that is there already is written over.  Exit status 1 is a
+   mistake in the .lfm, given as FILE:LINE, and 2 one with the files. *)
+
+IMPORT DynStr ;
+IMPORT Fmt ;
+IMPORT Forms ;
+IMPORT FromLfm ;
+IMPORT Io ;
+IMPORT Lfm ;
+IMPORT Project ;
+IMPORT Text ;
+
+VAR
+  pool : POOL ;
+  path, dir, stem, name, unit, pascal, lfm : STR ;
+  tree : Lfm.Tree ;
+  form : Forms.Form ;
+  pictures : SLICE OF FromLfm.Picture ;
+  counts : FromLfm.Counts ;
+  i : I64 ;
+
+(* a file's text; an old one that is not UTF-8 is taken for Latin-1 *)
+PROCEDURE TextOf (RO file: STR) : STR RAISES ValueRange, Io.IOError =
+BEGIN
+  RETURN DynStr.Decoded (pool, Io.ReadFileBytes (pool, file))
+END TextOf ;
+
+(* a new file *)
+PROCEDURE New (RO file: STR) RAISES ValueRange, Io.IOError =
+BEGIN
+  IF Io.Exists (dir + file) THEN
+    Io.ErrLine ('m9import: ' + dir + file + ' is there already, and is kept.  Give another folder.') ;
+    Io.Halt (2)
+  END
+END New ;
+
+PROCEDURE Bytes (RO hex: STR) : SLICE OF BYTE RAISES ValueRange =
+VAR
+  out : SLICE OF BYTE ;
+  i : I64 ;
+BEGIN
+  out := NEW (BYTE, Text.BLen (hex) DIV 2) ;
+  FOR i := 0 TO LEN (out) - 1 DO out[i] := BYTE (16 * Digit (hex, 2 * i) + Digit (hex, 2 * i + 1)) END ;
+  RETURN out
+END Bytes ;
+
+PROCEDURE Digit (RO hex: STR ; at: I64) : I64 =
+VAR
+  c : I64 ;
+BEGIN
+  c := I64 (Text.BAt (hex, at)) ;
+  IF c >= 97 THEN RETURN (c - 87) MOD 16 END ;
+  IF c >= 65 THEN RETURN (c - 55) MOD 16 END ;
+  RETURN (c - 48) MOD 16
+END Digit ;
+
+BEGIN
+  IF Io.ArgCount () # 3 THEN Io.ErrLine ('usage: m9import NAME.lfm DIR') ; Io.Halt (2) END ;
+  path := Io.Arg (pool, 1) ;
+  dir := Io.Arg (pool, 2) + '/' ;
+  IF NOT Text.EndsWith (Text.Lower (path), '.lfm') THEN
+    Io.ErrLine ('m9import: ' + path + ' is not a .lfm file') ; Io.Halt (2)
+  END ;
+  stem := SLICE (path, 0, Text.BLen (path) - 4) ;
+  lfm := SLICE (path, Text.LastChar (path, '/') + 1, Text.BLen (path) - Text.LastChar (path, '/') - 1) ;
+  Lfm.Read (tree, TextOf (path)) ;
+  FromLfm.Make (form, tree) ;
+  name := form.controls[0].name ;
+  New (name + '.form') ;
+  New (name + 'Form.m9') ;
+  New (name + '.import.txt') ;
+  pascal := '' ;
+  unit := stem + '.pas' ;
+  IF NOT Io.Exists (unit) THEN unit := stem + '.pp' END ;
+  IF Io.Exists (unit) THEN pascal := TextOf (unit) END ;
+  Project.Generate (dir, form) ;
+  Io.WriteFile (dir + name + '.form', Forms.Write (form)) ;
+  Io.WriteFile (dir + name + 'Form.m9',
+                FromLfm.UserModule (form, pascal, SLICE (unit, Text.LastChar (unit, '/') + 1,
+                                                         Text.BLen (unit) - Text.LastChar (unit, '/') - 1))) ;
+  pictures := FromLfm.Pictures () ;
+  FOR i := 0 TO LEN (pictures) - 1 DO
+    New (pictures[i].file) ;
+    Io.WriteFileBytes (dir + pictures[i].file, Bytes (pictures[i].data))
+  END ;
+  Io.WriteFile (dir + name + '.import.txt', FromLfm.Report (lfm)) ;
+  counts := FromLfm.Count () ;
+  Io.WriteLine ('m9import: ' + dir + name + '.form has ' + Fmt.I64Str (counts.components - counts.left) + ' of '
+                + Fmt.I64Str (counts.components) + ' components; ' + Fmt.I64Str (counts.lost) + ' of '
+                + Fmt.I64Str (counts.properties) + ' properties are lost, and ' + name + '.import.txt says which')
+EXCEPT
+| Lfm.LfmError (line, why) :
+    Io.ErrLine (path + ':' + Fmt.I64Str (line) + ': ' + why) ; Io.Halt (1)
+| Forms.FormError (line, col, why) :
+    Io.ErrLine ('m9import: ' + path + ': a fault in m9import itself: ' + why) ; Io.Halt (3)
+| Project.NotOurs (file) :
+    Io.ErrLine ('m9import: ' + file + ' was not written by m9form, and is kept.  Give another folder.') ; Io.Halt (2)
+| ValueRange : Io.ErrLine ('m9import: ' + path + ' cannot be read as text') ; Io.Halt (2)
+| Io.IOError (p) : Io.ErrLine ('m9import: cannot read or write ' + p) ; Io.Halt (2)
+END m9import.

@@ -6,8 +6,12 @@
 #   controls   a form with one of every control reads back what is set,
 #              and hears the mouse and the keyboard, with the same bytes
 #              on the desktop and in Chromium (test/all)
+#   import     every .lfm file of Lazarus itself imports, and each of its
+#              properties is in the form or in the report (test/import.sh)
+#   Windows    the same form, steps and lines under Wine (test/win64.sh),
+#              when MinGW, Wine and Free Pascal's sources are here
 #
-# SHOTS=DIR keeps pictures.
+# macOS is not tested.  SHOTS=DIR keeps pictures.
 set -e
 cd "$(dirname "$0")/.."
 . ./m9env.sh
@@ -15,6 +19,8 @@ W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 fail () { echo "stage3: FAIL: $1"; [ ! -f "${2:-}" ] || cat "$2"; exit 1; }
 
 sh test/names.sh > "$W/names" || fail "the names" "$W/names"
+
+sh test/import.sh > "$W/import" 2>&1 & I=$!
 
 # ---- controls ----
 sh m9form.sh test/all/All.form > "$W/gen" 2>&1 || fail "m9form on All.form" "$W/gen"
@@ -33,5 +39,12 @@ node test/browser.mjs build/web/All test/all/All.steps $w1 > "$W/web" 2> "$W/wer
 wait $A || fail "All on the desktop" "$W/nerr"
 wait $B || fail "All in the browser" "$W/werr"
 for side in native web; do diff test/all/All.expect "$W/$side" || fail "All, $side: not what All.expect says"; done
+
+rc=0; sh test/win64.sh > "$W/win" 2>&1 || rc=$?
+[ $rc -eq 0 ] || [ $rc -eq 77 ] || fail "Windows" "$W/win"
+cat "$W/win"
+
+wait $I || fail "the import" "$W/import"
+cat "$W/import"
 
 echo "stage3: $(sed 's/^names: //' "$W/names"); every control on both sides, $(wc -l < test/all/All.expect) lines, as expected"

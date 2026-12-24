@@ -62,6 +62,7 @@ change Notes first/secondz
 change Combo r -1
 change Combo re -1
 change Combo red 0
+change Pick
 select Pick three
 change Spin 4
 change Track by 1

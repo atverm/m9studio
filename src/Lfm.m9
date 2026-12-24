@@ -1,0 +1,434 @@
+DEFINITION MODULE Lfm ;
+
+(* Lfm reads a Lazarus form file in its text form, as it is: the
+   components, and for each its properties in the order of the file.  It
+   knows the notation and no component.
+
+     object Form1: TForm1
+       Caption = 'It''s'#13#10'two lines'
+       Font.Style = [fsBold]
+       Items.Strings = (
+         'one'
+         'two'
+       )
+       object Button1: TButton[0] ... end
+     end                                                              *)
+
+TYPE
+  Kind = (Text, Number, Real, Name, Set, Lines, List, Items, Data) ;
+  (* What a value is, and what text has of it:
+       Text      a string: what it says, a line end being 0AC
+       Number    a whole number: its digits
+       Real      a number with a point or an exponent, as written
+       Name      an identifier, dotted or not: True, alClient, Form1.Edit1
+       Set       [akTop, akLeft]: the names, with ', ' between them
+       Lines     ( 'one' 'two' ): strings, 0AC between them
+       List      ( 1 2 ): other values, 0AC between them
+       Items     < item ... end >: a line for each item, with the columns
+                 that a grid or a list view wants of one: its caption, a
+                 tab, and its Width, '' when not given
+       Data      { hexadecimal }: the digits *)
+
+  Prop = RECORD
+    name : STR ;
+    kind : Kind ;
+    text : STR ;
+    count : I64 ;              (* of the Items, and of what is in Lines and List *)
+    line : I64 ;
+  END ;
+
+  Node = RECORD
+    name : STR ;               (* '' when the file has none *)
+    class : STR ;
+    how : STR ;                (* object, inherited or inline *)
+    parent : I64 ;             (* its place in nodes; -1 for the first *)
+    first, props : I64 ;       (* its properties: where in props, how many *)
+    line : I64 ;
+  END ;
+
+  Tree = RECORD
+    pool : POOL ;
+    nodes : SLICE OF Node ;    (* each before those in it *)
+    nodeCount : I64 ;
+    props : SLICE OF Prop ;
+    propCount : I64 ;
+    rest : I64 ;               (* the line where the file goes on after the form,
+                                  or 0.  Lazarus reads no further either. *)
+  END ;
+
+EXCEPTION
+  LfmError (line: I64 ; RO why: STR) ;
+
+PROCEDURE Read (VAR t: Tree ; RO src: STR) RAISES LfmError ;
+  (* Read reads a file's text into t, which is new. *)
+
+PROCEDURE Find (RO t: Tree ; node: I64 ; RO name: STR) : I64 ;
+  (* Find is the place in t.props of a node's property, or -1.  As in
+     Pascal, capitals make no difference. *)
+
+END Lfm.
+
+
+IMPLEMENTATION MODULE Lfm ;
+
+IMPORT Fmt ;
+IMPORT Text ;
+
+TYPE
+  (* what comes next in the source *)
+  Reader = RECORD
+    src : STR ;
+    at, end, line : I64 ;
+  END ;
+
+PROCEDURE Fail (RO r: Reader ; RO why: STR) RAISES LfmError =
+BEGIN
+  RAISE LfmError (r.line, why)
+END Fail ;
+
+PROCEDURE Is (RO r: Reader ; c: CHAR) : BOOL =
+BEGIN
+  RETURN r.at < r.end AND Text.BIs (r.src, r.at, c)
+END Is ;
+
+PROCEDURE Skip (VAR r: Reader) =
+BEGIN
+  WHILE r.at < r.end AND I64 (Text.BAt (r.src, r.at)) <= 32 DO
+    IF Text.BIs (r.src, r.at, 0AC) THEN r.line := r.line + 1 END ;
+    r.at := r.at + 1
+  END
+END Skip ;
+
+PROCEDURE Take (VAR r: Reader ; c: CHAR ; RO what: STR) RAISES LfmError =
+BEGIN
+  Skip (r) ;
+  IF NOT Is (r, c) THEN Fail (r, 'expected ' + what) END ;
+  r.at := r.at + 1
+END Take ;
+
+(* the bytes from here on that a word of names and numbers is made of *)
+PROCEDURE Word (VAR r: Reader) : STR =
+VAR
+  from : I64 ;
+BEGIN
+  Skip (r) ;
+  from := r.at ;
+  WHILE r.at < r.end AND (Text.AllIn (SLICE (r.src, r.at, 1), 'a-zA-Z0-9_.') OR I64 (Text.BAt (r.src, r.at)) >= 128) DO
+    r.at := r.at + 1
+  END ;
+  RETURN SLICE (r.src, from, r.at - from)
+END Word ;
+
+PROCEDURE Peek (RO r: Reader) : STR =
+VAR
+  c : Reader ;
+BEGIN
+  c := r ;
+  RETURN Word (c)
+END Peek ;
+
+(* 'text'#13#10'text' + 'text'; a #13 is dropped, a #10 is a line end *)
+PROCEDURE String (VAR r: Reader) : STR RAISES LfmError =
+VAR
+  s : STR ;
+  from, code : I64 ;
+  more : Reader ;
+BEGIN
+  s := '' ;
+  LOOP
+    IF Is (r, "'") THEN
+      r.at := r.at + 1 ;
+      from := r.at ;
+      WHILE r.at < r.end AND NOT Is (r, "'") DO
+        IF Is (r, 0AC) THEN Fail (r, 'a string is not closed') END ;
+        r.at := r.at + 1
+      END ;
+      IF r.at >= r.end THEN Fail (r, 'a string is not closed') END ;
+      s := s + SLICE (r.src, from, r.at - from) ;
+      r.at := r.at + 1 ;
+      IF Is (r, "'") THEN s := s + "'" END
+    ELSIF Is (r, '#') THEN
+      r.at := r.at + 1 ;
+      code := 0 ;
+      from := r.at ;
+      WHILE r.at < r.end AND Text.AllDigits (SLICE (r.src, r.at, 1)) AND r.at - from < 7 DO
+        code := 10 * code + I64 (Text.BAt (r.src, r.at)) - 48 ;
+        r.at := r.at + 1
+      END ;
+      IF r.at = from THEN Fail (r, 'a number belongs after #') END ;
+      IF code # 13 THEN s := s + Character (code) END
+    ELSE
+      (* a long one goes on after a + *)
+      more := r ;
+      Skip (more) ;
+      IF NOT Is (more, '+') THEN EXIT END ;
+      more.at := more.at + 1 ;
+      Skip (more) ;
+      IF NOT Is (more, "'") AND NOT Is (more, '#') THEN Fail (more, 'a string belongs after +') END ;
+      r := more
+    END
+  END ;
+  RETURN s
+END String ;
+
+PROCEDURE Character (code: I64) : STR =
+BEGIN
+  IF code = 9 THEN RETURN ' ' END ;
+  IF code < 32 AND code # 10 THEN RETURN '' END ;
+  RETURN '' + CHR (code)
+EXCEPT
+| ValueRange : RETURN ''
+END Character ;
+
+(* a number or a name *)
+PROCEDURE Simple (VAR r: Reader ; VAR kind: Kind) : STR RAISES LfmError =
+VAR
+  s, w : STR ;
+BEGIN
+  s := '' ;
+  IF Is (r, '-') OR Is (r, '+') THEN
+    IF Is (r, '-') THEN s := '-' END ;
+    r.at := r.at + 1
+  END ;
+  IF Is (r, '$') THEN
+    r.at := r.at + 1 ;
+    kind := Kind.Number ;
+    RETURN s + Hex (Word (r))
+  END ;
+  w := Word (r) ;
+  IF Text.BLen (w) = 0 THEN Fail (r, 'expected a value') END ;
+  kind := Kind.Name ;
+  IF Text.AllDigits (SLICE (w, 0, 1)) THEN
+    kind := Kind.Number ;
+    IF NOT Text.AllDigits (w) THEN
+      kind := Kind.Real ;
+      (* 1.5E-3 *)
+      IF (Is (r, '-') OR Is (r, '+')) AND (Text.EndsWith (w, 'E') OR Text.EndsWith (w, 'e')) THEN
+        w := w + SLICE (r.src, r.at, 1) ;
+        r.at := r.at + 1 ;
+        w := w + Word (r)
+      END
+    END
+  END ;
+  RETURN s + w
+END Simple ;
+
+PROCEDURE Hex (RO digits: STR) : STR =
+VAR
+  v, i, d : I64 ;
+BEGIN
+  v := 0 ;
+  FOR i := 0 TO Text.BLen (digits) - 1 DO
+    d := Text.Find ('0123456789ABCDEF', Text.Upper (SLICE (digits, i, 1))) ;
+    IF d >= 0 AND i < 15 THEN v := 16 * v + d END
+  END ;
+  RETURN Fmt.I64Str (v)
+END Hex ;
+
+(* a line end in one of several strings would make two of it *)
+PROCEDURE Flat (RO s: STR) : STR =
+BEGIN
+  IF Text.FindChar (s, 0AC) < 0 THEN RETURN s END ;
+  RETURN Text.Join (Text.Split (s, 0AC), ' ')
+END Flat ;
+
+PROCEDURE Value (VAR pool: POOL ; VAR r: Reader ; VAR p: Prop) RAISES LfmError =
+VAR
+  inner : Prop ;
+  s : STR ;
+  from : I64 ;
+  kind : Kind ;
+BEGIN
+  Skip (r) ;
+  p.count := 0 ;
+  s := '' ;
+  kind := Kind.Name ;
+  IF Is (r, "'") OR Is (r, '#') THEN
+    p.kind := Kind.Text ;
+    s := String (r)
+  ELSIF Is (r, '[') THEN
+    p.kind := Kind.Set ;
+    r.at := r.at + 1 ;
+    LOOP
+      Skip (r) ;
+      IF Is (r, ']') THEN EXIT END ;
+      IF Is (r, ',') THEN r.at := r.at + 1
+      ELSE
+        IF p.count > 0 THEN s := s + ', ' END ;
+        s := s + Simple (r, kind) ;
+        p.count := p.count + 1
+      END
+    END ;
+    r.at := r.at + 1
+  ELSIF Is (r, '(') THEN
+    p.kind := Kind.Lines ;
+    r.at := r.at + 1 ;
+    LOOP
+      Skip (r) ;
+      IF Is (r, ')') THEN EXIT END ;
+      IF p.count > 0 THEN s := s + 0AC END ;
+      IF Is (r, "'") OR Is (r, '#') THEN s := s + Flat (String (r))
+      ELSIF Is (r, '(') THEN
+        (* a list in a list: nothing here wants one, so it is only passed *)
+        p.kind := Kind.List ;
+        Value (pool, r, inner)
+      ELSE
+        p.kind := Kind.List ;
+        s := s + Simple (r, kind)
+      END ;
+      p.count := p.count + 1
+    END ;
+    r.at := r.at + 1
+  ELSIF Is (r, '<') THEN
+    p.kind := Kind.Items ;
+    r.at := r.at + 1 ;
+    LOOP
+      Skip (r) ;
+      IF Is (r, '>') THEN EXIT END ;
+      IF NOT Text.Eq (Text.Lower (Word (r)), 'item') THEN Fail (r, 'expected item or >') END ;
+      IF p.count > 0 THEN s := s + 0AC END ;
+      s := s + Item (pool, r) ;
+      p.count := p.count + 1
+    END ;
+    r.at := r.at + 1
+  ELSIF Is (r, '{') THEN
+    p.kind := Kind.Data ;
+    from := r.at + 1 ;
+    WHILE r.at < r.end AND NOT Is (r, '}') DO
+      IF Is (r, 0AC) THEN r.line := r.line + 1 END ;
+      r.at := r.at + 1
+    END ;
+    IF r.at >= r.end THEN Fail (r, 'data in { is not closed') END ;
+    s := Text.Replace (Text.Join (Text.Fields (SLICE (r.src, from, r.at - from), 0AC), ''), ' ', '') ;
+    s := Text.Join (Text.Fields (s, 0DC), '') ;
+    r.at := r.at + 1
+  ELSE
+    s := Simple (r, kind) ;
+    p.kind := kind
+  END ;
+  p.text := Text.Keep (pool, s)
+END Value ;
+
+(* what is between item and its end: caption, tab, width *)
+PROCEDURE Item (VAR pool: POOL ; VAR r: Reader) : STR RAISES LfmError =
+VAR
+  p : Prop ;
+  name, caption, width : STR ;
+BEGIN
+  caption := '' ;
+  width := '' ;
+  WHILE NOT Text.Eq (Text.Lower (Peek (r)), 'end') DO
+    name := Text.Lower (Word (r)) ;
+    IF Text.BLen (name) = 0 THEN Fail (r, 'expected a property or the end of an item') END ;
+    Take (r, '=', '= after ' + name) ;
+    Value (pool, r, p) ;
+    IF p.kind = Kind.Text AND Text.OneOf (name, ['caption', 'title.caption', 'text']) THEN
+      caption := Text.Replace (Flat (p.text), '' + 09C, ' ')
+    ELSIF p.kind = Kind.Number AND Text.Eq (name, 'width') THEN width := p.text
+    END
+  END ;
+  name := Word (r) ;
+  RETURN caption + 09C + width
+END Item ;
+
+PROCEDURE Object (VAR t: Tree ; VAR r: Reader ; parent: I64) RAISES LfmError =
+VAR
+  n : Node ;
+  p : Prop ;
+  more : SLICE OF Node ;
+  word, name : STR ;
+  me, i : I64 ;
+  objects : BOOL ;
+BEGIN
+  n.line := r.line ;
+  n.how := Text.Keep (t.pool, Text.Lower (Word (r))) ;
+  IF NOT Text.OneOf (n.how, ['object', 'inherited', 'inline']) THEN
+    Fail (r, 'expected object, not "' + n.how + '"')
+  END ;
+  name := Word (r) ;
+  Skip (r) ;
+  IF Is (r, ':') THEN r.at := r.at + 1 ; n.name := Text.Keep (t.pool, name) ; name := Word (r) ELSE n.name := '' END ;
+  IF Text.BLen (name) = 0 THEN Fail (r, 'expected the class of ' + n.name) END ;
+  n.class := Text.Keep (t.pool, name) ;
+  (* TButton[2]: its place among the inherited ones *)
+  Skip (r) ;
+  IF Is (r, '[') THEN r.at := r.at + 1 ; name := Word (r) ; Take (r, ']', ']') END ;
+  n.parent := parent ;
+  n.first := t.propCount ;
+  n.props := 0 ;
+  IF t.nodeCount = LEN (t.nodes) THEN
+    more := NEW (t.pool, Node, 2 * t.nodeCount + 32) ;
+    FOR i := 0 TO t.nodeCount - 1 DO more[i] := t.nodes[i] END ;
+    t.nodes := more
+  END ;
+  me := t.nodeCount ;
+  t.nodes[me] := n ;
+  t.nodeCount := me + 1 ;
+  objects := FALSE ;
+  LOOP
+    word := Text.Lower (Peek (r)) ;
+    IF Text.Eq (word, 'end') THEN word := Word (r) ; EXIT END ;
+    IF Text.OneOf (word, ['object', 'inherited', 'inline']) THEN
+      objects := TRUE ;
+      Object (t, r, me)
+    ELSE
+      IF Text.BLen (word) = 0 THEN Fail (r, 'expected a property, an object or end') END ;
+      IF objects THEN Fail (r, 'a property after an object') END ;
+      Skip (r) ;
+      p.line := r.line ;
+      p.name := Text.Keep (t.pool, Word (r)) ;
+      Take (r, '=', '= after ' + p.name) ;
+      Value (t.pool, r, p) ;
+      Note (t, p) ;
+      t.nodes[me].props := t.nodes[me].props + 1
+    END
+  END
+END Object ;
+
+PROCEDURE Note (VAR t: Tree ; KEPT p: Prop) =
+VAR
+  more : SLICE OF Prop ;
+  i : I64 ;
+BEGIN
+  IF t.propCount = LEN (t.props) THEN
+    more := NEW (t.pool, Prop, 2 * t.propCount + 128) ;
+    FOR i := 0 TO t.propCount - 1 DO more[i] := t.props[i] END ;
+    t.props := more
+  END ;
+  t.props[t.propCount] := p ;
+  t.propCount := t.propCount + 1
+END Note ;
+
+PROCEDURE Read (VAR t: Tree ; RO src: STR) RAISES LfmError =
+VAR
+  r : Reader ;
+BEGIN
+  t.nodeCount := 0 ;
+  t.propCount := 0 ;
+  r.src := src ;
+  r.at := 0 ;
+  r.line := 1 ;
+  r.end := Text.BLen (src) ;
+  IF Text.StartsWith (src, 'TPF0') THEN
+    Fail (r, 'this is a form in the binary format; open it in Lazarus or Delphi and save it as text')
+  END ;
+  IF Text.StartsWith (src, '' + CHR (65279)) THEN r.at := 3 END ;
+  Object (t, r, -1) ;
+  Skip (r) ;
+  t.rest := 0 ;
+  IF r.at < r.end THEN t.rest := r.line END
+EXCEPT
+| ValueRange : RAISE LfmError (1, 'not a text')
+END Read ;
+
+PROCEDURE Find (RO t: Tree ; node: I64 ; RO name: STR) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := t.nodes[node].first TO t.nodes[node].first + t.nodes[node].props - 1 DO
+    IF Text.Eq (Text.Lower (t.props[i].name), Text.Lower (name)) THEN RETURN i END
+  END ;
+  RETURN -1
+END Find ;
+
+END Lfm.

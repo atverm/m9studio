@@ -112,8 +112,8 @@ PROCEDURE SetText (control: I64 ; RO text: STR) RAISES GuiError ;
 PROCEDURE GetText (control: I64) : STR RAISES GuiError ;
   (* SetText and GetText write and read what a control shows: a
      label's text, an edit's content, a button's caption, the window's
-     title, the name of the file chosen in a dialog.  A number that is no
-     control raises GuiError. *)
+     title, the name of the file chosen in a dialog (with /, on Windows
+     too).  A number that is no control raises GuiError. *)
 
 PROCEDURE SetString (control: I64 ; prop: Prop ; RO value: STR) RAISES GuiError ;
 PROCEDURE SetNumber (control: I64 ; prop: Prop ; value: I64) RAISES GuiError ;

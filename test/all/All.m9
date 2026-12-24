@@ -80,13 +80,14 @@ BEGIN
   | Spin : AllForm.Changed (form, c)
   | Notes : AllForm.Changed (form, c)
   | Combo : AllForm.Changed (form, c)
+  | Pick : AllForm.Changed (form, c)
   | Track : AllForm.Changed (form, c)
   | Pages : AllForm.Changed (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Opener, Saver, Title, Go, Act, One, Two, List,
-    Group, Pick, Day, Bar, Picture1, Paint1, Grid, Curve, Right1, Box, InBox,
-    Tied, Hider, Upper, Tree, Split, First, OnFirst, Second, Scroller,
-    OnSecond, Deep :
+    Group, Day, Bar, Picture1, Paint1, Grid, Curve, Right1, Box, InBox, Tied,
+    Hider, Upper, Tree, Split, First, OnFirst, Second, Scroller, OnSecond,
+    Deep :
   END
 END OnChange ;
 

@@ -35,7 +35,7 @@ try {
   for (const line of fs.readFileSync (steps, 'utf8').trimEnd ().split ('\n')) {
     const part = (s) => { const at = s.indexOf (' ') ; return at < 0 ? [s, ''] : [s.slice (0, at), s.slice (at + 1)] }
     let [step, arg] = part (line)
-    if (step === 'desktop') continue
+    if (['desktop', 'linux', 'windows'].includes (step)) continue
     if (step === 'page') [step, arg] = part (arg)
     if (step === 'click' || step === 'rclick') {
       const [x, y] = arg.split (' ').map (Number)

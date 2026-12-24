@@ -1,0 +1,56 @@
+station.lfm, as StationForm.form
+
+18 components: 17 here, 1 left out.
+119 properties: 88 brought over, 17 that say nothing here, 14 lost.
+
+Components that are another here, or none:
+  OkButton: TBitBtn                               the nearest is a Button
+  Editor: TSynEdit                                a Panel keeps its place; there is no such control here
+  ButtonPanel1: TButtonPanel                      the nearest is a Panel
+  Images: TImageList                              left out, with 2 properties: there is nothing like it here
+
+Names that are others here:
+  Station_Form                                    StationForm
+  Label_1                                         Label1N2
+  ButtonPanel1.OKButton                           OKButton
+  ButtonPanel1.CancelButton                       CancelButton
+
+Brought over, but not quite as it was:
+  Label_1.Caption = '&Name:'                      without the & for a key
+  OkButton.Kind = bkOK                            a button here closes nothing by itself: write its OnClick
+  OkButton.OnClick = Ok_Click                     the handler is OkClick
+  Table.Columns = <2 items>                       their titles and widths, and nothing else of them
+  Table.Options = [goFixedVertLine, goEditing]    of these, goEditing
+  Logo.Picture.Data = {93 bytes}                  it is in StationFormLogo.png
+  FileItem.Caption = '&File'                      without the & for a key
+  QuitItem.Caption = '&Quit'                      without the & for a key
+
+Lost:
+  Station_Form.Left = 300                         a window opens in the middle of the screen
+  Station_Form.Top = 200                          a window opens in the middle of the screen
+  Station_Form.ActiveControl = NameEdit           a Window has none
+  Station_Form.Color = clBtnFace                  a colour of the system: a control has that by itself
+  Station_Form.Constraints.MinWidth = 200         a Window has none
+  Station_Form.OnDestroy = FormDestroy            a Window has none
+  Label_1.FocusControl = NameEdit                 a Label has none
+  OkButton.ModalResult = 1                        a Button has none
+  NameEdit.OnKeyDown = NameEditKeyDown            an Edit has none
+  Editor.Gutter.Width = 57                        a Panel has none
+  Editor.Keystrokes = <1 item>                    a Panel has none
+  SaveIt.OnUpdate = SaveItUpdate                  an Action has none
+
+Say nothing here, and how often each is there:
+  Height 1
+  Width 1
+  Menu 1
+  Position 1
+  LCLVersion 1
+  ParentColor 2
+  ParentFont 1
+  ItemHeight 1
+  ColCount 1
+  OKButton.Name 1
+  OKButton.DefaultCaption 1
+  HelpButton.Name 1
+  left 2
+  top 2

@@ -1,0 +1,4 @@
+click 120 21
+wait 0.2
+key Tab
+shot

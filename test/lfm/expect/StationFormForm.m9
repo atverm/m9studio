@@ -1,0 +1,76 @@
+STATEFUL DEFINITION MODULE StationFormForm ;
+
+IMPORT Gui ;
+IMPORT StationFormUi ;
+
+TYPE
+  Form = RECORD
+    ui : StationFormUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE FormCreate (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
+PROCEDURE FormClose (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
+PROCEDURE NameEditChange (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
+PROCEDURE OkClick (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
+PROCEDURE QuitItemClick (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
+PROCEDURE SaveItExecute (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
+PROCEDURE CancelClick (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
+
+END StationFormForm.
+
+
+IMPLEMENTATION MODULE StationFormForm ;
+
+PROCEDURE FormCreate (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError =
+BEGIN
+  (* station.pas, line 11:
+
+procedure TStation_Form.FormCreate(Sender: TObject);
+begin
+  Caption := 'made';   ( * by hand * )
+end;
+  *)
+END FormCreate ;
+
+PROCEDURE FormClose (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError =
+BEGIN
+END FormClose ;
+
+PROCEDURE NameEditChange (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError =
+BEGIN
+  (* station.pas, line 25:
+
+procedure TStation_Form.NameEditChange(Sender: TObject);
+begin
+end;
+  *)
+END NameEditChange ;
+
+PROCEDURE OkClick (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError =
+BEGIN
+  (* station.pas, line 16:
+
+procedure TStation_Form.Ok_Click(Sender: TObject);
+  procedure Inner;
+  begin
+  end;
+begin
+  { nothing yet }
+  Inner;
+end;
+  *)
+END OkClick ;
+
+PROCEDURE QuitItemClick (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError =
+BEGIN
+END QuitItemClick ;
+
+PROCEDURE SaveItExecute (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError =
+BEGIN
+END SaveItExecute ;
+
+PROCEDURE CancelClick (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError =
+BEGIN
+END CancelClick ;
+
+END StationFormForm.

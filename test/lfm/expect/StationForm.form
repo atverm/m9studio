@@ -1,0 +1,142 @@
+form StationForm
+  ClientWidth = 420
+  ClientHeight = 280
+  Caption = "M9's d&ata"
+  OnCreate = FormCreate
+  OnClose = FormClose
+  Label Label1N2
+    Left = 8
+    Top = 12
+    Width = 60
+    Height = 15
+    AnchorSideTop.Control = NameEdit
+    AnchorSideTop.Side = Center
+    Caption = 'Name:'
+    WordWrap = FALSE
+    AutoSize = TRUE
+  end
+  Edit NameEdit
+    Left = 80
+    Top = 8
+    Width = 330
+    Height = 25
+    Anchors = [Left, Top, Right]
+    AnchorSideLeft.Control = Label1N2
+    AnchorSideLeft.Side = Right
+    BorderSpacing.Left = 6
+    Text = 'Hyltemossa & "HTM"'
+    OnChange = NameEditChange
+  end
+  (* was a TBitBtn *)
+  Button OkButton
+    Left = 320
+    Top = 40
+    Width = 90
+    Height = 26
+    Anchors = [Top, Right]
+    Caption = 'OK'
+    Default = TRUE
+    OnClick = OkClick
+  end
+  Label Label1
+    Left = 8
+    Top = 40
+    Width = 200
+    Height = 34
+    Caption = 'two' + 0AC + 'lines & one mark'
+    Font.Color = '#ff0000'
+    Font.Height = -13
+    Font.Style = [Bold, Italic]
+  end
+  ComboBox Kinds
+    Left = 8
+    Top = 80
+    Width = 120
+    Height = 25
+    Items = ['atmosphere', "eco'system", 'ocean']
+    ItemIndex = 1
+    Text = "eco'system"
+    Style = DropDownList
+  end
+  (* was a TSynEdit *)
+  Panel Editor
+    Left = 8
+    Top = 110
+    Width = 200
+    Height = 60
+    Caption = 'TSynEdit'
+  end
+  StringGrid Table
+    Left = 216
+    Top = 110
+    Width = 190
+    Height = 60
+    ColCount = 3
+    Columns = ['Gas', 'ppm']
+    ColWidths = [64, 40, 64]
+    Editing = TRUE
+  end
+  DateEdit Since
+    Left = 140
+    Top = 80
+    Width = 100
+    Height = 25
+    Date = '2026-02-28'
+  end
+  Image Logo
+    Left = 216
+    Top = 180
+    Width = 20
+    Height = 20
+    Picture = 'StationFormLogo.png'
+  end
+  (* was a TButtonPanel *)
+  Panel ButtonPanel1
+    Left = 6
+    Top = 240
+    Width = 408
+    Height = 34
+    Align = Bottom
+    Button OKButton
+      Left = 0
+      Top = 0
+      Width = 80
+      Height = 25
+      Align = Right
+      BorderSpacing.Around = 6
+      Caption = 'OK'
+      Default = TRUE
+    end
+    Button CancelButton
+      Left = 90
+      Top = 0
+      Width = 80
+      Height = 25
+      Align = Right
+      BorderSpacing.Around = 6
+      Caption = 'Cancel'
+      Cancel = TRUE
+      OnClick = CancelClick
+    end
+  end
+  MainMenu Main
+    MenuItem FileItem
+      Caption = 'File'
+      MenuItem QuitItem
+        Caption = 'Quit'
+        ShortCut = 'Ctrl+Q'
+        OnClick = QuitItemClick
+      end
+      MenuItem SaveItem
+        Action = SaveIt
+      end
+    end
+  end
+  ActionList Actions
+    Action SaveIt
+      Caption = 'Save'
+      ShortCut = 'Ctrl+Shift+S'
+      OnExecute = SaveItExecute
+    end
+  end
+end

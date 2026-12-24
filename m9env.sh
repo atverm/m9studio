@@ -29,3 +29,19 @@ pictures () {
 }
 
 J=$(nproc 2>/dev/null || echo 2); if [ "$J" -gt 4 ]; then J=4; fi
+
+# closure SRC writes the program SRC and all it imports as C in the current
+# folder.  --make leaves one NAME.h for each module of the closure, which is
+# the list; its objects, for this machine, are not wanted.
+closure () {
+  "$M9C" -I "$HERE/src" --make --dev -c "$1"
+  rm -f ./*.o ./*.c
+  _d=$(dirname "$1")
+  for h in ./*.h; do
+    n=$(basename "$h" .h)
+    if [ -f "$_d/$n.m9" ]; then f=$_d/$n.m9
+    elif [ -f "$HERE/src/$n.m9" ]; then f=$HERE/src/$n.m9
+    else f=$M9LIBRARY/$n.m9; fi
+    "$M9C" -I "$HERE/src" --out-dir . "$f"
+  done
+}

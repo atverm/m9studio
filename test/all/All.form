@@ -37,7 +37,7 @@ form All
   ListBox List Left = 170 Top = 100 Width = 100 Height = 80 Items = ['alpha', 'beta', 'gamma'] OnSelectionChange = Selected end
   RadioGroup Group Left = 280 Top = 100 Width = 100 Height = 90 Caption = 'Group' Items = ['x', 'y', 'z'] ItemIndex = 0 OnClick = Clicked end
   ComboBox Combo Left = 12 Top = 168 Width = 120 Height = 26 Items = ['red', 'green'] OnChange = Changed end
-  ComboBox Pick Left = 12 Top = 200 Width = 120 Height = 26 Items = ['one', 'two', 'three'] Style = DropDownList ItemIndex = 1 OnSelect = Selected end
+  ComboBox Pick Left = 12 Top = 200 Width = 120 Height = 26 Items = ['one', 'two', 'three'] Style = DropDownList ItemIndex = 1 OnChange = Changed OnSelect = Selected end
   DateEdit Day Left = 170 Top = 200 Width = 110 Height = 26 Date = '2026-02-28' end
   ProgressBar Bar Left = 12 Top = 236 Width = 120 Height = 16 Position = 40 end
   TrackBar Track Left = 170 Top = 230 Width = 110 Height = 30 Position = 3 OnChange = Changed end

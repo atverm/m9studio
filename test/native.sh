@@ -11,7 +11,7 @@
 #                and what it holds is printed at the end
 #   resize W H   make the window's inside this large
 #   lines N      wait until the program has printed N lines
-#   desktop STEP, page STEP   only on that side
+#   desktop STEP, page STEP, linux STEP, windows STEP   only there
 #   offset X Y   where the inside begins (desktop: a menu is above it)
 #   shot         a picture, when SHOT names one
 set -e
@@ -34,7 +34,15 @@ done
 exec 9>&-
 unset WAYLAND_DISPLAY
 
-"$PROG" > "$W/out" 2>"$W/err" & PP=$!
+case $PROG in
+*.exe) # under Wine, whose folder is made once
+  export WINEPREFIX="${WINEPREFIX:-$PWD/build/wine}" WINEDEBUG=-all WINEDLLOVERRIDES='mscoree=;mshtml='
+  mkdir -p "$WINEPREFIX" "/run/user/$(id -u)" 2>/dev/null || :     # Ubuntu's 9.0 aborts without the last
+  WINE=$(command -v wine64 || echo /usr/lib/wine/wine64)
+  [ -f "$WINEPREFIX/system.reg" ] || "$WINE" wineboot -i > "$W/err" 2>&1 || fail "wineboot"
+  (cd "$(dirname "$PROG")" && exec "$WINE" "$(basename "$PROG")") > "$W/out" 2>"$W/err" & PP=$! ;;
+*) "$PROG" > "$W/out" 2>"$W/err" & PP=$! ;;
+esac
 WIN=$(timeout 15 xdotool search --sync --onlyvisible --name '^M9' | head -1) || :
 [ -n "$WIN" ] || fail "no window"
 xdotool windowfocus --sync "$WIN" 2>/dev/null || :
@@ -45,16 +53,25 @@ to () { xdotool mousemove --window "$WIN" $(($1 + OX)) $(($2 + OY)); }
 # memo reached the LCL release first, and it then kept the mouse: 16 of 16
 # next clicks were lost, and none of 16 with 40 ms.
 press () { xdotool mousedown $1; sleep 0.04; xdotool mouseup $1; }
-# a file dialog of GTK's: Ctrl+L asks for the whole name
+# a file dialog; in GTK's, Ctrl+L asks for the whole name
 dialog () {
   D=$(timeout 10 xdotool search --sync --onlyvisible --name "$1" | tail -1) || fail "no dialog $1"
   sleep 0.3; xdotool windowfocus --sync "$D" 2>/dev/null || :
-  if [ -n "${3:-}" ]; then xdotool key ctrl+a; else xdotool key ctrl+l; sleep 0.3; fi
-  xdotool type --delay 5 -- "$2"; sleep 0.3; xdotool key Return; sleep 0.3
+  file=$2
+  case $PROG in
+  *.exe) xdotool key ctrl+a; file=Z:$(echo "$2" | tr / '\\') ;;
+  *) if [ -n "${3:-}" ]; then xdotool key ctrl+a; else xdotool key ctrl+l; sleep 0.3; fi ;;
+  esac
+  xdotool type --delay 40 -- "$file"; sleep 0.3; xdotool key Return; sleep 0.3
   xdotool windowfocus --sync "$WIN" 2>/dev/null || :
 }
 while read -r step arg; do
-  case $step in page) continue ;; desktop) step=${arg%% *}; arg=${arg#* } ;; esac
+  case $step in
+  page) continue ;;
+  desktop) step=${arg%% *}; arg=${arg#* } ;;
+  linux) case $PROG in *.exe) continue ;; esac; step=${arg%% *}; arg=${arg#* } ;;
+  windows) case $PROG in *.exe) ;; *) continue ;; esac; step=${arg%% *}; arg=${arg#* } ;;
+  esac
   case $step in
   offset) OX=${arg% *}; OY=${arg#* } ;;
   click) to $arg; press 1 ;;
@@ -64,7 +81,7 @@ while read -r step arg; do
   wait)  sleep "$arg" ;;
   choose) dialog 'Open' "$(dirname "$STEPS")/$arg" ;;
   save)  mkdir -p "$W/save"; dialog 'Save' "$W/save/$arg" all ;;
-  type)  xdotool type --delay 5 -- "$arg" ;;
+  type)  xdotool type --delay 40 -- "$arg" ;;
   key)   xdotool key "$(echo "$arg" | sed 's/Control/ctrl/; s/Arrow//; s/Enter/Return/')" ;;
   all)   xdotool key ctrl+a ;;
   resize) xdotool windowsize --sync "$WIN" $arg; sleep 0.3 ;;   # no window manager: it is the inside
@@ -82,4 +99,4 @@ i=0; while kill -0 $PP 2>/dev/null; do i=$((i+1)); [ $i -lt 100 ] || fail "closi
 for f in "$W"/save/*; do [ ! -f "$f" ] || printf 'file %s: %s\n' "${f##*/}" "$(cat "$f")" >> "$W/out"; done
 rc=0; wait $PP || rc=$?; PP=
 [ $rc -eq 0 ] || fail "exit status $rc"
-cat "$W/err" >&2; cat "$W/out"
+cat "$W/err" >&2; tr -d '\r' < "$W/out"
