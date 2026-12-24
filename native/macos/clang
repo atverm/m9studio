@@ -1,0 +1,12 @@
+#!/bin/sh
+# clang as Free Pascal 3.2.2 calls it to assemble.  Free Pascal names the
+# method lists of Objective-C protocols with labels that do not reach the
+# object file (Ld130), so the linker sees them as one list with too many
+# entries, and Apple's linker of 2026 refuses it.  Here each gets a name that does.
+for f in "$@"; do
+  case $f in *.s) [ ! -f "$f" ] || { awk '
+    /^\.section/ { c = /__objc_const/ }
+    c && /^Ld[0-9]+:/ { n = $1; sub (/:.*/, "", n); print "l_objc_const_" n ":" }
+    { print }' "$f" > "$f.new" && mv "$f.new" "$f"; } ;; esac
+done
+exec /usr/bin/clang "$@"

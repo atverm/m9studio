@@ -149,8 +149,43 @@ the least certain.
   would use it under the MPL. To keep that simple it can be a library
   of its own, which only programs with a code editor carry.
 - *Drawing a form on a form.* The controls on the surface must not
-  react. The LCL has a way (`csDesigning`), which Lazarus uses. It is to
-  be tried on GTK, Windows and macOS before stage 2 is promised.
+  react. The LCL has a way (`csDesigning`), which Lazarus uses.
+  *Tried on 2026-12-25, and it works on all three* (below).
+
+## The trial of the surface
+
+`test/surface/surface.lpr` puts a form in a scroll box in another window
+and, with events of the system, clicks on every control, types, turns
+the wheel and drags. `live` is the same without design mode, to show
+that a reaction would be seen.
+
+| | Controls | Picked and moved | Sized | Reacted or changed | The same, `live` |
+| --- | --- | --- | --- | --- | --- |
+| Linux, GTK 2, Lazarus 3.0 | 24 | 24 | 5 of 5 | 0 | 39 and 10 |
+| Windows 11 on ARM, Lazarus 3.0 | 24 | 24 | 5 of 5 | 0 | 38 and 10 |
+| macOS, Cocoa, Lazarus 4.8 | 23 | 23 | 5 of 5 | 0 | 23 and 8 |
+
+What it takes, beside `csDesigning` and a `TIDesigner`:
+
+- **The surface looks for itself what was hit.** A label has no window,
+  so its parent gets the click.
+- **The wheel is answered with 1**, or a spin edit and a track bar turn.
+- **Windows: `LM_NCHITTEST` is answered with -1**, so that the mouse goes
+  to the form behind. A list box took the click otherwise.
+- **macOS: a clear control lies over the form** and takes the mouse. A
+  memo there tells the LCL nothing of a click. Only Cocoa draws what is
+  behind such a control.
+- **The keyboard is with a control of the surface's own.**
+- While one drags, only the frame moves; the control follows at the end.
+
+Not tried: `CodeEdit` on macOS, menus, and a tab that is clicked to
+change the page. The Mac's events were posted to the program's own
+window, not made with a mouse.
+
+On a Mac with Apple's linker of 2026, Free Pascal 3.2.2's Cocoa units are
+refused ("malformed method list atom"). `native/macos/clang` mends what
+Free Pascal writes, when `-FD` names its folder, for the LCL too.
+`build-native.sh` does not use it yet.
 
 ## Decisions
 
