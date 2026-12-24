@@ -15,7 +15,7 @@ TYPE
            ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox,
            ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox,
            MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
-           SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process) ;
+           SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface) ;
   (* The order is Gui.Kind's, and the backends'. *)
 
   Kind = (Plain, Truth, Number, Choice, Lines, Numbers, Color, Style, File, Ref, Event) ;
@@ -67,7 +67,7 @@ IMPORT Layout ;
 IMPORT Text ;
 
 CONST
-  Classes = 39 ;
+  Classes = 40 ;
   (* what several controls have *)
   Look = ' Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain Color:Color Font.Color:Color'
          + ' Font.Height:Number=0 Font.Style:Style=[] PopupMenu:Ref(PopupMenu)' ;
@@ -76,7 +76,7 @@ CONST
   Focus = ' OnEnter:Event=Enter OnExit:Event=Exit OnKeyDown:Event=KeyDown' ;
   Inside = 'Label,Edit,Button,Panel,Memo,CheckBox,RadioButton,RadioGroup,ComboBox,ListBox,SpinEdit,DateEdit,'
            + 'ProgressBar,TrackBar,Image,GroupBox,ScrollBox,PageControl,Splitter,StringGrid,TreeView,PaintBox,Chart,'
-           + 'CodeEdit,ToolBar,StatusBar' ;
+           + 'CodeEdit,ToolBar,StatusBar,Surface' ;
 
 VAR
   pool : POOL ;
@@ -332,7 +332,10 @@ BEGIN
   Enter (Class.StatusBar, 150, 23, TRUE, '', 'SimpleText', 'SimpleText:Plain>Text' + Look) ;
   Enter (Class.Process, 0, 0, FALSE, '', '',
          'Executable:Plain Parameters:Lines CurrentDirectory:Plain Environment:Lines'
-         + ' OnReadData:Event=Output OnTerminate:Event=Ended')
+         + ' OnReadData:Event=Output OnTerminate:Event=Ended') ;
+  Enter (Class.Surface, 320, 240, TRUE, '', '',
+         'Visible:Truth=TRUE Color:Color Font.Color:Color Font.Height:Number=0 Font.Style:Style=[]'
+         + ' OnMouseDown:Event=MouseDown OnMouseMove:Event=MouseMove OnMouseUp:Event=MouseUp OnDblClick:Event=DblClick' + Focus)
 END Fill ;
 
 BEGIN

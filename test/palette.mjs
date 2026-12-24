@@ -62,7 +62,7 @@ try {
   await draws ('Memo', 8, 72, 120, 56) ; await draws ('CheckBox', 136, 72, 88, 24) ; await draws ('RadioButton', 136, 104, 104, 24)
   await draws ('RadioGroup', 248, 8, 104, 80) ; await draws ('ComboBox', 8, 136, 120, 24) ; await draws ('ListBox', 136, 136, 104, 56)
   await draws ('SpinEdit', 8, 168, 56, 24) ; await draws ('DateEdit', 8, 200, 120, 24) ; await draws ('ProgressBar', 136, 200, 104, 16)
-  await draws ('TrackBar', 8, 232, 120, 32) ; await draws ('Image', 248, 96, 48, 48)
+  await draws ('TrackBar', 8, 232, 120, 32) ; await draws ('Image', 248, 96, 48, 48) ; await draws ('Surface', 304, 96, 48, 48)
   await draws ('StringGrid', 8, 272, 232, 88) ; await draws ('TreeView', 248, 152, 104, 88)
   await draws ('CodeEdit', 136, 228, 104, 36) ; await draws ('PaintBox', 248, 248, 104, 40) ; await draws ('Chart', 8, 368, 344, 104)
   await draws ('Panel', 368, 8, 264, 464) ; await set ('Align', 'Right') ; await propIs ('Left', '376')

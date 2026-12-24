@@ -1,0 +1,50 @@
+click 142 21
+click 50 68
+click 154 71
+type x
+click 250 71
+click 342 70
+click 438 70
+click 70 118
+type x
+click 174 118
+click 274 104
+click 362 104
+click 274 138
+click 406 154
+click 70 286
+click 174 286
+click 46 354
+click 110 354
+key Enter
+dblclick 154 71
+dblclick 46 354
+click 82 184
+wait 1
+drag 82 184 100 200
+key Escape
+drag 154 71 171 96
+drag 174 132 190 148
+click 337 208
+click 290 252
+click 262 208
+click 290 252
+click 420 280
+click 142 21
+click 50 21
+drag 370 320 440 350
+click 50 21
+click 170 330
+key Control+ArrowLeft
+key Shift+ArrowDown
+key Delete
+key Control+z
+click 160 95
+drag 218 108 234 116
+drag 122 99 106 99
+click 470 330
+drag 486 383 502 399
+key Tab
+type x
+click 142 21
+shot

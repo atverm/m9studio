@@ -36,7 +36,7 @@ TYPE
           ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox,
           ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox,
           MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
-          SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process) ;
+          SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface) ;
   (* A Kind is a kind of control, as in Lazarus without the T.  Catalog
      has the properties and events of each. *)
 
@@ -93,6 +93,8 @@ TYPE
      and the numbers are the same. *)
 
   Command = (Undo, Redo, Cut, Copy, Paste, SelectAll) ;
+
+  Grips = (None, Some, All) ;
 
   Ink = (Plain, Keyword, Number, Quoted, Comment, Wrong) ;
 
@@ -222,6 +224,11 @@ PROCEDURE Focus (control: I64) RAISES GuiError ;
   (* Focus gives a control the keyboard, and turns to the page it stands
      on.  In a window that is not seen yet, it has it when that is shown. *)
 
+PROCEDURE Move (control: I64 ; x, y, width, height: I64) RAISES GuiError ;
+  (* Move gives a control another place and size, and what is anchored in
+     it follows.  It is for one that is not docked, and not anchored to the
+     right or the bottom: the layout has the say over those. *)
+
 PROCEDURE Listen (control: I64 ; h: Handler) RAISES GuiError ;
 PROCEDURE Remove (control: I64) RAISES GuiError ;
   (* A program may Add controls while it runs.  The handler that Run has
@@ -266,6 +273,26 @@ PROCEDURE Output (process: I64) : STR RAISES GuiError ;
      closed is ended.
 
      A page can start no program: Start raises GuiError. *)
+
+PROCEDURE Frame (surface, x, y, width, height: I64 ; grips: Grips) RAISES GuiError ;
+PROCEDURE Grip () : I64 ;
+PROCEDURE Inside (control: I64 ; VAR x, y: I64) RAISES GuiError ;
+PROCEDURE TabAt (pages, x, y: I64) : I64 RAISES GuiError ;
+  (* A Surface is for a designer of forms.  The controls that are added to
+     it look as they do elsewhere, and are dead: the user cannot reach
+     them, and they send no events.  The Surface has them all, with the
+     place of the mouse on it: MouseDown, MouseMove, MouseUp, DblClick,
+     and KeyDown once it was clicked.
+
+     Frame shows one frame on it, round what is chosen; a width of 0 takes
+     it away.  Its handles are none, some, as a window has (right, bottom
+     and the corner), or all eight.  Call it again after an Add, or the new
+     control lies over it.  Grip is, in a mouse event, the handle under
+     the mouse, 1 to 8 along the rows from the left top, or 0.
+
+     Inside says where what stands in a control begins, on its Surface: a
+     GroupBox has a border, of another width on each system.  TabAt is the
+     TabSheet whose tab is at x, y of the Surface, or 0. *)
 
 PROCEDURE Key () : STR ;
   (* Key is the key of a KeyDown event, written as in ShortCut: 'Ctrl+F9',
@@ -366,10 +393,11 @@ CONST
   PMouseX = 107 ; PMouseY = 108 ; PMouseButton = 109 ;
   PColors = 110 ; PMarks = 111 ; PInput = 112 ; POutput = 113 ; PStop = 114 ;
   PFocus = 115 ; PRemove = 116 ; PKey = 117 ; PCommand = 118 ; PSelect = 119 ;
+  PGrip = 120 ; PInsideX = 121 ; PInsideY = 122 ; PTab = 123 ;     (* of a Surface *)
   NoValue = -2147483647 - 1 ;
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
-  DClear = 7 ; DShow = 8 ;
+  DClear = 7 ; DShow = 8 ; DFrame = 9 ;
   (* what m9gui_window does with a window *)
   WShow = 1 ; WModal = 2 ; WClose = 3 ; WForce = 4 ;     (* WClose asks first *)
   Nowhere = -1 ;                 (* the parent of a window *)
@@ -449,6 +477,7 @@ PROCEDURE Seen (kind: Kind) : BOOL =
 BEGIN
   RETURN kind # Kind.Window AND ORD (kind) <= ORD (Kind.PaintBox) OR kind = Kind.Chart
          OR kind = Kind.CodeEdit OR kind = Kind.ToolBar OR kind = Kind.StatusBar
+         OR kind = Kind.Surface
 END Seen ;
 
 (* Keep notes a new control's place for Layout. *)
@@ -514,6 +543,7 @@ BEGIN
   | ToolButton : RETURN in = Kind.ToolBar
   ELSE
     RETURN in = Kind.Window OR in = Kind.Panel OR in = Kind.GroupBox OR in = Kind.ScrollBox OR in = Kind.TabSheet
+           OR in = Kind.Surface
   END
 END Fits ;
 
@@ -1179,6 +1209,28 @@ BEGIN
   IF NOT HandNumber (At (control) + 1, PFocus, 1) THEN NoProp (control, 'use for the keyboard') END
 END Focus ;
 
+PROCEDURE Move (control: I64 ; x, y, width, height: I64) RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := At (control) ;
+  IF NOT Seen (owns[k].kind) THEN NoProp (control, 'place') END ;
+  IF I64 (CBounds (C.Int (control), C.Int (x), C.Int (y), C.Int (width), C.Int (height))) < 0 THEN NoProp (control, 'place') END ;
+  IF running THEN
+    (* its size as drawn stays: what is anchored in it goes by that *)
+    items[k].drawn.x := x ;
+    items[k].drawn.y := y ;
+    items[k].at := Layout.Rect (x, y, width, height)
+  ELSE
+    items[k].drawn := Layout.Rect (x, y, width, height) ;
+    items[k].at := items[k].drawn
+  END ;
+  IF running AND (owns[k].kind = Kind.PaintBox OR owns[k].kind = Kind.Chart) THEN Ask (control) END ;
+  Refit ()
+EXCEPT
+| ValueRange : RAISE GuiError ('a control size or place out of range')
+END Move ;
+
 PROCEDURE Listen (control: I64 ; h: Handler) RAISES GuiError =
 BEGIN
   owns[At (control)].listener := SOME (h)
@@ -1298,6 +1350,59 @@ BEGIN
   k := Only (process, Kind.Process) ;
   RETURN TextAt (k + 1, POutput, 0, 0, 'output')
 END Output ;
+
+PROCEDURE Frame (surface, x, y, width, height: I64 ; grips: Grips) RAISES GuiError =
+VAR
+  b : SLICE OF BYTE ;
+  k : I64 ;
+BEGIN
+  k := Only (surface, Kind.Surface) + 1 ;
+  b := OCTETS ('') ;
+  IF I64 (CDraw (C.Int (k), C.Int (DFrame), C.Int (x), C.Int (y), C.Int (width), C.Int (height), ADR (b), C.Int (ORD (grips)))) < 0 THEN
+    NoProp (surface, 'frame')
+  END
+EXCEPT
+| ValueRange : RAISE GuiError ('a frame out of range')
+END Frame ;
+
+PROCEDURE Grip () : I64 = BEGIN RETURN Now (PGrip) END Grip ;
+
+PROCEDURE Inside (control: I64 ; VAR x, y: I64) RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := At (control) + 1 ;
+  x := I64 (CInt (C.Int (k), C.Int (PInsideX), C.Int (0))) ;
+  y := I64 (CInt (C.Int (k), C.Int (PInsideY), C.Int (0)))
+EXCEPT
+| ValueRange : NoControl (control)
+END Inside ;
+
+PROCEDURE TabAt (pages, x, y: I64) : I64 RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Only (pages, Kind.PageControl) + 1 ;
+  IF x < 0 OR y < 0 OR x > 32767 OR y > 32767 THEN RETURN 0 END ;
+  RETURN I64 (CInt (C.Int (k), C.Int (PTab), C.Int (32768 * y + x)))
+EXCEPT
+| ValueRange : NoControl (pages) ; RETURN 0
+END TabAt ;
+
+(* a control that stands on a Surface, where it is only seen *)
+PROCEDURE Dead (control: I64) : BOOL =
+VAR
+  k : I64 ;
+BEGIN
+  k := control ;
+  WHILE k > 0 AND k <= count DO
+    k := items[k - 1].parent ;
+    IF k > 0 THEN
+      IF owns[k - 1].kind = Kind.Surface THEN RETURN TRUE END
+    END
+  END ;
+  RETURN FALSE
+END Dead ;
 
 PROCEDURE Key () : STR =
 VAR
@@ -1456,6 +1561,7 @@ BEGIN
     IF owns[control - 1].modal AND owns[control - 1].result = 0 THEN owns[control - 1].result := ORD (Result.Cancel) END
   END ;
   IF event = ORD (Event.Paint) THEN
+    IF KindOf (control) = Kind.PaintBox AND Dead (control) THEN RETURN END ;      (* no program draws in it *)
     Stroke (control, DClear, 0, 0, 0, 0, '') ;
     IF KindOf (control) = Kind.Chart THEN DrawChart (control) ELSE h (control, Event.Paint) END ;
     Stroke (control, DShow, 0, 0, 0, 0, '') ;

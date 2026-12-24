@@ -58,7 +58,7 @@ click 440 40
 lines 73
 page click 430 188
 linux click 430 188
-windows click 430 172
+windows click 430 166
 lines 74
 drag 500 221 500 181
 click 412 198

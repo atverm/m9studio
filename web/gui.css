@@ -105,3 +105,11 @@ dialog.m9-window::backdrop { background: #0003; }
 .m9-codeedit .kw { color: var(--kw); font-weight: 600; } .m9-codeedit .num { color: var(--num); } .m9-codeedit .str { color: var(--str); }
 .m9-codeedit .com { color: var(--com); font-style: italic; } .m9-codeedit .err { color: var(--err); text-decoration: underline wavy; }
 .m9-codeedit .dline { display: inline-block; min-width: 100%; background: var(--row); } .m9-codeedit .dcell { background: var(--cell); border-radius: 2px; }
+/* a Surface: the form that is designed, and over it the glass that has the mouse */
+.m9-surface { overflow: hidden; background: var(--face); }
+.m9-sheet, .m9-glass { position: absolute; inset: 0; }
+.m9-sheet { overflow: hidden; background: radial-gradient(circle at .5px .5px, var(--line) .6px, transparent .8px) 0 0 / 8px 8px; }
+.m9-sheet :is(.m9-splitter, .m9-image, .m9-paintbox, .m9-panel) { outline: 1px dashed var(--line); outline-offset: -1px; }
+.m9-client .m9-glass { touch-action: none; user-select: none; outline: none; }
+.m9-frame { position: absolute; box-sizing: border-box; border: 1px solid var(--accent); pointer-events: none; }
+.m9-grip { position: absolute; box-sizing: border-box; border: 1px solid var(--accent); background: var(--field); }

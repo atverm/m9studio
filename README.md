@@ -205,6 +205,7 @@ On Ubuntu 24.04 the rest is:
 | `src/Layout.m9` | Align, Anchors, BorderSpacing and Constraints, for both sides |
 | `src/Forms.m9`, `tools/m9form.m9` | the form file's reader and the generator |
 | `src/Lfm.m9`, `src/FromLfm.m9`, `tools/m9import.m9` | the import: reading a `.lfm`, and making a form of it |
+| `src/Sketch.m9` | a form drawn on a `Surface` with the mouse and the keys, for the IDE |
 | `src/Designer.m9`, `src/Handlers.m9` | what each edit does to a form, and adding a handler |
 | `m9studio.sh`, `tools/m9studio.m9`, `studio/` | the designer: how it starts, its server, its page |
 | `studio-run.sh` | builds and runs a form for it, in `build/` beside the form |
@@ -231,7 +232,8 @@ is for the IDE, which it has change, check and rebuild a copy of itself.
 
 ## Not yet
 
-- In the IDE: drawing forms, completion, going to a declaration, and a
+- In the IDE: drawing forms (the surface is there, the palette and the
+  inspector are not), completion, going to a declaration, and a
   debugger. The [plan](docs/ide-plan.md) has them.
 - Choosing several controls at once in the designer, and undo for the
   code and the form together: each has its own.

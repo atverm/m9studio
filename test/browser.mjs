@@ -52,6 +52,9 @@ try {
     else if (step === 'click' || step === 'rclick') {
       const [x, y] = arg.split (' ').map (Number)
       await page.mouse.click (inside.x + x, inside.y + y, { button: step === 'click' ? 'left' : 'right' })
+    } else if (step === 'dblclick') {
+      const [x, y] = arg.split (' ').map (Number)
+      await page.mouse.dblclick (inside.x + x, inside.y + y, { delay: 40 })
     } else if (step === 'drag') {
       const [x, y, x2, y2] = arg.split (' ').map (Number)
       await page.mouse.move (inside.x + x, inside.y + y) ; await page.mouse.down ()

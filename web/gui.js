@@ -10,7 +10,7 @@ export const Kinds = ('Window Label Edit Button Panel Memo CheckBox RadioButton 
   'ComboBox ListBox SpinEdit DateEdit ProgressBar TrackBar Image GroupBox ' +
   'ScrollBox PageControl TabSheet Splitter StringGrid TreeView PaintBox ' +
   'MainMenu PopupMenu MenuItem ActionList Action Timer OpenDialog SaveDialog Chart ' +
-  'SelectDirectoryDialog CodeEdit ToolBar ToolButton StatusBar Process').split (' ')
+  'SelectDirectoryDialog CodeEdit ToolBar ToolButton StatusBar Process Surface').split (' ')
 const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint PopupMenu ' +
   'Alignment VerticalAlign WordWrap AutoSize ReadOnly MaxLength TextHint EchoMode ' +
   'Default Cancel Action BevelOuter Checked Items ItemIndex Columns ComboStyle ' +
@@ -26,6 +26,7 @@ Props[104] = 'WantW' ; Props[105] = 'WantH' ; Props[106] = 'Moved'
 Props[107] = 'MouseX' ; Props[108] = 'MouseY' ; Props[109] = 'MouseButton'
 Props[110] = 'Colors' ; Props[111] = 'Marks' ; Props[115] = 'Focus' ; Props[116] = 'Remove'
 Props[117] = 'Key' ; Props[118] = 'Command' ; Props[119] = 'Select'
+Props[120] = 'Grip' ; Props[121] = 'InsideX' ; Props[122] = 'InsideY' ; Props[123] = 'Tab'
 const Inks = ['', 'kw', 'num', 'str', 'com', 'err']          // Gui.Ink, as cell.js calls them
 const Resized = 100, Moved = 101
 const NoValue = -2147483648
@@ -301,6 +302,17 @@ export function control (kindName) {
     c.prop.Text = text (c.el)
     break
   case 'TreeView': tree (c, name, say) ; break
+  case 'Surface':
+    // a form that is being designed, and a glass over it that has the mouse
+    // and the keyboard
+    c.el = make ('div', name)
+    c.inside = make ('div', 'm9-sheet') ; c.inside.inert = true
+    c.focus = make ('div', 'm9-glass') ; c.focus.tabIndex = 0
+    c.focus.setAttribute ('role', 'application') ; c.focus.setAttribute ('aria-label', 'the form')
+    c.el.append (c.inside, c.focus)
+    // for what is chosen, and not for the window's buttons
+    c.el.addEventListener ('keydown', (e) => { if (/^(Arrow|Enter$|Escape$)/.test (e.key)) { e.preventDefault () ; e.stopPropagation () } })
+    break
   case 'PaintBox': case 'Chart':
     c.el = make ('canvas', name)
     if (kindName === 'Chart') c.el.setAttribute ('role', 'img')
@@ -587,7 +599,7 @@ export async function start (url, root) {
   const shown = []                             // the windows that are seen, the front one last
   let aside = false                            // the keyboard leaves a field and comes back at once
   let setting = false                          // the program is at work: the change is not the user's
-  const mouse = { x: 0, y: 0, button: 0 }, moved = { by: 0 }
+  const mouse = { x: 0, y: 0, button: 0, grip: 0 }, moved = { by: 0 }
   let pressed = ''                             // the key of a KeyDown
   let going = false, agreed = false            // the page is about to be left; the program lets it
   const asked = new Set ()                     // paint boxes that are to be drawn
@@ -631,12 +643,25 @@ export async function start (url, root) {
 
   // an event of control `id' by its name; none while the program sets things
   const tell = (id, name) => {
-    if (setting) return
+    if (setting || (items[id].dead && name !== 'Paint')) return
     if (name === 'Moved') { moved.by = items[id].moved ; deliver (id, Moved) } else deliver (id, Ev[name])
   }
 
   function listen (id, c) {
     c.on = (name) => { if (!aside || (name !== 'Enter' && name !== 'Exit')) tell (id, name) }
+    if (c.kind === 'Surface') {
+      const glass = c.focus
+      const at = (name) => (e) => {
+        const r = glass.getBoundingClientRect ()
+        mouse.x = Math.round (e.clientX - r.left) ; mouse.y = Math.round (e.clientY - r.top) ; mouse.button = [0, 2, 1][e.button] ?? 0
+        mouse.grip = +(e.target.dataset?.grip ?? 0)
+        if (name === 'MouseDown') { glass.focus ({ preventScroll: true }) ; glass.setPointerCapture (e.pointerId) ; e.preventDefault () }
+        tell (id, name)
+      }
+      for (const [dom, name] of [['pointerdown', 'MouseDown'], ['pointermove', 'MouseMove'], ['pointerup', 'MouseUp'], ['dblclick', 'DblClick']])
+        glass.addEventListener (dom, at (name))
+      return
+    }
     if (!['Label', 'Panel', 'Image', 'PaintBox', 'Chart'].includes (c.kind)) return
     const at = (e) => {
       const r = c.el.getBoundingClientRect ()
@@ -716,7 +741,7 @@ export async function start (url, root) {
     if (hit < 0 && !front?.modal) hit = of (items[0])
     if (hit > 0) { e.preventDefault () ; tell (hit, 'Click') ; return }
     const press = (which) => {
-      const b = items.find ((c, k) => c[which] && !c.off && c.el.offsetParent && windowOf (k) === front)
+      const b = items.find ((c, k) => c[which] && !c.off && !c.dead && c.el.offsetParent && windowOf (k) === front)
       if (!b) return
       // a field that has changed says so, and keeps the keyboard, as on the desktop
       const was = document.activeElement
@@ -786,7 +811,7 @@ export async function start (url, root) {
   }
   // the first field has the keyboard, as on the desktop
   function firstFocus (win) {
-    const first = win.wanted ?? items.find ((c, k) => c.focus && c.el.offsetParent && !c.off && windowOf (k) === win)
+    const first = win.wanted ?? items.find ((c, k) => c.focus && c.el.offsetParent && !c.off && !c.dead && windowOf (k) === win)
     win.wanted = null
     if (first) first.focus.focus ({ preventScroll: true })
   }
@@ -949,6 +974,40 @@ export async function start (url, root) {
     return 0
   }
 
+  // the frame round what is chosen on a Surface, with no handles, a window's
+  // or all eight; they stay inside the form
+  function frame (c, x, y, w, h, how) {
+    const W = c.inside.clientWidth, H = c.inside.clientHeight, parts = [], within = (v, most) => Math.min (Math.max (v, 0), Math.max (most, 0))
+    const part = (name, l, t, w, h) => { const el = make ('div', name) ; place (el, l, t, w, h) ; parts.push (el) ; return el }
+    if (w > 0 && h > 0) {
+      const l = Math.max (x - 1, 0), t = Math.max (y - 1, 0)
+      part ('m9-frame', l, t, Math.min (x + w, W - 1) - l + 1, Math.min (y + h, H - 1) - t + 1)
+      for (let k = 1 ; k <= 8 ; k++) {
+        const n = k > 4 ? k : k - 1, dx = n % 3, dy = Math.floor (n / 3)
+        if (how === 0 || (how === 1 && (dx === 0 || dy === 0 || dx + dy < 3))) continue
+        const g = part ('m9-grip', within (x + (w * dx >> 1) - 3, W - 7), within (y + (h * dy >> 1) - 3, H - 7), 7, 7)
+        g.dataset.grip = k
+        g.style.cursor = dx === 1 ? 'ns-resize' : dy === 1 ? 'ew-resize' : dx === dy ? 'nwse-resize' : 'nesw-resize'
+      }
+    }
+    c.focus.replaceChildren (...parts)
+    return 0
+  }
+
+  // where what stands in a control begins, on its Surface
+  function insideOf (c) {
+    let s = c
+    while (s && s.kind !== 'Surface') s = items[s.parent]
+    const el = c.inside ?? c.el, r = el.getBoundingClientRect (), o = (s ?? c).el.getBoundingClientRect ()
+    return [Math.round (r.left - o.left) + el.clientLeft, Math.round (r.top - o.top) + el.clientTop]
+  }
+  // the page whose tab is at a place of the Surface, or 0
+  function tabAt (c, x, y) {
+    const s = c.dead.el.getBoundingClientRect (), X = s.left + x, Y = s.top + y
+    const page = c.pages.find ((p) => { const b = p.tab.getBoundingClientRect () ; return X >= b.left && X < b.right && Y >= b.top && Y < b.bottom })
+    return page ? items.indexOf (page) : 0
+  }
+
   function repaint () {
     const now = [...asked] ; asked.clear ()
     for (const id of now) deliver (id, Ev.Paint)
@@ -968,6 +1027,7 @@ export async function start (url, root) {
       const win = newWindow (str (p, n), w, h)
       win.prop.Key = [null, () => pressed]
       win.prop.MouseX = [null, () => mouse.x] ; win.prop.MouseY = [null, () => mouse.y]
+      win.prop.Grip = [null, () => mouse.grip]
       win.prop.MouseButton = [null, () => mouse.button] ; win.prop.Moved = [null, () => moved.by]
       win.el.style.visibility = 'hidden'       // it is there, so that AutoSize can be measured; show makes it seen
       return 0
@@ -979,6 +1039,7 @@ export async function start (url, root) {
       return during (() => {
         const c = control (Kinds[kind]), id = items.length
         c.parent = parent
+        c.dead = into.kind === 'Surface' ? into : into.dead        // it is only seen
         items.push (c)
         if (!c.el) { hidden (c, id) }
         else {
@@ -1001,8 +1062,12 @@ export async function start (url, root) {
         }
         if (c.kind === 'PageControl')
           c.prop.ActivePage = [(v) => { if (items[v]) c.show (items[v]) }, () => c.active ? items.indexOf (c.active) : 0]
+        if (c.dead) {
+          if (c.inside) { c.prop.InsideX = [null, () => insideOf (c)[0]] ; c.prop.InsideY = [null, () => insideOf (c)[1]] }
+          if (c.pages) c.prop.Tab = [null, (i) => tabAt (c, i % 32768, Math.floor (i / 32768))]
+        }
         c.prop.Remove = [() => remove (id)]
-        if (c.focus) { c.prop.Focus = [() => focus (id)] ; edits (c) }
+        if (c.focus && !c.dead) { c.prop.Focus = [() => focus (id)] ; edits (c) }
         rebar ()
         return id
       })
@@ -1034,6 +1099,7 @@ export async function start (url, root) {
       const f = propOf (c, prop) ; return f && f[1] ? f[1] (i) : NoValue
     },
     draw (c, what, x1, y1, x2, y2, p, n) {
+      if (what === 9 && items[c]?.kind === 'Surface') return frame (items[c], x1, y1, x2, y2, n)
       const it = items[c] ; if (it?.el?.tagName !== 'CANVAS') return -1
       if (what === 0) { if (asked.size === 0) requestAnimationFrame (repaint) ; asked.add (c) ; return 0 }
       return draw (it, what, x1, y1, x2, y2, str (p, n))

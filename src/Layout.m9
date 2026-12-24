@@ -531,13 +531,21 @@ END Redraw ;
 
 PROCEDURE Arrange (VAR items: SLICE OF Item ; drawnW, drawnH, w, h: I64) =
 VAR
+  scratch : POOL ;
+  holds : SLICE OF BOOL ;        (* a control of those that are seen stands in it *)
   k, oldW, oldH, newW, newH : I64 ;
 BEGIN
+  holds := NEW (scratch, BOOL, LEN (items) + 1) ;
+  FOR k := 0 TO LEN (items) - 1 DO
+    IF NOT items[k].hidden AND items[k].parent > 0 THEN holds[items[k].parent] := TRUE END
+  END ;
   Children (items, 0, drawnW, drawnH, w, h) ;
   FOR k := 0 TO LEN (items) - 1 DO
-    Inside (items[k], items[k].drawn, oldW, oldH) ;
-    Inside (items[k], items[k].at, newW, newH) ;
-    Children (items, k + 1, oldW, oldH, newW, newH)
+    IF holds[k + 1] THEN
+      Inside (items[k], items[k].drawn, oldW, oldH) ;
+      Inside (items[k], items[k].at, newW, newH) ;
+      Children (items, k + 1, oldW, oldH, newW, newH)
+    END
   END
 END Arrange ;
 

@@ -114,9 +114,11 @@ static void named (const char *s)
 {
   static const struct { const char *name; int vk; } names[] = {
     {"Tab", VK_TAB}, {"Enter", VK_RETURN}, {"space", VK_SPACE}, {"End", VK_END}, {"Home", VK_HOME},
-    {"ArrowUp", VK_UP}, {"ArrowDown", VK_DOWN}, {"ArrowLeft", VK_LEFT}, {"ArrowRight", VK_RIGHT}};
+    {"ArrowUp", VK_UP}, {"ArrowDown", VK_DOWN}, {"ArrowLeft", VK_LEFT}, {"ArrowRight", VK_RIGHT},
+    {"Escape", VK_ESCAPE}, {"Delete", VK_DELETE}, {"Backspace", VK_BACK}};
   int held = 0;
   if (!strncmp (s, "Control+", 8)) { held = 0x200; s += 8; }
+  else if (!strncmp (s, "Shift+", 6)) { held = 0x100; s += 6; }
   for (size_t i = 0; i < sizeof names / sizeof *names; i++)
     if (!strcmp (s, names[i].name)) { press (held | names[i].vk); return; }
   if (s[0] && !s[1]) { press (held | VkKeyScanA (*s)); return; }
@@ -175,6 +177,10 @@ int main (int argc, char **argv)
     if (!strcmp (step, "offset") || !*step) ;
     else if (!strcmp (step, "click")) { mouse (MOUSEEVENTF_MOVE, a[0], a[1]); mouse (MOUSEEVENTF_LEFTDOWN, 0, 0); mouse (MOUSEEVENTF_LEFTUP, 0, 0); }
     else if (!strcmp (step, "rclick")) { mouse (MOUSEEVENTF_MOVE, a[0], a[1]); mouse (MOUSEEVENTF_RIGHTDOWN, 0, 0); mouse (MOUSEEVENTF_RIGHTUP, 0, 0); Sleep (300); }
+    else if (!strcmp (step, "dblclick")) {
+      mouse (MOUSEEVENTF_MOVE, a[0], a[1]);
+      for (int i = 0; i < 2; i++) { mouse (MOUSEEVENTF_LEFTDOWN, 0, 0); mouse (MOUSEEVENTF_LEFTUP, 0, 0); }
+    }
     else if (!strcmp (step, "drag")) {
       mouse (MOUSEEVENTF_MOVE, a[0], a[1]); mouse (MOUSEEVENTF_LEFTDOWN, 0, 0);
       mouse (MOUSEEVENTF_MOVE, (a[0] + a[2]) / 2, (a[1] + a[3]) / 2); Sleep (100);

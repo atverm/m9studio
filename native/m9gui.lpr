@@ -26,7 +26,7 @@ uses
   {$IFDEF CODEEDIT} SynEdit, SynEditTypes, SynEditHighlighter, SynEditMiscClasses, SynEditKeyCmds, SynGutter, {$ENDIF}
   Process, LazUTF8,
   InterfaceBase, WSForms, Classes, SysUtils, Math, LCLType, LCLPlatformDef, LCLProc, LazFileUtils, Graphics, Forms, Controls, StdCtrls,
-  ExtCtrls, ComCtrls, Spin, EditBtn, Grids, Menus, ActnList, Dialogs;
+  ExtCtrls, ComCtrls, Spin, EditBtn, Grids, Menus, ActnList, Dialogs, LMessages, LCLIntf;
 
 type
   { Gui.Kind, Gui.Prop and Gui.Event, in their order: test/names.sh holds
@@ -35,7 +35,7 @@ type
     kComboBox, kListBox, kSpinEdit, kDateEdit, kProgressBar, kTrackBar, kImage, kGroupBox,
     kScrollBox, kPageControl, kTabSheet, kSplitter, kStringGrid, kTreeView, kPaintBox,
     kMainMenu, kPopupMenu, kMenuItem, kActionList, kAction, kTimer, kOpenDialog, kSaveDialog, kChart,
-    kSelectDirectoryDialog, kCodeEdit, kToolBar, kToolButton, kStatusBar, kProcess);
+    kSelectDirectoryDialog, kCodeEdit, kToolBar, kToolButton, kStatusBar, kProcess, kSurface);
 
   TProp = (pText, pColor, pFontColor, pFontHeight, pFontStyle, pEnabled, pVisible, pHint, pPopupMenu,
     pAlignment, pVerticalAlign, pWordWrap, pAutoSize, pReadOnly, pMaxLength, pTextHint, pEchoMode,
@@ -72,9 +72,13 @@ const
   PKey = 117;
   PCommand = 118;
   PSelect = 119;
+  PGrip = 120;
+  PInsideX = 121;
+  PInsideY = 122;
+  PTab = 123;
   NoValue = Low(LongInt);
   DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
-  DClear = 7; DShow = 8;
+  DClear = 7; DShow = 8; DFrame = 9;
   WShow = 1; WModal = 2; WClose = 3; WForce = 4;
   Enough = 1 shl 20;    { what a program wrote and nobody took: then it waits }
 
@@ -82,6 +86,7 @@ type
   TEvent = record
     Control, Event: LongInt;
     X, Y, Button: LongInt;       { of a mouse event; X is how far, of Moved }
+    Grip: LongInt;               { of a Surface's: the handle under the mouse, or 0 }
     Key: string;
   end;
 
@@ -124,6 +129,7 @@ type
     Touched: Boolean;            { of a grid: a cell was typed in }
     Leaving: Boolean;            { of a window: the program agreed to its closing }
     Wanted: TWinControl;         { of a window: what is to have the keyboard when it is seen }
+    Sheet: TItem;                { the Surface it stands on, where it is only seen }
     function Control: TControl;
     procedure Click(Sender: TObject);
     procedure DblClick(Sender: TObject);
@@ -194,6 +200,65 @@ type
   end;
   {$ENDIF}
 
+  { The LCL draws a cross in a paint box that is being designed.  A chart is
+    to be seen there too. }
+  TPlot = class(TPaintBox)
+  public
+    Item: TItem;
+    procedure Paint; override;
+  end;
+
+  { A handle, or a side, of the frame on a Surface.  Two more are never
+    drawn: what has the keyboard there, and what takes the mouse. }
+  TGrip = class(TCustomControl)
+  public
+    Item: TItem;
+    At: Integer;                 { 1 to 8 a handle, 0 a side }
+    procedure Paint; override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+  end;
+
+  { A Surface is a form in the window of another.  What is made to stand on
+    it is csDesigning: the LCL draws it, and asks the form's designer first
+    about every message.  The form itself is not, or Windows gives it a
+    title bar. }
+  TSheet = class(TForm)
+  public
+    Item: TItem;
+    Keys, Glass: TGrip;
+    Grips: array[0..11] of TGrip;      { the four sides, then the handles }
+    Held, Twice: Boolean;              { a button is down; for the second time }
+    Last: TPoint;                      { where it went down before, and when }
+    When: QWord;
+    Pressed: Integer;                  { the handle it went down on, or 0 }
+    procedure Design;
+    procedure Making(Yes: Boolean);
+    procedure Press(const Screen: TPoint; Button, Grip: LongInt);
+    procedure Tell(E: TNews; const Screen: TPoint; Button, Grip: LongInt);
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure Frame(X, Y, W, H, How: Integer);
+  end;
+
+  TDesigner = class(TIDesigner)
+  public
+    Sheet: TSheet;
+    function IsDesignMsg(Sender: TControl; var Message: TLMessage): Boolean; override;
+    procedure UTF8KeyPress(var UTF8Key: TUTF8Char); override;
+    procedure Modified; override;
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+    procedure PaintGrid; override;
+    procedure ValidateRename(AComponent: TComponent; const CurName, NewName: string); override;
+    function GetShiftState: TShiftState; override;
+    procedure SelectOnlyThisComponent(AComponent: TComponent); override;
+    function UniqueName(const BaseName: string): string; override;
+    procedure PrepareFreeDesigner(AFreeComponent: Boolean); override;
+  end;
+
   { what the LCL has for every control and publishes for some }
   TOpen = class(TControl)
   end;
@@ -228,11 +293,13 @@ begin
   {$ENDIF}
 end;
 
-procedure Push(Id, E: LongInt; X: LongInt = 0; Y: LongInt = 0; Button: LongInt = 0; const Key: string = '');
+procedure Push(Id, E: LongInt; X: LongInt = 0; Y: LongInt = 0; Button: LongInt = 0; const Key: string = ''; Grip: LongInt = 0);
 var
   N: Integer;
 begin
   if Setting then Exit;
+  { on a Surface a control is only seen; a chart is drawn all the same }
+  if (E <> Ord(ePaint)) and (E < EvResized) and (Items[Id] <> nil) and (TItem(Items[Id]).Sheet <> nil) then Exit;
   N := High(Queue);
   { the mouse moves faster than a program looks }
   if (E = Ord(eMouseMove)) and (N >= 0) and (Queue[N].Control = Id) and (Queue[N].Event = E) then Dec(N);
@@ -245,6 +312,7 @@ begin
   Queue[N].Y := Y;
   Queue[N].Button := Button;
   Queue[N].Key := Key;
+  Queue[N].Grip := Grip;
 end;
 
 { one of these is enough in the queue, with the latest X }
@@ -455,6 +523,265 @@ function ItemAt(Id: LongInt): TItem;
 begin
   if (Items = nil) or (Id < 0) or (Id >= Items.Count) then Result := nil
   else Result := TItem(Items[Id]);
+end;
+
+{ ---- a form that is drawn on another ---- }
+
+procedure TPlot.Paint;
+begin
+  if Item.Picture <> nil then Canvas.Draw(0, 0, Item.Picture);
+end;
+
+procedure TGrip.Paint;
+begin
+  if (Self = TSheet(Item.C).Keys) or (Self = TSheet(Item.C).Glass) then Exit;
+  Canvas.Brush.Color := clHighlight;
+  Canvas.FillRect(ClientRect);
+  if At = 0 then Exit;
+  Canvas.Brush.Color := clWindow;
+  Canvas.FillRect(1, 1, Width - 1, Height - 1);
+end;
+
+procedure TGrip.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  TSheet(Item.C).Press(ClientToScreen(Point(X, Y)), Ord(Button), At);
+end;
+
+procedure TGrip.MouseMove(Shift: TShiftState; X, Y: Integer);
+begin
+  TSheet(Item.C).Tell(eMouseMove, ClientToScreen(Point(X, Y)), 0, At);
+end;
+
+procedure TGrip.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  TSheet(Item.C).Tell(eMouseUp, ClientToScreen(Point(X, Y)), Ord(Button), At);
+end;
+
+{ The arrows, Enter and Escape are for what is chosen, and not for the
+  window: they would go to another field, or to its buttons. }
+procedure TGrip.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  Item.KeyDown(Self, Key, Shift);
+  if Key in [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_RETURN, VK_ESCAPE] then Key := 0;
+end;
+
+procedure TSheet.Design;
+var
+  I: Integer;
+  function Part(At: Integer): TGrip;
+  begin
+    Result := TGrip.Create(Item.Win.C);       { it is no part of the form }
+    Result.Item := Item;
+    Result.At := At;
+    Result.Parent := Self;
+  end;
+begin
+  Designer := TDesigner.Create;
+  TDesigner(Designer).Sheet := Self;
+  BorderStyle := bsNone;
+  AutoScroll := False;
+  Keys := Part(0);
+  Keys.SetBounds(0, 0, 1, 1);
+  Keys.TabStop := True;
+  Keys.OnEnter := @Item.Enter;
+  Keys.OnExit := @Item.Leave;
+  {$IFDEF LCLcocoa}
+  { A memo there tells the LCL nothing of a click, so a clear control lies
+    over all of it.  GTK and Windows would not draw what is behind. }
+  Glass := Part(0);
+  Glass.SetBounds(0, 0, 32000, 32000);
+  {$ENDIF}
+  for I := 0 to 11 do
+  begin
+    Grips[I] := Part(Max(I - 3, 0));
+    Grips[I].Visible := False;
+  end;
+end;
+
+{ what is made while this is on belongs to the form that is designed }
+procedure TSheet.Making(Yes: Boolean);
+begin
+  SetDesigning(Yes, False);
+end;
+
+{ GTK tells a control of the button and then the form behind it, which is
+  once too much, and its LCL takes that for a double click.  So what is one
+  is found out here, for all three. }
+procedure TSheet.Press(const Screen: TPoint; Button, Grip: LongInt);
+begin
+  if Held then Exit;
+  Held := True;
+  Pressed := Grip;
+  if Keys.CanFocus then Keys.SetFocus;
+  Twice := (Button = Ord(mbLeft)) and (GetTickCount64 - When <= GetDoubleClickTime)
+           and (Abs(Screen.X - Last.X) < 8) and (Abs(Screen.Y - Last.Y) < 8);
+  Last := Screen;
+  When := GetTickCount64;
+  Tell(eMouseDown, Screen, Button, Grip);
+end;
+
+procedure TSheet.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  Press(ClientToScreen(Point(X, Y)), Ord(Button), 0);
+end;
+
+procedure TSheet.MouseMove(Shift: TShiftState; X, Y: Integer);
+begin
+  Tell(eMouseMove, ClientToScreen(Point(X, Y)), 0, 0);
+end;
+
+procedure TSheet.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  Tell(eMouseUp, ClientToScreen(Point(X, Y)), Ord(Button), 0);
+end;
+
+{ A click that is the second is told after the button is up, as a page does. }
+procedure TSheet.Tell(E: TNews; const Screen: TPoint; Button, Grip: LongInt);
+var
+  P: TPoint;
+begin
+  if E = eMouseUp then
+  begin
+    if not Held then Exit;
+    Held := False;
+  end;
+  P := ScreenToClient(Screen);
+  Push(Item.Id, Ord(E), P.X, P.Y, Button, '', Grip);
+  if (E = eMouseUp) and Twice then
+  begin
+    Push(Item.Id, Ord(eDblClick), P.X, P.Y, Button, '', Grip);
+    Twice := False;
+    When := 0;                                { a third click begins anew }
+  end;
+end;
+
+{ The frame round a place, with no handles (How is 0), with those a
+  window has (1), or with all eight (2).  They stay inside the form. }
+procedure TSheet.Frame(X, Y, W, H, How: Integer);
+const
+  Size = 7;
+  Shapes: array[1..8] of TCursor = (crSizeNWSE, crSizeNS, crSizeNESW, crSizeWE, crSizeWE, crSizeNESW, crSizeNS, crSizeNWSE);
+var
+  I, K, DX, DY: Integer;
+  L, T, R, B: Integer;
+begin
+  if Glass <> nil then Glass.BringToFront;
+  L := Max(X - 1, 0);
+  T := Max(Y - 1, 0);
+  R := Min(X + W, Width - 1);
+  B := Min(Y + H, Height - 1);
+  Grips[0].SetBounds(L, T, R - L + 1, 1);
+  Grips[1].SetBounds(L, B, R - L + 1, 1);
+  Grips[2].SetBounds(L, T, 1, B - T + 1);
+  Grips[3].SetBounds(R, T, 1, B - T + 1);
+  for I := 0 to 3 do
+  begin
+    Grips[I].Visible := (W > 0) and (H > 0);
+    Grips[I].BringToFront;
+  end;
+  for I := 1 to 8 do
+  begin
+    { one that is held stays where it is: Cocoa asks it where the mouse is }
+    if Held and (I = Pressed) then Continue;
+    K := I - 1;
+    if K > 3 then Inc(K);                     { the middle is none }
+    DX := K mod 3;
+    DY := K div 3;
+    with Grips[I + 3] do
+    begin
+      SetBounds(EnsureRange(X + W * DX div 2 - Size div 2, 0, Max(Self.Width - Size, 0)),
+                EnsureRange(Y + H * DY div 2 - Size div 2, 0, Max(Self.Height - Size, 0)), Size, Size);
+      Cursor := Shapes[I];
+      Visible := (W > 0) and (H > 0) and ((How = 2) or (How = 1) and (DX > 0) and (DY > 0) and (DX + DY > 2));
+      BringToFront;
+    end;
+  end;
+end;
+
+{ Each message to what stands on the sheet comes here first; True is that
+  it goes no further.  A label has no window, so its parent is told: the
+  place says what was meant, and not Sender. }
+function TDesigner.IsDesignMsg(Sender: TControl; var Message: TLMessage): Boolean;
+var
+  P: TPoint;
+  Button: Integer;
+begin
+  Result := True;
+  Button := -1;
+  case Message.Msg of
+    LM_KEYFIRST..LM_KEYLAST, LM_CONTEXTMENU: Exit;
+    LM_MOUSEWHEEL:
+      begin
+        Message.Result := 1;                  { heard, or a spin edit turns }
+        Exit;
+      end;
+    LM_NCHITTEST:                             { Windows: the mouse is for what is behind, the sheet }
+      begin
+        Message.Result := -1;
+        Exit;
+      end;
+    LM_LBUTTONDOWN, LM_LBUTTONDBLCLK, LM_LBUTTONTRIPLECLK, LM_LBUTTONQUADCLK, LM_LBUTTONUP: Button := Ord(mbLeft);
+    LM_RBUTTONDOWN, LM_RBUTTONDBLCLK, LM_RBUTTONTRIPLECLK, LM_RBUTTONQUADCLK, LM_RBUTTONUP: Button := Ord(mbRight);
+    LM_MBUTTONDOWN, LM_MBUTTONDBLCLK, LM_MBUTTONTRIPLECLK, LM_MBUTTONQUADCLK, LM_MBUTTONUP: Button := Ord(mbMiddle);
+    LM_MOUSEMOVE: ;
+  else
+    Exit(False);
+  end;
+  P := Sender.ClientToScreen(SmallPointToPoint(TLMMouse(Message).Pos));
+  case Message.Msg of
+    LM_MOUSEMOVE: Sheet.Tell(eMouseMove, P, 0, 0);
+    LM_LBUTTONUP, LM_RBUTTONUP, LM_MBUTTONUP: Sheet.Tell(eMouseUp, P, Button, 0);
+  else
+    Sheet.Press(P, Button, 0);
+  end;
+end;
+
+procedure TDesigner.UTF8KeyPress(var UTF8Key: TUTF8Char);
+begin
+  UTF8Key := '';
+end;
+
+procedure TDesigner.PaintGrid;
+const
+  Step = 8;
+var
+  R: TRect;
+  X, Y: Integer;
+begin
+  R := Sheet.Canvas.ClipRect;
+  IntersectRect(R, R, Sheet.ClientRect);
+  for Y := R.Top div Step to R.Bottom div Step do
+    for X := R.Left div Step to R.Right div Step do Sheet.Canvas.Pixels[X * Step, Y * Step] := clBtnShadow;
+end;
+
+{ what Lazarus' own designer does more }
+procedure TDesigner.Modified; begin end;
+procedure TDesigner.Notification(AComponent: TComponent; Operation: TOperation); begin end;
+procedure TDesigner.ValidateRename(AComponent: TComponent; const CurName, NewName: string); begin end;
+function TDesigner.GetShiftState: TShiftState; begin Result := []; end;
+procedure TDesigner.SelectOnlyThisComponent(AComponent: TComponent); begin end;
+function TDesigner.UniqueName(const BaseName: string): string; begin Result := BaseName; end;
+procedure TDesigner.PrepareFreeDesigner(AFreeComponent: Boolean); begin end;
+
+{ where the inside of what holds others begins, on its sheet }
+function InsideOf(T: TItem): TPoint;
+begin
+  Result := Point(0, 0);
+  if (T.Sheet = nil) or not (T.C is TWinControl) then Exit;
+  Result := TSheet(T.Sheet.C).ScreenToClient(TWinControl(T.C).ClientToScreen(Point(0, 0)));
+end;
+
+{ the page whose tab is at a place of the sheet, or 0 }
+function PageAt(T: TItem; X, Y: Integer): LongInt;
+var
+  K, I: Integer;
+begin
+  Result := 0;
+  if (T.Kind <> kPageControl) or (T.Sheet = nil) then Exit;
+  K := TPageControl(T.C).IndexOfTabAt(TPageControl(T.C).ScreenToClient(TSheet(T.Sheet.C).ClientToScreen(Point(X, Y))));
+  if (K < 0) or (K >= TPageControl(T.C).PageCount) then Exit;
+  for I := 1 to Items.Count - 1 do
+    if (Items[I] <> nil) and (TItem(Items[I]).C = TPageControl(T.C).Pages[K]) then Result := I;
 end;
 
 { ---- a program that runs beside ---- }
@@ -1245,6 +1572,7 @@ var
   F: TForm;
 begin
   F := TForm(T.Win.C);           { it finds the actions whose short cuts it knows }
+  if T.Sheet <> nil then F := TForm(T.Sheet.C);
   case T.Kind of
     kLabel:
       begin
@@ -1390,7 +1718,12 @@ begin
       end;
     kPaintBox, kChart:
       begin
-        T.C := TPaintBox.Create(F);
+        if T.Kind = kChart then
+        begin
+          T.C := TPlot.Create(F);
+          TPlot(T.C).Item := T;
+        end
+        else T.C := TPaintBox.Create(F);
         TPaintBox(T.C).OnPaint := @T.Paint;
         Mouses(T);
       end;
@@ -1464,6 +1797,12 @@ begin
         T.C := TRunner.Create(F);
         TRunner(T.C).Item := T;
       end;
+    kSurface:
+      begin
+        T.C := TSheet.CreateNew(F);
+        TSheet(T.C).Item := T;
+        TSheet(T.C).Design;
+      end;
   end;
 end;
 
@@ -1487,12 +1826,21 @@ begin
         Exit(Items.Add(T));
       end;
       T.Win := P.Win;
-      Make(T, P);
+      if P.Kind = kSurface then T.Sheet := P else T.Sheet := P.Sheet;
+      if T.Sheet = nil then Make(T, P)
+      else
+        try
+          TSheet(T.Sheet.C).Making(True);
+          Make(T, P);
+        finally
+          TSheet(T.Sheet.C).Making(False);
+        end;
       if not (T.Kind in [kTabSheet, kToolButton]) then
         if T.Control <> nil then
         begin
           T.Control.SetBounds(X, Y, W, H);
           T.Control.Parent := TWinControl(P.C);
+          if T.Kind = kSurface then T.Control.Visible := True;    { a form is not, at first }
         end;
       if HasText(T.Kind) then PutText(T, TextOf(Text, N));
       Result := Items.Add(T);
@@ -1771,18 +2119,19 @@ end;
 { the keyboard for a control; the pages it stands on are turned to }
 function PutFocus(T: TItem): Boolean;
 var
-  P: TWinControl;
+  P, Has: TWinControl;
 begin
-  if not (T.C is TWinControl) or (T.Kind = kWindow) then Exit(False);
+  if not (T.C is TWinControl) or (T.Kind = kWindow) or (T.Sheet <> nil) then Exit(False);
   Result := True;
+  if T.Kind = kSurface then Has := TSheet(T.C).Keys else Has := TWinControl(T.C);
   P := TWinControl(T.C).Parent;
   while P <> nil do
   begin
     if P is TTabSheet then TTabSheet(P).PageControl.ActivePage := TTabSheet(P);
     P := P.Parent;
   end;
-  if TForm(T.Win.C).Visible and TWinControl(T.C).CanFocus then TWinControl(T.C).SetFocus
-  else T.Win.Wanted := TWinControl(T.C);
+  if TForm(T.Win.C).Visible and Has.CanFocus then Has.SetFocus
+  else T.Win.Wanted := Has;
 end;
 
 { Gui.Command, as if the user had done it: so the events come }
@@ -2048,6 +2397,10 @@ begin
     PMoved, PMouseX: Exit(Current.X);
     PMouseY: Exit(Current.Y);
     PMouseButton: Exit(Current.Button);
+    PGrip: Exit(Current.Grip);
+    PInsideX: Exit(InsideOf(T).X);
+    PInsideY: Exit(InsideOf(T).Y);
+    PTab: Exit(PageAt(T, I and $7FFF, I shr 15));
     PWantW, PWantH:
       begin
         if T.Control = nil then Exit;
@@ -2134,6 +2487,8 @@ end;
 function m9gui_set_int(Control, Prop, I, V: LongInt): LongInt; cdecl;
 var
   T: TItem;
+  K: Integer;
+  Old: TIDesigner;
 begin
   Result := -1;
   T := ItemAt(Control);
@@ -2146,7 +2501,19 @@ begin
         { its number is not used again }
         if T.Kind = kWindow then Exit;
         Items[Control] := nil;
-        if (T.Win.Wanted <> nil) and (T.Win.Wanted = T.C) then T.Win.Wanted := nil;
+        if (T.Win.Wanted <> nil) and ((T.Win.Wanted = T.C) or (T.Kind = kSurface)) then T.Win.Wanted := nil;
+        if T.Kind = kSurface then
+        begin
+          with TSheet(T.C) do
+          begin
+            Keys.Free;
+            Glass.Free;
+            for K := 0 to 11 do Grips[K].Free;
+          end;
+          Old := TSheet(T.C).Designer;
+          TSheet(T.C).Designer := nil;
+          Old.Free;
+        end;
         T.C.Free;
         T.Picture.Free;
         T.Free;
@@ -2185,7 +2552,13 @@ var
 begin
   Result := -1;
   T := ItemAt(Control);
-  if (T = nil) or not (T.C is TPaintBox) then Exit;
+  if T = nil then Exit;
+  if (What = DFrame) and (T.Kind = kSurface) then
+  begin
+    TSheet(T.C).Frame(X1, Y1, X2, Y2, N);
+    Exit(0);
+  end;
+  if not (T.C is TPaintBox) then Exit;
   try
     S := TextOf(Text, N);
     Result := 0;

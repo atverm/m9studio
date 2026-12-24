@@ -529,7 +529,7 @@ function add (cls, place) {
 const Tabs = {
   Standard: ['Label', 'Edit', 'Button', 'Memo', 'CheckBox', 'RadioButton', 'RadioGroup', 'ComboBox', 'ListBox', 'SpinEdit', 'DateEdit', 'ProgressBar', 'TrackBar', 'Image'],
   Containers: ['Panel', 'GroupBox', 'PageControl', 'TabSheet', 'ScrollBox', 'Splitter', 'ToolBar', 'ToolButton', 'StatusBar'],
-  Larger: ['StringGrid', 'TreeView', 'PaintBox', 'Chart', 'CodeEdit'],
+  Larger: ['StringGrid', 'TreeView', 'PaintBox', 'Chart', 'CodeEdit', 'Surface'],
   'Not visible': ['MainMenu', 'PopupMenu', 'MenuItem', 'ActionList', 'Action', 'Timer', 'OpenDialog', 'SaveDialog', 'SelectDirectoryDialog', 'Process'],
 }
 function drawPalette () {

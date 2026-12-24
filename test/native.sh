@@ -5,7 +5,7 @@
 # stderr.  browser.mjs reads the same STEPS:
 #   click X Y    in the window's inside     type TEXT
 #   rclick X Y   with the right button      drag X Y X2 Y2
-#   dblclick X Y twice (desktop)
+#   dblclick X Y twice
 #   key NAME     Tab, space, End, Control+Q all          select all
 #   choose FILE  in the dialog for opening: a file beside STEPS
 #   save FILE    in the one for saving: in a folder of this run's own,

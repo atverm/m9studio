@@ -43,10 +43,12 @@ if [ ! -f "$LIB/lib$GUI.$SO" ] || [ native/m9gui.lpr -nt "$LIB/lib$GUI.$SO" ]; t
     { echo "build-native.sh: no LCL units for $WIDGETSET in '$LAZARUS': set LAZARUS"; exit 1; }
   mkdir -p "$LIB/$GUI.d"
   set --
+  # what Free Pascal 3.2.2 writes for Cocoa, Apple's linker of 2026 refuses
+  [ "$WIDGETSET" != cocoa ] || set -- "-FD$HERE/native/macos"
   if [ $GUI = m9code ]; then
     [ -d "$LAZARUS/components/synedit/units/$CPU/$WIDGETSET" ] ||
       { echo "build-native.sh: no SynEdit units for $WIDGETSET in '$LAZARUS'"; exit 1; }
-    set -- -dCODEEDIT "-Fu$LAZARUS/components/synedit/units/$CPU/$WIDGETSET"
+    set -- "$@" -dCODEEDIT "-Fu$LAZARUS/components/synedit/units/$CPU/$WIDGETSET"
   fi
   fpc -l- -v0we $(echo "$NAMED" | sed "s/@GUI@/$GUI/") "$@" -Cg -O2 -XX -Xs -dLCL "-dLCL$WIDGETSET" \
       "-Fu$LAZARUS/lcl/units/$CPU" "-Fu$LAZARUS/lcl/units/$CPU/$WIDGETSET" \

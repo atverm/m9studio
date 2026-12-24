@@ -12,7 +12,7 @@ desktop click 48 12
 page click 74 12
 wait 0.2
 shot
-desktop click 88 12
+desktop click 96 12
 page click 138 12
 lines 7
 type a

@@ -108,6 +108,23 @@ inspector, over `Designer.m9`. F12 between form and code.
 *Done when* it passes every step that the browser designer's gates
 hold now, and the IDE's own forms are drawn in it.
 
+*Done so far:* the surface.
+
+- `Gui.Kind.Surface` is a control that shows other controls without
+  letting them act. It tells the program where the mouse went, and draws
+  the frame and its eight handles. It is on the desktop and in the page.
+- `src/Sketch.m9` shows a form on it and turns the mouse and the keys
+  into the edits of `Designer.m9`: pick, place, move, size, remove, go to
+  the code.
+- `test/Draw.m9` draws on a form of some twenty controls. It printed the
+  same 48 lines on Linux, in Chromium, under Wine, on Windows 11 and on a
+  Mac. `test/stage5.sh` runs the first three.
+
+Still to do: the palette, the object inspector, F12, a tray for what has
+no place on the form, and undo, copy and paste in the IDE. Small things
+left out of the surface: a cross for a cursor while placing, and the size
+shown while one drags.
+
 **3. It knows the code.** Completion, hints with a procedure's
 documentation, go to declaration, find uses, rename, outline, layout,
 `--explain` beside an error, and the review page.
@@ -178,14 +195,13 @@ What it takes, beside `csDesigning` and a `TIDesigner`:
 - **The keyboard is with a control of the surface's own.**
 - While one drags, only the frame moves; the control follows at the end.
 
-Not tried: `CodeEdit` on macOS, menus, and a tab that is clicked to
-change the page. The Mac's events were posted to the program's own
+Not tried: `CodeEdit` on macOS, and menus. The Mac's events were posted to the program's own
 window, not made with a mouse.
 
 On a Mac with Apple's linker of 2026, Free Pascal 3.2.2's Cocoa units are
 refused ("malformed method list atom"). `native/macos/clang` mends what
 Free Pascal writes, when `-FD` names its folder, for the LCL too.
-`build-native.sh` does not use it yet.
+`build-native.sh` does so on a Mac.
 
 ## Decisions
 

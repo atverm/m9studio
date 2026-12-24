@@ -1,0 +1,48 @@
+they say: E1=edit C1=0 R1=1 M1=memo I1=-1 O1=one S1=5 T1=3 C2=0 E2=tab V1=-1
+picked L1
+picked E1
+picked B1
+picked C1
+picked R1
+picked M1
+picked I1
+picked O1
+picked S1
+picked T1
+picked G1
+picked V1
+picked H1
+picked X1
+picked Y1
+go to Y1
+picked E1
+go to E1
+picked X1
+go to X1
+picked U1
+Bounds U1: U1 in Many 24 120 200 88
+picked Many
+picked E1
+Bounds E1: E1 in Many 112 32 96 26
+picked I1
+Bounds I1: I1 in Many 136 56 88 56
+picked Q2
+picked B2
+picked Q1
+picked E2
+picked Q1
+they say: E1=edit C1=0 R1=1 M1=memo I1=-1 O1=one S1=5 T1=3 C2=0 E2=tab V1=-1
+a Button is next
+AddNew Many: Button1 in Many 360 272 72 32
+a Button is next
+AddNew Many: Button2 in Many 160 280 75 25
+Bounds Button2: Button2 in Many 159 280 75 25
+Bounds Button2: Button2 in Many 159 280 75 26
+Remove Button2: Many in Many 0 0 480 336
+undone
+picked E1
+Bounds E1: E1 in Many 112 32 112 32
+Bounds E1: E1 in Many 96 32 128 32
+picked Many
+Bounds Many: Many in Many 0 0 496 352
+they say: E1=edit C1=0 R1=1 M1=memo I1=-1 O1=one S1=5 T1=3 C2=0 E2=tab V1=-1

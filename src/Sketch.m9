@@ -1,0 +1,740 @@
+STATEFUL DEFINITION MODULE Sketch ;
+
+(* Sketch is the form designer's hand: it shows a form on a Surface, and
+   turns what the mouse and the keys do there into Designer's edits.  The
+   desktop and the page have the same, for Gui is all it knows of them.
+
+   It changes no form.  Hear says what the user did, and the program that
+   has the form's text applies it, keeps the text before it for Undo, and
+   gives the new form to Show.
+
+     | MouseDown, MouseMove, MouseUp, DblClick, KeyDown :
+         CASE Sketch.Hear (view, event, edit) OF
+         | Change : name := Designer.Apply (form, text, edit) ;
+                    text := Forms.Write (form) ;
+                    Sketch.Show (view, form) ;
+                    Sketch.Pick (view, name)
+         ...
+
+   What has no place in a form, such as a menu, is not on the Surface.
+   STATEFUL because Designer is.                                       *)
+
+IMPORT Designer ;
+IMPORT Forms ;
+IMPORT Gui ;
+IMPORT Layout ;
+
+TYPE
+  Answer = (Nothing, Picked, Change, Activate) ;
+  (* What the user did:
+       Picked     another control is chosen: view.picked
+       Change     the edit is to be made
+       Activate   a double-click, or Enter: go to the handler of view.picked *)
+
+  Shown = RECORD
+    name, class : STR ;
+    parent : I64 ;               (* its place in the list; the form is 0 *)
+    at : Layout.Rect ;           (* in its parent *)
+    values : SLICE OF STR ;      (* its properties, as Catalog has them *)
+    control : I64 ;              (* Gui's; 0 has no place *)
+    seen : BOOL ;                (* it has a place that can be pointed at *)
+  END ;
+
+  Doing = (Idle, Placing, Moving, Sizing) ;
+
+  View = RECORD
+    pool : POOL ;
+    surface : I64 ;
+    folder : STR ;
+    items : SLICE OF Shown ;
+    count : I64 ;
+    picked : STR ;               (* the control that is chosen *)
+    placing : STR ;              (* the class of the one that is next, or '' *)
+    turned : SLICE OF STR ;      (* the pages that were turned to, the last first *)
+    (* what the button that is down does *)
+    doing : Doing ;
+    what : I64 ;                 (* to this control, or in it *)
+    grip : I64 ;
+    fromX, fromY : I64 ;
+    begun : BOOL ;               (* the mouse has moved enough *)
+    to : Layout.Rect ;
+  END ;
+
+CONST
+  Grid = 8 ;
+
+PROCEDURE Open (VAR v: View ; surface: I64 ; RO folder: STR) ;
+  (* Open starts a view, which is new.  folder is where the form's pictures
+     are, with a / at its end; in a page '' and there are none. *)
+
+PROCEDURE Show (VAR v: View ; RO f: Forms.Form) RAISES Gui.GuiError ;
+  (* Show brings the Surface to what f is now.  Controls that are the same
+     stay, and only what is another is set, so it does not flicker. *)
+
+PROCEDURE Pick (VAR v: View ; RO name: STR) RAISES Gui.GuiError ;
+  (* Pick chooses a control, turns to the page it stands on, and puts the
+     frame round it.  A name that is not there chooses the form. *)
+
+PROCEDURE Place (VAR v: View ; RO class: STR) RAISES Gui.GuiError ;
+  (* Place has the next click, or drag, put a control of this class there.
+     '' takes that back. *)
+
+PROCEDURE Hear (VAR v: View ; event: Gui.Event ; VAR e: Designer.Edit) : Answer RAISES Gui.GuiError ;
+  (* Hear is given each event of the Surface.  With the arrows and Ctrl the
+     chosen control moves by one pixel, and with Shift it gets another
+     size; Del takes it away; Escape stops what is going on, or chooses
+     what the control stands in. *)
+
+END Sketch.
+
+
+IMPLEMENTATION MODULE Sketch ;
+
+IMPORT Catalog ;
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Text ;
+
+CONST
+  Start = 4 ;                    (* a drag begins after so many pixels *)
+  Turns = 32 ;
+  Unseen = ['Visible', 'Enabled', 'AutoSize', 'Default', 'Cancel', 'Hint'] ;
+  (* What is hidden or grey when the program starts is still to be seen
+     here; Default and Cancel would be buttons of the designer's window. *)
+
+PROCEDURE Open (VAR v: View ; surface: I64 ; RO folder: STR) =
+VAR
+  i : I64 ;
+BEGIN
+  v.surface := surface ;
+  v.folder := Text.Keep (v.pool, folder) ;
+  v.items := NEW (v.pool, Shown, 0) ;
+  v.count := 0 ;
+  v.picked := '' ;
+  v.placing := '' ;
+  v.turned := NEW (v.pool, STR, Turns) ;
+  FOR i := 0 TO Turns - 1 DO v.turned[i] := '' END ;
+  v.doing := Doing.Idle ;
+  v.begun := FALSE
+END Open ;
+
+(* ---- the controls ---- *)
+
+PROCEDURE At (RO v: View ; RO name: STR) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO v.count - 1 DO
+    IF Text.Eq (v.items[i].name, name) THEN RETURN i END
+  END ;
+  RETURN -1
+END At ;
+
+(* what is chosen; the form when that is gone *)
+PROCEDURE Chosen (RO v: View) : I64 =
+VAR
+  k : I64 ;
+BEGIN
+  k := At (v, v.picked) ;
+  IF k < 0 THEN RETURN 0 END ;
+  RETURN k
+END Chosen ;
+
+PROCEDURE ClassOf (RO name: STR) : Catalog.Class =
+VAR
+  c : Catalog.Class ;
+BEGIN
+  c := Catalog.Class.Window ;
+  IF Catalog.Find (name, c) THEN END ;
+  RETURN c
+END ClassOf ;
+
+PROCEDURE Is (RO v: View ; k: I64 ; class: Catalog.Class) : BOOL =
+BEGIN
+  RETURN k > 0 AND Text.Eq (v.items[k].class, NAME (class))
+END Is ;
+
+(* Set gives a control one property, as a form file has it. *)
+PROCEDURE Set (RO v: View ; k: I64 ; RO p: Catalog.Property ; RO value: STR) RAISES Gui.GuiError =
+VAR
+  c : I64 ;
+  prop : Gui.Prop ;
+  s : STR ;
+BEGIN
+  IF Text.OneOf (p.name, Unseen) THEN RETURN END ;
+  c := v.items[k].control ;
+  IF k = 0 THEN
+    c := v.surface ;
+    IF Text.Eq (p.prop, 'Text') THEN RETURN END      (* its window has the title *)
+  END ;
+  CASE p.kind OF
+  | Event, Ref : RETURN
+  | Numbers : Widths (c, value) ; RETURN
+  ELSE
+  END ;
+  IF NOT PropOf (p.prop, prop) THEN RETURN END ;
+  CASE p.kind OF
+  | Plain, Color : Gui.SetString (c, prop, Forms.Plain (value))
+  | Lines : Gui.SetString (c, prop, Forms.Unlist (value))
+  | File :
+      s := Forms.Plain (value) ;
+      IF Text.Eq (s, '') OR Text.StartsWith (s, '/') OR Text.Contains (s, ':') THEN Gui.SetString (c, prop, s)
+      ELSIF NOT Text.Eq (v.folder, '') THEN Gui.SetString (c, prop, v.folder + s) END
+  ELSE Gui.SetNumber (c, prop, Forms.Number (p, value))
+  END
+END Set ;
+
+PROCEDURE PropOf (RO name: STR ; VAR prop: Gui.Prop) : BOOL =
+VAR
+  p : Gui.Prop ;
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO ORD (Gui.Prop.ExitCode) DO
+    p := Gui.Prop (i) ;
+    IF Text.Eq (NAME (p), name) THEN prop := p ; RETURN TRUE END
+  END ;
+  RETURN FALSE
+EXCEPT
+| ValueRange : RETURN FALSE
+END PropOf ;
+
+PROCEDURE Widths (grid: I64 ; RO value: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  parts : SLICE OF STR ;
+  all : SLICE OF I64 ;
+  i : I64 ;
+BEGIN
+  IF Text.BLen (value) <= 2 THEN RETURN END ;
+  parts := Text.Split (SLICE (value, 1, Text.BLen (value) - 2), ',') ;
+  all := NEW (scratch, I64, LEN (parts)) ;
+  FOR i := 0 TO LEN (parts) - 1 DO all[i] := Io.ParseI64 (Text.Trim (parts[i])) END ;
+  Gui.SetWidths (grid, all)
+EXCEPT
+| ValueRange :
+END Widths ;
+
+(* what a control of the form is, for the list *)
+PROCEDURE Taken (VAR v: View ; RO f: Forms.Form ; k: I64) : Shown =
+VAR
+  s : Shown ;
+  e : Catalog.Entry ;
+  i : I64 ;
+BEGIN
+  e := Catalog.Of (f.controls[k].class) ;
+  s.name := Text.Keep (v.pool, f.controls[k].name) ;
+  s.class := Text.Keep (v.pool, e.name) ;
+  s.parent := f.controls[k].parent ;
+  s.at := f.controls[k].place.drawn ;
+  s.values := NEW (v.pool, STR, LEN (e.props)) ;
+  FOR i := 0 TO LEN (e.props) - 1 DO s.values[i] := Text.Keep (v.pool, Forms.ValueOf (f, k, e.props[i].name)) END ;
+  s.control := 0 ;
+  s.seen := e.visible ;
+  RETURN s
+END Taken ;
+
+(* Make puts control k of the list on the Surface. *)
+PROCEDURE Make (VAR v: View ; k: I64) RAISES Gui.GuiError =
+VAR
+  e : Catalog.Entry ;
+  r : Layout.Rect ;
+  main : STR ;
+  kind : Gui.Kind ;
+  i, in : I64 ;
+BEGIN
+  IF NOT v.items[k].seen AND NOT Is (v, k, Catalog.Class.ToolButton) THEN RETURN END ;
+  e := Catalog.Of (ClassOf (v.items[k].class)) ;
+  in := v.surface ;
+  IF v.items[k].parent > 0 THEN in := v.items[v.items[k].parent].control END ;
+  main := '' ;
+  FOR i := 0 TO LEN (e.props) - 1 DO
+    IF Text.Eq (e.props[i].name, e.main) THEN
+      IF e.props[i].kind = Catalog.Kind.Lines THEN main := Forms.Unlist (v.items[k].values[i])
+      ELSE main := Forms.Plain (v.items[k].values[i]) END
+    END
+  END ;
+  kind := Gui.Kind (ORD (e.class)) ;     (* the lists have one order *)
+  r := v.items[k].at ;
+  v.items[k].control := Gui.Add (kind, in, main, r.x, r.y, r.w, r.h) ;
+  FOR i := 0 TO LEN (e.props) - 1 DO
+    IF NOT Text.Eq (v.items[k].values[i], e.props[i].default) AND NOT Text.Eq (e.props[i].name, e.main) THEN
+      Set (v, k, e.props[i], v.items[k].values[i])
+    END
+  END
+EXCEPT
+| ValueRange : RAISE Gui.GuiError ('there is no kind ' + v.items[k].class)
+END Make ;
+
+(* Same is whether control k of the new form can stay the control it is:
+   its place in the old list, or -1. *)
+PROCEDURE Same (RO v: View ; RO f: Forms.Form ; k: I64) : I64 =
+VAR
+  i, j : I64 ;
+  widths : STR ;
+BEGIN
+  i := At (v, f.controls[k].name) ;
+  IF k = 0 OR i <= 0 THEN RETURN -1 END ;
+  IF NOT Text.Eq (v.items[i].class, NAME (f.controls[k].class)) THEN RETURN -1 END ;
+  IF NOT Text.Eq (v.items[v.items[i].parent].name, f.controls[f.controls[k].parent].name) THEN RETURN -1 END ;
+  (* a grid's properties go by each other: it is made anew *)
+  IF Is (v, i, Catalog.Class.StringGrid) THEN
+    FOR j := 0 TO LEN (v.items[i].values) - 1 DO
+      widths := Forms.ValueOf (f, k, Catalog.Of (f.controls[k].class).props[j].name) ;
+      IF NOT Text.Eq (widths, v.items[i].values[j]) THEN RETURN -1 END
+    END
+  END ;
+  RETURN i
+END Same ;
+
+(* Follows is whether the new form is the old one with some controls taken
+   away and some added after those beside them.  What is made later lies
+   over what was there, so only then can the others stay. *)
+PROCEDURE Follows (RO f: Forms.Form ; RO old: SLICE OF I64) : BOOL =
+VAR
+  i, j, last : I64 ;
+BEGIN
+  last := 0 ;
+  FOR i := 1 TO f.count - 1 DO
+    IF old[i] > 0 THEN
+      IF old[i] < last THEN RETURN FALSE END ;
+      last := old[i] ;
+      FOR j := 1 TO i - 1 DO
+        IF old[j] < 0 AND f.controls[j].parent = f.controls[i].parent THEN RETURN FALSE END
+      END
+    END
+  END ;
+  RETURN TRUE
+END Follows ;
+
+(* Update sets what is another in a control that stays. *)
+PROCEDURE Update (VAR v: View ; RO f: Forms.Form ; k: I64) RAISES Gui.GuiError =
+VAR
+  e : Catalog.Entry ;
+  r : Layout.Rect ;
+  value : STR ;
+  i, c : I64 ;
+BEGIN
+  e := Catalog.Of (f.controls[k].class) ;
+  r := f.controls[k].place.drawn ;
+  c := v.items[k].control ;
+  IF k = 0 THEN c := v.surface ; r.x := 0 ; r.y := 0 END ;
+  IF c > 0 AND (k = 0 OR v.items[k].seen) AND NOT Is (v, k, Catalog.Class.TabSheet)
+     AND (r.x # v.items[k].at.x OR r.y # v.items[k].at.y OR r.w # v.items[k].at.w OR r.h # v.items[k].at.h) THEN
+    Gui.Move (c, r.x, r.y, r.w, r.h)
+  END ;
+  v.items[k].at := r ;
+  FOR i := 0 TO LEN (e.props) - 1 DO
+    value := Forms.ValueOf (f, k, e.props[i].name) ;
+    IF NOT Text.Eq (value, v.items[k].values[i]) THEN
+      v.items[k].values[i] := Text.Keep (v.pool, value) ;
+      IF c > 0 THEN Set (v, k, e.props[i], value) END
+    END
+  END
+END Update ;
+
+PROCEDURE Show (VAR v: View ; RO f: Forms.Form) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  was, items : SLICE OF Shown ;
+  old : SLICE OF I64 ;           (* where the old list has each new control *)
+  stays : SLICE OF BOOL ;
+  i, had : I64 ;
+  moved : BOOL ;                 (* the list is another one *)
+BEGIN
+  v.doing := Doing.Idle ;
+  old := NEW (scratch, I64, f.count) ;
+  stays := NEW (scratch, BOOL, v.count + 1) ;
+  FOR i := 0 TO f.count - 1 DO
+    old[i] := Same (v, f, i) ;
+    IF i > 0 THEN
+      IF old[f.controls[i].parent] < 0 AND f.controls[i].parent > 0 THEN old[i] := -1 END
+    END
+  END ;
+  IF NOT Follows (f, old) THEN FOR i := 1 TO f.count - 1 DO old[i] := -1 END END ;
+  FOR i := 1 TO f.count - 1 DO IF old[i] > 0 THEN stays[old[i]] := TRUE END END ;
+  (* a control that goes takes along what stands in it *)
+  FOR i := 1 TO v.count - 1 DO
+    IF NOT stays[i] AND v.items[i].control > 0 AND (v.items[i].parent = 0 OR stays[v.items[i].parent]) THEN
+      Gui.Remove (v.items[i].control)
+    END
+  END ;
+  was := v.items ;
+  had := v.count ;
+  items := was ;
+  moved := f.count # had ;
+  FOR i := 1 TO f.count - 1 DO IF old[i] # i THEN moved := TRUE END END ;
+  IF moved THEN items := NEW (v.pool, Shown, f.count) END ;
+  IF had = 0 THEN
+    items[0] := Taken (v, f, 0) ;
+    items[0].at := Layout.Rect (0, 0, 0, 0) ;
+    Bare (items[0])
+  ELSE items[0] := was[0] ; items[0].name := Text.Keep (v.pool, f.controls[0].name) END ;
+  FOR i := 1 TO f.count - 1 DO
+    IF old[i] > 0 THEN items[i] := was[old[i]] ; items[i].parent := f.controls[i].parent
+    ELSE items[i] := Taken (v, f, i) END
+  END ;
+  v.items := items ;
+  v.count := f.count ;
+  FOR i := 0 TO f.count - 1 DO
+    IF i = 0 OR old[i] > 0 THEN Update (v, f, i) ELSE Make (v, i) END
+  END ;
+  Turn (v) ;
+  Mark (v)
+END Show ;
+
+(* the form's own values as a new Surface has them, so that Update sets
+   those that are given *)
+PROCEDURE Bare (VAR s: Shown) =
+VAR
+  e : Catalog.Entry ;
+  i : I64 ;
+BEGIN
+  e := Catalog.Of (Catalog.Class.Window) ;
+  FOR i := 0 TO LEN (e.props) - 1 DO s.values[i] := e.props[i].default END
+END Bare ;
+
+(* ---- pages ---- *)
+
+(* the page that is up in PageControl k, or -1: the one that was turned to
+   last, or else the first *)
+PROCEDURE Up (RO v: View ; k: I64) : I64 =
+VAR
+  i, j : I64 ;
+BEGIN
+  FOR i := 0 TO LEN (v.turned) - 1 DO
+    j := At (v, v.turned[i]) ;
+    IF j > 0 THEN
+      IF v.items[j].parent = k THEN RETURN j END
+    END
+  END ;
+  FOR i := 1 TO v.count - 1 DO
+    IF v.items[i].parent = k AND Is (v, i, Catalog.Class.TabSheet) THEN RETURN i END
+  END ;
+  RETURN -1
+END Up ;
+
+PROCEDURE Turn (RO v: View) RAISES Gui.GuiError =
+VAR
+  i, p : I64 ;
+BEGIN
+  FOR i := 1 TO v.count - 1 DO
+    IF Is (v, i, Catalog.Class.PageControl) THEN
+      p := Up (v, i) ;
+      IF p > 0 THEN Gui.SetNumber (v.items[i].control, Gui.Prop.ActivePage, v.items[p].control) END
+    END
+  END
+END Turn ;
+
+(* the page `name' is the one that was turned to last *)
+PROCEDURE Recall (VAR v: View ; RO name: STR) =
+VAR
+  i, k : I64 ;
+  s : STR ;
+BEGIN
+  s := Text.Keep (v.pool, name) ;
+  k := Text.IndexOf (v.turned, name) ;
+  IF k = 0 THEN RETURN END ;
+  IF k < 0 THEN k := LEN (v.turned) - 1 END ;
+  FOR i := k TO 1 BY -1 DO v.turned[i] := v.turned[i - 1] END ;
+  v.turned[0] := s
+END Recall ;
+
+(* ---- where things are ---- *)
+
+(* where what stands in control k begins, on the Surface *)
+PROCEDURE Inside (RO v: View ; k: I64 ; VAR x, y: I64) RAISES Gui.GuiError =
+BEGIN
+  x := 0 ;
+  y := 0 ;
+  IF k > 0 THEN Gui.Inside (v.items[k].control, x, y) END
+END Inside ;
+
+(* a control's corner on the Surface *)
+PROCEDURE Corner (RO v: View ; k: I64 ; VAR x, y: I64) RAISES Gui.GuiError =
+BEGIN
+  IF k = 0 OR Is (v, k, Catalog.Class.TabSheet) THEN Inside (v, k, x, y) ; RETURN END ;
+  Inside (v, v.items[k].parent, x, y) ;
+  x := x + v.items[k].at.x ;
+  y := y + v.items[k].at.y
+END Corner ;
+
+(* The control at a place: of two beside each other the later one, for it
+   lies over the other.  holding: only what a control can be put in. *)
+PROCEDURE Under (RO v: View ; x, y: I64 ; holding: BOOL) : I64 RAISES Gui.GuiError =
+VAR
+  k, i, next, cx, cy, ix, iy : I64 ;
+  r : Layout.Rect ;
+BEGIN
+  k := 0 ;
+  LOOP
+    next := -1 ;
+    Inside (v, k, ix, iy) ;
+    FOR i := 1 TO v.count - 1 DO
+      IF v.items[i].parent = k AND v.items[i].seen AND (NOT holding OR Holds (v, i)) THEN
+        r := v.items[i].at ;
+        cx := ix + r.x ;
+        cy := iy + r.y ;
+        IF Is (v, i, Catalog.Class.TabSheet) THEN
+          IF Up (v, k) = i THEN Corner (v, i, cx, cy) ELSE r.w := 0 END
+        END ;
+        IF x >= cx AND x < cx + r.w AND y >= cy AND y < cy + r.h THEN next := i END
+      END
+    END ;
+    IF next < 0 THEN RETURN k END ;
+    k := next
+  END
+END Under ;
+
+PROCEDURE Holds (RO v: View ; k: I64) : BOOL =
+BEGIN
+  IF k = 0 THEN RETURN TRUE END ;
+  RETURN LEN (Catalog.Of (ClassOf (v.items[k].class)).holds) > 0
+END Holds ;
+
+(* the page whose tab is at a place, or -1 *)
+PROCEDURE Tab (RO v: View ; x, y: I64) : I64 RAISES Gui.GuiError =
+VAR
+  k, i, c : I64 ;
+BEGIN
+  k := Under (v, x, y, FALSE) ;
+  IF NOT Is (v, k, Catalog.Class.PageControl) THEN RETURN -1 END ;
+  c := Gui.TabAt (v.items[k].control, x, y) ;
+  FOR i := 1 TO v.count - 1 DO
+    IF c > 0 AND v.items[i].control = c THEN RETURN i END
+  END ;
+  RETURN -1
+END Tab ;
+
+(* ---- the frame ---- *)
+
+(* the frame round what is chosen, with its handles *)
+PROCEDURE Mark (RO v: View) RAISES Gui.GuiError =
+VAR
+  k, x, y : I64 ;
+  grips : Gui.Grips ;
+BEGIN
+  k := Chosen (v) ;
+  IF v.count = 0 OR (k > 0 AND NOT v.items[k].seen) THEN Gui.Frame (v.surface, 0, 0, 0, 0, Gui.Grips.None) ; RETURN END ;
+  grips := Gui.Grips.All ;
+  IF k = 0 THEN grips := Gui.Grips.Some
+  ELSIF Is (v, k, Catalog.Class.TabSheet) THEN grips := Gui.Grips.None END ;      (* as large as what holds it *)
+  Corner (v, k, x, y) ;
+  Gui.Frame (v.surface, x, y, v.items[k].at.w, v.items[k].at.h, grips)
+END Mark ;
+
+PROCEDURE Pick (VAR v: View ; RO name: STR) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  v.picked := Text.Keep (v.pool, name) ;
+  k := Chosen (v) ;
+  IF v.count > 0 THEN v.picked := v.items[k].name END ;
+  WHILE k > 0 DO
+    IF Is (v, k, Catalog.Class.TabSheet) THEN Recall (v, v.items[k].name) END ;
+    k := v.items[k].parent
+  END ;
+  Turn (v) ;
+  Mark (v)
+END Pick ;
+
+PROCEDURE Place (VAR v: View ; RO class: STR) RAISES Gui.GuiError =
+BEGIN
+  v.placing := Text.Keep (v.pool, class) ;
+  v.doing := Doing.Idle ;
+  Mark (v)
+END Place ;
+
+(* ---- gestures ---- *)
+
+(* the nearest line of the grid *)
+PROCEDURE Snap (n: I64) : I64 =
+VAR
+  m : I64 ;
+BEGIN
+  m := n + Grid DIV 2 ;
+  IF m < 0 THEN RETURN -((-m + Grid - 1) DIV Grid) * Grid END ;
+  RETURN m DIV Grid * Grid
+END Snap ;
+
+PROCEDURE Min (a, b: I64) : I64 = BEGIN IF a < b THEN RETURN a END ; RETURN b END Min ;
+PROCEDURE Max (a, b: I64) : I64 = BEGIN IF a > b THEN RETURN a END ; RETURN b END Max ;
+PROCEDURE Abs (a: I64) : I64 = BEGIN IF a < 0 THEN RETURN -a END ; RETURN a END Abs ;
+
+(* the button goes down *)
+PROCEDURE Down (VAR v: View ; x, y: I64) : Answer RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  v.fromX := x ;
+  v.fromY := y ;
+  v.begun := FALSE ;
+  v.grip := Gui.Grip () ;
+  IF NOT Text.Eq (v.placing, '') THEN
+    v.doing := Doing.Placing ;
+    v.what := Under (v, x, y, TRUE) ;
+    RETURN Answer.Nothing
+  END ;
+  IF v.grip > 0 THEN
+    v.doing := Doing.Sizing ;
+    v.what := Chosen (v) ;
+    RETURN Answer.Nothing
+  END ;
+  k := Tab (v, x, y) ;
+  IF k < 0 THEN
+    k := Under (v, x, y, FALSE) ;
+    IF k > 0 AND NOT Is (v, k, Catalog.Class.TabSheet) THEN v.doing := Doing.Moving ; v.what := k END
+  END ;
+  IF Text.Eq (v.items[k].name, v.picked) THEN RETURN Answer.Nothing END ;
+  Pick (v, v.items[k].name) ;
+  RETURN Answer.Picked
+END Down ;
+
+(* Drag has v.to follow the mouse. *)
+PROCEDURE Drag (VAR v: View ; x, y: I64) RAISES Gui.GuiError =
+VAR
+  r : Layout.Rect ;
+  dx, dy, ox, oy, col, row, n : I64 ;
+BEGIN
+  dx := x - v.fromX ;
+  dy := y - v.fromY ;
+  IF NOT v.begun AND Abs (dx) < Start AND Abs (dy) < Start THEN RETURN END ;
+  v.begun := TRUE ;
+  r := v.items[v.what].at ;
+  CASE v.doing OF
+  | Placing :
+      Inside (v, v.what, ox, oy) ;
+      r := Layout.Rect (Snap (Min (x, v.fromX) - ox), Snap (Min (y, v.fromY) - oy), Max (Snap (Abs (dx)), 1), Max (Snap (Abs (dy)), 1))
+  | Moving :
+      Inside (v, v.items[v.what].parent, ox, oy) ;
+      r.x := Snap (r.x + dx) ;
+      r.y := Snap (r.y + dy)
+  | Sizing :
+      ox := 0 ;
+      oy := 0 ;
+      IF v.what > 0 THEN Inside (v, v.items[v.what].parent, ox, oy) END ;
+      (* the edge that is held goes to the grid, and the others stay *)
+      n := v.grip - 1 ;
+      IF n > 3 THEN n := n + 1 END ;
+      col := n MOD 3 ;
+      row := n DIV 3 ;
+      IF col = 0 THEN n := Min (Snap (r.x + dx), r.x + r.w - 1) ; r.w := r.x + r.w - n ; r.x := n END ;
+      IF col = 2 THEN r.w := Max (Snap (r.x + r.w + dx) - r.x, 1) END ;
+      IF row = 0 THEN n := Min (Snap (r.y + dy), r.y + r.h - 1) ; r.h := r.y + r.h - n ; r.y := n END ;
+      IF row = 2 THEN r.h := Max (Snap (r.y + r.h + dy) - r.y, 1) END
+  | Idle : RETURN
+  END ;
+  v.to := r ;
+  Gui.Frame (v.surface, ox + r.x, oy + r.y, r.w, r.h, Gui.Grips.None)
+END Drag ;
+
+PROCEDURE Blank (VAR e: Designer.Edit ; op: Designer.Op ; RO KEPT name: STR) =
+BEGIN
+  e.op := op ;
+  e.name := name ;
+  e.prop := '' ;
+  e.value := '' ;
+  e.class := '' ;
+  e.x := 0 ; e.y := 0 ; e.w := 0 ; e.h := 0 ;
+  e.by := 0
+END Blank ;
+
+PROCEDURE Bounds (VAR e: Designer.Edit ; RO KEPT name: STR ; r: Layout.Rect) =
+BEGIN
+  Blank (e, Designer.Op.Bounds, name) ;
+  e.x := r.x ;
+  e.y := r.y ;
+  e.w := r.w ;
+  e.h := r.h
+END Bounds ;
+
+(* the button comes up *)
+PROCEDURE Release (VAR v: View ; x, y: I64 ; VAR e: Designer.Edit) : Answer RAISES Gui.GuiError =
+VAR
+  was : Doing ;
+  r : Layout.Rect ;
+  ox, oy : I64 ;
+BEGIN
+  Drag (v, x, y) ;               (* the last move may be part of letting go *)
+  was := v.doing ;
+  v.doing := Doing.Idle ;
+  IF was = Doing.Idle THEN RETURN Answer.Nothing END ;
+  IF was = Doing.Placing THEN
+    r := v.to ;
+    IF NOT v.begun THEN
+      Inside (v, v.what, ox, oy) ;
+      r := Layout.Rect (Snap (v.fromX - ox), Snap (v.fromY - oy), 0, 0)
+    END ;
+    Bounds (e, v.items[v.what].name, r) ;
+    e.op := Designer.Op.AddNew ;
+    e.class := v.placing ;
+    v.placing := '' ;
+    RETURN Answer.Change
+  END ;
+  Mark (v) ;
+  IF NOT v.begun THEN RETURN Answer.Nothing END ;
+  Bounds (e, v.items[v.what].name, v.to) ;
+  RETURN Answer.Change
+END Release ;
+
+PROCEDURE KeyDown (VAR v: View ; RO key: STR ; VAR e: Designer.Edit) : Answer RAISES Gui.GuiError =
+VAR
+  parts : SLICE OF STR ;
+  r : Layout.Rect ;
+  k, dx, dy : I64 ;
+BEGIN
+  k := Chosen (v) ;
+  IF Text.Eq (key, 'Esc') THEN
+    IF v.doing # Doing.Idle OR NOT Text.Eq (v.placing, '') THEN
+      Place (v, '') ;
+      RETURN Answer.Nothing
+    END ;
+    IF k = 0 THEN RETURN Answer.Nothing END ;
+    Pick (v, v.items[v.items[k].parent].name) ;
+    RETURN Answer.Picked
+  END ;
+  IF Text.Eq (key, 'Enter') THEN RETURN Answer.Activate END ;
+  IF Text.Eq (key, 'Del') OR Text.Eq (key, 'BkSp') THEN
+    IF k = 0 THEN RETURN Answer.Nothing END ;
+    Blank (e, Designer.Op.Remove, v.items[k].name) ;
+    RETURN Answer.Change
+  END ;
+  parts := Text.Split (key, '+') ;
+  IF LEN (parts) # 2 THEN RETURN Answer.Nothing END ;
+  dx := 0 ;
+  dy := 0 ;
+  IF Text.Eq (parts[1], 'Left') THEN dx := -1
+  ELSIF Text.Eq (parts[1], 'Right') THEN dx := 1
+  ELSIF Text.Eq (parts[1], 'Up') THEN dy := -1
+  ELSIF Text.Eq (parts[1], 'Down') THEN dy := 1
+  ELSE RETURN Answer.Nothing END ;
+  r := v.items[k].at ;
+  IF Text.Eq (parts[0], 'Shift') THEN
+    r.w := Max (r.w + dx, 1) ;
+    r.h := Max (r.h + dy, 1)
+  ELSIF k > 0 AND (Text.Eq (parts[0], 'Ctrl') OR Text.Eq (parts[0], 'Meta')) THEN
+    r.x := r.x + dx ;
+    r.y := r.y + dy
+  ELSE RETURN Answer.Nothing END ;
+  Bounds (e, v.items[k].name, r) ;
+  RETURN Answer.Change
+END KeyDown ;
+
+PROCEDURE Hear (VAR v: View ; event: Gui.Event ; VAR e: Designer.Edit) : Answer RAISES Gui.GuiError =
+VAR
+  x, y : I64 ;
+BEGIN
+  IF v.count = 0 THEN RETURN Answer.Nothing END ;
+  x := Gui.MouseX () ;
+  y := Gui.MouseY () ;
+  CASE event OF
+  | MouseDown : IF Gui.MouseButton () = 0 THEN RETURN Down (v, x, y) END
+  | MouseMove : IF v.doing # Doing.Idle THEN Drag (v, x, y) END
+  | MouseUp : IF Gui.MouseButton () = 0 THEN RETURN Release (v, x, y, e) END
+  | DblClick : IF Gui.Grip () = 0 AND Text.Eq (v.placing, '') THEN RETURN Answer.Activate END
+  | KeyDown : RETURN KeyDown (v, Gui.Key (), e)
+  ELSE
+  END ;
+  RETURN Answer.Nothing
+END Hear ;
+
+END Sketch.
