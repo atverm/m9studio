@@ -1,0 +1,44 @@
+M9 Studio Runtime Library Exception
+
+This file grants an additional permission under section 7 of the
+GNU General Public License, version 3. It applies to the Runtime
+Library of M9 Studio, the parts of it that end up inside or beside the
+programs it builds. These are:
+
+  - src/Gui.m9 and src/Layout.m9;
+  - native/m9gui.lpr, and the library built from it;
+  - web/gui_web.c, web/gui.js, web/gui.css and web/page.html;
+  - any text m9form or the designer writes into the modules it
+    generates (NAMEUi.m9, NAME.m9 and the first NAMEForm.m9).
+
+It does not apply to the rest: the designer, m9form, the modules only
+they use, the build scripts and the tests. These remain under the GPL
+alone.
+
+The permission is the GNU Classpath exception, reproduced verbatim,
+where "this library" means the Runtime Library:
+
+  Linking this library statically or dynamically with other modules
+  is making a combined work based on this library. Thus, the terms
+  and conditions of the GNU General Public License cover the whole
+  combination.
+
+  As a special exception, the copyright holders of this library give
+  you permission to link this library with independent modules to
+  produce an executable, regardless of the license terms of these
+  independent modules, and to copy and distribute the resulting
+  executable under terms of your choice, provided that you also meet,
+  for each linked independent module, the terms and conditions of the
+  license of that module. An independent module is a module which is
+  not derived from or based on this library. If you modify this
+  library, you may extend this exception to your version of the
+  library, but you are not obligated to do so. If you do not wish to
+  do so, delete this exception statement from your version.
+
+Your program's modules are independent modules, and so is a form you
+drew and what you write into the generated files. A web program that
+loads gui.js is linked with it.
+
+The desktop library also contains Lazarus' LCL and Free Pascal's
+runtime, which are not ours. They are under the GNU LGPL with an
+exception of their own that allows the same.

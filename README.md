@@ -128,4 +128,6 @@ its handler, and runs it on both sides.
 ## License
 
 M9 Studio is free software under the GNU General Public License,
-version 3 ([`LICENSE`](LICENSE)).
+version 3 ([`LICENSE`](LICENSE)). The parts of it that end up in the programs it
+builds carry an exception, as `m9c`'s runtime does, so your program can
+have the licence you like ([`RUNTIME-EXCEPTION`](RUNTIME-EXCEPTION)).
