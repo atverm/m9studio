@@ -1,0 +1,10 @@
+click 55 25
+lines 2
+click 155 25
+click 150 65
+key End
+type x
+click 155 25
+click 55 25
+lines 4
+shot

@@ -1,0 +1,23 @@
+# Sourced by the build scripts.  It finds the M9 compiler and sets
+#   M9C          the compiler ($M9C, else m9c on PATH)
+#   M9RUNTIME    its runtime sources
+#   M9LIBRARY    its standard library
+#   J            how many compilers to run at once
+# A checkout of m9c works (out/m9c), and so does an installed one.
+M9C=${M9C:-$(command -v m9c || true)}
+[ -n "$M9C" ] || { echo "m9c is not on PATH, and M9C does not name one"; exit 1; }
+M9BIN=$(cd "$(dirname "$(realpath "$M9C")")" && pwd)
+if [ -z "${M9RUNTIME:-}" ]; then
+  for d in "$M9BIN/../runtime" "$M9BIN/../share/m9/runtime"; do
+    [ -f "$d/m9rt.c" ] && { M9RUNTIME=$(cd "$d" && pwd); break; }
+  done
+fi
+if [ -z "${M9LIBRARY:-}" ]; then
+  for d in "$M9BIN/../corpus" "$M9BIN/../lib/m9"; do
+    [ -f "$d/Io.m9" ] && { M9LIBRARY=$(cd "$d" && pwd); break; }
+  done
+fi
+[ -f "${M9RUNTIME:-}/m9rt.c" ] || { echo "no runtime sources: set M9RUNTIME"; exit 1; }
+[ -f "${M9LIBRARY:-}/Io.m9" ] || { echo "no standard library: set M9LIBRARY"; exit 1; }
+export M9RUNTIME M9LIBRARY
+J=$(nproc 2>/dev/null || echo 2); if [ "$J" -gt 4 ]; then J=4; fi

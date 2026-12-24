@@ -1,0 +1,88 @@
+MODULE GuiMean ;
+
+(* The mean of a sample, in a window: one source, a desktop program and
+   a web page.
+
+   It is m9c's examples/gui program over Gui.  Type numbers, blank or
+   comma separated, `nan' for a gap; press Mean.  A sample with nothing
+   in it is not a mean of zero: the window says why.                  *)
+
+IMPORT Io ;
+IMPORT Text ;
+IMPORT Fmt ;
+IMPORT Stats ;
+IMPORT Gui ;
+
+(* the line the window shows for one sample *)
+PROCEDURE Summary (RO line: STR) : STR RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  parts : SLICE OF STR ;
+  xs : SLICE OF F64 ;
+  i, n : I64 ;
+  m, s : F64 ;
+  word : STR ;
+BEGIN
+  parts := Text.Fields (Text.Replace (line, ',', ' '), ' ') ;
+  xs := NEW (scratch, F64, LEN (parts)) ;
+  FOR i := 0 TO LEN (parts) - 1 DO
+    IF Text.Eq (Text.Lower (parts[i]), 'nan') THEN
+      xs[i] := 0.0 / 0.0
+    ELSE
+      BEGIN
+        xs[i] := Fmt.ParseF64 (parts[i])
+      EXCEPT
+      | ValueRange :
+          word := Text.Keep (scratch, parts[i]) ;
+          RETURN 'not a number: ' + word
+      END
+    END
+  END ;
+  n := Stats.Count (xs) ;
+  m := Stats.Mean (xs) ;
+  IF n < 2 THEN
+    RETURN 'mean ' + Fmt.Fixed (m, 3) + ' over 1 of ' + Fmt.I64Str (LEN (xs))
+           + ' values (a standard deviation needs 2)'
+  END ;
+  s := Stats.Std (xs) ;
+  RETURN 'mean ' + Fmt.Fixed (m, 3) + ', standard deviation ' + Fmt.Fixed (s, 3)
+         + ', over ' + Fmt.I64Str (n) + ' of ' + Fmt.I64Str (LEN (xs)) + ' values'
+EXCEPT
+| Stats.TooFew (got, need) :
+    RETURN 'nothing but gaps: ' + Fmt.I64Str (got) + ' values, and a mean needs '
+           + Fmt.I64Str (need)
+END Summary ;
+
+VAR
+  prompt, sample, mean, result : I64 ;
+
+PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =
+VAR
+  line : STR ;
+BEGIN
+  CASE event OF
+  | Click :
+      IF control = mean THEN
+        line := Summary (Gui.GetText (sample)) ;
+        Io.WriteLine (line) ;
+        Io.Flush () ;
+        Gui.SetText (result, line)
+      END
+  | Change : Gui.SetText (result, '')          (* the old answer is not this sample's *)
+  | Closed :
+  END
+EXCEPT
+| ValueRange : Io.ErrLine ('guimean: text that is not UTF-8')
+| Gui.GuiError (why) : Io.ErrLine ('guimean: ' + why)
+END OnEvent ;
+
+BEGIN
+  Gui.Open ('M9: mean of a sample', 480, 150) ;
+  prompt := Gui.Label ('Numbers, blank or comma separated (nan for a gap):', 12, 12, 456, 20) ;
+  sample := Gui.Edit ('394.98, 403.89, nan, 404.61', 12, 36, 456, 30) ;
+  mean := Gui.Button ('Mean', 12, 76, 90, 30) ;
+  result := Gui.Label ('', 12, 118, 456, 20) ;
+  Gui.Run (OnEvent)
+EXCEPT
+| Gui.GuiError (why) : Io.ErrLine ('guimean: ' + why) ; Io.Halt (1)
+END GuiMean.

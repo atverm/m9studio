@@ -1,0 +1,6 @@
+mean 401.160, standard deviation 5.364, over 3 of 4 values
+mean 2.500, standard deviation 1.291, over 4 of 4 values
+nothing but gaps: 0 values, and a mean needs 1
+mean 7.000 over 1 of 1 values (a standard deviation needs 2)
+not a number: twelve
+mean 0.000, standard deviation inf, over 3 of 3 values

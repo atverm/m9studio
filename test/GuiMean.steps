@@ -1,0 +1,32 @@
+click 57 91
+lines 1
+shot
+click 240 51
+all
+type 1 2 3 4
+key Tab
+key space
+lines 2
+click 240 51
+all
+type nan, nan
+key Tab
+key space
+lines 3
+click 240 51
+all
+type 7
+click 57 91
+lines 4
+click 240 51
+all
+type 3.5 twelve
+key Tab
+key space
+lines 5
+click 240 51
+all
+type 1e308 -1e308 0
+key Tab
+key space
+lines 6

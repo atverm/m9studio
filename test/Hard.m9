@@ -1,0 +1,47 @@
+MODULE Hard ;
+
+(* The hard cases, the same on both sides.
+
+   - A handler that fails (IndexError) loses its event, and the next one
+     is served.
+   - `built' is a string the body makes and only the handlers read: in
+     a page they run after the body has been left.
+   - Text that is not ASCII comes back from a control as it went in.
+   - SetText is not a Change; typing is.
+   - A number that is no control raises, by name.                    *)
+
+IMPORT Io ;
+IMPORT Fmt ;
+IMPORT Gui ;
+
+VAR
+  built : STR ;
+  say, crash, field, shown, changes : I64 ;
+
+PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =
+VAR
+  a : ARRAY 3 OF I64 ;
+BEGIN
+  IF event = Gui.Event.Change THEN changes := changes + 1 ; RETURN END ;
+  IF event # Gui.Event.Click THEN RETURN END ;
+  IF control = crash THEN a[control + 3] := 1 END ;
+  Gui.SetText (shown, built + ' ' + Gui.GetText (field)) ;
+  Io.WriteLine (Gui.GetText (shown) + ', changes ' + Fmt.I64Str (changes)) ;
+  Io.Flush () ;
+  Gui.SetText (field, 'R&D <b>CO₂</b> é') ;
+  Gui.SetText (99, 'nobody')
+EXCEPT
+| Gui.GuiError (why) : Io.WriteLine ('GuiError: ' + why) ; Io.Flush ()
+END OnEvent ;
+
+BEGIN
+  built := 'made in the body: ' + Fmt.I64Str (6 * 7) ;
+  Gui.Open ('M9 & hard', 300, 120) ;
+  say := Gui.Button ('Say & tell', 10, 10, 90, 30) ;
+  crash := Gui.Button ('Crash', 110, 10, 90, 30) ;
+  field := Gui.Edit ('', 10, 50, 280, 30) ;
+  shown := Gui.Label ('', 10, 90, 280, 20) ;
+  Gui.Run (OnEvent)
+EXCEPT
+| Gui.GuiError (why) : Io.ErrLine ('hard: ' + why) ; Io.Halt (3)
+END Hard.

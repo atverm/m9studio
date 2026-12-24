@@ -1,0 +1,35 @@
+#!/bin/sh
+# build-native.sh PROG.m9 builds a desktop program: build/native/PROG,
+# and libm9gui.so beside it, which it finds there.
+#
+# It needs m9c, gcc, Free Pascal and the LCL's units.  On Debian and
+# Ubuntu: fp-compiler lcl-units lcl-gtk2 fp-units-misc.  LAZARUS names
+# Lazarus' directory when it is not /usr/lib/lazarus/VERSION, and
+# WIDGETSET another widget set than gtk2.  Linux only, so far.
+set -e
+[ $# -eq 1 ] || { echo "usage: build-native.sh PROG.m9"; exit 2; }
+SRC=$(realpath "$1"); NAME=$(basename "$SRC" .m9)
+cd "$(dirname "$0")"; HERE=$(pwd)
+. ./m9env.sh
+
+OUT=$HERE/build/native; mkdir -p "$OUT/lcl" "$OUT/$NAME.d"
+
+# the library, when it is older than its source
+if [ ! -f "$OUT/libm9gui.so" ] || [ native/m9gui.lpr -nt "$OUT/libm9gui.so" ]; then
+  LAZARUS=${LAZARUS:-$(ls -d /usr/lib/lazarus/[0-9]* 2>/dev/null | tail -1)}
+  WIDGETSET=${WIDGETSET:-gtk2}
+  CPU=$(fpc -iTP)-$(fpc -iTO)
+  [ -d "$LAZARUS/lcl/units/$CPU/$WIDGETSET" ] ||
+    { echo "build-native.sh: no LCL units for $WIDGETSET in '$LAZARUS': set LAZARUS"; exit 1; }
+  fpc -l- -v0we -Cg -O2 -XX -Xs -dLCL "-dLCL$WIDGETSET" \
+      "-Fu$LAZARUS/lcl/units/$CPU" "-Fu$LAZARUS/lcl/units/$CPU/$WIDGETSET" \
+      "-Fu$LAZARUS/components/lazutils/lib/$CPU" "-Fu$LAZARUS/packager/units/$CPU" \
+      "-FU$OUT/lcl" "-o$OUT/libm9gui.so" native/m9gui.lpr > "$OUT/lcl/log" 2>&1 ||
+    { cat "$OUT/lcl/log"; echo "build-native.sh: FAIL building libm9gui.so"; exit 1; }
+fi
+
+cd "$OUT/$NAME.d"
+"$M9C" -I "$HERE/src" --make --dev -c "$SRC"
+[ m9rt.o -nt "$M9RUNTIME/m9rt.c" ] || gcc -O2 -w -c "$M9RUNTIME/m9rt.c" -iquote "$M9RUNTIME" -o m9rt.o
+gcc ./*.o -L"$OUT" -lm9gui -lpthread -lm '-Wl,-rpath,$ORIGIN' -o "$OUT/$NAME"
+echo "build-native.sh: built build/native/$NAME"

@@ -1,0 +1,227 @@
+STATEFUL DEFINITION MODULE Gui ;
+
+(* Gui is a window of controls, the same program on the desktop and in
+   a web page.
+
+   On the desktop the controls are the LCL's (native/m9gui.lpr), so
+   they are the platform's own.  In a page they are HTML elements
+   (web/gui.js).  A program says nothing about which: it builds its
+   window, hands Run a handler, and ends.
+
+   A control is a number.  No pointer crosses into the other language,
+   and a program that uses Gui needs no UNSAFE.
+
+   Run is the LAST statement of the program's body.  On the desktop it
+   returns when the window is closed.  In a page it never returns: a
+   page cannot be made to wait, so the page takes over and delivers
+   the events, and the program's variables stay as they are.  So
+   nothing that must happen at the end may follow Run: it belongs in
+   the Closed event.
+
+   ONE THREAD.  Every procedure here is called from the thread that
+   called Open. *)
+
+TYPE
+  Event = (Click, Change, Closed) ;
+  (* Click is a button pressed, by mouse or keyboard.  Change is an
+     Edit's text changed by the user, not by SetText.  Closed is the
+     window closed; its control is Window. *)
+
+  Handler = PROCEDURE (control: I64 ; event: Event) ;
+  (* A Handler declares no exception, so it handles what its body can
+     raise.  A fault the checker does not account for (IndexError,
+     Overflow, OutOfMemory, Poisoned) ends that one event and not the
+     program: Run reports it and goes on, as the LCL does. *)
+
+CONST
+  Window = 0 ;        (* the control number of the window itself *)
+
+EXCEPTION
+  GuiError (RO why: STR) ;
+
+PROCEDURE Open (RO title: STR ; width, height: I64) RAISES GuiError ;
+  (* Open makes the program's window, width by height pixels inside
+     its border.  It is shown by Run.  It raises GuiError when there is
+     no display, and when a window is open already. *)
+
+PROCEDURE Label (RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError ;
+PROCEDURE Edit (RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError ;
+PROCEDURE Button (RO caption: STR ; x, y, width, height: I64) : I64 RAISES GuiError ;
+  (* Label, Edit and Button add a control to the window at x, y and
+     answer its number. *)
+
+PROCEDURE SetText (control: I64 ; RO text: STR) RAISES GuiError ;
+PROCEDURE GetText (control: I64) : STR RAISES GuiError ;
+  (* SetText and GetText write and read what a control shows: a
+     label's text, an edit's content, a button's caption, the window's
+     title.  A number that is no control raises GuiError. *)
+
+PROCEDURE Run (h: Handler) RAISES GuiError ;
+  (* Run shows the window and calls h for each event, one at a time. *)
+
+PROCEDURE Deliver (control: I64 ; event: I64) ;
+  (* Deliver is for the web page, which has the event and wants the
+     program to see it.  Programs do not call it. *)
+
+END Gui.
+
+
+UNSAFE DEFINITION MODULE FOR "C" cgui ;
+
+(* One list of C names, two implementations: native/m9gui.lpr and
+   web/gui_web.c.  Text is UTF-8 octets and a length, both ways.  An
+   answer below 0 is a failure. *)
+
+PROCEDURE COpen    = "m9gui_open"     (title: C.ConstPtr ; n: C.Int ; w, h: C.Int) : C.Int  [SERIAL] ;
+PROCEDURE CAdd     = "m9gui_add"      (kind: C.Int ; text: C.ConstPtr ; n: C.Int ;
+                                       x, y, w, h: C.Int) : C.Int  [SERIAL] ;
+PROCEDURE CSetText = "m9gui_set_text" (c: C.Int ; text: C.ConstPtr ; n: C.Int) : C.Int  [SERIAL] ;
+PROCEDURE CTextLen = "m9gui_text_len" (c: C.Int) : C.Int  [SERIAL] ;
+PROCEDURE CText    = "m9gui_text"     (c: C.Int ; buf: C.MutPtr ; cap: C.Int) : C.Int  [SERIAL] ;
+PROCEDURE CShow    = "m9gui_show"     () : C.Int  [SERIAL] ;
+PROCEDURE CNext    = "m9gui_next"     (control: C.MutPtr) : C.Int  [SERIAL] ;
+
+END cgui.
+
+
+UNSAFE DEFINITION MODULE FOR "C" cpage ;
+
+(* Park leaves the program where it is and gives the page its turn.  It
+   does not return, so it may hold no lock: it is REENTRANT, and in a
+   unit of its own, because the gate of a SERIAL procedure would stay
+   shut behind it.  It must not return for a second reason: the end of
+   the module body frees the storage of the program's variables, and
+   the handlers still read them. *)
+
+PROCEDURE Park = "m9gui_park" ()  [REENTRANT] ;
+
+END cpage.
+
+
+UNSAFE IMPLEMENTATION MODULE Gui ;
+
+(* The module is UNSAFE for one reason: ADR at the foreign boundary. *)
+
+IMPORT Io ;
+IMPORT Fmt ;
+FROM cgui IMPORT COpen, CAdd, CSetText, CTextLen, CText, CShow, CNext ;
+FROM cpage IMPORT Park ;
+
+CONST
+  (* the kinds m9gui_add knows *)
+  KLabel = 0 ;
+  KEdit = 1 ;
+  KButton = 2 ;
+  (* what m9gui_show answers *)
+  PageDelivers = 1 ;
+
+VAR
+  handler : OPT Handler ;
+
+PROCEDURE Open (RO title: STR ; width, height: I64) RAISES GuiError =
+VAR
+  b : SLICE OF BYTE ;
+BEGIN
+  b := OCTETS (title) ;
+  IF I64 (COpen (ADR (b), C.Int (LEN (b)), C.Int (width), C.Int (height))) < 0 THEN
+    RAISE GuiError ('no window could be opened: is there a display, and is this the first Open?')
+  END
+EXCEPT
+| ValueRange : RAISE GuiError ('a window size or title out of range')
+END Open ;
+
+PROCEDURE Add (kind: I64 ; RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError =
+VAR
+  b : SLICE OF BYTE ;
+  c : I64 ;
+BEGIN
+  b := OCTETS (text) ;
+  c := I64 (CAdd (C.Int (kind), ADR (b), C.Int (LEN (b)),
+                  C.Int (x), C.Int (y), C.Int (width), C.Int (height))) ;
+  IF c < 0 THEN RAISE GuiError ('a control needs an open window') END ;
+  RETURN c
+EXCEPT
+| ValueRange : RAISE GuiError ('a control size, place or text out of range')
+END Add ;
+
+PROCEDURE Label (RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError =
+BEGIN
+  RETURN Add (KLabel, text, x, y, width, height)
+END Label ;
+
+PROCEDURE Edit (RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError =
+BEGIN
+  RETURN Add (KEdit, text, x, y, width, height)
+END Edit ;
+
+PROCEDURE Button (RO caption: STR ; x, y, width, height: I64) : I64 RAISES GuiError =
+BEGIN
+  RETURN Add (KButton, caption, x, y, width, height)
+END Button ;
+
+PROCEDURE NoControl (control: I64) RAISES GuiError =
+BEGIN
+  RAISE GuiError ('there is no control ' + Fmt.I64Str (control))
+END NoControl ;
+
+PROCEDURE SetText (control: I64 ; RO text: STR) RAISES GuiError =
+VAR
+  b : SLICE OF BYTE ;
+BEGIN
+  b := OCTETS (text) ;
+  IF I64 (CSetText (C.Int (control), ADR (b), C.Int (LEN (b)))) < 0 THEN NoControl (control) END
+EXCEPT
+| ValueRange : NoControl (control)
+END SetText ;
+
+PROCEDURE GetText (control: I64) : STR RAISES GuiError =
+VAR
+  scratch : POOL ;
+  b : SLICE OF BYTE ;
+  n : I64 ;
+BEGIN
+  n := I64 (CTextLen (C.Int (control))) ;
+  IF n < 0 THEN NoControl (control) END ;
+  IF n <= 0 THEN RETURN '' END ;
+  b := NEW (scratch, BYTE, n) ;
+  n := I64 (CText (C.Int (control), ADR (b), C.Int (n))) ;
+  RETURN UTF (scratch, SLICE (b, 0, n))
+EXCEPT
+| ValueRange : RAISE GuiError ('the text of control ' + Fmt.I64Str (control) + ' is not UTF-8')
+END GetText ;
+
+PROCEDURE Fault (RO what: STR ; control: I64) =
+BEGIN
+  Io.ErrLine ('gui: a handler failed: ' + what + ' (control ' + Fmt.I64Str (control) + ')')
+END Fault ;
+
+PROCEDURE Deliver (control: I64 ; event: I64) =
+BEGIN
+  IF handler IS SOME h THEN h (control, Event (event)) END
+EXCEPT
+| ValueRange : Fault ('no such event', control)
+| IndexError : Fault ('IndexError', control)
+| Overflow : Fault ('Overflow', control)
+| OutOfMemory : Fault ('OutOfMemory', control)
+| Poisoned : Fault ('Poisoned', control)
+END Deliver ;
+
+PROCEDURE Run (h: Handler) RAISES GuiError =
+VAR
+  control : C.Int ;
+  event : I64 ;
+  how : I64 ;
+BEGIN
+  handler := SOME (h) ;
+  how := I64 (CShow ()) ;
+  IF how < 0 THEN RAISE GuiError ('Run needs an open window') END ;
+  IF how = PageDelivers THEN Park () END ;
+  LOOP
+    event := I64 (CNext (ADR (control))) ;
+    IF event < 0 THEN EXIT END ;
+    Deliver (I64 (control), event) ;
+    IF event = ORD (Event.Closed) THEN EXIT END
+  END
+END Run ;
+
+END Gui.
