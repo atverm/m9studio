@@ -1,0 +1,37 @@
+#!/bin/sh
+# stage3 holds the claims for the full control set and the import.
+#
+#   names      kinds, properties and events are the same list in M9,
+#              Pascal and JavaScript (test/names.sh)
+#   controls   a form with one of every control reads back what is set,
+#              and hears the mouse and the keyboard, with the same bytes
+#              on the desktop and in Chromium (test/all)
+#
+# SHOTS=DIR keeps pictures.
+set -e
+cd "$(dirname "$0")/.."
+. ./m9env.sh
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+fail () { echo "stage3: FAIL: $1"; [ ! -f "${2:-}" ] || cat "$2"; exit 1; }
+
+sh test/names.sh > "$W/names" || fail "the names" "$W/names"
+
+# ---- controls ----
+sh m9form.sh test/all/All.form > "$W/gen" 2>&1 || fail "m9form on All.form" "$W/gen"
+[ ! -s "$W/gen" ] || fail "test/all: what m9form writes is not what is committed" "$W/gen"
+for c in $(sed -n '/^  Class = (/,/)/p' src/Catalog.m9 | sed 's/.*(//; s/).*//' | tr -d ' \n' | tr ',' ' '); do
+  [ "$c" = Window ] || grep -q "^ *$c " test/all/All.form || fail "All.form has no $c"
+done
+sh build-native.sh test/all/All.form > "$W/b1" 2>&1 & A=$!
+sh build-web.sh test/all/All.form > "$W/b2" 2>&1 & B=$!
+wait $A || fail "building All for the desktop" "$W/b1"
+wait $B || fail "building All for the web" "$W/b2"
+n1=; w1=
+if [ -n "${SHOTS:-}" ]; then mkdir -p "$SHOTS"; n1=$SHOTS/All-native.png; w1=$SHOTS/All-web.png; fi
+sh test/native.sh build/native/All test/all/All.steps $n1 > "$W/native" 2> "$W/nerr" & A=$!
+node test/browser.mjs build/web/All test/all/All.steps $w1 > "$W/web" 2> "$W/werr" & B=$!
+wait $A || fail "All on the desktop" "$W/nerr"
+wait $B || fail "All in the browser" "$W/werr"
+for side in native web; do diff test/all/All.expect "$W/$side" || fail "All, $side: not what All.expect says"; done
+
+echo "stage3: $(sed 's/^names: //' "$W/names"); every control on both sides, $(wc -l < test/all/All.expect) lines, as expected"

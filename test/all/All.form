@@ -1,0 +1,77 @@
+(* All has every control there is.  test/stage3.sh gives it the same
+   mouse and keys on the desktop and in a page, and it must print the
+   same. *)
+form All
+  Caption = 'M9: every control'
+  ClientWidth = 620
+  ClientHeight = 480
+  OnCreate = AllCreate
+  OnClose = Quiet
+  MainMenu Menu
+    MenuItem FileMenu
+      Caption = 'File'
+      MenuItem OpenItem Action = OpenAction end
+      MenuItem Rule Caption = '-' end
+      MenuItem QuietItem Caption = 'Be quiet' ShortCut = 'Ctrl+Q' OnClick = Clicked end
+    end
+  end
+  ActionList Actions
+    Action OpenAction Caption = 'Open it' ShortCut = 'Ctrl+O' OnExecute = Clicked end
+  end
+  PopupMenu Popup
+    MenuItem PopItem Caption = 'Popped' OnClick = Clicked end
+  end
+  Timer Clock Interval = 50 OnTimer = Ticked end
+  OpenDialog Opener Filter = 'Text files|*.txt' OnAccept = Accepted end
+  SaveDialog Saver DefaultExt = 'txt' OnAccept = Accepted end
+
+  Label Title Left = 12 Top = 8 Width = 200 Height = 20 Caption = 'A label' Font.Style = [Bold] Font.Color = '#a02020' OnClick = Clicked end
+  Edit Field Left = 12 Top = 32 Width = 140 Height = 26 TextHint = 'a hint' MaxLength = 5 OnChange = Changed OnEditingDone = Done OnEnter = Entered OnExit = Left1 end
+  Button Go Left = 160 Top = 32 Width = 80 Height = 26 Caption = 'R&D' Default = TRUE OnClick = Clicked end
+  Button Act Left = 246 Top = 32 Width = 80 Height = 26 Action = OpenAction end
+  CheckBox Check Left = 12 Top = 66 Width = 100 Height = 22 Caption = 'Check & go' OnChange = Changed OnClick = Clicked end
+  RadioButton One Left = 120 Top = 66 Width = 60 Height = 22 Caption = 'One' Checked = TRUE OnClick = Clicked end
+  RadioButton Two Left = 190 Top = 66 Width = 60 Height = 22 Caption = 'Two' OnClick = Clicked end
+  SpinEdit Spin Left = 260 Top = 66 Width = 66 Height = 26 MinValue = -5 MaxValue = 9 Value = 3 OnChange = Changed end
+  Memo Notes Left = 12 Top = 100 Width = 150 Height = 60 Lines = ['first', 'second'] OnChange = Changed end
+  ListBox List Left = 170 Top = 100 Width = 100 Height = 80 Items = ['alpha', 'beta', 'gamma'] OnSelectionChange = Selected end
+  RadioGroup Group Left = 280 Top = 100 Width = 100 Height = 90 Caption = 'Group' Items = ['x', 'y', 'z'] ItemIndex = 0 OnClick = Clicked end
+  ComboBox Combo Left = 12 Top = 168 Width = 120 Height = 26 Items = ['red', 'green'] OnChange = Changed end
+  ComboBox Pick Left = 12 Top = 200 Width = 120 Height = 26 Items = ['one', 'two', 'three'] Style = DropDownList ItemIndex = 1 OnSelect = Selected end
+  DateEdit Day Left = 170 Top = 200 Width = 110 Height = 26 Date = '2026-02-28' end
+  ProgressBar Bar Left = 12 Top = 236 Width = 120 Height = 16 Position = 40 end
+  TrackBar Track Left = 170 Top = 230 Width = 110 Height = 30 Position = 3 OnChange = Changed end
+  Image Picture1 Left = 340 Top = 32 Width = 40 Height = 40 Picture = 'check.png' Stretch = TRUE OnClick = Clicked end
+  PaintBox Paint1 Left = 12 Top = 264 Width = 120 Height = 90 OnPaint = Painted OnMouseDown = Mouse end
+  StringGrid Grid Left = 140 Top = 264 Width = 240 Height = 90 ColCount = 3 RowCount = 4 Columns = ['Station', 'ppm'] ColWidths = [30, 90, 60] Editing = TRUE OnSelection = Selected OnEditingDone = Done end
+  Chart Curve Left = 12 Top = 362 Width = 368 Height = 108 Title = 'CO₂' LeftTitle = 'ppm' end
+
+  Panel Right1
+    Left = 390 Width = 230 Align = Right BevelOuter = Raised
+    GroupBox Box
+      Align = Top Height = 90 BorderSpacing.Around = 4 Caption = 'Box'
+      Button InBox Left = 8 Top = 6 Width = 80 Height = 26 Caption = 'In the box' OnClick = Clicked PopupMenu = Popup end
+      Label Tied Left = 100 Top = 6 Width = 50 Height = 17 Caption = 'tied to it' AutoSize = TRUE WordWrap = FALSE
+        AnchorSideLeft.Control = InBox AnchorSideLeft.Side = Right
+        AnchorSideTop.Control = InBox AnchorSideTop.Side = Center BorderSpacing.Left = 6 end
+      Button Hider Left = 8 Top = 36 Width = 80 Height = 26 Caption = 'Hide' OnClick = Clicked end
+    end
+    Panel Upper
+      Align = Top Top = 100 Height = 120
+      TreeView Tree Align = Client Items = ['Europe', '  Sweden', '    Lund', '  Finland', 'Asia'] OnSelectionChanged = Selected end
+    end
+    Splitter Split Align = Top Top = 220 Height = 6 end
+    PageControl Pages
+      Align = Client ActivePage = Second OnChange = Changed
+      TabSheet First Caption = 'First'
+        Button OnFirst Left = 10 Top = 10 Width = 90 Height = 26 Caption = 'On first' OnClick = Clicked end
+      end
+      TabSheet Second Caption = 'Second'
+        ScrollBox Scroller Align = Client
+          Button OnSecond Left = 10 Top = 10 Width = 90 Height = 26 Caption = 'On second' OnClick = Clicked end
+          Button Deep Left = 10 Top = 600 Width = 90 Height = 26 Caption = 'Deep' end
+        end
+      end
+    end
+  end
+end

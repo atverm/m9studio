@@ -53,6 +53,7 @@ function take (r) { form = r.form ; model = r.model ; picked = r.select ; draw (
 let waiting = 0, renamed = {}
 function edit (e, key = '') {
   waiting++
+  const before = picks
   return inTurn (async () => {
     e = { ...e, name: renamed[e.name] ?? e.name }
     if (e.op === 'reparent') e.value = renamed[e.value] ?? e.value
@@ -66,6 +67,9 @@ function edit (e, key = '') {
     }
     status ('')
     if (e.op === 'rename') { renamed[e.name] = r.select ; if (shownOf === e.name) shownOf = r.select }
+    // what was chosen while the answer was on its way stays chosen
+    const later = renamed[picked] ?? picked
+    if (picks !== before && r.model.some ((c) => c.name === later)) r.select = later
     take (r)
     return true
   }).finally (() => { if (--waiting === 0) renamed = {} })
@@ -85,7 +89,8 @@ function travel (from, to) {
 }
 const undo = () => travel (past, future), redo = () => travel (future, past)
 
-function pick (n) { picked = n ; draw () }
+let picks = 0
+function pick (n) { picks++ ; picked = n ; draw () }
 
 // the page of a PageControl that is up: the one with the chosen control,
 // else the one that was up before, else the first
@@ -159,7 +164,7 @@ function drawForm () {
     const into = made[c.parent]
     into.inside.append (g.el)
     if (c.class === 'TabSheet') { into.take (g) ; if (!turnedAway (c)) into.show (g) }
-    show (g, c)
+    dress (g, c)
   }
   clipped.clear ()
   for (const c of model.slice (1)) {
@@ -171,7 +176,7 @@ function drawForm () {
 
 // how a control looks, by the setters a page has.  What is hidden when the
 // program starts, or cannot be used, is still to be seen here.
-function show (g, c) {
+function dress (g, c) {
   for (const [prop, v] of c.look) {
     if (prop === 'Visible') { g.el.classList.add ('unseen') ; continue }
     if (prop === 'Enabled') { g.el.classList.add ('m9-off') ; continue }
@@ -194,11 +199,15 @@ async function picture (file) {
 // what has no place in the form stands below it
 function drawTray () {
   const tops = model.filter ((c) => c !== root () && !seen (c) && at (c.parent) === root ())
+  const current = (c) => { let p = at (picked) ; while (p && p !== root () && p.name !== c) p = at (p.parent) ; return p?.name === c }
+  if (same ('tray', tops.map ((c) => c.name + ' ' + c.class).join (' '))) {
+    for (const b of $ ('tray').children) b.setAttribute ('aria-current', current (b.dataset.name))
+    return
+  }
   $ ('tray').replaceChildren (...tops.map ((c) => {
     const b = document.createElement ('button') ; b.dataset.name = c.name
     b.append (c.name) ; const small = document.createElement ('small') ; small.textContent = c.class ; b.append (small)
-    let p = at (picked) ; while (p && p !== root () && p !== c) p = at (p.parent)
-    b.setAttribute ('aria-current', p === c)
+    b.setAttribute ('aria-current', current (c.name))
     b.onclick = () => pick (c.name) ; b.ondblclick = () => activate (c.name)
     return b
   }))
@@ -224,8 +233,26 @@ function marks () {
   glass.append (frame)
 }
 
+// The buttons are made anew only when the components are others: a click
+// on one, right after a value was typed, sets the value first, and lost
+// its button between the mouse's going down and its coming up.
+const kept = new Map ()
+function same (id, what) {
+  if (kept.get (id) === what) return true
+  kept.set (id, what) ; return false
+}
+const note = (c) => c === root () ? 'form' : c.class + (clipped.has (c.name) ? ' ⚠ text does not fit' : '')
+
 function drawTree () {
   const list = $ ('tree'), had = list.contains (document.activeElement)
+  if (same ('tree', model.map ((c) => [c.name, c.class, c.parent]).join (' '))) {
+    for (const b of list.querySelectorAll ('button')) {
+      b.setAttribute ('aria-current', b.dataset.name === picked)
+      b.lastChild.textContent = note (at (b.dataset.name))
+      if (b.dataset.name === picked) { if (!same ('scrolled', picked)) { b.scrollIntoView ({ block: 'nearest' }) ; if (had) b.focus () } }
+    }
+    return
+  }
   list.replaceChildren ()
   const add = (c, depth) => {
     const li = document.createElement ('li'), b = document.createElement ('button')
@@ -234,7 +261,7 @@ function drawTree () {
     b.setAttribute ('aria-current', c.name === picked)
     b.append (c.name)
     const s = document.createElement ('small')
-    s.textContent = c === root () ? 'form' : c.class + (clipped.has (c.name) ? ' ⚠ text does not fit' : '')
+    s.textContent = note (c)
     b.append (s)
     b.onclick = () => { pick (c.name) }
     b.ondblclick = () => { activate (c.name) }
@@ -253,7 +280,7 @@ function drawTree () {
     }
     li.append (b) ; list.append (li)
     for (const k of model) if (k.parent === c.name) add (k, depth + 1)
-    if (c.name === picked) { b.scrollIntoView ({ block: 'nearest' }) ; if (had) b.focus () }
+    if (c.name === picked) { same ('scrolled', picked) ; b.scrollIntoView ({ block: 'nearest' }) ; if (had) b.focus () }
   }
   add (root (), 0)
 }

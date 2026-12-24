@@ -233,12 +233,26 @@ BEGIN
   Check.EqStr (t, 'a word of M9', Val (Designer.Op.Rename, 'Ok', 'IF'), "IF is a word of M9, so it cannot be a control's name") ;
   Check.EqStr (t, 'two words', Val (Designer.Op.Rename, 'Ok', 'a b'), 'a name is one word, and here is "b"') ;
   Check.EqStr (t, 'the form', Do (Blank (Designer.Op.Remove, 'F')), 'the form itself cannot be deleted') ;
-  Check.EqStr (t, 'in a button', New ('Label', 'Ok', 0, 0, 0, 0), 'only a form and a Panel hold controls, and Ok is neither') ;
+  Check.EqStr (t, 'a page in a button', New ('TabSheet', 'Ok', 0, 0, 0, 0), 'a TabSheet goes in a PageControl: choose one first') ;
+  Check.EqStr (t, 'an action in a button', New ('Action', 'Ok', 0, 0, 0, 0), 'an Action goes in an ActionList: choose one first') ;
   Check.EqStr (t, 'a number', SetP ('Ok', 'Width', 'wide'), 'expected a whole number, not "wide"') ;
   Check.EqStr (t, 'more than a value', SetP ('Ok', 'Width', '3 Top = 4'), 'Width has a value, and here is more: "Top"') ;
   Check.EqStr (t, 'an anchored docked one', SetP ('Panel2', 'Anchors', '[Left]'),
                'Panel2 has Align = Bottom; Anchors is for Align = None') ;
   Check.EqStr (t, 'a refusal changes nothing', text, once) ;
+
+  (* ---- the first that can hold it takes it ---- *)
+  Fine ('a label on a button', New ('Label', 'Ok', 0, 0, 0, 0)) ;
+  Check.That (t, 'goes beside the button', Text.Contains (text, '    end' + 0AC + '    Label Label')) ;
+  Fine ('deleted again', Do (Blank (Designer.Op.Remove, select))) ;
+  Check.EqStr (t, 'and nothing is left of it', text, once) ;
+  Fine ('a menu, a button chosen', New ('MainMenu', 'Ok', 0, 0, 0, 0)) ;
+  Check.That (t, 'is in the form', Text.Contains (text, 0AC + '  MainMenu MainMenu1')) ;
+  Fine ('an item', New ('MenuItem', 'MainMenu1', 0, 0, 0, 0)) ;
+  Fine ('an item in the item', New ('MenuItem', 'MenuItem1', 0, 0, 0, 0)) ;
+  Check.That (t, 'is under it', Text.Contains (text, 0AC + '      MenuItem MenuItem2')) ;
+  Fine ('the menu deleted', Do (Blank (Designer.Op.Remove, 'MainMenu1'))) ;
+  Check.EqStr (t, 'with all that was in it', text, once) ;
 
   (* ---- handlers ---- *)
   Check.EqStr (t, 'the handlers there are', Known (src), 'MeanClose SampleChange ButtonClick ') ;

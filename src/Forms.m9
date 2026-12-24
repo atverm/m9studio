@@ -638,6 +638,19 @@ BEGIN
   END
 END HoldCenter ;
 
+(* the value of the property `name'; '' where there is none *)
+PROCEDURE Given (RO c: Control ; RO name: STR) : STR =
+VAR
+  e : Catalog.Entry ;
+  i : I64 ;
+BEGIN
+  e := Catalog.Of (c.class) ;
+  FOR i := 0 TO LEN (e.props) - 1 DO
+    IF Text.Eq (e.props[i].name, name) THEN RETURN c.values[i] END
+  END ;
+  RETURN ''
+END Given ;
+
 PROCEDURE Hold (RO f: Form) RAISES FormError =
 VAR
   e : Catalog.Entry ;
@@ -653,6 +666,10 @@ BEGIN
         RAISE FormError (c.line, c.col, c.name + ': ' + e.props[i].name + ' is ' + c.values[i]
                          + ', and there is no ' + Text.Join (e.props[i].choices, ' or ') + ' of that name')
       END
+    END ;
+    IF NOT Text.Eq (Given (c, 'Action'), '') AND NOT Text.Eq (Given (c, 'OnClick'), '') THEN
+      RAISE FormError (c.line, c.col, c.name + ' has the Action ' + Given (c, 'Action')
+                       + ', whose OnExecute hears its clicks; it cannot have an OnClick as well')
     END ;
     HoldTie (f, k, 'AnchorSideLeft.Control', c.left) ;
     HoldTie (f, k, 'AnchorSideTop.Control', c.top) ;

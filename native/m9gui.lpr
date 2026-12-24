@@ -65,11 +65,14 @@ type
     Picture: TBitmap;            { of a PaintBox: what was drawn }
     Grab: Integer;               { of a Splitter: where the mouse has it }
     Across: Boolean;
+    Last: Integer;               { of a SpinEdit: the value it told last }
+    Touched: Boolean;            { of a grid: a cell was typed in }
     function Control: TControl;
     procedure Click(Sender: TObject);
     procedure DblClick(Sender: TObject);
     procedure Change(Sender: TObject);
     procedure Toggle(Sender: TObject);
+    procedure Touch(Sender: TObject; ACol, ARow: Integer; const Value: string);
     procedure EditingDone(Sender: TObject);
     procedure Select(Sender: TObject);
     procedure SelectionChange(Sender: TObject; User: Boolean);
@@ -154,6 +157,12 @@ end;
 
 procedure TItem.Change(Sender: TObject);
 begin
+  if Kind = kSpinEdit then
+  begin
+    { the LCL tells of the text and of the value it is: once is enough }
+    if (TSpinEdit(C).Value = Last) and not Setting then Exit;
+    Last := TSpinEdit(C).Value;
+  end;
   Push(Id, Ord(eChange));
 end;
 
@@ -165,8 +174,17 @@ begin
   Push(Id, Ord(eClick));
 end;
 
+procedure TItem.Touch(Sender: TObject; ACol, ARow: Integer; const Value: string);
+begin
+  Touched := not Setting;
+end;
+
 procedure TItem.EditingDone(Sender: TObject);
 begin
+  { a grid tells of Enter, and of the editor that goes after it: a cell
+    is done when it was changed, and once }
+  if (Kind = kStringGrid) and not Touched then Exit;
+  Touched := False;
   Push(Id, Ord(eEditingDone));
 end;
 
@@ -253,6 +271,7 @@ end;
 function Failed(const Where: string; E: Exception): LongInt;
 begin
   WriteLn(StdErr, 'm9gui: ', Where, ': ', E.Message);
+  Flush(StdErr);     { a file or a pipe is not written line by line else }
   Result := -1;
 end;
 
@@ -398,7 +417,7 @@ begin
   case T.Kind of
     kWindow: Form.Caption := S;
     kEdit: TEdit(T.C).Text := S;
-    kMemo: PutLines(TMemo(T.C).Lines, S);
+    kMemo: TMemo(T.C).Text := S;
     kLabel: TLabel(T.C).Caption := S;
     kPanel: TPanel(T.C).Caption := S;
     kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox: TOpen(T.C).Caption := Marked(S);
@@ -426,7 +445,7 @@ begin
   case T.Kind of
     kWindow: Result := Form.Caption;
     kEdit: Result := TEdit(T.C).Text;
-    kMemo: Result := LinesOf(TMemo(T.C).Lines);
+    kMemo: Result := StringReplace(TMemo(T.C).Text, #13#10, #10, [rfReplaceAll]);
     kLabel: Result := TLabel(T.C).Caption;
     kPanel: Result := TPanel(T.C).Caption;
     kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox: Result := Unmarked(TOpen(T.C).Caption);
@@ -633,8 +652,10 @@ begin
     kStringGrid:
       begin
         T.C := TStringGrid.Create(Form);
+        TStringGrid(T.C).AutoAdvance := aaNone;    { Enter ends the editing where it is }
         TStringGrid(T.C).OnSelection := @T.SelectCell;
         TStringGrid(T.C).OnDblClick := @T.DblClick;
+        TStringGrid(T.C).OnSetEditText := @T.Touch;
         TStringGrid(T.C).OnEditingDone := @T.EditingDone;
         Focuses(T);
       end;
@@ -1160,7 +1181,8 @@ begin
       end;
     pItemIndex:
       case T.Kind of
-        kComboBox: Result := TComboBox(T.C).ItemIndex;
+        { typed or chosen, the text says which: GTK's own answer is the chosen one alone }
+        kComboBox: Result := TComboBox(T.C).Items.IndexOf(TComboBox(T.C).Text);
         kListBox: Result := TListBox(T.C).ItemIndex;
         kRadioGroup: Result := TRadioGroup(T.C).ItemIndex;
         kTreeView:
@@ -1319,6 +1341,10 @@ begin
   Result := -1;
   if Form = nil then Exit;
   try
+    { The window was made with its first control.  With a menu, GTK 2 then
+      has two sizes for it, with the menu and without, and goes from one to
+      the other for ever.  Made anew, it knows all that is in it. }
+    if Form.HandleAllocated then TOpenWin(Form).DestroyHandle;
     Form.Show;
     Shown := True;
     Result := 0;
@@ -1339,7 +1365,11 @@ begin
     T := Asked[0];
     for I := 1 to High(Asked) do Asked[I - 1] := Asked[I];
     SetLength(Asked, Length(Asked) - 1);
-    if TOpenDialog(T.C).Execute then Push(T.Id, Ord(eAccept));
+    { with no folder GTK opens at "Recently Used", where no name can be
+      typed and Open answers with none }
+    if (TOpenDialog(T.C).InitialDir = '') and (ExtractFilePath(TOpenDialog(T.C).FileName) = '') then
+      TOpenDialog(T.C).InitialDir := GetCurrentDir;
+    if TOpenDialog(T.C).Execute and (TOpenDialog(T.C).FileName <> '') then Push(T.Id, Ord(eAccept));
   end;
 end;
 

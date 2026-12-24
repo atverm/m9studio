@@ -5,7 +5,7 @@ GNU General Public License, version 3. It applies to the Runtime
 Library of M9 Studio, the parts of it that end up inside or beside the
 programs it builds. These are:
 
-  - src/Gui.m9 and src/Layout.m9;
+  - src/Gui.m9, src/Layout.m9 and src/Chart.m9;
   - native/m9gui.lpr, and the library built from it;
   - web/gui_web.c, web/gui.js, web/gui.css and web/page.html;
   - any text m9form or the designer writes into the modules it

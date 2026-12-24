@@ -116,18 +116,19 @@ export function control (kindName) {
   case 'RadioGroup': {
     c.el = make ('fieldset', name)
     const legend = make ('legend'), rows = make ('div', 'm9-rows') ; c.el.append (legend, rows)
-    const group = 'm9g' + ++serial
+    const group = 'm9g' + ++serial, boxes = () => [...rows.querySelectorAll ('input')]
     c.focus = rows
     c.prop.Text = text (legend)
     c.prop.Items = lines ((all) => {
+      const was = boxes ().findIndex ((b) => b.checked)      // it stays, as in the LCL
       rows.replaceChildren (...all.map ((s) => {
         const l = make ('label') , r = make ('input') ; r.type = 'radio' ; r.name = group
         r.addEventListener ('change', () => say ('Click'))
         l.append (r, make ('span', '', s))
         return l
       }))
+      if (boxes ()[was]) boxes ()[was].checked = true
     })
-    const boxes = () => [...rows.querySelectorAll ('input')]
     c.prop.ItemIndex = [(v) => { boxes ().forEach ((b, k) => { b.checked = k === v }) }, () => boxes ().findIndex ((b) => b.checked)]
     c.prop.Columns = [(v) => { rows.style.columnCount = Math.max (v, 1) }]
     break
@@ -191,7 +192,7 @@ export function control (kindName) {
     let lo = 0, hi = track ? 10 : 100, at = 0
     c.el = make ('input', name) ; c.el.type = 'range'
     if (!track) { c.el = make ('div', name) ; c.el.setAttribute ('role', 'progressbar') ; c.el.append (make ('div')) }
-    else { c.focus = c.el ; c.el.addEventListener ('input', () => { at = +c.el.value }) }
+    else { c.focus = c.el ; c.el.addEventListener ('input', () => { at = +c.el.value ; say ('Change') }) }
     const show = () => {
       at = Math.min (Math.max (at, lo), hi)
       if (track) { c.el.min = lo ; c.el.max = hi ; c.el.value = at ; return }
@@ -408,9 +409,10 @@ function grid (c, name, say) {
     const end = (keep) => {
       if (done) return
       done = true
+      const changed = field.value !== (cells.get (key (i, j)) || '')     // a cell is done when it was changed, as on the desktop
       if (keep) cells.set (key (i, j), field.value)
       td.textContent = cells.get (key (i, j)) || ''
-      if (keep) say ('EditingDone')
+      if (keep && changed) say ('EditingDone')
     }
     field.addEventListener ('blur', () => end (true))
     field.addEventListener ('keydown', (e) => {
@@ -547,7 +549,7 @@ export async function start (url, root) {
     if (!['Label', 'Panel', 'Image', 'PaintBox', 'Chart'].includes (c.kind)) return
     const at = (e) => {
       const r = c.el.getBoundingClientRect ()
-      mouse.x = Math.floor (e.clientX - r.left) ; mouse.y = Math.floor (e.clientY - r.top) ; mouse.button = [0, 2, 1][e.button] ?? 0
+      mouse.x = Math.round (e.clientX - r.left) ; mouse.y = Math.round (e.clientY - r.top) ; mouse.button = [0, 2, 1][e.button] ?? 0
     }
     // a panel hears of itself and not of what stands in it
     const own = (e) => !e.target.closest ('[data-control]') || e.target.closest ('[data-control]') === c.el
@@ -578,7 +580,6 @@ export async function start (url, root) {
     open.append (...entries (id, shut))
     open.style.left = x + 'px' ; open.style.top = y + 'px'
     document.body.append (open)
-    open.querySelector ('.m9-item')?.focus ()
   }
   addEventListener ('mousedown', (e) => { if (open && !open.contains (e.target) && !bar?.contains (e.target)) shut () })
   function menubar () {
@@ -603,8 +604,8 @@ export async function start (url, root) {
       const k = all.indexOf (document.activeElement)
       if (e.key === 'Escape') shut ()
       else if (e.key === 'ArrowDown') all[(k + 1) % all.length]?.focus ()
-      else if (e.key === 'ArrowUp') all[(k - 1 + all.length) % all.length]?.focus ()
-      else if (e.key === 'Enter') document.activeElement.click ()
+      else if (e.key === 'ArrowUp') all[k > 0 ? k - 1 : all.length - 1]?.focus ()
+      else if (e.key === 'Enter') all[k]?.click ()
       else return
       e.preventDefault () ; return
     }
@@ -817,6 +818,12 @@ export async function start (url, root) {
         wide = client.clientWidth ; high = client.clientHeight
         deliver (0, Resized)
       }).observe (client)
+      // the first field has the keyboard, as on the desktop, once the
+      // program is parked and can hear of it
+      setTimeout (() => {
+        const first = items.find ((c) => c.focus && c.el.offsetParent && !c.off)
+        if (first && !root.contains (document.activeElement)) first.focus.focus ({ preventScroll: true })
+      })
       addEventListener ('pagehide', () => deliver (0, Ev.Closed), { once: true })
       return 1                                 // the page delivers
     },

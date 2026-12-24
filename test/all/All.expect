@@ -1,0 +1,83 @@
+Title Text A label -> é & <b>
+All Text M9: every control -> M9 & more
+Go Text R&D -> A && B
+Go Hint  -> a hint
+Act Text Open it -> other
+Check Text Check & go -> R&D
+Box Text Box -> B&W
+Group Text Group -> G&G
+First Text First -> F&F
+Right1 Text  -> P&P
+QuietItem Text Be quiet -> Q&A
+OpenAction Text Open it -> O&O
+Notes Text first/second -> x//y
+Day Text 2026-02-28 -> 2024-02-29
+Day Text 2026-02-28 -> 
+Combo Text  -> blue
+Pick Text two -> three
+List Items alpha/beta/gamma -> p/q
+Tree Items Europe/  Sweden/    Lund/  Finland/Asia -> p/  q/r
+Combo Items red/green -> p/q
+Group Items x/y/z -> p/q
+Group ItemIndex 0 -> 2
+List ItemIndex -1 -> 1
+List ItemIndex -1 -> 2
+Combo ItemIndex -1 -> 1
+Pick ItemIndex 1 -> 0
+Tree ItemIndex -1 -> 2
+Spin Value 3 -> 9
+Spin Value 3 -> -5
+Bar Value 40 -> 100
+Track Value 3 -> 7
+Track MaxValue 10 -> 5
+Check Checked 0 -> 1
+One Checked 1 -> 1
+OpenAction Checked 0 -> 1
+OpenAction Enabled 1 -> 0
+Act goes with it: 00
+Go Enabled 1 -> 0
+Go Visible 1 -> 0
+Clock Interval 50 -> 70
+Grid Row 1 -> 2
+Grid RowCount 4 -> 6
+Pages ActivePage Second
+cells Station 403.
+the grid has no cell 9, 0
+control 13, a Label, has no Checked
+control 10, a Timer, has no Visible
+made
+enter Field
+three ticks
+change Field a
+change Field ab
+change Field abc
+exit Field
+click Go
+change Check
+click Check 1
+click Two 01
+click Group 1
+select List 1
+change Notes first/secondz
+change Combo r -1
+change Combo re -1
+change Combo red 0
+select Pick three
+change Spin 4
+change Track by 1
+mouse Paint1 30 30 0
+select Grid 1 2
+done Grid Qx
+click PopItem
+click InBox
+select Tree 4
+change Pages First
+click OnFirst
+click Hider
+click QuietItem
+click QuietItem
+click OpenAction
+opened in.txt: one/two/
+saved
+closed
+file out.txt: saved by All

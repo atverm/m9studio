@@ -1,0 +1,261 @@
+STATEFUL DEFINITION MODULE AllForm ;
+
+IMPORT Gui ;
+IMPORT AllUi ;
+
+TYPE
+  Form = RECORD
+    ui : AllUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+    ticks, value : I64 ;
+  END ;
+
+PROCEDURE AllCreate (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Quiet (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Clicked (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Ticked (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Accepted (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Changed (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Done (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Entered (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Left1 (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Selected (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Painted (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Mouse (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+
+END AllForm.
+
+
+IMPLEMENTATION MODULE AllForm ;
+
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Text ;
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine (line) ;
+  Io.Flush ()
+END Say ;
+
+PROCEDURE Num (v: I64) : STR =
+BEGIN
+  RETURN Fmt.I64Str (v)
+END Num ;
+
+(* what the program sets it reads back, and hears nothing of *)
+PROCEDURE Number (RO what: STR ; c: I64 ; p: Gui.Prop ; v: I64) RAISES Gui.GuiError =
+VAR
+  was : I64 ;
+BEGIN
+  was := Gui.GetNumber (c, p) ;
+  Gui.SetNumber (c, p, v) ;
+  Say (what + ' ' + NAME (p) + ' ' + Num (was) + ' -> ' + Num (Gui.GetNumber (c, p))) ;
+  Gui.SetNumber (c, p, was)
+END Number ;
+
+PROCEDURE String (RO what: STR ; c: I64 ; p: Gui.Prop ; RO v: STR) RAISES Gui.GuiError =
+VAR
+  was, now : STR ;
+BEGIN
+  was := Gui.GetString (c, p) ;
+  Gui.SetString (c, p, v) ;
+  now := Gui.GetString (c, p) ;
+  Say (what + ' ' + NAME (p) + ' ' + Text.Replace (was, '' + 0AC, '/') + ' -> ' + Text.Replace (now, '' + 0AC, '/')) ;
+  Gui.SetString (c, p, was)
+END String ;
+
+PROCEDURE Refused (RO what: STR ; c: I64 ; p: Gui.Prop) =
+BEGIN
+  Gui.SetNumber (c, p, 1) ;
+  Say (what + ' ' + NAME (p) + ' was taken')
+EXCEPT
+| Gui.GuiError (why) : Say (why)
+END Refused ;
+
+PROCEDURE NoCell (grid: I64) =
+BEGIN
+  Gui.SetCell (grid, 9, 0, 'x')
+EXCEPT
+| Gui.GuiError (why) : Say (why)
+END NoCell ;
+
+PROCEDURE AllCreate (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  String ('Title', f.ui.Title, Gui.Prop.Text, 'é & <b>') ;
+  String ('All', f.ui.All, Gui.Prop.Text, 'M9 & more') ;
+  String ('Go', f.ui.Go, Gui.Prop.Text, 'A && B') ;
+  String ('Go', f.ui.Go, Gui.Prop.Hint, 'a hint') ;
+  String ('Act', f.ui.Act, Gui.Prop.Text, 'other') ;
+  String ('Check', f.ui.Check, Gui.Prop.Text, 'R&D') ;
+  String ('Box', f.ui.Box, Gui.Prop.Text, 'B&W') ;
+  String ('Group', f.ui.Group, Gui.Prop.Text, 'G&G') ;
+  String ('First', f.ui.First, Gui.Prop.Text, 'F&F') ;
+  String ('Right1', f.ui.Right1, Gui.Prop.Text, 'P&P') ;
+  String ('QuietItem', f.ui.QuietItem, Gui.Prop.Text, 'Q&A') ;
+  String ('OpenAction', f.ui.OpenAction, Gui.Prop.Text, 'O&O') ;
+  String ('Notes', f.ui.Notes, Gui.Prop.Text, 'x' + 0AC + 0AC + 'y') ;
+  String ('Day', f.ui.Day, Gui.Prop.Text, '2024-02-29') ;
+  String ('Day', f.ui.Day, Gui.Prop.Text, '') ;
+  String ('Combo', f.ui.Combo, Gui.Prop.Text, 'blue') ;
+  String ('Pick', f.ui.Pick, Gui.Prop.Text, 'three') ;
+  String ('List', f.ui.List, Gui.Prop.Items, 'p' + 0AC + 'q') ;
+  String ('Tree', f.ui.Tree, Gui.Prop.Items, 'p' + 0AC + '  q' + 0AC + 'r') ;
+  String ('Combo', f.ui.Combo, Gui.Prop.Items, 'p' + 0AC + 'q') ;
+  String ('Group', f.ui.Group, Gui.Prop.Items, 'p' + 0AC + 'q') ;
+  Number ('Group', f.ui.Group, Gui.Prop.ItemIndex, 2) ;
+  Number ('List', f.ui.List, Gui.Prop.ItemIndex, 1) ;
+  Number ('List', f.ui.List, Gui.Prop.ItemIndex, 99) ;
+  Number ('Combo', f.ui.Combo, Gui.Prop.ItemIndex, 1) ;
+  Number ('Pick', f.ui.Pick, Gui.Prop.ItemIndex, 0) ;
+  Number ('Tree', f.ui.Tree, Gui.Prop.ItemIndex, 2) ;
+  Number ('Spin', f.ui.Spin, Gui.Prop.Value, 100) ;
+  Number ('Spin', f.ui.Spin, Gui.Prop.Value, -100) ;
+  Number ('Bar', f.ui.Bar, Gui.Prop.Value, 120) ;
+  Number ('Track', f.ui.Track, Gui.Prop.Value, 7) ;
+  Number ('Track', f.ui.Track, Gui.Prop.MaxValue, 5) ;
+  Number ('Check', f.ui.Check, Gui.Prop.Checked, 1) ;
+  Number ('One', f.ui.One, Gui.Prop.Checked, 1) ;
+  Number ('OpenAction', f.ui.OpenAction, Gui.Prop.Checked, 1) ;
+  Number ('OpenAction', f.ui.OpenAction, Gui.Prop.Enabled, 0) ;
+  Gui.SetOn (f.ui.OpenAction, Gui.Prop.Enabled, FALSE) ;
+  Say ('Act goes with it: ' + Num (Gui.GetNumber (f.ui.Act, Gui.Prop.Enabled)) + Num (Gui.GetNumber (f.ui.OpenItem, Gui.Prop.Enabled))) ;
+  Gui.SetOn (f.ui.OpenAction, Gui.Prop.Enabled, TRUE) ;
+  Number ('Go', f.ui.Go, Gui.Prop.Enabled, 0) ;
+  Number ('Go', f.ui.Go, Gui.Prop.Visible, 0) ;
+  Number ('Clock', f.ui.Clock, Gui.Prop.Interval, 70) ;
+  Number ('Grid', f.ui.Grid, Gui.Prop.Row, 2) ;
+  Number ('Grid', f.ui.Grid, Gui.Prop.RowCount, 6) ;
+  Say ('Pages ActivePage ' + NAME (AllUi.Control (Gui.GetNumber (f.ui.Pages, Gui.Prop.ActivePage)))) ;
+  FOR i := 1 TO 3 DO
+    Gui.SetCell (f.ui.Grid, 0, i, Num (i)) ;
+    Gui.SetCell (f.ui.Grid, 1, i, 'S' + Num (i)) ;
+    Gui.SetCell (f.ui.Grid, 2, i, Num (400 + i))
+  END ;
+  Say ('cells ' + Gui.GetCell (f.ui.Grid, 1, 0) + ' ' + Gui.GetCell (f.ui.Grid, 2, 3) + '.') ;
+  NoCell (f.ui.Grid) ;
+  Refused ('Title', f.ui.Title, Gui.Prop.Checked) ;
+  Refused ('Clock', f.ui.Clock, Gui.Prop.Visible) ;
+  Gui.SetSeries (f.ui.Curve, 0, 'Lund', [2020.0, 2021.0, 2022.0, 2023.0, 2024.0], [414.2, 416.4, 418.5, 421.0, 424.6]) ;
+  Gui.SetSeries (f.ui.Curve, 1, 'Pic du Midi', [2020.0, 2021.0, 2022.0, 2023.0, 2024.0], [412.0, 414.1, 416.9, 0.0 / 0.0, 422.1]) ;
+  f.value := Gui.GetNumber (f.ui.Track, Gui.Prop.Value) ;
+  Say ('made')
+EXCEPT
+| ValueRange : Say ('no such control')
+END AllCreate ;
+
+PROCEDURE Quiet (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Say ('closed')
+END Quiet ;
+
+PROCEDURE Clicked (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+VAR
+  line : STR ;
+BEGIN
+  line := 'click ' + NAME (sender) ;
+  IF sender = AllUi.Control.Check THEN line := line + ' ' + Num (Gui.GetNumber (f.ui.Check, Gui.Prop.Checked)) END ;
+  IF sender = AllUi.Control.One OR sender = AllUi.Control.Two THEN
+    line := line + ' ' + Num (Gui.GetNumber (f.ui.One, Gui.Prop.Checked)) + Num (Gui.GetNumber (f.ui.Two, Gui.Prop.Checked))
+  END ;
+  IF sender = AllUi.Control.Group THEN line := line + ' ' + Num (Gui.GetNumber (f.ui.Group, Gui.Prop.ItemIndex)) END ;
+  Say (line) ;
+  IF sender = AllUi.Control.Hider THEN Gui.SetOn (f.ui.InBox, Gui.Prop.Visible, NOT Gui.GetOn (f.ui.InBox, Gui.Prop.Visible)) END ;
+  IF sender = AllUi.Control.OpenAction THEN Gui.Execute (f.ui.Opener) END
+END Clicked ;
+
+PROCEDURE Ticked (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+BEGIN
+  f.ticks := f.ticks + 1 ;
+  IF f.ticks = 3 THEN
+    Gui.SetOn (f.ui.Clock, Gui.Prop.Enabled, FALSE) ;
+    Say ('three ticks')
+  END
+END Ticked ;
+
+PROCEDURE Accepted (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+VAR
+  name : STR ;
+BEGIN
+  IF sender = AllUi.Control.Opener THEN
+    name := Gui.GetText (f.ui.Opener) ;
+    Say ('opened ' + SLICE (name, Text.LastChar (name, '/') + 1, Text.BLen (name) - Text.LastChar (name, '/') - 1)
+         + ': ' + Text.Replace (Gui.Load (f.ui.Opener), '' + 0AC, '/')) ;
+    Gui.Execute (f.ui.Saver)
+  ELSE
+    Gui.Save (f.ui.Saver, 'saved by All' + 0AC) ;
+    Say ('saved')
+  END
+END Accepted ;
+
+PROCEDURE Changed (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+VAR
+  v : I64 ;
+BEGIN
+  CASE sender OF
+  | Field : Say ('change Field ' + Gui.GetText (f.ui.Field))
+  | Notes : Say ('change Notes ' + Text.Replace (Gui.GetText (f.ui.Notes), '' + 0AC, '/'))
+  | Combo : Say ('change Combo ' + Gui.GetText (f.ui.Combo) + ' ' + Num (Gui.GetNumber (f.ui.Combo, Gui.Prop.ItemIndex)))
+  | Spin : Say ('change Spin ' + Num (Gui.GetNumber (f.ui.Spin, Gui.Prop.Value)))
+  | Track :
+      v := Gui.GetNumber (f.ui.Track, Gui.Prop.Value) ;
+      Say ('change Track by ' + Num (v - f.value)) ;
+      f.value := v
+  | Check : Say ('change Check')
+  | Pages : Say ('change Pages ' + NAME (AllUi.Control (Gui.GetNumber (f.ui.Pages, Gui.Prop.ActivePage))))
+  ELSE Say ('change ' + NAME (sender))
+  END
+EXCEPT
+| ValueRange : Say ('no such page')
+END Changed ;
+
+PROCEDURE Done (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF sender = AllUi.Control.Grid THEN
+    Say ('done Grid ' + Gui.GetCell (f.ui.Grid, Gui.GetNumber (f.ui.Grid, Gui.Prop.Col), Gui.GetNumber (f.ui.Grid, Gui.Prop.Row)))
+  END
+END Done ;
+
+PROCEDURE Entered (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Say ('enter ' + NAME (sender))
+END Entered ;
+
+PROCEDURE Left1 (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Say ('exit ' + NAME (sender))
+END Left1 ;
+
+PROCEDURE Selected (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE sender OF
+  | List : Say ('select List ' + Num (Gui.GetNumber (f.ui.List, Gui.Prop.ItemIndex)))
+  | Pick : Say ('select Pick ' + Gui.GetText (f.ui.Pick))
+  | Tree : Say ('select Tree ' + Num (Gui.GetNumber (f.ui.Tree, Gui.Prop.ItemIndex)))
+  | Grid : Say ('select Grid ' + Num (Gui.GetNumber (f.ui.Grid, Gui.Prop.Col)) + ' ' + Num (Gui.GetNumber (f.ui.Grid, Gui.Prop.Row)))
+  ELSE Say ('select ' + NAME (sender))
+  END
+END Selected ;
+
+PROCEDURE Painted (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+VAR
+  c : I64 ;
+BEGIN
+  c := f.ui.Paint1 ;
+  Gui.Pen (c, '#204080', 1) ;
+  Gui.Brush (c, '#e0f0ff') ;
+  Gui.DrawBox (c, 0, 0, 120, 90) ;
+  Gui.Brush (c, '#ffcc00') ;
+  Gui.DrawEllipse (c, 10, 10, 60, 60) ;
+  Gui.Pen (c, '#c00000', 3) ;
+  Gui.DrawLine (c, 10, 80, 110, 20) ;
+  Gui.DrawText (c, 62, 64, 'drawn')
+END Painted ;
+
+PROCEDURE Mouse (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Say ('mouse ' + NAME (sender) + ' ' + Num (Gui.MouseX ()) + ' ' + Num (Gui.MouseY ()) + ' ' + Num (Gui.MouseButton ()))
+END Mouse ;
+
+END AllForm.

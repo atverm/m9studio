@@ -32,3 +32,4 @@
 1:8: A is centred on F, so it cannot be anchored to Right as well|form F Label A AnchorSideLeft.Control = F AnchorSideLeft.Side = Center Anchors = [Left, Right] end end
 1:16: T has no property Left; it has Enabled, Interval, OnTimer|form F Timer T Left = 3 end end
 1:33: A: AnchorSideTop.Control is In, which is neither beside it nor what it stands in|form F Panel P Label In end end Label A AnchorSideTop.Control = In end end
+1:8: B has the Action Go, whose OnExecute hears its clicks; it cannot have an OnClick as well|form F Button B Action = Go OnClick = BClick end ActionList L Action Go end end end

@@ -19,9 +19,10 @@ await new Promise ((ok) => server.listen (0, '127.0.0.1', ok))
 
 const browser = await chromium.launch ()
 let bad = 0
+const saved = []
 const need = (ok, what) => { if (!ok) { console.error ('browser: FAIL: ' + what) ; bad = 1 } }
 try {
-  const page = await browser.newPage ({ viewport: { width: 760, height: 420 }, deviceScaleFactor: 2 })
+  const page = await browser.newPage ({ viewport: { width: 760, height: 600 }, deviceScaleFactor: 2 })
   page.setDefaultTimeout (10000)
   let printed = 0
   page.on ('console', (m) => {
@@ -29,12 +30,27 @@ try {
   })
   page.on ('pageerror', (e) => need (false, 'page error: ' + e))
   await page.goto (`http://127.0.0.1:${server.address ().port}/`)
+  const chooser = page.waitForEvent ('filechooser') ; chooser.catch (() => {})
   let inside = await page.locator ('.m9-client').boundingBox ()
   for (const line of fs.readFileSync (steps, 'utf8').trimEnd ().split ('\n')) {
-    const at = line.indexOf (' '), step = at < 0 ? line : line.slice (0, at), arg = line.slice (at + 1)
-    if (step === 'click') {
+    const part = (s) => { const at = s.indexOf (' ') ; return at < 0 ? [s, ''] : [s.slice (0, at), s.slice (at + 1)] }
+    let [step, arg] = part (line)
+    if (step === 'desktop') continue
+    if (step === 'page') [step, arg] = part (arg)
+    if (step === 'click' || step === 'rclick') {
       const [x, y] = arg.split (' ').map (Number)
-      await page.mouse.click (inside.x + x, inside.y + y)
+      await page.mouse.click (inside.x + x, inside.y + y, { button: step === 'click' ? 'left' : 'right' })
+    } else if (step === 'drag') {
+      const [x, y, x2, y2] = arg.split (' ').map (Number)
+      await page.mouse.move (inside.x + x, inside.y + y) ; await page.mouse.down ()
+      await page.mouse.move (inside.x + x2, inside.y + y2, { steps: 5 }) ; await page.mouse.up ()
+    } else if (step === 'wait') await page.waitForTimeout (1000 * Number (arg))
+    else if (step === 'choose') await (await chooser).setFiles (path.join (path.dirname (steps), arg))
+    else if (step === 'save') {
+      const got = page.waitForEvent ('download')
+      await page.locator ('.m9-ask input').fill (arg) ; await page.locator ('.m9-ask button').first ().click ()
+      const file = await got
+      saved.push (`file ${file.suggestedFilename ()}: ${fs.readFileSync (await file.path (), 'utf8').trimEnd ()}`)
     } else if (step === 'type') await page.keyboard.type (arg)
     else if (step === 'key') await page.keyboard.press (arg === 'space' ? 'Space' : arg)
     else if (step === 'all') await page.keyboard.press ('Control+a')
@@ -46,6 +62,7 @@ try {
     } else if (step === 'lines') {
       for (let i = 0 ; printed < Number (arg) && i < 100 ; i++) await page.waitForTimeout (50)
       need (printed >= Number (arg), 'no line ' + arg)
+      if (bad) break
     } else if (step === 'shot') { if (shot) { await page.screenshot ({ path: shot }) ; shot = shot.replace ('.png', '2.png') } }
     else need (false, 'no such step: ' + step)
   }
@@ -53,5 +70,6 @@ try {
   // The event a page gets when it is left.  Really leaving it works too,
   // but the console of a page that is going away is not heard here.
   await page.evaluate (() => dispatchEvent (new PageTransitionEvent ('pagehide')))
+  for (const s of saved) console.log (s)
 } finally { await browser.close () ; server.close () }
 process.exitCode = bad

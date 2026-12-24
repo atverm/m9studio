@@ -43,7 +43,9 @@ async function drag (a, b, c, d) {
   await page.mouse.move (...await at (c, d), { steps: 3 }) ; await page.mouse.up ()
 }
 async function draw (cls, a, b, c, d, want) {
-  await page.click ('#palette [data-class=' + cls + ']')
+  const tool = page.locator ('#palette [data-class=' + cls + ']')
+  await page.locator ('#groups [data-group="' + await tool.getAttribute ('data-group') + '"]').click ()
+  await tool.click ()
   await drag (a, b, c, d) ; await treeIs (want)
 }
 const save = async (want) => { await page.keyboard.press ('Control+s') ; await until (async () => (await status ()) === want, want) }

@@ -109,7 +109,7 @@ VAR
   marks : SLICE OF Mark ;
   sx, sy : Scale ;
   x0, x1, y0, y1, v, u : F64 ;
-  left, right, top, bottom, n, i, k, px, py, qx, qy, half, wide, room : I64 ;
+  left, right, top, bottom, last, n, i, k, px, py, qx, qy, half, wide, room : I64 ;
   any, joined : BOOL ;
   s : STR ;
 BEGIN
@@ -166,7 +166,7 @@ BEGIN
   wide := Text.BLen (s) ;
   s := Fmt.Fixed (sy.hi, sy.decimals) ;
   left := 10 + Most (wide, Text.BLen (s)) * Letter ;
-  right := w - 14 ;
+  right := w - 24 ;
   IF right - left < 30 THEN RETURN SLICE (marks, 0, n) END ;
   half := 0 ;
   IF style = Style.Bars THEN
@@ -178,13 +178,17 @@ BEGIN
   IF style = Style.Bars THEN sx.lo := x0 ; sx.hi := x1 ; IF x1 <= x0 THEN sx.hi := x0 + 1.0 END END ;
 
   (* the lines across, and the numbers *)
+  last := bottom + Row ;
   FOR i := 0 TO 12 DO
     v := sy.lo + F64 (i) * sy.step ;
     IF v <= sy.hi + sy.step / 2.0 THEN
       py := bottom - Math.Trunc ((v - sy.lo) / (sy.hi - sy.lo) * F64 (bottom - top)) ;
       s := Fmt.Fixed (v, sy.decimals) ;
       Put (marks, n, Mark (Shape.Stroke, '#c8c8c8', left - half, py, right + half, py, '', 1)) ;
-      Put (marks, n, Mark (Shape.Word, '', left - half - 4 - Text.BLen (s) * Letter, py - Row DIV 2, 0, 0, Text.Keep (pool, s), 1))
+      IF last - py >= Row THEN
+        Put (marks, n, Mark (Shape.Word, '', left - half - 4 - Text.BLen (s) * Letter, py - Row DIV 2, 0, 0, Text.Keep (pool, s), 1)) ;
+        last := py
+      END
     END
   END ;
   FOR i := 0 TO 14 DO

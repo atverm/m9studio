@@ -8,6 +8,9 @@
 #              that has the session's token and comes from it
 #   files      a form that is opened and saved is not changed; a program
 #              that was not generated is not written over
+#   palette    one of every control is put in a form with the mouse, set in
+#              the inspector, and runs in the browser as it was drawn
+#              (test/palette.mjs)
 #   studio     a form is drawn, a handler written, and both run in the
 #              browser and on the desktop (test/studio.mjs)
 #
@@ -16,8 +19,8 @@ set -e
 cd "$(dirname "$0")/.."; HERE=$(pwd)
 . ./m9env.sh; M9C=$(realpath "$M9C"); export M9C
 [ -z "${SHOTS:-}" ] || { mkdir -p "$SHOTS"; SHOTS=$(realpath "$SHOTS"); export SHOTS; }
-W=$(mktemp -d); XP=; SP=; TP=
-trap 'for p in $SP $TP $XP; do kill $p 2>/dev/null || :; done; wait; rm -rf "$W"' EXIT
+W=$(mktemp -d); XP=; SP=; TP=; RP=
+trap 'for p in $SP $TP $RP $XP; do kill $p 2>/dev/null || :; done; wait; rm -rf "$W"' EXIT
 fail () { echo "stage2: FAIL: $1"; [ ! -f "${2:-}" ] || cat "$2"; exit 1; }
 port () { node -e "s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"; }
 
@@ -39,7 +42,7 @@ until [ -s "$W/display" ] && xdotool getdisplaygeometry > /dev/null 2>&1; do
 done
 exec 9>&-
 unset WAYLAND_DISPLAY
-mkdir "$W/new" "$W/mean"; cp examples/*.m9 examples/*.form "$W/mean"
+mkdir "$W/new" "$W/mean" "$W/all"; cp test/all/check.png "$W/all"; cp examples/*.m9 examples/*.form "$W/mean"
 export M9STUDIO_BROWSER=none
 # started LOG: waits until a designer answers, and sets U to its address
 started () {
@@ -52,8 +55,11 @@ P1=$(port); sh m9studio.sh "$W/new/Greet.form" "$P1" > "$W/s1" 2>&1 & SP=$!
 started "$W/s1"; U1=$U
 P2=$(port); sh m9studio.sh "$W/mean/Mean.form" "$P2" > "$W/s2" 2>&1 & TP=$!
 started "$W/s2"; U2=$U
+P3=$(port); sh m9studio.sh "$W/all/Many.form" "$P3" > "$W/s3" 2>&1 & RP=$!
+started "$W/s3"; U3=$U
 
 node test/studio.mjs "$U1" "$W/new" "$W/closewin" > "$W/studio" 2>&1 & N=$!
+node test/palette.mjs "$U3" "$W/all" > "$W/palette" 2>&1 & Q=$!
 
 # ---- the door ----
 A=http://127.0.0.1:$P2; T=${U2#*#}
@@ -90,9 +96,11 @@ saved | grep -q 'was not generated' || fail "a program that is not ours is refus
 
 wait $E || fail "edits" "$W/edits"
 wait $N || fail "the designer" "$W/studio"
+wait $Q || fail "the palette" "$W/palette"
+sh m9form.sh "$W/all/Many.form" > "$W/gen"; [ ! -s "$W/gen" ] || fail "m9form writes other bytes than the designer" "$W/gen"
 # the project is an ordinary one: m9form has nothing to change in it
 sh m9form.sh "$W/new/Greet.form" > "$W/gen"; [ ! -s "$W/gen" ] || fail "m9form writes other bytes than the designer" "$W/gen"
 [ -z "$(ls "$W/new" | grep -v -e '^Greet.*m9$' -e '^Greet.form$' -e '^build$')" ] || fail "other files were left there"
 
 cat "$W/edits"
-echo "stage2: the door, the files, and a form drawn, run on both sides and edited by hand, as expected"
+echo "stage2: the door, the files, and a form drawn, one of every control, run on both sides and edited by hand, as expected"
