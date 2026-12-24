@@ -1,0 +1,268 @@
+MODULE DesignerTest ;
+
+(* DesignerTest FORM MODULE holds what the designer does to a form and to
+   the user's module, without a page.  FORM is test/forms/Every.form and
+   MODULE a NAMEForm.m9 for the form Mean. *)
+
+IMPORT Check ;
+IMPORT Designer ;
+IMPORT Forms ;
+IMPORT Handlers ;
+IMPORT Io ;
+IMPORT Text ;
+
+VAR
+  t : Check.T ;
+  pool : POOL ;
+  text, select, every, src, once : STR ;
+
+PROCEDURE Blank (op: Designer.Op ; RO name: STR) : Designer.Edit =
+VAR
+  e : Designer.Edit ;
+BEGIN
+  e.op := op ;
+  e.name := name ;
+  e.prop := '' ; e.value := '' ; e.class := '' ;
+  e.x := 0 ; e.y := 0 ; e.w := 0 ; e.h := 0 ; e.by := 0 ;
+  RETURN e
+END Blank ;
+
+(* makes the edit on `text'; a refusal is the answer, and changes nothing *)
+PROCEDURE Do (e: Designer.Edit) : STR =
+VAR
+  f : Forms.Form ;
+BEGIN
+  select := Text.Keep (pool, Designer.Apply (f, text, e)) ;
+  text := Text.Keep (pool, Forms.Write (f)) ;
+  RETURN ''
+EXCEPT
+| Forms.FormError (line, col, why) : RETURN why
+END Do ;
+
+PROCEDURE New (RO class, in: STR ; x, y, w, h: I64) : STR =
+VAR
+  e : Designer.Edit ;
+BEGIN
+  e := Blank (Designer.Op.AddNew, in) ;
+  e.class := class ; e.x := x ; e.y := y ; e.w := w ; e.h := h ;
+  RETURN Do (e)
+END New ;
+
+PROCEDURE SetP (RO name, prop, value: STR) : STR =
+VAR
+  e : Designer.Edit ;
+BEGIN
+  e := Blank (Designer.Op.SetProp, name) ;
+  e.prop := prop ; e.value := value ;
+  RETURN Do (e)
+END SetP ;
+
+PROCEDURE Val (op: Designer.Op ; RO name, value: STR) : STR =
+VAR
+  e : Designer.Edit ;
+BEGIN
+  e := Blank (op, name) ;
+  e.value := value ;
+  RETURN Do (e)
+END Val ;
+
+PROCEDURE Size (RO name: STR ; x, y, w, h: I64) : STR =
+VAR
+  e : Designer.Edit ;
+BEGIN
+  e := Blank (Designer.Op.Bounds, name) ;
+  e.x := x ; e.y := y ; e.w := w ; e.h := h ;
+  RETURN Do (e)
+END Size ;
+
+PROCEDURE By (RO name: STR ; by: I64) : STR =
+VAR
+  e : Designer.Edit ;
+BEGIN
+  e := Blank (Designer.Op.Order, name) ;
+  e.by := by ;
+  RETURN Do (e)
+END By ;
+
+PROCEDURE Piece (RO name: STR) : STR =
+VAR
+  f : Forms.Form ;
+BEGIN
+  Forms.Read (f, text) ;
+  RETURN Forms.Fragment (f, Forms.Find (f, name))
+EXCEPT
+| Forms.FormError (line, col, why) : RETURN why
+END Piece ;
+
+PROCEDURE Fine (RO what, why: STR) =
+BEGIN
+  Check.EqStr (t, what, why, '')
+END Fine ;
+
+(* `text' has the line or lines s *)
+PROCEDURE Has (RO what, s: STR) =
+BEGIN
+  Check.That (t, what, Text.Contains (text, s)) ;
+  IF NOT Text.Contains (text, s) THEN Io.WriteLine (text) END
+END Has ;
+
+PROCEDURE Rect (l, tp, w, h: STR) : STR =
+BEGIN
+  RETURN 'Left = ' + l + 0AC + '    Top = ' + tp + 0AC + '    Width = ' + w + 0AC + '    Height = ' + h
+END Rect ;
+
+PROCEDURE Rewrite (RO s: STR) : STR =
+VAR
+  f : Forms.Form ;
+BEGIN
+  Forms.Read (f, s) ;
+  RETURN Forms.Write (f)
+EXCEPT
+| Forms.FormError (line, col, why) : RETURN why
+END Rewrite ;
+
+(* both generated modules of a form, to see that a rewritten form is the
+   same program *)
+PROCEDURE Made (RO s: STR) : STR =
+VAR
+  f : Forms.Form ;
+BEGIN
+  Forms.Read (f, s) ;
+  RETURN Forms.UiModule (f) + Forms.Program (f)
+EXCEPT
+| Forms.FormError (line, col, why) : RETURN why
+END Made ;
+
+PROCEDURE AddTo (RO s, name: STR) : STR =
+BEGIN
+  RETURN Handlers.Add (s, 'Mean', name)
+EXCEPT
+| Handlers.Unreadable (line, why) : RETURN why
+END AddTo ;
+
+PROCEDURE Known (RO s: STR) : STR =
+VAR
+  hs : SLICE OF Handlers.Handler ;
+  out : STR ;
+  i : I64 ;
+BEGIN
+  hs := Handlers.List (pool, s, 'Mean') ;
+  out := '' ;
+  FOR i := 0 TO LEN (hs) - 1 DO out := out + hs[i].name + ' ' END ;
+  RETURN out
+EXCEPT
+| Handlers.Unreadable (line, why) : RETURN why
+END Known ;
+
+(* s without the lines Add put in for name; what is left must be the
+   module as it was *)
+PROCEDURE Without (RO s, name: STR) : STR =
+VAR
+  head : STR ;
+BEGIN
+  head := 0AC + 'PROCEDURE ' + name + ' (VAR f: Form ; sender: MeanUi.Control) RAISES Gui.GuiError' ;
+  RETURN Text.Replace (Text.Replace (Text.Replace (
+    s, 0AC + head + ' =' + 0AC + 'BEGIN' + 0AC + '  ' + 0AC + 'END ' + name + ' ;', ''),
+    0AC + head + ' ;', ''), head + ' ;', '')
+END Without ;
+
+BEGIN
+  every := Io.ReadFile (Io.Arg (pool, 1)) ;
+  src := Io.ReadFile (Io.Arg (pool, 2)) ;
+
+  (* ---- writing ---- *)
+  once := Rewrite (every) ;
+  Check.EqStr (t, 'a rewritten form is written the same', Rewrite (once), once) ;
+  Check.EqStr (t, 'a rewritten form is the same program', Made (once), Made (every)) ;
+  text := '(* one *) form F (* two' + 0AC + '   lines *) Panel P (* three *) Align = (* four *) Top'
+          + ' (* five *) Label L end (* six *) end (* seven *) end (* eight *)' ;
+  text := Rewrite (text) ;
+  Has ('a comment before the form', '(* one *)' + 0AC + 'form F' + 0AC + '  (* seven *)') ;
+  Has ('a comment of two lines', '  (* two' + 0AC + '   lines *)' + 0AC + '  Panel P') ;
+  Has ('comments inside', 'Panel P' + 0AC + '    (* three *)' + 0AC + '    (* six *)') ;
+  Has ('a comment before a control', '    (* four *)' + 0AC + '    (* five *)' + 0AC + '    Label L') ;
+  Has ('a comment after the form', 'end' + 0AC + '(* eight *)') ;
+  Has ('a comment before the last end', '  (* seven *)' + 0AC) ;
+  Check.EqStr (t, 'comments stay where they are', Rewrite (text), text) ;
+  Check.EqStr (t, 'both quotes', Forms.Plain (Forms.Literal ("a'b" + '"c"' + "d'")), "a'b" + '"c"' + "d'") ;
+  Check.EqStr (t, 'one quote', Forms.Literal ("it's"), '"it' + "'" + 's"') ;
+  Check.EqStr (t, 'no text', Forms.Literal (''), "''") ;
+
+  (* ---- edits, as in Lazarus' designer ---- *)
+  text := 'form F ClientWidth = 400 ClientHeight = 300 end' ;
+  Fine ('a panel', New ('Panel', 'F', 0, 0, 100, 60)) ;
+  Check.EqStr (t, 'the new one is selected', select, 'Panel1') ;
+  Fine ('docked', SetP ('Panel1', 'Align', 'Bottom')) ;
+  Has ('a docked panel takes the edge', Rect ('0', '240', '400', '60') + 0AC + '    Align = Bottom') ;
+  Fine ('a button in it', New ('Button', 'Panel1', 300, 16, 0, 0)) ;
+  Has ('a new button', '    Button Button1' + 0AC + '      Left = 300' + 0AC + '      Top = 16'
+       + 0AC + '      Width = 75' + 0AC + '      Height = 25' + 0AC + "      Caption = 'Button1'") ;
+  Fine ('anchored', SetP ('Button1', 'Anchors', '[Top, Right]')) ;
+  Fine ('a wider form', Size ('F', 0, 0, 500, 320)) ;
+  Has ('the panel follows', Rect ('0', '260', '500', '60')) ;
+  Has ('the button keeps its distance', '      Left = 400') ;
+  Fine ('an edit', New ('Edit', 'F', 10, 10, 200, 24)) ;
+  Fine ('anchored to both sides', SetP ('Edit1', 'Anchors', '[Left, Top, Right]')) ;
+  Fine ('a wider form again', SetP ('F', 'ClientWidth', '600')) ;
+  Has ('the edit stretches', Rect ('10', '10', '300', '24')) ;
+  Has ('the button follows again', '      Left = 500') ;
+  Fine ('a text with quotes', SetP ('Button1', 'Caption', "Don't")) ;
+  Has ('the text', 'Caption = "Don' + "'" + 't"') ;
+  Fine ('to the panel', Val (Designer.Op.Reparent, 'Edit1', 'Panel1')) ;
+  Has ('moved in', '    Edit Edit1') ;
+  Check.EqStr (t, 'a panel into itself', Val (Designer.Op.Reparent, 'Panel1', 'Panel1'), 'Panel1 cannot be moved into itself') ;
+  Fine ('earlier', By ('Edit1', -1)) ;
+  Check.That (t, 'the order changed', Text.Find (text, 'Edit Edit1') < Text.Find (text, 'Button Button1')) ;
+  once := text ;
+  Fine ('earlier still', By ('Edit1', -1)) ;
+  Check.EqStr (t, 'the first stays the first', text, once) ;
+  Fine ('a handler', SetP ('Button1', 'OnClick', 'Button1Click')) ;
+  Fine ('pasted', Val (Designer.Op.Paste, 'F', Piece ('Panel1'))) ;
+  Has ('a copy has names of its own', 'Panel Panel2') ;
+  Has ('and so has what is in it', 'Button Button2') ;
+  Check.EqStr (t, 'the copy is selected', select, 'Panel2') ;
+  Fine ('renamed', Val (Designer.Op.Rename, 'Button2', 'Ok')) ;
+  Fine ('deleted', Do (Blank (Designer.Op.Remove, 'Panel1'))) ;
+  Check.That (t, 'with what was in it', NOT Text.Contains (text, 'Button1' + 0AC) AND Text.Contains (text, 'Button Ok')) ;
+  Check.EqStr (t, 'the form is selected', select, 'F') ;
+  Fine ('no handler', SetP ('Ok', 'OnClick', '')) ;
+  Check.That (t, 'is not written', NOT Text.Contains (text, 'OnClick')) ;
+
+  once := text ;
+  Check.EqStr (t, 'a taken name', Val (Designer.Op.Rename, 'Ok', 'Panel2'), 'there is a Panel2 already') ;
+  Check.EqStr (t, 'a word of M9', Val (Designer.Op.Rename, 'Ok', 'IF'), "IF is a word of M9, so it cannot be a control's name") ;
+  Check.EqStr (t, 'two words', Val (Designer.Op.Rename, 'Ok', 'a b'), 'a name is one word, and here is "b"') ;
+  Check.EqStr (t, 'the form', Do (Blank (Designer.Op.Remove, 'F')), 'the form itself cannot be deleted') ;
+  Check.EqStr (t, 'in a button', New ('Label', 'Ok', 0, 0, 0, 0), 'only a form and a Panel hold controls, and Ok is neither') ;
+  Check.EqStr (t, 'a number', SetP ('Ok', 'Width', 'wide'), 'expected a whole number, not "wide"') ;
+  Check.EqStr (t, 'more than a value', SetP ('Ok', 'Width', '3 Top = 4'), 'Width has a value, and here is more: "Top"') ;
+  Check.EqStr (t, 'an anchored docked one', SetP ('Panel2', 'Anchors', '[Left]'),
+               'Panel2 has Align = Bottom; Anchors is for Align = None') ;
+  Check.EqStr (t, 'a refusal changes nothing', text, once) ;
+
+  (* ---- handlers ---- *)
+  Check.EqStr (t, 'the handlers there are', Known (src), 'MeanClose SampleChange ButtonClick ') ;
+  once := AddTo (src, 'NewClick') ;
+  Check.EqStr (t, 'a new one', Known (once), 'MeanClose SampleChange ButtonClick NewClick ') ;
+  Check.EqStr (t, 'nothing else changed', Without (once, 'NewClick'), src) ;
+  Check.EqStr (t, 'a second time', AddTo (once, 'NewClick'), once) ;
+  Check.EqStr (t, 'another procedure has the name', AddTo (src, 'Say'), src) ;
+  once := Text.Replace (src, 'END ButtonClick ;', 'END ButtonClick ;   (* END MeanForm. *)' + 0AC + 0AC
+                        + '(* and the end *)' + 0AC + 'BEGIN' + 0AC + "  Say ('END MeanForm.')") ;
+  Check.EqStr (t, 'a body and comments', Without (AddTo (once, 'X'), 'X'), once) ;
+  Check.That (t, 'a comment stays beside its END',
+              Text.Contains (AddTo (once, 'X'), 'END ButtonClick ;   (* END MeanForm. *)')) ;
+  Check.That (t, 'before the body', Text.Find (AddTo (once, 'X'), 'END X ;') < Text.Find (once, '(* and the end') + 200) ;
+  once := 'DEFINITION MODULE MeanForm ; END MeanForm. IMPLEMENTATION MODULE MeanForm ; END MeanForm.' ;
+  Check.EqStr (t, 'one line, no procedure', Known (AddTo (once, 'X')), 'X ') ;
+  Check.EqStr (t, 'and nothing lost', Without (AddTo (once, 'X'), 'X'), once) ;
+  once := Text.Replace (src, '' + 0AC, '' + 0DC + 0AC) ;
+  Check.EqStr (t, 'line ends from Windows',
+               AddTo (once, 'X'), Text.Replace (AddTo (src, 'X'), '' + 0AC, '' + 0DC + 0AC)) ;
+  Check.EqStr (t, 'not this module', AddTo ('MODULE X ; END X.', 'X'),
+               'no definition and implementation module MeanForm, each up to its END') ;
+  Io.Halt (Check.Done (t, 'DesignerTest'))
+EXCEPT
+| ValueRange : Io.ErrLine ('DesignerTest: text that is not UTF-8') ; Io.Halt (2)
+| Io.IOError (p) : Io.ErrLine ('DesignerTest: cannot read ' + p) ; Io.Halt (2)
+END DesignerTest.

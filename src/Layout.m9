@@ -58,6 +58,14 @@ PROCEDURE Settle (VAR items: SLICE OF Item ; w, h: I64) ;
      and its children keep their distance to its right edge all the
      same.  Once, before the first Arrange. *)
 
+PROCEDURE Redraw (VAR items: SLICE OF Item ; RO was: SLICE OF Rect ;
+                  wasW, wasH, w, h: I64) ;
+  (* Redraw is for a designer, after an edit.  was is where each item was
+     drawn before it, in a window of wasW by wasH; items hold where they
+     are drawn now, in one of w by h.  Each item goes where the change
+     puts it, and is drawn there from now on: a wider panel stretches
+     what is anchored to both its sides, as in Lazarus' designer. *)
+
 PROCEDURE Arrange (VAR items: SLICE OF Item ; drawnW, drawnH, w, h: I64) ;
   (* Arrange sets every item's `at' for a window whose inside is w by h
      and was drawn drawnW by drawnH.  A parent stands before its
@@ -350,6 +358,25 @@ BEGIN
     END
   END
 END Settle ;
+
+PROCEDURE Redraw (VAR items: SLICE OF Item ; RO was: SLICE OF Rect ;
+                  wasW, wasH, w, h: I64) =
+VAR
+  k, i, oldW, oldH, newW, newH : I64 ;
+BEGIN
+  FOR i := 0 TO LEN (items) - 1 DO items[i].at := items[i].drawn END ;
+  FOR k := 0 TO LEN (items) DO
+    oldW := wasW ; oldH := wasH ; newW := w ; newH := h ;
+    IF k > 0 THEN
+      oldW := was[k - 1].w ; oldH := was[k - 1].h ;
+      newW := items[k - 1].drawn.w ; newH := items[k - 1].drawn.h
+    END ;
+    Children (items, k, oldW, oldH, newW, newH) ;
+    FOR i := 0 TO LEN (items) - 1 DO
+      IF items[i].parent = k THEN items[i].drawn := items[i].at END
+    END
+  END
+END Redraw ;
 
 PROCEDURE Arrange (VAR items: SLICE OF Item ; drawnW, drawnH, w, h: I64) =
 VAR

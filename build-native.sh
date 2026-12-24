@@ -3,6 +3,7 @@
 # and libm9gui.so beside it, which it finds there.
 #
 # PROG.form is a form file: m9form writes its program first, beside it.
+# M9STUDIO_OUT names another folder than build/.
 # It needs m9c, gcc, Free Pascal and the LCL's units.  On Debian and
 # Ubuntu: fp-compiler lcl-units lcl-gtk2 fp-units-misc.  LAZARUS names
 # Lazarus' directory when it is not /usr/lib/lazarus/VERSION, and
@@ -15,10 +16,10 @@ cd "$(dirname "$0")"; HERE=$(pwd)
 case $SRC in *.form) sh m9form.sh "$SRC"; SRC=${SRC%.form}.m9 ;; esac
 NAME=$(basename "$SRC" .m9)
 
-OUT=$HERE/build/native; mkdir -p "$OUT/lcl" "$OUT/$NAME.d"
+LIB=$HERE/build/native; OUT=${M9STUDIO_OUT:-$HERE/build}/native; mkdir -p "$LIB/lcl" "$OUT/$NAME.d"
 
 # the library, when it is older than its source
-if [ ! -f "$OUT/libm9gui.so" ] || [ native/m9gui.lpr -nt "$OUT/libm9gui.so" ]; then
+if [ ! -f "$LIB/libm9gui.so" ] || [ native/m9gui.lpr -nt "$LIB/libm9gui.so" ]; then
   LAZARUS=${LAZARUS:-$(ls -d /usr/lib/lazarus/[0-9]* 2>/dev/null | tail -1)}
   WIDGETSET=${WIDGETSET:-gtk2}
   CPU=$(fpc -iTP)-$(fpc -iTO)
@@ -27,12 +28,14 @@ if [ ! -f "$OUT/libm9gui.so" ] || [ native/m9gui.lpr -nt "$OUT/libm9gui.so" ]; t
   fpc -l- -v0we -Cg -O2 -XX -Xs -dLCL "-dLCL$WIDGETSET" \
       "-Fu$LAZARUS/lcl/units/$CPU" "-Fu$LAZARUS/lcl/units/$CPU/$WIDGETSET" \
       "-Fu$LAZARUS/components/lazutils/lib/$CPU" "-Fu$LAZARUS/packager/units/$CPU" \
-      "-FU$OUT/lcl" "-o$OUT/libm9gui.so" native/m9gui.lpr > "$OUT/lcl/log" 2>&1 ||
-    { cat "$OUT/lcl/log"; echo "build-native.sh: FAIL building libm9gui.so"; exit 1; }
+      "-FU$LIB/lcl" "-o$LIB/libm9gui.so" native/m9gui.lpr > "$LIB/lcl/log" 2>&1 ||
+    { cat "$LIB/lcl/log"; echo "build-native.sh: FAIL building libm9gui.so"; exit 1; }
 fi
+
+[ "$LIB/libm9gui.so" -ef "$OUT/libm9gui.so" ] || cp -u "$LIB/libm9gui.so" "$OUT/"
 
 cd "$OUT/$NAME.d"
 "$M9C" -I "$HERE/src" --make --dev -c "$SRC"
 [ m9rt.o -nt "$M9RUNTIME/m9rt.c" ] || gcc -O2 -w -c "$M9RUNTIME/m9rt.c" -iquote "$M9RUNTIME" -o m9rt.o
 gcc ./*.o -L"$OUT" -lm9gui -lpthread -lm '-Wl,-rpath,$ORIGIN' -o "$OUT/$NAME"
-echo "build-native.sh: built build/native/$NAME"
+echo "build-native.sh: built $OUT/$NAME"

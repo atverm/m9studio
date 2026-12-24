@@ -16,7 +16,8 @@ STATEFUL DEFINITION MODULE Forms ;
 
    The names are Lazarus' own.  A control stands inside its parent.
    Strings, numbers, names and comments are written as in M9, and line
-   ends mean nothing.  A property that is not given has the value a new
+   ends mean nothing.  A comment belongs to the control it stands
+   before, or else to the one it stands in, and Write keeps it.  A property that is not given has the value a new
    control has in Lazarus.
 
    Form NAME stands in NAME.form and becomes three modules:
@@ -50,6 +51,8 @@ TYPE
     anchored : BOOL ;            (* Anchors was given *)
     around : I64 ;               (* BorderSpacing.Around *)
     onClick, onChange, onClose, onCreate : STR ;    (* '' is none *)
+    before, inside : STR ;       (* its comments, a line each *)
+    was : Layout.Rect ;          (* for Designer: where an edit found it *)
   END ;
 
   Form = RECORD
@@ -57,6 +60,7 @@ TYPE
     controls : SLICE OF Control ;      (* the form, then each control
                                           before the ones inside it *)
     count : I64 ;
+    after : STR ;                (* comments after the form's end *)
   END ;
 
 EXCEPTION
@@ -65,6 +69,42 @@ EXCEPTION
 PROCEDURE Read (VAR f: Form ; RO src: STR) RAISES FormError ;
   (* Read reads a form file's text into f, which is new.  FormError
      says where the file is wrong, and what would be right. *)
+
+PROCEDURE Write (RO f: Form) : STR ;
+  (* Write is the form as a form file, one property a line, always in the
+     same order.  Reading that and writing it again changes nothing. *)
+
+PROCEDURE Fragment (RO f: Form ; k: I64) : STR ;
+  (* Fragment is control k as it stands in a form file, with what is in
+     it: what Copy puts on the clipboard. *)
+
+PROCEDURE Paste (VAR f: Form ; parent: I64 ; RO src: STR) : I64 RAISES FormError ;
+  (* Paste adds the controls in src, a Fragment or several, to parent, and
+     answers the place of the first.  One whose name is taken gets the
+     next free one. *)
+
+PROCEDURE Add (VAR f: Form ; RO class: STR ; parent: I64) : I64 RAISES FormError ;
+  (* Add makes a control of the class with that name, called Button1 or
+     the next free number, and answers its place. *)
+
+PROCEDURE SetProperty (VAR f: Form ; k: I64 ; RO property, value: STR) RAISES FormError ;
+  (* SetProperty gives control k a property as a form file would.  An
+     event may have the value '', which is no handler.  A control that is
+     given an Align loses its Anchors, which only say something for
+     Align = None. *)
+
+PROCEDURE Rename (VAR f: Form ; k: I64 ; RO name: STR) RAISES FormError ;
+
+PROCEDURE Find (RO f: Form ; RO name: STR) : I64 ;
+  (* Find answers a control's place, or -1. *)
+
+PROCEDURE Literal (RO s: STR) : STR ;
+PROCEDURE Plain (RO text: STR) : STR ;
+  (* Literal writes s as M9 does, in quotes, and Plain is what a text in
+     that form says. *)
+
+PROCEDURE AnchorList (RO it: Layout.Item) : STR ;
+  (* AnchorList is an item's Anchors as a form file has them. *)
 
 PROCEDURE UiModule (RO f: Form) : STR ;
 PROCEDURE Program (RO f: Form) : STR ;
@@ -99,6 +139,8 @@ TYPE
   Reader = RECORD
     lx : Lex.Lexer ;
     t : Lex.Token ;              (* the token that is next *)
+    taken : I64 ;                (* comments that have been given to a control *)
+    rename : BOOL ;              (* a name that is taken is changed *)
   END ;
 
 PROCEDURE Fail (RO r: Reader ; RO why: STR) RAISES FormError =
@@ -230,6 +272,50 @@ BEGIN
   Step (r)
 END Anchors ;
 
+(* the comments read before the next token and not taken yet, a line each *)
+PROCEDURE Comments (VAR f: Form ; VAR r: Reader) : STR =
+VAR
+  s : STR ;
+  c : Lex.Comment ;
+BEGIN
+  s := '' ;
+  WHILE r.taken < Lex.ComCount () DO
+    c := Lex.ComAt (r.taken) ;
+    s := s + c.text + 0AC ;
+    r.taken := r.taken + 1
+  END ;
+  RETURN Text.Keep (f.pool, s)
+END Comments ;
+
+PROCEDURE Start (VAR r: Reader ; RO src: STR ; rename: BOOL) RAISES FormError =
+BEGIN
+  Lex.Collect (TRUE) ;
+  r.taken := 0 ;
+  r.rename := rename ;
+  Lex.Init (r.lx, src) ;
+  Step (r)
+END Start ;
+
+(* base with the first number that makes it a name nobody has *)
+PROCEDURE Fresh (VAR f: Form ; RO base: STR) : STR =
+VAR
+  n : I64 ;
+BEGIN
+  n := 1 ;
+  WHILE Find (f, base + Fmt.I64Str (n)) >= 0 DO n := n + 1 END ;
+  RETURN Text.Keep (f.pool, base + Fmt.I64Str (n))
+END Fresh ;
+
+(* name without the number at its end *)
+PROCEDURE Stem (RO name: STR) : STR =
+VAR
+  n : I64 ;
+BEGIN
+  n := Text.BLen (name) ;
+  WHILE n > 1 AND Text.AllDigits (SLICE (name, n - 1, 1)) DO n := n - 1 END ;
+  RETURN SLICE (name, 0, n)
+END Stem ;
+
 PROCEDURE Known (class: Class) : STR =
 CONST
   Places = 'Left, Top, Width, Height, Align, Anchors, BorderSpacing.X, Constraints.X' ;
@@ -309,6 +395,8 @@ BEGIN
   f.controls[i].onChange := '' ;
   f.controls[i].onClose := '' ;
   f.controls[i].onCreate := '' ;
+  f.controls[i].before := '' ;
+  f.controls[i].inside := '' ;
   f.count := i + 1 ;
   RETURN i
 END New ;
@@ -328,13 +416,15 @@ END ClassOf ;
 (* what stands between a control's name and its end *)
 PROCEDURE Body (VAR f: Form ; VAR r: Reader ; me: I64) RAISES FormError =
 VAR
-  word, name : STR ;
+  word, name, notes : STR ;
   start : Lex.Token ;
   class : Class ;
-  w, h, i, child : I64 ;
+  w, h, child : I64 ;
+  taken : BOOL ;
 BEGIN
   WHILE NOT Is (r, 'end') DO
     start := r.t ;
+    notes := Comments (f, r) ;
     IF r.t.kind # KIdent THEN
       Fail (r, 'expected a property, a control or the end of ' + f.controls[me].name + ', not ' + Seen (r))
     END ;
@@ -350,13 +440,15 @@ BEGIN
         RAISE FormError (start.line, start.col, 'only a form and a Panel hold controls, and '
                          + f.controls[me].name + ' is neither')
       END ;
-      FOR i := 0 TO f.count - 1 DO
-        IF Text.Eq (f.controls[i].name, r.t.text) THEN Fail (r, 'there is a ' + r.t.text + ' already') END
-      END ;
+      taken := Find (f, r.t.text) >= 0 ;
+      IF taken AND NOT r.rename THEN Fail (r, 'there is a ' + r.t.text + ' already') END ;
       name := Name (f, r, "a control's name") ;
+      IF taken THEN name := Fresh (f, Stem (name)) END ;
       child := New (f, class, me, name, w, h) ;
+      f.controls[child].before := notes ;
       Body (f, r, child)
     ELSE
+      f.controls[me].inside := Text.Keep (f.pool, f.controls[me].inside + notes) ;
       WHILE r.t.kind = KDot DO
         Step (r) ;
         word := Text.Keep (f.pool, word + '.' + r.t.text) ;
@@ -374,25 +466,110 @@ BEGIN
   IF f.controls[me].anchored AND f.controls[me].place.align # Layout.Align.None THEN
     Fail (r, f.controls[me].name + ' has Align and Anchors; Anchors is for Align = None')
   END ;
+  f.controls[me].inside := Text.Keep (f.pool, f.controls[me].inside + Comments (f, r)) ;
   Step (r)
 END Body ;
 
 PROCEDURE Read (VAR f: Form ; RO src: STR) RAISES FormError =
 VAR
   r : Reader ;
-  name : STR ;
+  name, notes : STR ;
   form : I64 ;
 BEGIN
   f.count := 0 ;
-  Lex.Init (r.lx, src) ;
-  Step (r) ;
+  Start (r, src, FALSE) ;
+  notes := Comments (f, r) ;
   IF NOT Is (r, 'form') THEN Fail (r, 'a form file begins with form and its name, not ' + Seen (r)) END ;
   Step (r) ;
   name := Name (f, r, "the form's name") ;
   form := New (f, Class.Window, 0, name, 320, 240) ;
+  f.controls[form].before := notes ;
   Body (f, r, form) ;
-  IF r.t.kind # KEOF THEN Fail (r, 'the form has ended, and here is ' + Seen (r)) END
+  IF r.t.kind # KEOF THEN Fail (r, 'the form has ended, and here is ' + Seen (r)) END ;
+  f.after := Comments (f, r)
 END Read ;
+
+PROCEDURE Find (RO f: Form ; RO name: STR) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO f.count - 1 DO
+    IF Text.Eq (f.controls[i].name, name) THEN RETURN i END
+  END ;
+  RETURN -1
+END Find ;
+
+PROCEDURE Paste (VAR f: Form ; parent: I64 ; RO src: STR) : I64 RAISES FormError =
+VAR
+  r : Reader ;
+  first : I64 ;
+BEGIN
+  (* the controls are read as what stands in parent, up to an end *)
+  Start (r, src + 0AC + 'end', TRUE) ;
+  first := f.count ;
+  Body (f, r, parent) ;
+  IF r.t.kind # KEOF THEN Fail (r, 'expected controls, and here is ' + Seen (r)) END ;
+  IF f.count = first THEN Fail (r, 'there is no control in it') END ;
+  RETURN first
+END Paste ;
+
+PROCEDURE Add (VAR f: Form ; RO class: STR ; parent: I64) : I64 RAISES FormError =
+VAR
+  name : STR ;
+  k : I64 ;
+BEGIN
+  name := Fresh (f, class) ;
+  k := Paste (f, parent, class + ' ' + name + ' end') ;
+  (* a new control shows its name, so that it can be seen *)
+  IF f.controls[k].class = Class.Label OR f.controls[k].class = Class.Button THEN
+    f.controls[k].text := Text.Keep (f.pool, Literal (name))
+  END ;
+  RETURN k
+END Add ;
+
+PROCEDURE SetProperty (VAR f: Form ; k: I64 ; RO property, value: STR) RAISES FormError =
+VAR
+  r : Reader ;
+BEGIN
+  Start (r, value, FALSE) ;
+  IF r.t.kind = KEOF AND Text.StartsWith (property, 'On') THEN
+    IF f.controls[k].class = Class.Window AND Text.Eq (property, 'OnCreate') THEN f.controls[k].onCreate := ''
+    ELSIF f.controls[k].class = Class.Window AND Text.Eq (property, 'OnClose') THEN f.controls[k].onClose := ''
+    ELSIF f.controls[k].class = Class.Button AND Text.Eq (property, 'OnClick') THEN f.controls[k].onClick := ''
+    ELSIF f.controls[k].class = Class.Edit AND Text.Eq (property, 'OnChange') THEN f.controls[k].onChange := ''
+    ELSE Fail (r, f.controls[k].name + ' has no event ' + property)
+    END ;
+    RETURN
+  END ;
+  IF NOT OwnProperty (f, r, f.controls[k], property) THEN
+    IF f.controls[k].class = Class.Window OR NOT PlaceProperty (r, f.controls[k], property) THEN
+      Fail (r, f.controls[k].name + ' has no property ' + property + '; it has ' + Known (f.controls[k].class))
+    END
+  END ;
+  IF r.t.kind # KEOF THEN Fail (r, property + ' has a value, and here is more: ' + Seen (r)) END ;
+  IF f.controls[k].place.align # Layout.Align.None THEN
+    IF Text.Eq (property, 'Anchors') THEN
+      Fail (r, f.controls[k].name + ' has Align = ' + NAME (f.controls[k].place.align)
+               + '; Anchors is for Align = None')
+    END ;
+    f.controls[k].anchored := FALSE ;
+    Layout.Anchor (f.controls[k].place, TRUE, TRUE, FALSE, FALSE)
+  END
+END SetProperty ;
+
+PROCEDURE Rename (VAR f: Form ; k: I64 ; RO name: STR) RAISES FormError =
+VAR
+  r : Reader ;
+  s : STR ;
+  other : I64 ;
+BEGIN
+  Start (r, name, FALSE) ;
+  other := Find (f, name) ;
+  IF other >= 0 AND other # k THEN Fail (r, 'there is a ' + name + ' already') END ;
+  s := Name (f, r, "a control's name") ;
+  IF r.t.kind # KEOF THEN Fail (r, 'a name is one word, and here is ' + Seen (r)) END ;
+  f.controls[k].name := s
+END Rename ;
 
 (* ---- writing ---- *)
 
@@ -456,6 +633,160 @@ BEGIN
   Line (o, '   the next m9form writes it again. *)') ;
   Line (o, '')
 END Head ;
+
+(* s as M9 writes it.  A literal holds one kind of quote at most, so an s
+   with both is several, joined. *)
+PROCEDURE Literal (RO s: STR) : STR =
+VAR
+  out : STR ;
+  i, from, n : I64 ;
+  single, double : BOOL ;
+BEGIN
+  out := '' ;
+  from := 0 ;
+  n := Text.BLen (s) ;
+  single := FALSE ;
+  double := FALSE ;
+  FOR i := 0 TO n - 1 DO
+    IF (Text.BIs (s, i, "'") AND double) OR (Text.BIs (s, i, '"') AND single) THEN
+      out := out + Quoted (SLICE (s, from, i - from)) + ' + ' ;
+      from := i ;
+      single := FALSE ;
+      double := FALSE
+    END ;
+    IF Text.BIs (s, i, "'") THEN single := TRUE END ;
+    IF Text.BIs (s, i, '"') THEN double := TRUE END
+  END ;
+  RETURN out + Quoted (SLICE (s, from, n - from))
+END Literal ;
+
+PROCEDURE Plain (RO text: STR) : STR =
+VAR
+  lx : Lex.Lexer ;
+  t : Lex.Token ;
+  s : STR ;
+BEGIN
+  s := '' ;
+  Lex.Init (lx, text) ;
+  LOOP
+    Lex.Next (lx, t) ;
+    IF t.kind = KEOF OR t.kind = KError THEN EXIT END ;
+    IF t.kind = KStr THEN s := s + t.text END
+  END ;
+  RETURN s
+END Plain ;
+
+PROCEDURE AnchorList (RO it: Layout.Item) : STR =
+VAR
+  s : STR ;
+BEGIN
+  s := '' ;
+  IF it.toLeft THEN s := s + ', Left' END ;
+  IF it.toTop THEN s := s + ', Top' END ;
+  IF it.toRight THEN s := s + ', Right' END ;
+  IF it.toBottom THEN s := s + ', Bottom' END ;
+  IF Text.BLen (s) > 0 THEN s := SLICE (s, 2, Text.BLen (s) - 2) END ;
+  RETURN '[' + s + ']'
+END AnchorList ;
+
+(* comments, each at indent.  The lines inside one stay as they are. *)
+PROCEDURE Notes (VAR o: Out ; RO notes, indent: STR) =
+VAR
+  lines : SLICE OF STR ;
+  i : I64 ;
+  open : BOOL ;
+BEGIN
+  IF Text.BLen (notes) = 0 THEN RETURN END ;
+  lines := Text.Split (SLICE (notes, 0, Text.BLen (notes) - 1), 0AC) ;
+  open := FALSE ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    IF open THEN Line (o, lines[i]) ELSE Line (o, indent + lines[i]) END ;
+    open := NOT Text.EndsWith (lines[i], '*)')
+  END
+END Notes ;
+
+(* a property, when it says something *)
+PROCEDURE Prop (VAR o: Out ; RO indent, name: STR ; v: I64) =
+BEGIN
+  IF v # 0 THEN Line (o, indent + name + ' = ' + Num (v)) END
+END Prop ;
+
+PROCEDURE Event (VAR o: Out ; RO indent, name, handler: STR) =
+BEGIN
+  IF NOT Text.Eq (handler, '') THEN Line (o, indent + name + ' = ' + handler) END
+END Event ;
+
+PROCEDURE WriteControl (VAR o: Out ; RO f: Form ; k: I64 ; RO indent: STR) =
+VAR
+  c : Control ;
+  in, title : STR ;
+  i : I64 ;
+BEGIN
+  c := f.controls[k] ;
+  in := indent + '  ' ;
+  Notes (o, c.before, indent) ;
+  IF c.class = Class.Window THEN Line (o, 'form ' + c.name)
+  ELSE Line (o, indent + NAME (c.class) + ' ' + c.name) END ;
+  Notes (o, c.inside, in) ;
+  title := 'Caption' ;
+  IF c.class = Class.Edit THEN title := 'Text' END ;
+  IF c.class = Class.Window THEN
+    Line (o, in + title + ' = ' + c.text) ;
+    Line (o, in + 'ClientWidth = ' + Num (c.place.drawn.w)) ;
+    Line (o, in + 'ClientHeight = ' + Num (c.place.drawn.h))
+  ELSE
+    Line (o, in + 'Left = ' + Num (c.place.drawn.x)) ;
+    Line (o, in + 'Top = ' + Num (c.place.drawn.y)) ;
+    Line (o, in + 'Width = ' + Num (c.place.drawn.w)) ;
+    Line (o, in + 'Height = ' + Num (c.place.drawn.h)) ;
+    IF c.place.align # Layout.Align.None THEN
+      Line (o, in + 'Align = ' + NAME (c.place.align))
+    ELSIF NOT Text.Eq (AnchorList (c.place), '[Left, Top]') THEN
+      Line (o, in + 'Anchors = ' + AnchorList (c.place))
+    END ;
+    Prop (o, in, 'BorderSpacing.Around', c.around) ;
+    Prop (o, in, 'BorderSpacing.Left', c.place.space.left) ;
+    Prop (o, in, 'BorderSpacing.Top', c.place.space.top) ;
+    Prop (o, in, 'BorderSpacing.Right', c.place.space.right) ;
+    Prop (o, in, 'BorderSpacing.Bottom', c.place.space.bottom) ;
+    Prop (o, in, 'Constraints.MinWidth', c.place.minW) ;
+    Prop (o, in, 'Constraints.MinHeight', c.place.minH) ;
+    Prop (o, in, 'Constraints.MaxWidth', c.place.maxW) ;
+    Prop (o, in, 'Constraints.MaxHeight', c.place.maxH) ;
+    IF c.class # Class.Panel AND NOT Text.Eq (c.text, "''") THEN
+      Line (o, in + title + ' = ' + c.text)
+    END
+  END ;
+  Event (o, in, 'OnCreate', c.onCreate) ;
+  Event (o, in, 'OnClose', c.onClose) ;
+  Event (o, in, 'OnClick', c.onClick) ;
+  Event (o, in, 'OnChange', c.onChange) ;
+  FOR i := 1 TO f.count - 1 DO
+    IF f.controls[i].parent = k THEN WriteControl (o, f, i, in) END
+  END ;
+  Line (o, indent + 'end')
+END WriteControl ;
+
+PROCEDURE Write (RO f: Form) : STR =
+VAR
+  scratch : POOL ;
+  o : Out ;
+BEGIN
+  o := DynStr.New (scratch) ;
+  WriteControl (o, f, 0, '') ;
+  Notes (o, f.after, '') ;
+  RETURN DynStr.View (o)
+END Write ;
+
+PROCEDURE Fragment (RO f: Form ; k: I64) : STR =
+VAR
+  scratch : POOL ;
+  o : Out ;
+BEGIN
+  o := DynStr.New (scratch) ;
+  WriteControl (o, f, k, '') ;
+  RETURN DynStr.View (o)
+END Fragment ;
 
 PROCEDURE UiModule (RO f: Form) : STR =
 VAR

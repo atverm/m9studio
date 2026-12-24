@@ -1,0 +1,712 @@
+// studio.js is the designer's page.  It draws the form and turns gestures
+// into edits.  What an edit does to a form is decided in M9, by
+// src/Designer.m9: the page sends the form's text and one edit, and gets
+// the new text and where everything is.  So undo is a list of texts.
+import { element } from '/gui/gui.js'
+
+const $ = (id) => document.getElementById (id)
+const token = location.hash.slice (1)
+const Kinds = { Label: 0, Edit: 1, Button: 2, Panel: 3 }        // Gui's kinds
+const Grid = 8
+
+let name = '', form = '', model = [], picked = ''
+let diskForm = '', diskCode = ''                 // what the files held when we last knew
+let past = [], future = [], lastKey = '', lastTime = 0
+let placing = '', tab = 'props', handlers = []
+let badLine = 0
+
+// ---- asking the server ----
+
+async function ask (what, body) {
+  const r = await fetch ('/api/' + what, { method: 'POST', headers: { 'X-M9-Token': token },
+    body: typeof body === 'string' ? body : JSON.stringify (body ?? {}) })
+  if (r.status === 403) throw new Error ('this page is from an earlier session: open the address m9studio.sh printed')
+  if (!r.ok) throw new Error ('the designer answered ' + r.status + ': ' + await r.text ())
+  return r.json ()
+}
+
+// One at a time, in order: an edit is made on the form the one before left.
+let queue = Promise.resolve ()
+function inTurn (f) {
+  const done = queue.then (f)
+  queue = done.catch ((e) => status (e instanceof TypeError ? 'the designer does not answer: is m9studio.sh still running?' : e.message, true))
+  return queue
+}
+
+function status (text, bad) { $ ('status').textContent = text ; $ ('status').style.color = bad ? 'var(--bad)' : '' }
+
+// ---- the form ----
+
+const at = (n) => model.find ((c) => c.name === n)
+const root = () => model[0]
+const holds = (c) => c === root () || c.class === 'Panel'
+
+function take (r) { form = r.form ; model = r.model ; picked = r.select ; draw () }
+
+// An edit.  key joins quick repeats, such as a held arrow key, into one undo.
+// An edit that waits while a control is renamed is still about that control.
+let waiting = 0, renamed = {}
+function edit (e, key = '') {
+  waiting++
+  return inTurn (async () => {
+    e = { ...e, name: renamed[e.name] ?? e.name }
+    if (e.op === 'reparent') e.value = renamed[e.value] ?? e.value
+    const r = await ask ('edit', { form, ...Object.fromEntries (Object.entries (e).map (([k, v]) => [k, String (v)])) })
+    if (r.error) { status (r.error, true) ; draw () ; return false }
+    if (r.form !== form) {
+      const now = Date.now ()
+      if (!(key && key === lastKey && now - lastTime < 1000)) past.push ({ form, picked })
+      lastKey = key ; lastTime = now
+      future = []
+    }
+    status ('')
+    if (e.op === 'rename') { renamed[e.name] = r.select ; if (shownOf === e.name) shownOf = r.select }
+    take (r)
+    return true
+  }).finally (() => { if (--waiting === 0) renamed = {} })
+}
+
+function travel (from, to) {
+  return inTurn (async () => {
+    if (from.length === 0) return
+    const there = from.pop ()
+    const r = await ask ('edit', { op: 'open', form: there.form })
+    if (r.error) { status (r.error, true) ; return }
+    to.push ({ form, picked })
+    lastKey = ''
+    take (r)
+    pick (at (there.picked) ? there.picked : root ().name)
+  })
+}
+const undo = () => travel (past, future), redo = () => travel (future, past)
+
+function pick (n) { picked = n ; draw () }
+
+// where a control's corner is, in the form
+function corner (c) {
+  let x = 0, y = 0
+  for (let p = c ; p && p !== root () ; p = at (p.parent)) { x += p.x ; y += p.y }
+  return { x, y }
+}
+
+// the control under a point of the form: the last one drawn there
+function under (x, y, only = () => true) {
+  let c = root ()
+  for (;;) {
+    const o = corner (c)
+    const next = model.filter ((k) => k.parent === c.name && only (k)
+      && x >= o.x + k.x && x < o.x + k.x + k.w && y >= o.y + k.y && y < o.y + k.y + k.h).pop ()
+    if (!next) return c
+    c = next
+  }
+}
+
+// ---- drawing ----
+
+const box = (el, x, y, w, h) => { Object.assign (el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }) ; return el }
+
+function draw () {
+  if (!root ()) return
+  drawForm () ; drawTree () ; drawProps () ; marks ()
+  const dirty = form !== diskForm || code () !== diskCode
+  $ ('title').textContent = (dirty ? '• ' : '') + name
+  document.title = (dirty ? '• ' : '') + name + ' – M9 Studio'
+  $ ('undo').disabled = past.length === 0
+  $ ('redo').disabled = future.length === 0
+  for (const b of ['earlier', 'later', 'remove']) $ (b).disabled = picked === root ().name
+}
+
+const clipped = new Set ()          // controls whose text does not fit
+
+function drawForm () {
+  const f = root (), client = $ ('window').querySelector ('.m9-client')
+  $ ('window').querySelector ('.m9-title').textContent = f.text
+  client.style.width = f.w + 'px' ; client.style.height = f.h + 'px'
+  const els = { [f.name]: $ ('surface') }
+  $ ('surface').replaceChildren ()
+  for (const c of model.slice (1)) {
+    const el = box (element (Kinds[c.class]), c.x, c.y, c.w, c.h)
+    el.dataset.control = c.name ; el.tabIndex = -1
+    if (c.class === 'Edit') { el.value = c.text ; el.readOnly = true } else if (c.class !== 'Panel') el.textContent = c.text
+    els[c.name] = el
+    els[c.parent].append (el)
+  }
+  clipped.clear ()
+  for (const c of model.slice (1)) {
+    const el = els[c.name]
+    if ((c.class === 'Label' || c.class === 'Button') && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) clipped.add (c.name)
+  }
+}
+
+// the frame and grips of the chosen control
+function marks () {
+  const c = at (picked), glass = $ ('glass')
+  glass.replaceChildren ()
+  if (!c) return
+  const o = corner (c), whole = c === root ()
+  const frame = box (document.createElement ('div'), o.x, o.y, c.w, c.h)
+  frame.className = 'picked'
+  for (const [dx, dy] of [[0, 0], [1, 0], [2, 0], [0, 1], [2, 1], [0, 2], [1, 2], [2, 2]]) {
+    if (whole && (dx === 0 || dy === 0 || dx + dy < 3)) continue      // a window grows to the right and down
+    const g = document.createElement ('div')
+    g.className = 'grip' ; g.dataset.dx = dx ; g.dataset.dy = dy
+    g.style.left = dx * 50 + '%' ; g.style.top = dy * 50 + '%'
+    g.style.cursor = dx === 1 ? 'ns-resize' : dy === 1 ? 'ew-resize' : dx === dy ? 'nwse-resize' : 'nesw-resize'
+    frame.append (g)
+  }
+  glass.append (frame)
+}
+
+function drawTree () {
+  const list = $ ('tree'), had = list.contains (document.activeElement)
+  list.replaceChildren ()
+  const add = (c, depth) => {
+    const li = document.createElement ('li'), b = document.createElement ('button')
+    b.style.paddingLeft = 8 + depth * 16 + 'px'
+    b.dataset.name = c.name
+    b.setAttribute ('aria-current', c.name === picked)
+    b.append (c.name)
+    const s = document.createElement ('small')
+    s.textContent = c === root () ? 'form' : c.class + (clipped.has (c.name) ? ' ⚠ text does not fit' : '')
+    b.append (s)
+    b.onclick = () => { pick (c.name) }
+    b.ondblclick = () => { activate (c.name) }
+    if (c !== root ()) {
+      b.draggable = true
+      b.ondragstart = (e) => { e.dataTransfer.setData ('text/x-m9-control', c.name) ; e.dataTransfer.effectAllowed = 'move' }
+    }
+    if (holds (c)) {
+      b.ondragover = (e) => { e.preventDefault () ; b.classList.add ('into') }
+      b.ondragleave = () => b.classList.remove ('into')
+      b.ondrop = (e) => {
+        e.preventDefault () ; b.classList.remove ('into')
+        const n = e.dataTransfer.getData ('text/x-m9-control')
+        if (n && n !== c.name) edit ({ op: 'reparent', name: n, value: c.name })
+      }
+    }
+    li.append (b) ; list.append (li)
+    for (const k of model) if (k.parent === c.name) add (k, depth + 1)
+    if (c.name === picked) { b.scrollIntoView ({ block: 'nearest' }) ; if (had) b.focus () }
+  }
+  add (root (), 0)
+}
+
+// ---- the Object Inspector ----
+
+const Sides = ['Left', 'Top', 'Right', 'Bottom']
+let shownFor = '', shownOf = ''                    // the rows there are, and whose they are
+
+function setProp (n, prop, value) {
+  if (prop === 'Name') return edit ({ op: 'rename', name: n, value })
+  return edit ({ op: 'set', name: n, prop, value })
+}
+
+// The rows are made anew when another control is chosen, and else only
+// brought up to date: a field being typed in keeps its text and focus.
+function drawProps () {
+  const c = at (picked)
+  if (!c) return
+  const rows = c.props.filter (([, , kind]) => (kind === 'event') === (tab === 'events'))
+  const what = c.class + ' ' + tab + ' ' + rows.map ((r) => r[0]).join ()
+  const focus = $ ('props').contains (document.activeElement) ? document.activeElement.dataset.prop : ''
+  if (what !== shownFor || c.name !== shownOf) {
+    shownFor = what ; shownOf = c.name
+    $ ('props').replaceChildren (...rows.map (([p, , kind]) => row (p, kind)))
+    if (rows.length === 0) $ ('props').innerHTML = '<p class="none">A ' + c.class + ' has no events.</p>'
+    if (focus) $ ('props').querySelector ('[data-prop="' + focus + '"]')?.focus ()
+  }
+  for (const [p, value, kind] of rows) {
+    const el = $ ('props').querySelector ('[data-row="' + p + '"]')
+    if (kind === 'anchors') { for (const b of el.querySelectorAll ('input')) b.checked = value.includes (b.dataset.side) ; continue }
+    const f = el.querySelector ('input, select')
+    if (f === document.activeElement && 'was' in f.dataset && f.value !== f.dataset.was) continue
+    f.value = value ; f.dataset.was = value ; f.classList.remove ('bad')
+  }
+}
+
+function row (p, kind) {
+  const div = document.createElement ('div'), id = 'prop-' + p.replace ('.', '-')
+  div.className = 'prop' ; div.dataset.row = p
+  const label = document.createElement (kind === 'anchors' ? 'span' : 'label')
+  label.textContent = p ; label.title = p ; label.className = 'label'
+  div.append (label)
+  if (kind === 'anchors') {
+    const set = document.createElement ('div')
+    set.className = 'anchors' ; set.setAttribute ('role', 'group') ; set.setAttribute ('aria-label', p)
+    for (const side of Sides) {
+      const l = document.createElement ('label'), b = document.createElement ('input')
+      b.type = 'checkbox' ; b.dataset.side = side ; b.dataset.prop = p ; l.title = side
+      b.setAttribute ('aria-label', 'Anchor ' + side)
+      b.onchange = () => setProp (shownOf, p, '[' + Sides.filter ((s) => set.querySelector ('[data-side=' + s + ']').checked).join (', ') + ']')
+      l.append (b, side[0]) ; set.append (l)
+    }
+    div.append (set)
+    return div
+  }
+  label.htmlFor = id
+  let f
+  if (kind === 'align') {
+    f = document.createElement ('select')
+    for (const a of ['None', 'Top', 'Bottom', 'Left', 'Right', 'Client']) f.append (new Option (a))
+  } else {
+    f = document.createElement ('input')
+    if (kind === 'number') f.inputMode = 'numeric'
+    if (kind === 'event') f.setAttribute ('list', 'handlers')
+    if (kind === 'name' && shownOf === root ().name) f.readOnly = true
+  }
+  f.id = id ; f.dataset.prop = p
+  const commit = async () => {
+    const value = f.value
+    if (value === f.dataset.was) return
+    f.dataset.was = value
+    const ok = await setProp (shownOf, p, value)
+    if (!ok && document.body.contains (f)) { f.value = value ; f.dataset.was = NaN ; f.classList.add ('bad') }
+  }
+  f.onchange = commit
+  f.onkeydown = (e) => {
+    if (e.key === 'Enter') { e.preventDefault () ; if (kind === 'event' && !f.value) handle (shownOf, p) ; else commit () }
+    if (e.key === 'Escape') { f.value = at (shownOf).props.find ((q) => q[0] === p)[1] ; f.dataset.was = f.value ; f.classList.remove ('bad') ; e.stopPropagation () }
+  }
+  if (kind === 'event') {
+    const w = document.createElement ('div'), b = document.createElement ('button')
+    w.className = 'event'
+    b.textContent = '…' ; b.title = 'Go to the handler, and make it when there is none'
+    b.setAttribute ('aria-label', p + ': go to the handler')
+    b.onclick = () => handle (shownOf, p, f.value)
+    f.ondblclick = () => handle (shownOf, p, f.value)
+    w.append (f, b) ; div.append (w)
+  } else div.append (f)
+  return div
+}
+
+// ---- handlers ----
+
+function knowHandlers (list) {
+  handlers = list
+  $ ('handlers').replaceChildren (...list.map ((h) => new Option (h.name)))
+}
+
+// Goes to the handler of an event, making it where there is none.
+async function handle (n, prop, typed = '') {
+  const c = at (n)
+  const wanted = typed || c.props.find ((q) => q[0] === prop)[1] || n + prop.slice (2)
+  let line = 0, made = false
+  await inTurn (async () => {
+    const had = $ ('code').value
+    const r = await ask ('handler', { code: had, add: wanted })
+    if (r.error) { say (r.error, 'bad') ; status ('the code cannot be read; nothing was added', true) ; return }
+    made = r.code !== had
+    if (made) setCode (r.code)
+    knowHandlers (r.handlers)
+    line = r.handlers.find ((h) => h.name === wanted)?.line ?? 0
+    if (line === 0) status (wanted + ' is a procedure with other parameters than a handler has', true)
+  })
+  if (line === 0) return
+  if (await setProp (n, prop, wanted) === false) return
+  goto (made ? line - 1 : line, 3)
+}
+
+function activate (n) {
+  const c = at (n)
+  if (c.event) handle (n, c.event)
+  else status ('a ' + c.class + ' has no events')
+}
+
+// ---- gestures on the form ----
+
+const snap = (v, e) => e.altKey ? Math.round (v) : Math.round (v / Grid) * Grid
+
+function point (e) {
+  const r = $ ('glass').getBoundingClientRect ()
+  return { x: e.clientX - r.left, y: e.clientY - r.top }
+}
+
+let drag = null
+$ ('glass').addEventListener ('pointerdown', (e) => {
+  if (e.button !== 0 || !root ()) return
+  const p = point (e), glass = $ ('glass')
+  glass.focus ({ preventScroll: true })
+  e.preventDefault ()
+  if (placing) {
+    const into = under (p.x, p.y, holds)
+    drag = { how: 'place', from: p, into, o: corner (into) }
+  } else if (e.target.classList.contains ('grip')) {
+    drag = { how: 'size', from: p, c: at (picked), o: corner (at (picked)), dx: +e.target.dataset.dx, dy: +e.target.dataset.dy }
+  } else {
+    const c = under (p.x, p.y)
+    if (c.name !== picked) pick (c.name)
+    drag = { how: 'move', from: p, c, o: corner (c) }
+    if (c === root ()) drag = null
+  }
+  glass.setPointerCapture (e.pointerId)
+})
+
+function ghost (x, y, w, h) {
+  let g = $ ('glass').querySelector ('.ghost')
+  if (!g) { g = document.createElement ('div') ; g.className = 'ghost' ; g.append (document.createElement ('span')) ; $ ('glass').append (g) }
+  box (g, x, y, w, h)
+  g.firstChild.textContent = drag.how === 'move' ? x - drag.o.x + drag.c.x + ', ' + (y - drag.o.y + drag.c.y) : w + ' × ' + h
+}
+
+$ ('glass').addEventListener ('pointermove', (e) => {
+  if (!drag) return
+  const p = point (e), dx = p.x - drag.from.x, dy = p.y - drag.from.y
+  if (!drag.to && Math.abs (dx) < 4 && Math.abs (dy) < 4) return
+  if (drag.how === 'place') {
+    const x = snap (Math.min (p.x, drag.from.x) - drag.o.x, e), y = snap (Math.min (p.y, drag.from.y) - drag.o.y, e)
+    const w = Math.max (snap (Math.abs (dx), e), 1), h = Math.max (snap (Math.abs (dy), e), 1)
+    drag.to = { x, y, w, h }
+    ghost (drag.o.x + x, drag.o.y + y, w, h)
+    return
+  }
+  const c = drag.c
+  let { x, y, w, h } = c
+  if (drag.how === 'move') { x = snap (c.x + dx, e) ; y = snap (c.y + dy, e) }
+  else {
+    // the edge that is held goes to the grid, the others stay
+    if (drag.dx === 0) { x = Math.min (snap (c.x + dx, e), c.x + c.w - 1) ; w = c.x + c.w - x }
+    if (drag.dx === 2) w = Math.max (snap (c.x + c.w + dx, e) - c.x, 1)
+    if (drag.dy === 0) { y = Math.min (snap (c.y + dy, e), c.y + c.h - 1) ; h = c.y + c.h - y }
+    if (drag.dy === 2) h = Math.max (snap (c.y + c.h + dy, e) - c.y, 1)
+  }
+  drag.to = { x, y, w, h }
+  ghost (drag.o.x - c.x + x, drag.o.y - c.y + y, w, h)
+})
+
+$ ('glass').addEventListener ('pointerup', (e) => {
+  const d = drag
+  drag = null
+  if (!d) return
+  if (d.how === 'place') {
+    const to = d.to || { x: snap (d.from.x - d.o.x, e), y: snap (d.from.y - d.o.y, e), w: 0, h: 0 }
+    edit ({ op: 'add', class: placing, name: d.into.name, ...to })
+    if (!e.shiftKey) choose ('')                  // with Shift, another of the same
+  } else if (d.to) edit ({ op: 'bounds', name: d.c.name, ...d.to })
+})
+$ ('glass').addEventListener ('pointercancel', () => { drag = null ; marks () })
+$ ('glass').addEventListener ('dblclick', (e) => { const p = point (e) ; if (!placing) activate (under (p.x, p.y).name) })
+
+function choose (cls) {
+  placing = cls
+  $ ('glass').classList.toggle ('placing', cls !== '')
+  for (const b of $ ('palette').children) b.setAttribute ('aria-pressed', b.dataset.class === cls)
+}
+for (const cls of Object.keys (Kinds)) {
+  const b = document.createElement ('button')
+  b.dataset.class = cls ; b.textContent = cls
+  b.title = 'Then click in the form, or drag out its size.  A double-click here puts one in the chosen control.'
+  b.ondblclick = () => {
+    let into = at (picked)
+    while (!holds (into)) into = at (into.parent)
+    choose ('') ; edit ({ op: 'add', class: cls, name: into.name, x: Grid, y: Grid })
+  }
+  $ ('palette').append (b)
+}
+for (const b of $ ('palette').children) b.onclick = () => choose (b.dataset.class)
+
+// ---- copy and paste: a control as it stands in a form file ----
+
+async function copy (cut) {
+  let text = ''
+  const n = picked
+  await inTurn (async () => {
+    const r = await ask ('copy', { form, name: n })
+    if (r.error) { status (r.error, true) ; return }
+    text = r.text
+  })
+  if (!text) return
+  try { await navigator.clipboard.writeText (text) } catch { status ('the browser did not allow the clipboard', true) ; return }
+  if (cut) edit ({ op: 'remove', name: n })
+}
+
+function paste (text) {
+  let into = at (picked)
+  while (!holds (into)) into = at (into.parent)
+  edit ({ op: 'paste', name: into.name, value: text })
+}
+document.addEventListener ('paste', (e) => { if (designing (e)) { e.preventDefault () ; paste (e.clipboardData.getData ('text')) } })
+
+// ---- the code ----
+
+let lexTimer = 0
+const lines = (s) => s.split ('\n').length
+
+function gutter () {
+  const n = lines ($ ('code').value)
+  $ ('gutter').innerHTML = Array.from ({ length: n }, (_, i) => i + 1 === badLine ? '<span class="bad">' + (i + 1) + '</span>' : i + 1).join ('\n')
+  $ ('gutter').scrollTop = $ ('code').scrollTop
+}
+function scroll () { $ ('paint').scrollTop = $ ('code').scrollTop ; $ ('paint').scrollLeft = $ ('code').scrollLeft ; $ ('gutter').scrollTop = $ ('code').scrollTop }
+
+// A text field knows only one end of line.  The code is given out with the
+// one its file has, and a file nobody changed exactly as it was.
+const plainEnds = (s) => s.replace (/\r\n?/g, '\n')
+function code () {
+  const v = $ ('code').value
+  if (v === plainEnds (diskCode)) return diskCode
+  return diskCode.includes ('\r\n') ? v.replaceAll ('\n', '\r\n') : v
+}
+
+function setCode (text) {
+  $ ('code').value = text
+  retype () ; paint ()
+}
+
+// The painted lines.  What is typed shows at once: the lines that changed
+// lose their colours until the lexer has answered, and the others keep them.
+function lineOf (...parts) { const el = document.createElement ('span') ; el.append (...parts, '\n') ; return el }
+function retype () {
+  const now = $ ('code').value.split ('\n'), had = [...$ ('paint').children]
+  const like = (el, l) => el !== undefined && el.textContent === l + '\n'
+  let a = 0, b = 0
+  while (a < now.length && like (had[a], now[a])) a++
+  while (b < now.length - a && b < had.length - a && like (had[had.length - 1 - b], now[now.length - 1 - b])) b++
+  for (const el of had.slice (a, had.length - b)) el.remove ()
+  const next = had[had.length - b] ?? null
+  for (const l of now.slice (a, now.length - b)) $ ('paint').insertBefore (lineOf (l), next)
+  gutter () ; scroll ()
+}
+
+// colours from the compiler's lexer: [kind, line, column, length], 1-based
+let painting = false, again = false
+async function paint () {
+  if (painting) { again = true ; return }
+  painting = true
+  try {
+    do {
+      again = false
+      const text = $ ('code').value, r = await ask ('lex', text)
+      if ($ ('code').value === text) colour (text, r)
+    } while (again)
+  } catch {} finally { painting = false }
+}
+
+function colour (text, r) {
+  const rows = text.split ('\n').map ((l) => Array.from (l)), marks = rows.map (() => [])
+  for (const [k, line, col, len] of r.tokens) {
+    const cls = k === 1 ? 'err' : k === 5 || k === 6 ? 'str' : k === 3 || k === 4 ? 'num' : k >= 7 && k < 200 ? 'kw' : ''
+    if (cls) marks[line - 1]?.push ([col - 1, col - 1 + len + (k === 6 ? 2 : 0), cls])      // a string's quotes are not in it
+  }
+  for (const c of r.comments) c.text.split ('\n').forEach ((t, i) => {
+    const from = i === 0 ? c.col - 1 : 0
+    marks[c.line - 1 + i]?.push ([from, from + Array.from (t).length, 'com'])
+  })
+  $ ('paint').replaceChildren (...rows.map ((row, i) => {
+    const out = []
+    let pos = 0
+    for (const [a, b, cls] of marks[i].sort ((p, q) => p[0] - q[0])) {
+      if (a > pos) out.push (row.slice (pos, a).join (''))
+      const s = document.createElement ('span')
+      s.className = cls ; s.textContent = row.slice (Math.max (a, pos), b).join ('')
+      out.push (s)
+      pos = Math.max (pos, b)
+    }
+    return lineOf (...out, row.slice (pos).join (''))
+  }))
+  scroll ()
+}
+
+$ ('code').addEventListener ('scroll', scroll)
+$ ('code').addEventListener ('input', () => {
+  badLine = 0
+  retype () ; paint ()
+  clearTimeout (lexTimer) ; lexTimer = setTimeout (learn, 250)
+  draw ()
+})
+let leave = false                                 // Escape, then Tab, leaves the field
+$ ('code').addEventListener ('keydown', (e) => {
+  if (e.key === 'Tab' && !leave && !e.ctrlKey && !e.shiftKey) { e.preventDefault () ; document.execCommand ('insertText', false, '  ') }
+  leave = e.key === 'Escape'
+})
+
+// the handlers in the code as it is; code that cannot be read now has the
+// ones it had
+async function learn () {
+  try { const r = await ask ('handler', { code: $ ('code').value }) ; if (!r.error) knowHandlers (r.handlers) } catch {}
+}
+
+function show (which) {
+  $ ('design').hidden = which !== 'form' ; $ ('codepane').hidden = which !== 'code'
+  $ ('tab-form').setAttribute ('aria-selected', which === 'form')
+  $ ('tab-code').setAttribute ('aria-selected', which === 'code')
+  if (which === 'code') { scroll () ; $ ('code').focus () } else $ ('glass').focus ()
+}
+
+function goto (line, col) {
+  show ('code')
+  const t = $ ('code'), rows = t.value.split ('\n')
+  let p = 0
+  for (let i = 0 ; i < line - 1 && i < rows.length ; i++) p += rows[i].length + 1
+  p += Math.min (Array.from (rows[line - 1] ?? '').slice (0, col - 1).join ('').length, (rows[line - 1] ?? '').length)
+  t.setSelectionRange (p, p)
+  t.scrollTop = Math.max (0, (line - 6) * 19.5)
+  scroll ()
+}
+
+// ---- files ----
+
+function load (r) {
+  name = r.name ; diskForm = r.diskForm ; diskCode = r.diskCode
+  setCode (r.diskCode || r.newCode)
+  take (r) ; learn ()
+}
+
+function notice (text, ...buttons) {
+  $ ('notice').replaceChildren (text, ...buttons.map (([label, f]) => {
+    const b = document.createElement ('button') ; b.textContent = label ; b.onclick = () => { $ ('notice').hidden = true ; f () } ; return b
+  }))
+  $ ('notice').hidden = false
+}
+
+function changedOutside (what) {
+  notice (what + ' was changed by another program since it was read here.',
+    ['Take that version', reload], ['Keep mine and write over it', () => save (true)])
+}
+
+function reload () {
+  return inTurn (async () => {
+    const r = await ask ('open')
+    if (r.error) { clear () ; say (r.error, 'bad') ; return }
+    if (r.form !== form && form) { past.push ({ form, picked }) ; future = [] }
+    const was = picked
+    load (r)
+    if (at (was)) pick (was)
+  })
+}
+
+// coming back from another editor
+window.addEventListener ('focus', () => inTurn (async () => {
+  if (!name) return
+  const r = await ask ('open')
+  if (r.error || (r.diskForm === diskForm && r.diskCode === diskCode)) return
+  if (form === diskForm && code () === diskCode) { queueMicrotask (reload) ; return }
+  changedOutside ([r.diskForm !== diskForm && name + '.form', r.diskCode !== diskCode && name + 'Form.m9'].filter (Boolean).join (' and '))
+}))
+window.addEventListener ('beforeunload', (e) => { if (name && (form !== diskForm || code () !== diskCode)) e.preventDefault () })
+
+// TRUE when the files are written, and the compiler has nothing to say
+function save (force) {
+  let fine = false
+  return inTurn (async () => {
+    const mine = code (), saved = form
+    status ('saving and checking')
+    const r = await ask ('save', { form, code: mine, diskForm, diskCode, force: force ? 'yes' : '' })
+    clear ()
+    if (r.error) { say (r.error, 'bad') ; status ('not saved', true) ; return }
+    if (r.changed) { status ('not saved', true) ; changedOutside (r.changed) ; return }
+    diskForm = saved ; diskCode = mine
+    fine = r.verdict === ''
+    if (fine) say ('Saved.  The form and its code agree.', 'good') ; else report (r.verdict)
+    status (fine ? 'saved' : 'saved, with mistakes', !fine)
+    draw ()
+  }).then (() => fine)
+}
+
+// ---- messages ----
+
+function clear () { $ ('messages').replaceChildren () }
+function say (text, cls = '') {
+  const d = document.createElement ('div') ; d.textContent = text ; d.className = cls ; $ ('messages').append (d)
+  return d
+}
+
+// what m9c says; a line about the user's module leads there
+function report (text) {
+  badLine = 0
+  for (const l of text.trimEnd ().split ('\n')) {
+    const m = l.match (/^(?:.*\/)?(\w+)\.m9:(\d+):(\d+): (.*)$/)
+    if (!m || m[1] !== name + 'Form') { say (l, m ? 'bad' : '') ; continue }
+    const d = say (''), b = document.createElement ('button')
+    b.textContent = l ; b.onclick = () => goto (+m[2], +m[3])
+    d.append (b)
+    badLine ||= +m[2]
+  }
+  gutter ()
+}
+
+// ---- running ----
+
+let watching = 0
+async function run (target) {
+  // The tab is opened now, by the click, or the browser would take it for
+  // an advertisement.  It gets no way back to this page.
+  let page = null
+  if (target === 'web') { page = window.open ('/studio/wait.html', '_blank') ; if (page) page.opener = null }
+  if (!await save (false)) { page?.close () ; return }
+  await inTurn (() => ask ('run', target))
+  const me = ++watching
+  let shown = null
+  for (;;) {
+    let r
+    try { r = await ask ('status') } catch (e) { status (e.message, true) ; return }
+    if (me !== watching) return
+    const over = !['building', 'running'].includes (r.state)
+    if (r.log !== shown || over) {
+      clear ()
+      if (r.state === 'failed') report (r.log) ; else if (r.log) say (r.log)
+      $ ('messages').scrollTop = $ ('messages').scrollHeight
+      shown = r.log
+    }
+    status (r.state === 'ready' ? 'the page is built' : r.state === 'failed' ? 'the build failed'
+      : r.state.startsWith ('done') ? 'the program ended' + (r.state === 'done 0' ? '' : ' with status ' + r.state.slice (5)) : r.state, r.state === 'failed')
+    if (r.state === 'ready') {
+      const url = '/web/' + name + '/index.html'
+      if (page && !page.closed) page.location.replace (url)
+      const a = document.createElement ('a')
+      a.href = url ; a.target = '_blank' ; a.rel = 'noopener' ; a.textContent = 'Open ' + url
+      say ('').append (a)
+    } else if (over) page?.close ()
+    if (over) return
+    await new Promise ((ok) => setTimeout (ok, r.state === 'building' ? 200 : 500))
+  }
+}
+
+// ---- keys and buttons ----
+
+// a key or a paste that is for the form, and not for a field
+const designing = (e) => !$ ('design').hidden && !e.target.closest?.('input, select, textarea')
+
+document.addEventListener ('keydown', (e) => {
+  const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase ()
+  const does = (f) => { e.preventDefault () ; f () }
+  if (ctrl && k === 's') return does (() => save (false))
+  if (e.key === 'F9') return does (() => run (ctrl ? 'web' : 'native'))
+  if (ctrl && e.key === 'F2') return does (() => $ ('stop').click ())
+  if (e.key === 'F12') return does (() => show ($ ('design').hidden ? 'form' : 'code'))
+  if (!designing (e) || !root ()) return
+  if (ctrl && k === 'z') return does (e.shiftKey ? redo : undo)
+  if (ctrl && k === 'y') return does (redo)
+  if (ctrl && (k === 'c' || k === 'x') && !String (getSelection ())) return does (() => copy (k === 'x'))
+  const c = at (picked)
+  if ((e.key === 'Delete' || e.key === 'Backspace') && c !== root ()) return does (() => edit ({ op: 'remove', name: picked }))
+  if (e.key === 'Escape') return does (() => {
+    if (drag) { drag = null ; marks () } else if (placing) choose ('') ; else if (c !== root ()) pick (c.parent)
+  })
+  if (e.key === 'Enter' && e.target === $ ('glass')) return does (() => activate (picked))
+  const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
+  if (step && (ctrl || e.shiftKey)) return does (() => inTurn (async () => {}).then (() => {
+    const n = at (picked)
+    const to = e.shiftKey ? { x: n.x, y: n.y, w: Math.max (1, n.w + step[0]), h: Math.max (1, n.h + step[1]) }
+      : { x: n.x + step[0], y: n.y + step[1], w: n.w, h: n.h }
+    if (e.shiftKey || n !== root ()) edit ({ op: 'bounds', name: n.name, ...to }, 'keys ' + n.name)
+  }))
+})
+
+$ ('save').onclick = () => save (false)
+$ ('undo').onclick = undo
+$ ('redo').onclick = redo
+$ ('run').onclick = () => run ('native')
+$ ('runweb').onclick = () => run ('web')
+$ ('stop').onclick = () => inTurn (() => ask ('run', 'stop'))
+$ ('earlier').onclick = () => edit ({ op: 'order', name: picked, by: -1 })
+$ ('later').onclick = () => edit ({ op: 'order', name: picked, by: 1 })
+$ ('remove').onclick = () => edit ({ op: 'remove', name: picked })
+$ ('tab-form').onclick = () => show ('form')
+$ ('tab-code').onclick = () => show ('code')
+for (const t of ['props', 'events']) $ ('tab-' + t).onclick = () => {
+  tab = t
+  for (const u of ['props', 'events']) $ ('tab-' + u).setAttribute ('aria-selected', u === t)
+  drawProps ()
+}
+
+reload ()

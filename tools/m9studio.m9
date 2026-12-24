@@ -1,0 +1,423 @@
+MODULE m9studio ;
+
+(* m9studio HOME FORM PORT serves the form designer for one form to a web
+   browser on this machine.  m9studio.sh starts it: HOME is this
+   repository, and M9STUDIO_TOKEN is the session's secret.
+
+   WHO MAY ASK.  The designer writes files and runs what is in them, so
+   it must not take orders from another web page that happens to be
+   open.  It listens on the loopback only.  Every request that does
+   something carries the token in a header of its own: a page from
+   elsewhere does not know the token, and a browser does not let it
+   send such a header here.  The token reaches our page in the
+   address's fragment, which a browser never sends.
+
+   WHAT IT KEEPS.  Nothing: the page has the form and the code, and each
+   request brings them.  Files are written by /api/save alone.  It is
+   told what the page read, and writes nothing when somebody else has
+   changed a file since.
+
+   One request at a time: Lex, under all of this, is one per process.
+   A build takes seconds, so it runs beside the server (studio-run.sh),
+   and the page asks how it goes. *)
+
+IMPORT Designer ;
+IMPORT Diag ;
+IMPORT DynStr ;
+IMPORT Fmt ;
+IMPORT Forms ;
+IMPORT Handlers ;
+IMPORT HttpServer ;
+IMPORT Io ;
+IMPORT Json ;
+IMPORT Project ;
+IMPORT System ;
+IMPORT Text ;
+
+VAR
+  pool : POOL ;
+  home, token, dir, name, m9c : STR ;
+  origin : STR ;
+  router : PTR HttpServer.Router ;
+  cfg : HttpServer.Config ;
+  st : HttpServer.Stats ;
+  why : I64 ;
+
+(* ---- files ---- *)
+
+(* a file's text, or '' when there is none *)
+PROCEDURE Read (RO file: STR) : STR RAISES ValueRange =
+VAR
+  s : STR ;
+BEGIN
+  IF NOT Io.Exists (file) THEN RETURN '' END ;
+  s := Io.ReadFile (file) ;
+  RETURN s
+EXCEPT
+| Io.IOError (p) : RETURN ''
+END Read ;
+
+PROCEDURE FormFile () : STR =
+BEGIN
+  RETURN dir + name + '.form'
+END FormFile ;
+
+PROCEDURE CodeFile () : STR =
+BEGIN
+  RETURN dir + name + 'Form.m9'
+END CodeFile ;
+
+(* ---- requests and answers ---- *)
+
+PROCEDURE Str (body: PTR Json.Node ; RO field: STR) : STR =
+VAR
+  s : STR ;
+BEGIN
+  s := Json.PathStr (body, '$.' + field, '') ;
+  RETURN s
+EXCEPT
+| Json.ParseError (a, b) : RETURN ''
+END Str ;
+
+PROCEDURE Num (body: PTR Json.Node ; RO field: STR) : I64 =
+VAR
+  v : I64 ;
+BEGIN
+  v := Io.ParseI64 (Str (body, field)) ;
+  RETURN v
+EXCEPT
+| ValueRange : RETURN 0
+END Num ;
+
+PROCEDURE Answer (RO json: STR) : HttpServer.Response =
+BEGIN
+  RETURN HttpServer.WithHeader (HttpServer.Reply (200, 'application/json', json), 'Cache-Control', 'no-store')
+END Answer ;
+
+(* the page shows `error' in its message pane *)
+PROCEDURE Refusal (RO text: STR) : HttpServer.Response =
+BEGIN
+  RETURN Answer ('{"error":' + Json.Quote (text) + '}')
+END Refusal ;
+
+(* the request's right to be answered.  The Origin check is a second
+   lock: a browser names the page a request comes from. *)
+PROCEDURE May (RO q: HttpServer.Request) : BOOL RAISES ValueRange =
+VAR
+  from : STR ;
+BEGIN
+  from := HttpServer.Header (q, 'Origin') ;
+  IF NOT Text.Eq (from, '') AND NOT Text.Eq (from, origin) THEN RETURN FALSE END ;
+  RETURN Text.Eq (HttpServer.Header (q, 'X-M9-Token'), token)
+END May ;
+
+PROCEDURE Forbidden () : HttpServer.Response =
+BEGIN
+  RETURN HttpServer.Reply (403, 'text/plain', 'this page has no part in this session')
+END Forbidden ;
+
+(* ---- the designer ---- *)
+
+PROCEDURE View (RO f: Forms.Form ; RO select, text: STR) : STR =
+BEGIN
+  RETURN '"form":' + Json.Quote (text) + ',"select":' + Json.Quote (select) + ',"model":' + Designer.Model (f)
+END View ;
+
+PROCEDURE Blank () : STR =
+BEGIN
+  RETURN 'form ' + name + 0AC + '  Caption = ' + Forms.Literal (name) + 0AC
+         + '  ClientWidth = 320' + 0AC + '  ClientHeight = 240' + 0AC + 'end' + 0AC
+END Blank ;
+
+PROCEDURE OpEdit (op: Designer.Op) : Designer.Edit =
+VAR
+  e : Designer.Edit ;
+BEGIN
+  e.op := op ;
+  e.name := '' ; e.prop := '' ; e.value := '' ; e.class := '' ;
+  e.x := 0 ; e.y := 0 ; e.w := 0 ; e.h := 0 ; e.by := 0 ;
+  RETURN e
+END OpEdit ;
+
+(* the files as they are, and what the page must know of the project *)
+PROCEDURE Open (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
+VAR
+  f : Forms.Form ;
+  text, disk, code, select : STR ;
+BEGIN
+  IF NOT May (q) THEN RETURN Forbidden () END ;
+  disk := Read (FormFile ()) ;
+  text := disk ;
+  IF Text.Eq (Text.Trim (text), '') THEN text := Blank () END ;
+  select := Designer.Apply (f, text, OpEdit (Designer.Op.Open)) ;
+  IF NOT Text.Eq (f.controls[0].name, name) THEN
+    RETURN Refusal (FormFile () + ': the form in it is called ' + f.controls[0].name + ', and must be called ' + name)
+  END ;
+  code := Read (CodeFile ()) ;
+  RETURN Answer ('{"name":' + Json.Quote (name) + ',"dir":' + Json.Quote (dir)
+                 + ',"diskForm":' + Json.Quote (disk) + ',"diskCode":' + Json.Quote (code)
+                 + ',"newCode":' + Json.Quote (Forms.UserModule (f)) + ',' + View (f, select, text) + '}')
+EXCEPT
+| Forms.FormError (line, col, why) :
+    RETURN Refusal (FormFile () + ':' + Fmt.I64Str (line) + ':' + Fmt.I64Str (col) + ': ' + why)
+END Open ;
+
+PROCEDURE OpOf (RO s: STR) : Designer.Op =
+BEGIN
+  IF Text.Eq (s, 'add') THEN RETURN Designer.Op.AddNew END ;
+  IF Text.Eq (s, 'set') THEN RETURN Designer.Op.SetProp END ;
+  IF Text.Eq (s, 'bounds') THEN RETURN Designer.Op.Bounds END ;
+  IF Text.Eq (s, 'remove') THEN RETURN Designer.Op.Remove END ;
+  IF Text.Eq (s, 'rename') THEN RETURN Designer.Op.Rename END ;
+  IF Text.Eq (s, 'reparent') THEN RETURN Designer.Op.Reparent END ;
+  IF Text.Eq (s, 'order') THEN RETURN Designer.Op.Order END ;
+  IF Text.Eq (s, 'paste') THEN RETURN Designer.Op.Paste END ;
+  RETURN Designer.Op.Open
+END OpOf ;
+
+PROCEDURE Edit (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  body : PTR Json.Node ;
+  f : Forms.Form ;
+  e : Designer.Edit ;
+  select, text : STR ;
+BEGIN
+  IF NOT May (q) THEN RETURN Forbidden () END ;
+  body := Json.ParseIn (scratch, Text.FromUtf8 (q.body)) ;
+  e := OpEdit (OpOf (Str (body, 'op'))) ;
+  e.name := Str (body, 'name') ;
+  e.prop := Str (body, 'prop') ;
+  e.value := Str (body, 'value') ;
+  e.class := Str (body, 'class') ;
+  e.x := Num (body, 'x') ; e.y := Num (body, 'y') ;
+  e.w := Num (body, 'w') ; e.h := Num (body, 'h') ;
+  e.by := Num (body, 'by') ;
+  text := Str (body, 'form') ;
+  select := Designer.Apply (f, text, e) ;
+  (* a form that is only looked at keeps its text *)
+  IF e.op # Designer.Op.Open THEN text := Forms.Write (f) END ;
+  RETURN Answer ('{' + View (f, select, text) + '}')
+EXCEPT
+| Forms.FormError (line, col, why) : RETURN Refusal (why)
+| Json.ParseError (a, b) : RETURN HttpServer.ReplyError (400, 'not JSON')
+END Edit ;
+
+(* a control as text, for the clipboard *)
+PROCEDURE Copy (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  body : PTR Json.Node ;
+  f : Forms.Form ;
+  k : I64 ;
+BEGIN
+  IF NOT May (q) THEN RETURN Forbidden () END ;
+  body := Json.ParseIn (scratch, Text.FromUtf8 (q.body)) ;
+  Forms.Read (f, Str (body, 'form')) ;
+  k := Forms.Find (f, Str (body, 'name')) ;
+  IF k < 1 THEN RETURN Refusal ('choose a control to copy; the form itself is not one') END ;
+  RETURN Answer ('{"text":' + Json.Quote (Forms.Fragment (f, k)) + '}')
+EXCEPT
+| Forms.FormError (line, col, why) : RETURN Refusal (why)
+| Json.ParseError (a, b) : RETURN HttpServer.ReplyError (400, 'not JSON')
+END Copy ;
+
+(* ---- the code ---- *)
+
+(* The handlers in the code.  With a name, that one is added when it is
+   not there. *)
+PROCEDURE Handler (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  body : PTR Json.Node ;
+  hs : SLICE OF Handlers.Handler ;
+  code, add, out : STR ;
+  i : I64 ;
+BEGIN
+  IF NOT May (q) THEN RETURN Forbidden () END ;
+  body := Json.ParseIn (scratch, Text.FromUtf8 (q.body)) ;
+  code := Str (body, 'code') ;
+  add := Str (body, 'add') ;
+  IF NOT Text.Eq (add, '') THEN code := Handlers.Add (code, name, add) END ;
+  hs := Handlers.List (scratch, code, name) ;
+  out := '' ;
+  FOR i := 0 TO LEN (hs) - 1 DO
+    IF i > 0 THEN out := out + ',' END ;
+    out := out + '{"name":' + Json.Quote (hs[i].name) + ',"line":' + Fmt.I64Str (hs[i].line) + '}'
+  END ;
+  RETURN Answer ('{"code":' + Json.Quote (code) + ',"handlers":[' + out + ']}')
+EXCEPT
+| Handlers.Unreadable (line, why) :
+    RETURN Refusal (name + 'Form.m9:' + Fmt.I64Str (line) + ':1: ' + why)
+| Json.ParseError (a, b) : RETURN HttpServer.ReplyError (400, 'not JSON')
+END Handler ;
+
+(* the code's colours, from the compiler's lexer *)
+PROCEDURE Lexed (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
+BEGIN
+  IF NOT May (q) THEN RETURN Forbidden () END ;
+  RETURN Answer (Diag.LexJson (Text.FromUtf8 (q.body)))
+END Lexed ;
+
+(* What m9c says of the program, '' when nothing.  The user's module
+   first: the program's own complaint about it would only be that it
+   does not compile. *)
+PROCEDURE Verdict () : STR RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  r : System.Result ;
+BEGIN
+  r := System.Exec (scratch, 'sh',
+                    ['-c', 'cd "$1" && "$2" -I "$3/src" --check "$4Form.m9" && "$2" -I "$3/src" --check "$4.m9"',
+                     'check', dir, m9c, home, name], '', NEW (scratch, STR, 0)) ;
+  IF r.status = 0 THEN RETURN '' END ;
+  RETURN r.out + r.err
+EXCEPT
+| Io.IOError (p) : RETURN 'cannot run ' + p
+END Verdict ;
+
+PROCEDURE Save (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  body : PTR Json.Node ;
+  f : Forms.Form ;
+  form, code, changed : STR ;
+BEGIN
+  IF NOT May (q) THEN RETURN Forbidden () END ;
+  body := Json.ParseIn (scratch, Text.FromUtf8 (q.body)) ;
+  form := Str (body, 'form') ;
+  code := Str (body, 'code') ;
+  (* checked before anything is written *)
+  Forms.Read (f, form) ;
+  IF NOT Text.Eq (f.controls[0].name, name) THEN
+    RETURN Refusal ('the form must be called ' + name)
+  END ;
+  IF NOT Text.Eq (Str (body, 'force'), 'yes') THEN
+    changed := '' ;
+    IF NOT Text.Eq (Read (FormFile ()), Str (body, 'diskForm')) THEN changed := name + '.form' END ;
+    IF NOT Text.Eq (Read (CodeFile ()), Str (body, 'diskCode')) THEN
+      IF NOT Text.Eq (changed, '') THEN changed := changed + ' and ' END ;
+      changed := changed + name + 'Form.m9'
+    END ;
+    IF NOT Text.Eq (changed, '') THEN RETURN Answer ('{"changed":' + Json.Quote (changed) + '}') END
+  END ;
+  Project.Generate (dir, f) ;
+  Project.Put (FormFile (), form) ;
+  Project.Put (CodeFile (), code) ;
+  RETURN Answer ('{"saved":true,"verdict":' + Json.Quote (Verdict ()) + '}')
+EXCEPT
+| Project.NotOurs (file) :
+    RETURN Refusal (file + ' was not generated, and is kept.  Rename it, or the form.')
+| Io.IOError (p) : RETURN Refusal ('cannot write ' + p)
+| Forms.FormError (line, col, why) : RETURN Refusal (why)
+| Json.ParseError (a, b) : RETURN HttpServer.ReplyError (400, 'not JSON')
+END Save ;
+
+(* ---- running ---- *)
+
+PROCEDURE Script (RO what: STR) RAISES ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  r : System.Result ;
+BEGIN
+  r := System.Exec (scratch, 'sh', [home + '/studio-run.sh', what, dir, name], '', NEW (scratch, STR, 0)) ;
+  IF r.status # 0 THEN Io.ErrLine ('m9studio: studio-run.sh ' + what + ': ' + r.err) END
+END Script ;
+
+PROCEDURE Run (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
+VAR
+  what : STR ;
+BEGIN
+  IF NOT May (q) THEN RETURN Forbidden () END ;
+  what := Text.FromUtf8 (q.body) ;
+  IF NOT Text.Eq (what, 'native') AND NOT Text.Eq (what, 'web') AND NOT Text.Eq (what, 'stop') THEN
+    RETURN HttpServer.ReplyError (400, 'native, web or stop')
+  END ;
+  Script (what) ;
+  RETURN Answer ('{}')
+EXCEPT
+| Io.IOError (p) : RETURN Refusal ('cannot run ' + p)
+END Run ;
+
+(* how the last run goes: building, running, done or failed, and what it
+   has written *)
+PROCEDURE Status (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
+CONST
+  Most = 200000 ;
+VAR
+  log : STR ;
+BEGIN
+  IF NOT May (q) THEN RETURN Forbidden () END ;
+  log := Read (dir + 'build/run.log') ;
+  IF Text.BLen (log) > Most THEN log := '... only the end is shown ...' + 0AC + Tail (log, Most) END ;
+  RETURN Answer ('{"state":' + Json.Quote (Text.Trim (Read (dir + 'build/run.state')))
+                 + ',"log":' + Json.Quote (log) + '}')
+END Status ;
+
+(* the last n bytes or so, from the beginning of a line *)
+PROCEDURE Tail (RO s: STR ; n: I64) : STR =
+VAR
+  i : I64 ;
+BEGIN
+  i := Text.BLen (s) - n ;
+  WHILE i < Text.BLen (s) AND NOT Text.BIs (s, i, 0AC) DO i := i + 1 END ;
+  IF i >= Text.BLen (s) THEN RETURN '' END ;
+  RETURN SLICE (s, i + 1, Text.BLen (s) - i - 1)
+END Tail ;
+
+PROCEDURE Page (RO q: HttpServer.Request) : HttpServer.Response =
+BEGIN
+  RETURN HttpServer.ReplyFile (home + '/studio/index.html', 'text/html; charset=utf-8')
+END Page ;
+
+PROCEDURE Usage () =
+BEGIN
+  Io.ErrLine ('m9studio: start it with m9studio.sh NAME.form') ;
+  Io.Halt (2)
+END Usage ;
+
+VAR
+  path : STR ;
+  at : I64 ;
+
+BEGIN
+  IF Io.ArgCount () # 4 THEN Usage () END ;
+  home := Io.Arg (pool, 1) ;
+  path := Io.Arg (pool, 2) ;
+  token := Io.Env (pool, 'M9STUDIO_TOKEN') ;
+  m9c := Io.Env (pool, 'M9C') ;
+  at := Text.LastChar (path, '/') ;
+  IF Text.BLen (token) < 32 OR at < 0 OR NOT Text.EndsWith (path, '.form') THEN Usage () END ;
+  dir := SLICE (path, 0, at + 1) ;
+  name := SLICE (path, at + 1, Text.BLen (path) - at - 1 - 5) ;
+  cfg := HttpServer.Defaults () ;
+  cfg.port := Io.ParseI64 (Io.Arg (pool, 3)) ;
+  cfg.workers := 1 ;
+  cfg.tasks := TRUE ;            (* a browser's idle connections hold nobody up *)
+  cfg.bodyMax := 8 * 1048576 ;
+  origin := Text.Keep (pool, 'http://127.0.0.1:' + Fmt.I64Str (cfg.port)) ;
+  router := HttpServer.NewRouter (pool) ;
+  HttpServer.AddHandler (router, 'GET', '/', Page, 'text/html', 'the designer') ;
+  HttpServer.AddHandler (router, 'POST', '/api/open', Open, 'application/json', 'the files') ;
+  HttpServer.AddHandler (router, 'POST', '/api/edit', Edit, 'application/json', 'one edit') ;
+  HttpServer.AddHandler (router, 'POST', '/api/copy', Copy, 'application/json', 'a control as text') ;
+  HttpServer.AddHandler (router, 'POST', '/api/handler', Handler, 'application/json', 'handlers') ;
+  HttpServer.AddHandler (router, 'POST', '/api/lex', Lexed, 'application/json', 'tokens') ;
+  HttpServer.AddHandler (router, 'POST', '/api/save', Save, 'application/json', 'write and check') ;
+  HttpServer.AddHandler (router, 'POST', '/api/run', Run, 'application/json', 'build and run') ;
+  HttpServer.AddHandler (router, 'POST', '/api/status', Status, 'application/json', 'how the run goes') ;
+  HttpServer.AddFiles (router, '/studio/', Text.Keep (pool, home + '/studio'), 'the page') ;
+  HttpServer.AddFiles (router, '/gui/', Text.Keep (pool, home + '/web'), "Gui's page half") ;
+  HttpServer.AddFiles (router, '/web/', Text.Keep (pool, dir + 'build/web'), 'the web program') ;
+  HttpServer.Freeze (router) ;
+  why := HttpServer.Run (cfg, router, st) ;
+  Script ('stop') ;
+  IF why = HttpServer.ListenFail THEN
+    Io.ErrLine ('m9studio: port ' + Fmt.I64Str (cfg.port) + ' is taken') ;
+    Io.Halt (1)
+  END
+EXCEPT
+| ValueRange : Usage ()
+| Io.IOError (p) : Io.ErrLine ('m9studio: cannot run ' + p) ; Io.Halt (1)
+| HttpServer.Frozen (p) : Io.Halt (1)
+END m9studio.

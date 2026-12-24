@@ -1,0 +1,55 @@
+STATEFUL DEFINITION MODULE Project ;
+
+(* Project writes the files a form becomes, for m9form and the
+   designer. *)
+
+IMPORT Forms ;
+IMPORT Io ;
+
+EXCEPTION
+  NotOurs (RO file: STR) ;
+
+PROCEDURE Generate (RO dir: STR ; RO f: Forms.Form) RAISES NotOurs, ValueRange, Io.IOError ;
+  (* Generate writes NAMEUi.m9 and NAME.m9 into dir, which is '' or ends
+     in a slash.  It raises NotOurs, and writes neither, when one of them
+     is there and was not generated. *)
+
+PROCEDURE Put (RO file, text: STR) RAISES ValueRange, Io.IOError ;
+  (* Put writes a file, and says so, unless it holds text already: so a
+     build after it has nothing to do. *)
+
+END Project.
+
+
+IMPLEMENTATION MODULE Project ;
+
+IMPORT Text ;
+
+PROCEDURE Ours (RO file: STR) RAISES NotOurs, ValueRange, Io.IOError =
+BEGIN
+  IF Io.Exists (file) THEN
+    IF NOT Text.StartsWith (Io.ReadFile (file), Forms.Mark) THEN RAISE NotOurs (file) END
+  END
+END Ours ;
+
+PROCEDURE Put (RO file, text: STR) RAISES ValueRange, Io.IOError =
+BEGIN
+  IF Io.Exists (file) THEN
+    IF Text.Eq (Io.ReadFile (file), text) THEN RETURN END
+  END ;
+  Io.WriteFile (file, text) ;
+  Io.WriteLine ('m9form: wrote ' + file)
+END Put ;
+
+PROCEDURE Generate (RO dir: STR ; RO f: Forms.Form) RAISES NotOurs, ValueRange, Io.IOError =
+VAR
+  name : STR ;
+BEGIN
+  name := f.controls[0].name ;
+  Ours (dir + name + 'Ui.m9') ;
+  Ours (dir + name + '.m9') ;
+  Put (dir + name + 'Ui.m9', Forms.UiModule (f)) ;
+  Put (dir + name + '.m9', Forms.Program (f))
+END Generate ;
+
+END Project.

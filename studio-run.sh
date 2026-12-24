@@ -1,0 +1,40 @@
+#!/bin/sh
+# studio-run.sh native|web|stop DIR NAME builds and runs DIR/NAME.form for
+# the designer, beside it: the answer comes at once, and DIR/build/ says
+# how it goes.
+#   run.state   building, running, ready (the page is built), failed,
+#               done N (the program ended with status N), stopped
+#   run.log     what the build, or the program, has written
+# One runs at a time: starting stops the one before.
+set -e
+WHAT=$1; DIR=$2; NAME=$3
+B=${DIR%/}/build
+HERE=$(cd "$(dirname "$0")" && pwd)
+say () { echo "$1" > "$B/run.new"; mv "$B/run.new" "$B/run.state"; }
+
+case $WHAT in
+native|web)
+  sh "$0" stop "$DIR" "$NAME"
+  mkdir -p "$B"; : > "$B/run.log"; say building
+  # a group of its own, so that stop reaches all of it
+  setsid sh "$0" "go-$WHAT" "$DIR" "$NAME" > /dev/null 2>&1 < /dev/null &
+  echo $! > "$B/run.pid" ;;
+stop)
+  [ -f "$B/run.pid" ] || exit 0
+  case $(cat "$B/run.state") in
+  building|running)
+    kill -- "-$(cat "$B/run.pid")" 2> /dev/null || :
+    say stopped ;;
+  esac
+  rm -f "$B/run.pid" ;;
+go-*)
+  T=${WHAT#go-}
+  if ! M9STUDIO_OUT=$B sh "$HERE/build-$T.sh" "${DIR%/}/$NAME.form" > "$B/run.log" 2>&1; then say failed; exit 0; fi
+  if [ "$T" = web ]; then say ready; exit 0; fi
+  say running; rc=0
+  # a line at a time, so that it is seen when it is written
+  L=; if command -v stdbuf > /dev/null; then L="stdbuf -oL"; fi
+  cd "$DIR"; $L "$B/native/$NAME" > "$B/run.log" 2>&1 || rc=$?
+  say "done $rc" ;;
+*) echo "usage: studio-run.sh native|web|stop DIR NAME" >&2; exit 2 ;;
+esac

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>M9 Studio</title>
+<link rel="stylesheet" href="/gui/gui.css">
+<link rel="stylesheet" href="/studio/studio.css">
+<link rel="icon" href="data:,">
+</head>
+<body class="studio">
+<header>
+  <div class="bar">
+    <strong id="title">M9 Studio</strong>
+    <button id="save" title="Save the form and the code, and check them (Ctrl+S)">Save</button>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <span class="gap"></span>
+    <button id="run" class="go" title="Save, build and run on the desktop (F9)">Run on desktop</button>
+    <button id="runweb" class="go" title="Save, build and open as a web page (Ctrl+F9)">Run in browser</button>
+    <button id="stop" title="Stop the program (Ctrl+F2)">Stop</button>
+    <span id="status" role="status"></span>
+  </div>
+  <div class="bar" id="palette" role="toolbar" aria-label="Controls">
+    <button data-class="" aria-pressed="true" title="Choose and move controls">Pointer</button>
+  </div>
+</header>
+<aside>
+  <section id="treepane">
+    <h2>Components</h2>
+    <ul id="tree" aria-label="Components"></ul>
+    <div class="bar small">
+      <button id="earlier" title="Earlier in the form: also earlier for the Tab key">Move up</button>
+      <button id="later" title="Later in the form: also later for the Tab key">Move down</button>
+      <button id="remove" title="Delete the control (Delete)">Delete</button>
+    </div>
+  </section>
+  <section id="inspector">
+    <h2>Object Inspector</h2>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-props" aria-selected="true">Properties</button>
+      <button role="tab" id="tab-events" aria-selected="false">Events</button>
+    </div>
+    <div id="props"></div>
+  </section>
+  <datalist id="handlers"></datalist>
+</aside>
+<main>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-form" aria-selected="true" title="F12 changes between the two">Form</button>
+    <button role="tab" id="tab-code" aria-selected="false" title="F12 changes between the two">Code</button>
+  </div>
+  <div id="notice" role="alert" hidden></div>
+  <div id="design">
+    <div id="window" class="m9-window">
+      <h1 class="m9-title"></h1>
+      <div class="m9-client">
+        <div id="surface"></div>
+        <div id="glass" tabindex="0" role="application" aria-label="The form.  Ctrl and arrows move the chosen control, Shift and arrows size it."></div>
+      </div>
+    </div>
+  </div>
+  <div id="codepane" hidden>
+    <pre id="gutter" aria-hidden="true"></pre>
+    <div id="stack">
+      <pre id="paint" aria-hidden="true"></pre>
+      <textarea id="code" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="The form's code"></textarea>
+    </div>
+  </div>
+  <section id="messages" aria-label="Messages"></section>
+</main>
+<script type="module" src="/studio/studio.js"></script>
+</body>
+</html>

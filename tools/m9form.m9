@@ -13,32 +13,13 @@ IMPORT Io ;
 IMPORT Fmt ;
 IMPORT Text ;
 IMPORT Forms ;
+IMPORT Project ;
 
 VAR
   pool : POOL ;
   path, dir, name, was : STR ;
   form : Forms.Form ;
   at : I64 ;
-
-(* the mark, not text of the user's that a wrong name would destroy *)
-PROCEDURE Ours (RO file: STR) RAISES ValueRange, Io.IOError =
-BEGIN
-  IF Io.Exists (file) THEN
-    IF NOT Text.StartsWith (Io.ReadFile (file), Forms.Mark) THEN
-      Io.ErrLine ('m9form: ' + file + ' was not written by m9form, and is kept.  Rename it, or the form.') ;
-      Io.Halt (2)
-    END
-  END
-END Ours ;
-
-PROCEDURE Write (RO file, text: STR) RAISES ValueRange, Io.IOError =
-BEGIN
-  IF Io.Exists (file) THEN
-    IF Text.Eq (Io.ReadFile (file), text) THEN RETURN END
-  END ;
-  Io.WriteFile (file, text) ;
-  Io.WriteLine ('m9form: wrote ' + file)
-END Write ;
 
 BEGIN
   IF Io.ArgCount () # 2 THEN Io.ErrLine ('usage: m9form NAME.form') ; Io.Halt (2) END ;
@@ -54,14 +35,14 @@ BEGIN
                 + form.controls[0].name + '.form') ;
     Io.Halt (1)
   END ;
-  Ours (dir + name + 'Ui.m9') ;
-  Ours (dir + name + '.m9') ;
-  Write (dir + name + 'Ui.m9', Forms.UiModule (form)) ;
-  Write (dir + name + '.m9', Forms.Program (form)) ;
+  Project.Generate (dir, form) ;
   IF NOT Io.Exists (dir + name + 'Form.m9') THEN
-    Write (dir + name + 'Form.m9', Forms.UserModule (form))
+    Project.Put (dir + name + 'Form.m9', Forms.UserModule (form))
   END
 EXCEPT
+| Project.NotOurs (file) :
+    Io.ErrLine ('m9form: ' + file + ' was not written by m9form, and is kept.  Rename it, or the form.') ;
+    Io.Halt (2)
 | Forms.FormError (line, col, why) :
     Io.ErrLine (path + ':' + Fmt.I64Str (line) + ':' + Fmt.I64Str (col) + ': ' + why) ;
     Io.Halt (1)

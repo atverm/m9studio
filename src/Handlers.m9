@@ -1,0 +1,231 @@
+STATEFUL DEFINITION MODULE Handlers ;
+
+(* Handlers finds and adds event handlers in the user's module.
+
+   It only ever adds.  The rest of the module comes back byte for byte,
+   whatever it holds and however it is laid out: the places are found
+   with the compiler's own lexer, not by matching text.
+   It is STATEFUL because Lex is. *)
+
+EXCEPTION
+  Unreadable (line: I64 ; RO why: STR) ;
+
+TYPE
+  Handler = RECORD
+    name : STR ;
+    line : I64 ;             (* of its first statement, or its END *)
+  END ;
+
+PROCEDURE List (VAR pool: POOL ; RO src, form: STR) : SLICE OF Handler RAISES Unreadable ;
+  (* List answers the procedures in FORMForm.m9 that can be handlers of
+     the form called form: those that begin
+     (VAR f: Form ; sender: FORMUi.Control). *)
+
+PROCEDURE Add (RO src, form, name: STR) : STR RAISES Unreadable ;
+  (* Add answers src with an empty handler called name, its heading at
+     the end of the definition module and its body after the last
+     procedure.  A src that has a procedure called name comes back as it
+     is. *)
+
+END Handlers.
+
+
+IMPLEMENTATION MODULE Handlers ;
+
+IMPORT Lex ;
+IMPORT Text ;
+
+CONST
+  (* Lex's codes, which it promises never to change *)
+  KEOF = 0 ; KError = 1 ; KIdent = 2 ; KStr = 6 ;
+  KLParen = 214 ; KSemi = 219 ; KColon = 220 ; KDot = 221 ;
+
+TYPE
+  Scan = RECORD
+    lx : Lex.Lexer ;
+    t : Lex.Token ;
+    from : I64 ;             (* where t begins and ends, in bytes *)
+    to : I64 ;
+  END ;
+
+PROCEDURE Step (VAR s: Scan) RAISES Unreadable =
+BEGIN
+  Lex.Next (s.lx, s.t) ;
+  IF s.t.kind = KError THEN RAISE Unreadable (s.t.line, s.t.text) END ;
+  s.to := s.lx.pos ;
+  s.from := s.to - Text.BLen (s.t.text)
+END Step ;
+
+PROCEDURE Is (RO s: Scan ; RO word: STR) : BOOL =
+BEGIN
+  RETURN Text.Eq (s.t.text, word) AND s.t.kind # KStr
+END Is ;
+
+PROCEDURE Took (VAR s: Scan ; kind: I64) : BOOL RAISES Unreadable =
+BEGIN
+  IF s.t.kind # kind THEN RETURN FALSE END ;
+  Step (s) ;
+  RETURN TRUE
+END Took ;
+
+PROCEDURE TookWord (VAR s: Scan ; RO word: STR) : BOOL RAISES Unreadable =
+BEGIN
+  IF NOT Is (s, word) THEN RETURN FALSE END ;
+  Step (s) ;
+  RETURN TRUE
+END TookWord ;
+
+(* TRUE when a handler's parameters begin here *)
+PROCEDURE Takes (VAR s: Scan ; RO form: STR) : BOOL RAISES Unreadable =
+BEGIN
+  RETURN Took (s, KLParen) AND TookWord (s, 'VAR') AND Took (s, KIdent) AND Took (s, KColon)
+         AND TookWord (s, 'Form') AND Took (s, KSemi) AND Took (s, KIdent) AND Took (s, KColon)
+         AND TookWord (s, form + 'Ui') AND Took (s, KDot) AND TookWord (s, 'Control')
+END Takes ;
+
+(* What one reading of the module finds.  The implementation begins at
+   IMPLEMENTATION. *)
+TYPE
+  Found = RECORD
+    defEnd : I64 ;           (* END of the definition module *)
+    after : I64 ;            (* the end of the last procedure, or 0 *)
+    bodyStart : I64 ;        (* BEGIN or END of the implementation module *)
+    headed : BOOL ;          (* the definition module has a procedure *)
+    has : BOOL ;             (* there is a procedure called name *)
+    handlers : SLICE OF Handler ;
+    count : I64 ;
+  END ;
+
+PROCEDURE Survey (VAR pool: POOL ; RO src, form, name: STR ; VAR f: Found) RAISES Unreadable =
+VAR
+  s : Scan ;
+  inBody, handler : BOOL ;
+  more : SLICE OF Handler ;
+  current : STR ;            (* the procedure being read, or '' *)
+  start, line, i : I64 ;
+BEGIN
+  f.defEnd := -1 ; f.after := 0 ; f.bodyStart := -1 ; f.has := FALSE ; f.headed := FALSE ; f.count := 0 ;
+  f.handlers := NEW (pool, Handler, 0) ;
+  Lex.Init (s.lx, src) ;
+  Step (s) ;
+  inBody := FALSE ;
+  handler := FALSE ;
+  current := '' ;
+  line := 0 ;
+  WHILE s.t.kind # KEOF DO
+    start := s.from ;
+    IF Is (s, 'IMPLEMENTATION') THEN
+      inBody := TRUE ;
+      Step (s)
+    ELSIF Is (s, 'PROCEDURE') AND Text.Eq (current, '') THEN
+      Step (s) ;
+      IF s.t.kind = KIdent THEN
+        IF Text.Eq (s.t.text, name) THEN f.has := TRUE END ;
+        IF NOT inBody THEN f.headed := TRUE END ;
+        IF inBody THEN
+          current := Text.Keep (pool, s.t.text) ;
+          line := 0 ;
+          Step (s) ;
+          handler := Takes (s, form)
+        END
+      END
+    ELSIF Is (s, 'BEGIN') AND NOT Text.Eq (current, '') AND line = 0 THEN
+      Step (s) ;
+      line := s.t.line
+    ELSIF Is (s, 'BEGIN') AND inBody AND Text.Eq (current, '') AND f.bodyStart < 0 THEN
+      f.bodyStart := start ;
+      Step (s)
+    ELSIF Is (s, 'END') THEN
+      Step (s) ;
+      IF s.t.kind = KIdent THEN
+        IF NOT Text.Eq (current, '') AND Text.Eq (s.t.text, current) THEN
+          Step (s) ;
+          IF s.t.kind = KSemi THEN f.after := s.to ELSE f.after := s.from END ;
+          IF handler THEN
+            more := NEW (pool, Handler, f.count + 1) ;
+            FOR i := 0 TO f.count - 1 DO more[i] := f.handlers[i] END ;
+            more[f.count].name := current ;
+            more[f.count].line := line ;
+            f.handlers := more ;
+            f.count := f.count + 1
+          END ;
+          current := ''
+        ELSIF Text.Eq (s.t.text, form + 'Form') AND Text.Eq (current, '') THEN
+          IF inBody THEN
+            IF f.bodyStart < 0 THEN f.bodyStart := start END
+          ELSE
+            f.defEnd := start
+          END
+        END
+      END
+    ELSE
+      Step (s)
+    END
+  END ;
+  IF f.defEnd < 0 OR f.bodyStart < 0 THEN
+    RAISE Unreadable (1, 'no definition and implementation module ' + form + 'Form, each up to its END')
+  END
+END Survey ;
+
+PROCEDURE List (VAR pool: POOL ; RO src, form: STR) : SLICE OF Handler RAISES Unreadable =
+VAR
+  f : Found ;
+BEGIN
+  Survey (pool, src, form, '', f) ;
+  RETURN f.handlers
+END List ;
+
+(* the end of the last line before at that says something *)
+PROCEDURE LastText (RO src: STR ; at: I64) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  i := at ;
+  WHILE i > 0 AND (Text.BIs (src, i - 1, ' ') OR Text.BIs (src, i - 1, 0AC)
+                   OR Text.BIs (src, i - 1, 0DC) OR Text.BIs (src, i - 1, 9C)) DO
+    i := i - 1
+  END ;
+  RETURN i
+END LastText ;
+
+(* the end of the line at is on, when nothing but blanks and a comment
+   is left of it; else at itself *)
+PROCEDURE RestOfLine (RO src: STR ; at: I64) : I64 =
+VAR
+  i : I64 ;
+  rest : STR ;
+BEGIN
+  i := at ;
+  WHILE i < Text.BLen (src) AND NOT Text.BIs (src, i, 0AC) DO i := i + 1 END ;
+  rest := Text.Trim (SLICE (src, at, i - at)) ;
+  IF Text.Eq (rest, '') THEN RETURN i END ;
+  IF Text.StartsWith (rest, '(*') AND Text.EndsWith (rest, '*)')
+     AND Text.Find (rest, '*)') = Text.BLen (rest) - 2 THEN RETURN i END ;
+  RETURN at
+END RestOfLine ;
+
+PROCEDURE Add (RO src, form, name: STR) : STR RAISES Unreadable =
+VAR
+  scratch : POOL ;
+  f : Found ;
+  head, nl, gap : STR ;
+  a, b, n : I64 ;
+BEGIN
+  Survey (scratch, src, form, name, f) ;
+  IF f.has THEN RETURN src END ;
+  n := Text.BLen (src) ;
+  nl := '' + 0AC ;
+  (* a file from Windows keeps its line ends *)
+  IF Text.Contains (src, '' + 0DC + 0AC) THEN nl := '' + 0DC + 0AC END ;
+  head := 'PROCEDURE ' + name + ' (VAR f: Form ; sender: ' + form + 'Ui.Control) RAISES Gui.GuiError' ;
+  (* the first heading stands apart from what is before it *)
+  gap := nl ;
+  IF NOT f.headed THEN gap := nl + nl END ;
+  a := LastText (src, f.defEnd) ;
+  IF f.after > 0 THEN b := RestOfLine (src, f.after) ELSE b := LastText (src, f.bodyStart) END ;
+  IF b > a AND Text.BIs (src, b - 1, 0DC) THEN b := b - 1 END ;
+  RETURN SLICE (src, 0, a) + gap + head + ' ;' + SLICE (src, a, b - a)
+         + nl + nl + head + ' =' + nl + 'BEGIN' + nl + '  ' + nl + 'END ' + name + ' ;' + SLICE (src, b, n - b)
+END Add ;
+
+END Handlers.

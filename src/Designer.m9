@@ -1,0 +1,382 @@
+STATEFUL DEFINITION MODULE Designer ;
+
+(* Designer is what the form designer does to a form: one edit in, the
+   new form out.  It knows of no page and no server.
+
+   A form is its text, before and after.  So an edit is undone by going
+   back to the text before it, and nothing is kept here.  Each edit
+   ends with Layout.Redraw: what is docked or anchored moves as it does
+   in Lazarus' designer.                                              *)
+
+IMPORT Forms ;
+
+TYPE
+  Op = (Open, AddNew, SetProp, Bounds, Remove, Rename, Reparent, Order, Paste) ;
+
+  Edit = RECORD
+    op : Op ;
+    name : STR ;             (* the control it is about; not for Open *)
+    prop, value : STR ;      (* SetProp; Rename and Paste use value *)
+    class : STR ;            (* AddNew: Label, Edit, Button or Panel *)
+    x, y, w, h : I64 ;       (* AddNew, Bounds: in the parent; w = 0 is
+                                a new control's own size *)
+    by : I64 ;               (* Order: -1 is earlier, 1 is later *)
+  END ;
+  (* AddNew and Paste put their controls in `name'; Reparent moves `name'
+     into `value', to the same place on the screen where that is
+     inside.  Text and Caption are given plain, without quotes. *)
+
+PROCEDURE Apply (VAR f: Forms.Form ; RO text: STR ; RO e: Edit) : STR RAISES Forms.FormError ;
+  (* Apply reads text into f, which is new, makes the edit, and answers
+     the name of the control to select. *)
+
+PROCEDURE Model (RO f: Forms.Form) : STR ;
+  (* Model is a form as JSON for the page: for each control its name,
+     class, parent, rectangle, plain text, the event a double-click
+     means, and every property as [name, value, kind]. *)
+
+END Designer.
+
+
+IMPLEMENTATION MODULE Designer ;
+
+IMPORT DynStr ;
+IMPORT Fmt ;
+IMPORT Json ;
+IMPORT Layout ;
+IMPORT Text ;
+
+PROCEDURE Refuse (RO why: STR) RAISES Forms.FormError =
+BEGIN
+  RAISE Forms.FormError (1, 1, why)
+END Refuse ;
+
+PROCEDURE Place (RO f: Forms.Form ; RO name: STR) : I64 RAISES Forms.FormError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Forms.Find (f, name) ;
+  IF k < 0 THEN Refuse ('there is no control ' + name) END ;
+  RETURN k
+END Place ;
+
+(* the place of a control that others can stand in *)
+PROCEDURE Container (RO f: Forms.Form ; RO name: STR) : I64 RAISES Forms.FormError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Place (f, name) ;
+  IF f.controls[k].class # Forms.Class.Window AND f.controls[k].class # Forms.Class.Panel THEN
+    Refuse ('only a form and a Panel hold controls, and ' + name + ' is neither')
+  END ;
+  RETURN k
+END Container ;
+
+PROCEDURE Items (VAR pool: POOL ; RO f: Forms.Form) : SLICE OF Layout.Item =
+VAR
+  items : SLICE OF Layout.Item ;
+  i, a : I64 ;
+BEGIN
+  items := NEW (pool, Layout.Item, f.count - 1) ;
+  FOR i := 1 TO f.count - 1 DO
+    items[i - 1] := f.controls[i].place ;
+    items[i - 1].parent := f.controls[i].parent ;
+    items[i - 1].at := items[i - 1].drawn ;
+    a := f.controls[i].around ;
+    items[i - 1].space.left := items[i - 1].space.left + a ;
+    items[i - 1].space.top := items[i - 1].space.top + a ;
+    items[i - 1].space.right := items[i - 1].space.right + a ;
+    items[i - 1].space.bottom := items[i - 1].space.bottom + a
+  END ;
+  RETURN items
+END Items ;
+
+PROCEDURE Draw (VAR f: Forms.Form ; RO items: SLICE OF Layout.Item) =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 1 TO f.count - 1 DO f.controls[i].place.drawn := items[i - 1].drawn END
+END Draw ;
+
+(* the form as it is before the edit: each aligned control at the size
+   it comes to *)
+PROCEDURE Before (VAR f: Forms.Form) =
+VAR
+  scratch : POOL ;
+  items : SLICE OF Layout.Item ;
+  i : I64 ;
+BEGIN
+  items := Items (scratch, f) ;
+  Layout.Settle (items, f.controls[0].place.drawn.w, f.controls[0].place.drawn.h) ;
+  Draw (f, items) ;
+  FOR i := 0 TO f.count - 1 DO f.controls[i].was := f.controls[i].place.drawn END
+END Before ;
+
+(* and after it: everything where the edit puts it *)
+PROCEDURE After (VAR f: Forms.Form) =
+VAR
+  scratch : POOL ;
+  items : SLICE OF Layout.Item ;
+  was : SLICE OF Layout.Rect ;
+  i : I64 ;
+BEGIN
+  items := Items (scratch, f) ;
+  was := NEW (scratch, Layout.Rect, f.count - 1) ;
+  FOR i := 1 TO f.count - 1 DO was[i - 1] := f.controls[i].was END ;
+  Layout.Redraw (items, was, f.controls[0].was.w, f.controls[0].was.h,
+                 f.controls[0].place.drawn.w, f.controls[0].place.drawn.h) ;
+  Draw (f, items)
+END After ;
+
+(* TRUE when k is in, or is, the control `in' *)
+PROCEDURE Within (RO f: Forms.Form ; k, in: I64) : BOOL =
+VAR
+  p : I64 ;
+BEGIN
+  p := k ;
+  WHILE p # in AND p # 0 DO p := f.controls[p].parent END ;
+  RETURN p = in
+END Within ;
+
+(* the controls from k down, each before what is in it.  `without' and
+   what is in it are left out; a and b, two controls of one parent,
+   change places.  -1 is nobody. *)
+PROCEDURE Gather (RO f: Forms.Form ; k, without, a, b: I64 ;
+                  VAR list: SLICE OF I64 ; VAR n: I64) =
+VAR
+  i, c : I64 ;
+BEGIN
+  IF k = without THEN RETURN END ;
+  list[n] := k ;
+  n := n + 1 ;
+  FOR i := 1 TO f.count - 1 DO
+    c := i ;
+    IF i = a THEN c := b ELSIF i = b THEN c := a END ;
+    IF f.controls[c].parent = k AND c # k THEN Gather (f, c, without, a, b, list, n) END
+  END
+END Gather ;
+
+PROCEDURE Rebuild (VAR f: Forms.Form ; without, a, b: I64) =
+VAR
+  scratch : POOL ;
+  list, now : SLICE OF I64 ;
+  controls : SLICE OF Forms.Control ;
+  i, n : I64 ;
+BEGIN
+  list := NEW (scratch, I64, f.count) ;
+  now := NEW (scratch, I64, f.count) ;
+  n := 0 ;
+  Gather (f, 0, without, a, b, list, n) ;
+  FOR i := 0 TO n - 1 DO now[list[i]] := i END ;
+  controls := NEW (f.pool, Forms.Control, n) ;
+  FOR i := 0 TO n - 1 DO
+    controls[i] := f.controls[list[i]] ;
+    controls[i].parent := now[controls[i].parent]
+  END ;
+  f.controls := controls ;
+  f.count := n
+END Rebuild ;
+
+(* where a control's inside begins, in the window *)
+PROCEDURE Origin (RO f: Forms.Form ; k: I64 ; VAR x, y: I64) =
+VAR
+  p : I64 ;
+BEGIN
+  x := 0 ;
+  y := 0 ;
+  p := k ;
+  WHILE p # 0 DO
+    x := x + f.controls[p].place.drawn.x ;
+    y := y + f.controls[p].place.drawn.y ;
+    p := f.controls[p].parent
+  END
+END Origin ;
+
+PROCEDURE Clamp (v, most: I64) : I64 =
+BEGIN
+  IF v < 0 OR most < 0 THEN RETURN 0 END ;
+  IF v > most THEN RETURN most END ;
+  RETURN v
+END Clamp ;
+
+PROCEDURE Move (VAR f: Forms.Form ; k, to: I64) RAISES Forms.FormError =
+VAR
+  x, y, tx, ty : I64 ;
+BEGIN
+  IF k = 0 THEN Refuse ('the form itself cannot be moved into a control') END ;
+  IF Within (f, to, k) THEN Refuse (f.controls[k].name + ' cannot be moved into itself') END ;
+  Origin (f, k, x, y) ;
+  Origin (f, to, tx, ty) ;
+  f.controls[k].place.drawn.x := Clamp (x - tx, f.controls[to].place.drawn.w - 8) ;
+  f.controls[k].place.drawn.y := Clamp (y - ty, f.controls[to].place.drawn.h - 8) ;
+  f.controls[k].parent := to ;
+  Rebuild (f, -1, -1, -1)
+END Move ;
+
+(* the neighbour of k among its parent's controls, or -1 *)
+PROCEDURE Neighbour (RO f: Forms.Form ; k, by: I64) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  i := k + by ;
+  WHILE i > 0 AND i < f.count DO
+    IF f.controls[i].parent = f.controls[k].parent THEN RETURN i END ;
+    i := i + by
+  END ;
+  RETURN -1
+END Neighbour ;
+
+PROCEDURE Size (v, own: I64) : I64 =
+BEGIN
+  IF v > 0 THEN RETURN v END ;
+  RETURN own
+END Size ;
+
+PROCEDURE Apply (VAR f: Forms.Form ; RO text: STR ; RO e: Edit) : STR RAISES Forms.FormError =
+VAR
+  k, j, i : I64 ;
+  select : STR ;
+  r : Layout.Rect ;
+BEGIN
+  Forms.Read (f, text) ;
+  Before (f) ;
+  select := f.controls[0].name ;
+  IF e.op = Op.Open THEN RETURN select END ;
+  IF e.op = Op.AddNew OR e.op = Op.Paste THEN k := Container (f, e.name) ELSE k := Place (f, e.name) END ;
+  select := f.controls[k].name ;
+  CASE e.op OF
+  | Open :
+  | AddNew :
+      j := Forms.Add (f, e.class, k) ;
+      r := f.controls[j].place.drawn ;
+      f.controls[j].place.drawn := Layout.Rect (e.x, e.y, Size (e.w, r.w), Size (e.h, r.h)) ;
+      f.controls[j].was := f.controls[j].place.drawn ;
+      select := f.controls[j].name
+  | SetProp :
+      IF Text.Eq (e.prop, 'Caption') OR Text.Eq (e.prop, 'Text') THEN
+        Forms.SetProperty (f, k, e.prop, Forms.Literal (e.value))
+      ELSE
+        Forms.SetProperty (f, k, e.prop, e.value)
+      END
+  | Bounds :
+      IF k = 0 THEN
+        f.controls[0].place.drawn.w := Size (e.w, 1) ;
+        f.controls[0].place.drawn.h := Size (e.h, 1)
+      ELSE
+        f.controls[k].place.drawn := Layout.Rect (e.x, e.y, Size (e.w, 1), Size (e.h, 1))
+      END
+  | Remove :
+      IF k = 0 THEN Refuse ('the form itself cannot be deleted') END ;
+      select := f.controls[f.controls[k].parent].name ;
+      Rebuild (f, k, -1, -1)
+  | Rename :
+      IF k = 0 THEN Refuse ("the form is called as its file is; rename the file to rename it") END ;
+      Forms.Rename (f, k, e.value) ;
+      select := f.controls[k].name
+  | Reparent :
+      Move (f, k, Container (f, e.value))
+  | Order :
+      j := Neighbour (f, k, e.by) ;
+      IF j > 0 THEN Rebuild (f, -1, k, j) END
+  | Paste :
+      j := Forms.Paste (f, k, e.value) ;
+      FOR i := j TO f.count - 1 DO f.controls[i].was := f.controls[i].place.drawn END ;
+      (* not exactly on top of the one it was copied from *)
+      FOR i := 1 TO j - 1 DO
+        IF f.controls[i].parent = k AND f.controls[i].place.drawn.x = f.controls[j].place.drawn.x
+           AND f.controls[i].place.drawn.y = f.controls[j].place.drawn.y THEN
+          f.controls[j].place.drawn.x := f.controls[j].place.drawn.x + 8 ;
+          f.controls[j].place.drawn.y := f.controls[j].place.drawn.y + 8
+        END
+      END ;
+      select := f.controls[j].name
+  END ;
+  After (f) ;
+  RETURN select
+END Apply ;
+
+(* ---- the form for the page ---- *)
+
+PROCEDURE Prop (VAR d: PTR DynStr.DString ; RO name, value, kind: STR) =
+BEGIN
+  DynStr.Append (d, ',[' + Json.Quote (name) + ',' + Json.Quote (value) + ',' + Json.Quote (kind) + ']')
+END Prop ;
+
+PROCEDURE Number (VAR d: PTR DynStr.DString ; RO name: STR ; v: I64) =
+BEGIN
+  Prop (d, name, Fmt.I64Str (v), 'number')
+END Number ;
+
+PROCEDURE Properties (VAR d: PTR DynStr.DString ; RO c: Forms.Control) =
+BEGIN
+  (* Name first, as in Lazarus' Object Inspector *)
+  DynStr.Append (d, '["Name",' + Json.Quote (c.name) + ',"name"]') ;
+  CASE c.class OF
+  | Window, Label, Button : Prop (d, 'Caption', Forms.Plain (c.text), 'text')
+  | Edit : Prop (d, 'Text', Forms.Plain (c.text), 'text')
+  | Panel :
+  END ;
+  IF c.class = Forms.Class.Window THEN
+    Number (d, 'ClientWidth', c.place.drawn.w) ;
+    Number (d, 'ClientHeight', c.place.drawn.h) ;
+    Prop (d, 'OnCreate', c.onCreate, 'event') ;
+    Prop (d, 'OnClose', c.onClose, 'event') ;
+    RETURN
+  END ;
+  Number (d, 'Left', c.place.drawn.x) ;
+  Number (d, 'Top', c.place.drawn.y) ;
+  Number (d, 'Width', c.place.drawn.w) ;
+  Number (d, 'Height', c.place.drawn.h) ;
+  Prop (d, 'Align', NAME (c.place.align), 'align') ;
+  IF c.place.align = Layout.Align.None THEN
+    Prop (d, 'Anchors', Forms.AnchorList (c.place), 'anchors')
+  END ;
+  Number (d, 'BorderSpacing.Around', c.around) ;
+  Number (d, 'BorderSpacing.Left', c.place.space.left) ;
+  Number (d, 'BorderSpacing.Top', c.place.space.top) ;
+  Number (d, 'BorderSpacing.Right', c.place.space.right) ;
+  Number (d, 'BorderSpacing.Bottom', c.place.space.bottom) ;
+  Number (d, 'Constraints.MinWidth', c.place.minW) ;
+  Number (d, 'Constraints.MinHeight', c.place.minH) ;
+  Number (d, 'Constraints.MaxWidth', c.place.maxW) ;
+  Number (d, 'Constraints.MaxHeight', c.place.maxH) ;
+  IF c.class = Forms.Class.Button THEN Prop (d, 'OnClick', c.onClick, 'event') END ;
+  IF c.class = Forms.Class.Edit THEN Prop (d, 'OnChange', c.onChange, 'event') END
+END Properties ;
+
+PROCEDURE DefaultEvent (class: Forms.Class) : STR =
+BEGIN
+  CASE class OF
+  | Window : RETURN 'OnCreate'
+  | Edit : RETURN 'OnChange'
+  | Button : RETURN 'OnClick'
+  | Label, Panel : RETURN ''
+  END
+END DefaultEvent ;
+
+PROCEDURE Model (RO f: Forms.Form) : STR =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString ;
+  c : Forms.Control ;
+  i : I64 ;
+BEGIN
+  d := DynStr.New (scratch) ;
+  FOR i := 0 TO f.count - 1 DO
+    c := f.controls[i] ;
+    IF i = 0 THEN DynStr.Append (d, '[') ELSE DynStr.Append (d, ',') END ;
+    DynStr.Append (d, '{"name":' + Json.Quote (c.name) + ',"class":' + Json.Quote (NAME (c.class))) ;
+    IF i > 0 THEN DynStr.Append (d, ',"parent":' + Json.Quote (f.controls[c.parent].name)) END ;
+    DynStr.Append (d, ',"x":' + Fmt.I64Str (c.place.drawn.x) + ',"y":' + Fmt.I64Str (c.place.drawn.y)
+                      + ',"w":' + Fmt.I64Str (c.place.drawn.w) + ',"h":' + Fmt.I64Str (c.place.drawn.h)
+                      + ',"align":' + Json.Quote (NAME (c.place.align))
+                      + ',"text":' + Json.Quote (Forms.Plain (c.text))
+                      + ',"event":' + Json.Quote (DefaultEvent (c.class)) + ',"props":[') ;
+    Properties (d, c) ;
+    DynStr.Append (d, ']}')
+  END ;
+  DynStr.Append (d, ']') ;
+  RETURN DynStr.View (d)
+END Model ;
+
+END Designer.

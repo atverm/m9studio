@@ -1,0 +1,83 @@
+/* The designer around the form.  The form itself is drawn by gui.css, as
+   the page it will be. */
+:root { --bar: #e9ecf0; --ink: #1b1b1b; --dim: #5d6470; --edge: #c3c8d0; --back: #fff; --pick: #1667c7; --go: #1b7a3d;
+        --desk: #cfd5dd; --kw: #0b5ea8; --str: #1a7f37; --num: #953800; --com: #6e7781; --bad: #b3261e; --hit: #fde7e5; }
+@media (prefers-color-scheme: dark) {
+  :root { --bar: #24272e; --ink: #e6e8ee; --dim: #9aa2b1; --edge: #3b404b; --back: #181a1f; --pick: #6ab0ff; --go: #63c98a;
+          --desk: #111317; --kw: #79b8ff; --str: #7ee787; --num: #ffa657; --com: #8b949e; --bad: #ff8a80; --hit: #43211f; }
+}
+* { box-sizing: border-box; }
+body.studio { display: grid; grid: auto 1fr / 330px 1fr; gap: 0; place-content: stretch; height: 100vh; overflow: hidden;
+              background: var(--back); color: var(--ink); }
+[hidden] { display: none !important; }
+header { grid-column: 1 / -1; background: var(--bar); border-bottom: 1px solid var(--edge); }
+.bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; }
+.bar + .bar { border-top: 1px solid var(--edge); }
+.bar strong { margin-right: 10px; font-size: 14px; }
+.gap { width: 12px; }
+#status { margin-left: auto; color: var(--dim); }
+header button, aside button, .tabs button, #notice button {
+  font: inherit; color: inherit; padding: 4px 10px; background: var(--back); border: 1px solid var(--edge); border-radius: 4px; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+button.go { color: var(--go); border-color: currentColor; font-weight: 600; }
+:is(button, input, select, textarea, #glass):focus-visible { outline: 2px solid var(--pick); outline-offset: 1px; }
+#palette button[aria-pressed=true] { background: var(--pick); color: var(--back); border-color: var(--pick); }
+
+aside { display: grid; grid: minmax(120px, 35%) 1fr / 100%; min-height: 0; border-right: 1px solid var(--edge); background: var(--bar); }
+aside section { display: flex; flex-direction: column; min-height: 0; }
+aside h2 { margin: 0; padding: 8px 10px 4px; font-size: 12px; font-weight: 600; color: var(--dim); }
+#inspector { border-top: 1px solid var(--edge); }
+#tree { flex: 1; overflow: auto; margin: 0; padding: 0; list-style: none; background: var(--back); border-block: 1px solid var(--edge); }
+#tree button { display: flex; gap: 6px; width: 100%; border: 0; border-radius: 0; background: none; text-align: left; padding-block: 3px; }
+#tree button[aria-current=true] { background: var(--pick); color: var(--back); }
+#tree button.into { outline: 2px dashed var(--pick); outline-offset: -2px; }
+#tree small { opacity: .75; }
+.small { padding: 5px 8px; }
+.small button { padding: 2px 8px; }
+.tabs { display: flex; gap: 2px; padding: 4px 8px 0; background: var(--bar); border-bottom: 1px solid var(--edge); }
+.tabs button { border-radius: 4px 4px 0 0; border-bottom: 0; background: none; border-color: transparent; }
+.tabs button[aria-selected=true] { background: var(--back); border-color: var(--edge); font-weight: 600; }
+#props { flex: 1; overflow: auto; background: var(--back); }
+.prop { display: grid; grid-template-columns: 54% 1fr; border-bottom: 1px solid var(--edge); }
+.prop > label, .prop > .label { padding: 4px 8px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+.prop input:not([type=checkbox]), .prop select { width: 100%; min-width: 0; font: inherit; color: inherit; background: var(--back); border: 0; padding: 4px 6px; }
+.prop .event { display: flex; }
+.prop .event button { border-width: 0 0 0 1px; border-radius: 0; padding: 0 8px; }
+.prop .anchors { display: flex; gap: 5px; padding: 3px 4px; }
+.prop .anchors label { display: flex; gap: 1px; align-items: center; }
+.prop .anchors input { margin: 0 1px; }
+.prop .bad { background: var(--hit); }
+.none { padding: 10px; color: var(--dim); }
+
+main { display: grid; grid-template-rows: auto auto 1fr minmax(60px, 24%); min-width: 0; min-height: 0; }
+main > .tabs { grid-row: 1; }
+#notice { grid-row: 2; display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: var(--hit); border-bottom: 1px solid var(--edge); }
+#design { grid-row: 3; overflow: auto; padding: 24px; background: var(--desk); outline: none; }
+#window { width: max-content; overflow: visible; box-shadow: 0 6px 24px #0003; }
+#window .m9-client { overflow: visible; resize: none; }
+#surface { position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+           background: radial-gradient(circle, var(--line) .7px, transparent .8px) -4px -4px / 8px 8px; }
+#surface .m9-panel { background: color-mix(in srgb, var(--face) 82%, var(--pick) 6%); outline: 1px dashed var(--line); outline-offset: -1px; overflow: hidden; }
+#glass { position: absolute; inset: 0; touch-action: none; user-select: none; }
+#glass.placing { cursor: crosshair; }
+.picked { position: absolute; outline: 1px solid var(--pick); pointer-events: none; }
+.ghost { position: absolute; outline: 1px dashed var(--pick); background: color-mix(in srgb, var(--pick) 12%, transparent); pointer-events: none; }
+.ghost span { position: absolute; left: 0; bottom: 100%; padding: 1px 5px; background: var(--pick); color: var(--back); white-space: nowrap; font-size: 11px; }
+.grip { position: absolute; width: 8px; height: 8px; margin: -4px; background: var(--back); border: 1px solid var(--pick); pointer-events: auto; }
+
+#codepane { grid-row: 3; display: flex; min-height: 0; }
+#codepane pre, #code { margin: 0; padding: 8px; border: 0; font: 13px/1.5 ui-monospace, Consolas, monospace; tab-size: 2; white-space: pre; }
+#gutter { color: var(--dim); background: var(--bar); text-align: right; overflow: hidden; user-select: none; }
+#gutter .bad { background: var(--bad); color: var(--back); }
+#stack { position: relative; flex: 1; min-width: 0; }
+#paint, #code { position: absolute; inset: 0; overflow: auto; }
+#paint { pointer-events: none; overflow: hidden; }
+#code { background: none; color: transparent; caret-color: var(--ink); resize: none; outline: none; }
+#paint .kw { color: var(--kw); font-weight: 600; } #paint .str { color: var(--str); } #paint .num { color: var(--num); }
+#paint .com { color: var(--com); font-style: italic; } #paint .err { color: var(--bad); text-decoration: underline wavy; }
+
+#messages { grid-row: 4; overflow: auto; padding: 6px 10px; border-top: 1px solid var(--edge); background: var(--back);
+            font: 12px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#messages button { font: inherit; color: var(--bad); background: none; border: 0; padding: 0; text-align: left; cursor: pointer; text-decoration: underline; white-space: pre-wrap; }
+#messages .good { color: var(--go); }
+#messages .bad { color: var(--bad); }

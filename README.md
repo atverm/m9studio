@@ -3,11 +3,14 @@
 Draw a form, write its handlers in [M9](https://github.com/atverm/m9c),
 and run it as a desktop program and as a web page.
 
-**There is no designer yet.** What is here is stages 0 and 1 of the
+    export M9C=/path/to/m9c/out/m9c           # or have m9c on PATH
+    sh m9studio.sh examples/Mean.form         # or the name of a new form
+
+![The designer](docs/designer.png)
+
+This is stages 0 to 2 of the
 [plan](https://github.com/atverm/m9c/blob/claude/practical-brown-lypjgl/docs/gui-plan.md):
-forms as text files, the generator that turns them into M9, Lazarus'
-layout rules, and a window, labels, edits, buttons and panels on both
-sides.
+the designer, with a window, labels, edits, buttons and panels.
 
 A form (`examples/Mean.form`), with Lazarus' names for things:
 
@@ -42,9 +45,34 @@ written in code, without a form.
 On the desktop these are the controls of Lazarus' LCL. In a page they
 are HTML elements, and the program is WebAssembly.
 
+## The designer
+
+It is a page in your web browser, served by a program on your own
+machine. Choose a control in the palette and drag out its place. A
+double-click goes to the control's handler, and makes it when there is
+none. The other keys are Lazarus' where a browser leaves them free:
+
+| | |
+|---|---|
+| Ctrl and arrows, Shift and arrows | move, size (Alt while dragging: off the grid) |
+| Escape, Delete | the parent, delete |
+| Ctrl+C, X, V, Z, Shift+Z | copy, cut, paste, undo, redo. A copied control is text, as in the form file |
+| F12 | form or code |
+| Ctrl+S | save, and check with `m9c` |
+| F9, Ctrl+F9, Ctrl+F2 | run on the desktop, in the browser, stop |
+
+It adds handlers to `NAMEForm.m9` and changes nothing else there: every
+other byte stays, and so do the comments in a form file. When another
+editor has changed a file, it asks before it writes over it. An edit
+writes the form file out again with one property a line.
+
+**Who it listens to.** Running a form runs its code, with your rights,
+and nothing is sandboxed. So the designer answers 127.0.0.1 only, and
+only requests that carry the session's token, which is in the address
+`m9studio.sh` prints. Do not pass that address on.
+
 ## Build and run
 
-    export M9C=/path/to/m9c/out/m9c           # or have m9c on PATH
     sh build-native.sh examples/Mean.form && build/native/Mean
     sh build-web.sh examples/Mean.form
     python3 -m http.server -d build/web/Mean
@@ -70,17 +98,25 @@ On Ubuntu 24.04 the rest is:
 | `src/Gui.m9` | the module a program imports |
 | `src/Layout.m9` | Align, Anchors, BorderSpacing and Constraints, for both sides |
 | `src/Forms.m9`, `tools/m9form.m9` | the form file's reader and the generator |
+| `src/Designer.m9`, `src/Handlers.m9` | what each edit does to a form, and adding a handler |
+| `m9studio.sh`, `tools/m9studio.m9`, `studio/` | the designer: how it starts, its server, its page |
+| `studio-run.sh` | builds and runs a form for it, in `build/` beside the form |
 | `native/m9gui.lpr` | the desktop half: the LCL behind plain C names |
 | `web/gui_web.c`, `web/gui.js` | the page's half, behind the same names |
-| `test/stage0.sh`, `test/stage1.sh` | the gates |
+| `test/stage0.sh`, `stage1.sh`, `stage2.sh` | the gates |
 | `test/lcl/` | what the LCL does with 399 random forms, and the program that recorded it |
 
 The gates build each program both ways and feed it the same mouse and
 keyboard steps, in a window on a virtual display and in Chromium. What
 it prints must match one expected file, byte for byte. `stage1.sh` also
-holds the layout to the LCL's, control by control.
+holds the layout to the LCL's, control by control, and `stage2.sh` draws a form in the designer, writes
+its handler, and runs it on both sides.
 
 ## Not yet
+
+- Choosing several controls at once in the designer, and undo for the
+  code and the form together: each has its own.
+- One form is one program.
 
 - More controls, menus and dialogs: stage 3 of the plan.
 - `AutoSize`, `AnchorSide` and `ChildSizing` in the layout, and `Anchors`

@@ -12,6 +12,16 @@ const ENOSYS = 52, EBADF = 8                   // WASI's errno
 class Parked extends Error {}                  // thrown by park, caught by start
 class Exit extends Error { constructor (code) { super ('exit ' + code) ; this.code = code } }
 
+// A control of one of Gui's kinds, without its text, place or events.
+// The designer's surface is made of the same ones (studio/studio.js).
+export function element (kind) {
+  const el = document.createElement (['div', 'input', 'button', 'div'][kind])
+  el.className = ['m9-label', 'm9-edit', 'm9-button', 'm9-panel'][kind]
+  if (kind === KEdit) el.type = 'text'
+  if (kind === KButton) el.type = 'button'
+  return el
+}
+
 export async function start (url, root) {
   const items = []                             // control number -> element; 0 is the window
   const utf8 = new TextDecoder (), toUtf8 = new TextEncoder ()
@@ -69,13 +79,12 @@ export async function start (url, root) {
     add (kind, parent, p, n, x, y, w, h) {
       const into = parent === 0 ? client : items[parent]
       if (!into || (parent !== 0 && into.className !== 'm9-panel')) return -1
-      const el = document.createElement (['div', 'input', 'button', 'div'][kind])
+      const el = element (kind)
       const id = items.length
-      el.className = ['m9-label', 'm9-edit', 'm9-button', 'm9-panel'][kind]
       el.dataset.control = id
       place (el, x, y, w, h)
-      if (kind === KEdit) { el.type = 'text' ; el.addEventListener ('input', () => deliver (id, Change)) }
-      if (kind === KButton) { el.type = 'button' ; el.addEventListener ('click', () => deliver (id, Click)) }
+      if (kind === KEdit) el.addEventListener ('input', () => deliver (id, Change))
+      if (kind === KButton) el.addEventListener ('click', () => deliver (id, Click))
       if (kind === KLabel) el.setAttribute ('aria-live', 'polite')   // a result is read out
       items.push (el)
       if (kind !== KPanel) show (el, str (p, n))

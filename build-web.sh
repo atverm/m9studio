@@ -4,6 +4,7 @@
 # page may not load WebAssembly from one).
 #
 # PROG.form is a form file: m9form writes its program first, beside it.
+# M9STUDIO_OUT names another folder than build/.
 # It needs m9c with the runtime's WebAssembly branch (m9wasm.h), gcc,
 # clang, lld and wasi-libc.  On Debian and Ubuntu: clang lld wasi-libc
 # libclang-rt-dev-wasm32.  WASM_CC names another clang, and may carry a
@@ -17,7 +18,7 @@ case $SRC in *.form) sh m9form.sh "$SRC"; SRC=${SRC%.form}.m9 ;; esac
 NAME=$(basename "$SRC" .m9)
 [ -f "$M9RUNTIME/m9wasm.h" ] || { echo "build-web.sh: this m9c's runtime has no m9wasm.h: a newer m9c is needed"; exit 1; }
 
-OUT=$HERE/build/web/$NAME; W=$HERE/build/web/$NAME.d
+TO=${M9STUDIO_OUT:-$HERE/build}; OUT=$TO/web/$NAME; W=$TO/web.d/$NAME
 rm -rf "$W"; mkdir -p "$OUT" "$W"; cd "$W"
 
 # The program and its closure as C.  --make leaves one NAME.h for each
@@ -42,4 +43,4 @@ $CC -mexec-model=reactor ./*.o -lwasi-emulated-signal -lwasi-emulated-process-cl
     -lwasi-emulated-mman -lm -Wl,--gc-sections -Wl,-s -o "$OUT/$NAME.wasm"
 cp "$HERE/web/gui.js" "$HERE/web/gui.css" "$OUT/"
 sed "s/@NAME@/$NAME/g" "$HERE/web/page.html" > "$OUT/index.html"
-echo "build-web.sh: built build/web/$NAME ($(wc -c < "$OUT/$NAME.wasm") bytes of WebAssembly)"
+echo "build-web.sh: built $OUT ($(wc -c < "$OUT/$NAME.wasm") bytes of WebAssembly)"
