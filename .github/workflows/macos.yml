@@ -1,0 +1,46 @@
+# Builds the form with one of every control on a Mac, runs it, and keeps a
+# picture.  It starts by hand only: a Mac's minutes are dear.
+name: macOS
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  all:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      LAZARUS_TAG: lazarus_4_8
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: m9studio }
+      - uses: actions/checkout@v4
+        with: { repository: atverm/m9c, ref: claude/practical-brown-lypjgl, path: m9c }
+      - name: Free Pascal and a C compiler
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q fpc
+          CC=$(ls /opt/homebrew/bin/gcc-[0-9]* | sort -V | tail -1); echo "CC=$CC" >> "$GITHUB_ENV"
+          fpc -iV; fpc -iTP; "$CC" --version | head -1; sw_vers
+      - name: The LCL, kept from last time
+        id: lcl
+        uses: actions/cache@v4
+        with:
+          path: lazarus
+          key: lcl-cocoa-${{ runner.os }}-${{ runner.arch }}-${{ env.LAZARUS_TAG }}-1
+      - name: The LCL, from its source
+        if: steps.lcl.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth 1 -b "$LAZARUS_TAG" https://gitlab.com/freepascal.org/lazarus/lazarus.git
+          cd lazarus; rm -rf .git
+          for d in packager/registration components/lazutils components/freetype; do
+            make -C "$d" PP="$(command -v fpc)" > log 2>&1 || { tail -40 log; exit 1; }
+          done
+          make -C lcl lclbase intf LCL_PLATFORM=cocoa PP="$(command -v fpc)" > log 2>&1 || { tail -40 log; exit 1; }
+      - name: m9c
+        run: cd m9c && ./build.sh > log 2>&1 || { tail -40 log; exit 1; }
+      - name: Every control
+        run: |
+          export M9C="$PWD/m9c/out/m9c" LAZARUS="$PWD/lazarus" SHOTS="$PWD/shots"
+          sh m9studio/test/macos.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: macos, path: shots, if-no-files-found: ignore }

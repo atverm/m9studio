@@ -20,9 +20,10 @@ NAME=$(basename "$SRC" .m9)
 
 SO=so; WIDGETS=gtk2; RPATH='-Wl,-rpath,$ORIGIN'; NAMED=
 if [ "$(uname)" = Darwin ]; then
-  SO=dylib; WIDGETS=cocoa; RPATH=-Wl,-rpath,@executable_path; NAMED=-k-install_name\ -k@rpath/libm9gui.dylib
+  SO=dylib; WIDGETS=cocoa; RPATH=-Wl,-rpath,@executable_path; NAMED="-k-install_name -k@rpath/libm9gui.dylib -XR$(xcrun --show-sdk-path)"
   LAZARUS=${LAZARUS:-$(ls -d /Applications/Lazarus /Library/Lazarus 2>/dev/null | tail -1)}
 fi
+CC=${CC:-gcc}
 LIB=$HERE/build/native; OUT=${M9STUDIO_OUT:-$HERE/build}/native; mkdir -p "$LIB/lcl" "$OUT/$NAME.d"
 
 # the library, when it is older than its source
@@ -45,7 +46,7 @@ cmp -s "$LIB/libm9gui.$SO" "$OUT/libm9gui.$SO" ||
 
 cd "$OUT/$NAME.d"
 "$M9C" -I "$HERE/src" --make --dev -c "$SRC"
-[ m9rt.o -nt "$M9RUNTIME/m9rt.c" ] || gcc -O2 -w -c "$M9RUNTIME/m9rt.c" -iquote "$M9RUNTIME" -o m9rt.o
-gcc ./*.o -L"$OUT" -lm9gui -lpthread -lm "$RPATH" -o "$OUT/$NAME"
+[ m9rt.o -nt "$M9RUNTIME/m9rt.c" ] || "$CC" -O2 -w -c "$M9RUNTIME/m9rt.c" -iquote "$M9RUNTIME" -o m9rt.o
+"$CC" ./*.o -L"$OUT" -lm9gui -lpthread -lm "$RPATH" -o "$OUT/$NAME"
 pictures "$SRC" "$OUT"
 echo "build-native.sh: built $OUT/$NAME"
