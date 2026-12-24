@@ -67,8 +67,10 @@ CONST
     + 'TTreeView=TreeView TPaintBox=PaintBox TMainMenu=MainMenu TPopupMenu=PopupMenu '
     + 'TMenuItem=MenuItem TActionList=ActionList TAction=Action TTimer=Timer '
     + 'TOpenDialog=OpenDialog TSaveDialog=SaveDialog TChart=Chart TFrame=Panel '
+    + 'TSelectDirectoryDialog=SelectDirectoryDialog TSynEdit=CodeEdit TStatusBar=StatusBar TProcess=Process '
+    + 'TAsyncProcess=Process '
     + 'TStaticText~Label TDividerBevel~Label TBitBtn~Button TSpeedButton~Button TToolButton~Button '
-    + 'TColorButton~Button TToggleBox~CheckBox TToolBar~Panel TStatusBar~Panel TBevel~Panel '
+    + 'TColorButton~Button TToggleBox~CheckBox TToolBar~Panel TBevel~Panel '
     + 'TButtonPanel~Panel TShape~Panel TFileNameEdit~Edit TDirectoryEdit~Edit TEditButton~Edit '
     + 'TMaskEdit~Edit TLabeledEdit~Edit TFloatSpinEdit~Edit TFloatSpinEditEx~Edit TTreeFilterEdit~Edit '
     + 'TListFilterEdit~Edit TDBEdit~Edit TDBMemo~Memo TDBText~Label TDBCheckBox~CheckBox '
@@ -79,7 +81,7 @@ CONST
 
   (* what a property of one class is called here *)
   NameTable =
-    'TFloatSpinEdit.Value>Text TFloatSpinEditEx.Value>Text TStatusBar.SimpleText>Caption '
+    'TFloatSpinEdit.Value>Text TFloatSpinEditEx.Value>Text '
     + 'TTreeView.OnChange>OnSelectionChanged TListView.OnSelectItem>OnSelection '
     + 'TStringGrid.OnSelectCell>OnSelection TDBGrid.OnSelectCell>OnSelection '
     + 'TFileNameEdit.FileName>Text TDirectoryEdit.Directory>Text '
@@ -253,6 +255,17 @@ BEGIN
   RETURN Has (t, node, 'Width') AND Has (t, node, 'Height')
 END Visible ;
 
+(* A ToolBar here has ToolButtons and nothing else. *)
+PROCEDURE Simple (RO t: Lfm.Tree ; bar: I64) : BOOL =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := bar + 1 TO t.nodeCount - 1 DO
+    IF t.nodes[i].parent = bar AND NOT Text.Eq (t.nodes[i].class, 'TToolButton') THEN RETURN FALSE END
+  END ;
+  RETURN TRUE
+END Simple ;
+
 (* the control for a node, whose parent has one already *)
 PROCEDURE Classify (RO t: Lfm.Tree ; node: I64) =
 VAR
@@ -291,7 +304,13 @@ BEGIN
       p.why := Text.Keep (pool, 'the nearest is a ' + target)
     END ;
     style := Text.Lower (Value (t, node, 'Style')) ;
-    IF Text.Eq (t.nodes[node].class, 'TToolButton') AND Text.OneOf (style, ['tbsseparator', 'tbsdivider']) THEN
+    IF Text.Eq (t.nodes[node].class, 'TToolBar') AND Simple (t, node) THEN
+      p.class := Catalog.Class.ToolBar ;
+      p.exact := TRUE
+    ELSIF pieces[up].class = Catalog.Class.ToolBar THEN
+      p.class := Catalog.Class.ToolButton ;
+      p.exact := TRUE
+    ELSIF Text.Eq (t.nodes[node].class, 'TToolButton') AND Text.OneOf (style, ['tbsseparator', 'tbsdivider']) THEN
       p.class := Catalog.Class.Panel ;
       p.why := 'an empty Panel keeps the gap'
     END
@@ -417,6 +436,14 @@ BEGIN
   FOR i := up + 1 TO t.nodeCount - 1 DO
     IF t.nodes[i].parent = up AND NOT pieces[i].left THEN kids[n] := i ; n := n + 1 END
   END ;
+  (* those of a tool bar stand as they are seen *)
+  IF pieces[up].class = Catalog.Class.ToolBar AND up > 0 THEN
+    FOR i := 1 TO n - 1 DO
+      k := i ;
+      WHILE k > 0 AND Before (t, kids[k], kids[k - 1]) DO Swap (kids, k - 1, k) ; k := k - 1 END
+    END ;
+    RETURN kids
+  END ;
   FOR i := 1 TO n - 1 DO
     IF Movable (t, kids[i]) THEN
       k := i ;
@@ -432,6 +459,16 @@ BEGIN
   END ;
   RETURN kids
 END Children ;
+
+PROCEDURE Before (RO t: Lfm.Tree ; a, b: I64) : BOOL =
+VAR
+  ya, yb : I64 ;
+BEGIN
+  ya := NumberOr (Value (t, a, 'Top'), 0) ;
+  yb := NumberOr (Value (t, b, 'Top'), 0) ;
+  IF ya # yb THEN RETURN ya < yb END ;
+  RETURN NumberOr (Value (t, a, 'Left'), 0) < NumberOr (Value (t, b, 'Left'), 0)
+END Before ;
 
 (* the Tab key comes to this node where it did *)
 PROCEDURE InOrder (RO t: Lfm.Tree ; node: I64 ; RO f: Forms.Form) : BOOL =
@@ -938,6 +975,11 @@ BEGIN
   IF at < 0 THEN Lost (t, node, p, Article (e.name) + ' has none') ; RETURN END ;
   q := e.props[at] ;
   low := Text.Lower (v.text) ;
+  IF f.controls[k].class = Catalog.Class.ToolButton AND Text.Eq (q.name, 'Caption')
+     AND Text.OneOf (Text.Lower (Value (t, node, 'Style')), ['tbsseparator', 'tbsdivider']) THEN
+    Idle (t.props[p].name) ;       (* it is a line: see Defaults *)
+    RETURN
+  END ;
   value := '' ;
   CASE q.kind OF
   | Plain, File :
@@ -1032,7 +1074,8 @@ END Fraction ;
 PROCEDURE Marks (RO t: Lfm.Tree ; node: I64 ; class: Catalog.Class) : BOOL =
 BEGIN
   IF class = Catalog.Class.Label THEN RETURN NOT Text.Eq (Text.Lower (Value (t, node, 'ShowAccelChar')), 'false') END ;
-  RETURN Text.OneOf (NAME (class), ['Button', 'CheckBox', 'RadioButton', 'GroupBox', 'RadioGroup', 'MenuItem', 'Action'])
+  RETURN Text.OneOf (NAME (class), ['Button', 'CheckBox', 'RadioButton', 'GroupBox', 'RadioGroup', 'MenuItem', 'Action',
+                                    'ToolButton'])
 END Marks ;
 
 (* what a new one has in Lazarus and not here *)
@@ -1047,10 +1090,14 @@ BEGIN
   | Label : Give (f, k, 'AutoSize', 'TRUE') ; Give (f, k, 'WordWrap', 'FALSE')
   | CheckBox, RadioButton : Give (f, k, 'AutoSize', 'TRUE')
   | Splitter : Give (f, k, 'Align', 'Left')
+  | ToolBar : Give (f, k, 'Align', 'Top')
+  | StatusBar : Give (f, k, 'Align', 'Bottom')
+  | ToolButton :
+      IF Text.OneOf (Text.Lower (Value (t, node, 'Style')), ['tbsseparator', 'tbsdivider']) THEN Give (f, k, 'Caption', "'-'") END
   | Panel :
       IF Text.Eq (class, 'TPanel') THEN Give (f, k, 'BevelOuter', 'Raised')
       ELSIF Text.Eq (class, 'TToolBar') THEN Give (f, k, 'Align', 'Top')
-      ELSIF Text.OneOf (class, ['TStatusBar', 'TButtonPanel']) THEN Give (f, k, 'Align', 'Bottom')
+      ELSIF Text.OneOf (class, ['TButtonPanel']) THEN Give (f, k, 'Align', 'Bottom')
       ELSIF Text.OneOf (class, ['TBevel', 'TShape']) THEN Give (f, k, 'BevelOuter', 'Lowered')
       ELSIF NOT pieces[node].exact AND NOT Text.Eq (class, 'TToolButton') AND NOT Text.Eq (t.nodes[node].how, 'inline') THEN
         Give (f, k, 'Caption', Forms.Literal (class))

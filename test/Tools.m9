@@ -1,0 +1,146 @@
+MODULE Tools ;
+
+(* What an editor of programs needs, by hand and not from a form: the code
+   editor, a tool bar, a status bar, controls that come and go, a window
+   that asks before it is closed, keys, and a program that runs beside. *)
+
+IMPORT Code ;
+IMPORT Fmt ;
+IMPORT Gui ;
+IMPORT Io ;
+IMPORT Layout ;
+IMPORT System ;
+IMPORT Text ;
+
+VAR
+  bar, blue, mark, more, less, run, where, code, status, pages, ask, sure, process, folder : I64 ;
+  extra, inside : I64 ;                (* the page that comes and goes *)
+  given, may : BOOL ;
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine (line) ;
+  Io.Flush ()
+END Say ;
+
+PROCEDURE Place () : STR RAISES Gui.GuiError =
+BEGIN
+  RETURN Fmt.I64Str (Gui.GetNumber (code, Gui.Prop.Row)) + ':' + Fmt.I64Str (Gui.GetNumber (code, Gui.Prop.Col))
+END Place ;
+
+PROCEDURE Lines (RO s: STR) : STR = BEGIN RETURN Text.Join (Text.Split (s, 0AC), '|') END Lines ;
+
+PROCEDURE Extra (control: I64 ; event: Gui.Event) =
+BEGIN
+  IF event = Gui.Event.Change THEN Say ('the new page: ' + Lines (Gui.GetText (control))) END
+EXCEPT
+| Gui.GuiError (why) : Say ('extra: ' + why)
+END Extra ;
+
+PROCEDURE Program (RO what: STR) RAISES Gui.GuiError =
+BEGIN
+  given := FALSE ;
+  IF Text.Eq (System.Os (), 'windows') THEN
+    Gui.SetString (process, Gui.Prop.Executable, 'cmd') ;
+    Gui.SetString (process, Gui.Prop.Parameters, '/c' + 0AC + 'echo ' + what + '& echo %GREETING% 1>&2& exit 3')
+  ELSE
+    Gui.SetString (process, Gui.Prop.Executable, 'sh') ;
+    Gui.SetString (process, Gui.Prop.Parameters, '-c' + 0AC + 'echo "$1"; echo $GREETING >&2; exit 3' + 0AC + 'sh' + 0AC + what)
+  END ;
+  Gui.SetString (process, Gui.Prop.Environment, 'GREETING=hello')
+END Program ;
+
+PROCEDURE Click (control: I64) RAISES Gui.GuiError =
+BEGIN
+  IF control = blue THEN
+    Gui.Select (code, 1, 1, 1, 7) ;
+    Say ('chosen: ' + Gui.GetString (code, Gui.Prop.SelText)) ;
+    Gui.SetString (code, Gui.Prop.SelText, 'module') ;
+    Gui.Perform (code, Gui.Command.Undo) ;
+    Gui.Focus (code)
+  ELSIF control = mark THEN
+    Gui.SetMarks (code, [Gui.Mark (2, 3, 'there is no such name')]) ;
+    Gui.SetOn (mark, Gui.Prop.Checked, TRUE) ;
+    Gui.SetText (status, 'marked')
+  ELSIF control = more THEN
+    extra := Gui.Add (Gui.Kind.TabSheet, pages, 'new', 0, 0, 0, 0) ;
+    inside := Gui.Add (Gui.Kind.CodeEdit, extra, '', 0, 0, 10, 10) ;
+    Gui.Dock (inside, Layout.Align.Client) ;
+    Gui.Listen (inside, Extra) ;
+    Gui.Focus (inside) ;
+    Say ('one page more')
+  ELSIF control = less THEN
+    Gui.Remove (extra) ;
+    Say ('and gone') ;
+    Gui.SetText (inside, 'nobody')
+  ELSIF control = run THEN
+    Program ('first') ;
+    Gui.Start (process) ;
+    Gui.Start (process)
+  ELSIF control = where THEN 
+    Gui.SetString (folder, Gui.Prop.Title, 'Open a folder') ;
+    Gui.Execute (folder)
+  ELSIF control = sure THEN
+    may := TRUE ;
+    Gui.Close (ask) ;
+    Gui.Close (Gui.Window)
+  END
+END Click ;
+
+PROCEDURE Heard (control: I64 ; event: Gui.Event) =
+BEGIN
+  CASE event OF
+  | Click : Click (control)
+  | Change :
+      IF control = code THEN
+        Code.Paint (code) ;
+        Say ('text: ' + Lines (Gui.GetText (code)))
+      END
+  | KeyDown : IF control = Gui.Window AND Text.StartsWith (Gui.Key (), 'F') THEN Say ('key ' + Gui.Key () + ' at ' + Place ()) END
+  | Accept : Say ('the folder ' + SLICE (Gui.GetText (folder), Text.LastChar (Gui.GetText (folder), '/') + 1, Text.BLen (Gui.GetText (folder)) - Text.LastChar (Gui.GetText (folder), '/') - 1))
+  | Output : IF given THEN Say ('late') END
+  | Ended :
+      Say ('it wrote ' + Text.Trim (Text.Replace (Lines (Gui.Output (process)), ' |', '|'))) ;
+      Say ('and answered ' + Fmt.I64Str (Gui.GetNumber (process, Gui.Prop.ExitCode)))
+  | CloseQuery :
+      IF control = Gui.Window THEN
+        IF NOT may THEN Say ('not yet') ; Gui.Stay () ; Gui.ShowModal (ask) END
+      ELSE Say ('it may go') END
+  | Closed : IF control = Gui.Window THEN Say ('closed') END
+  ELSE
+  END
+EXCEPT
+| Gui.GuiError (why) : Say ('refused: ' + why)
+END Heard ;
+
+BEGIN
+  given := FALSE ;
+  may := FALSE ;
+  Gui.Open ('M9 tools', 460, 300) ;
+  bar := Gui.Add (Gui.Kind.ToolBar, Gui.Window, '', 0, 0, 100, 28) ;
+  Gui.Dock (bar, Layout.Align.Top) ;
+  blue := Gui.Add (Gui.Kind.ToolButton, bar, 'Blue', 0, 0, 0, 0) ;
+  mark := Gui.Add (Gui.Kind.ToolButton, bar, 'Mark', 0, 0, 0, 0) ;
+  more := Gui.Add (Gui.Kind.ToolButton, bar, '-', 0, 0, 0, 0) ;
+  more := Gui.Add (Gui.Kind.ToolButton, bar, 'More', 0, 0, 0, 0) ;
+  less := Gui.Add (Gui.Kind.ToolButton, bar, 'Less', 0, 0, 0, 0) ;
+  run := Gui.Add (Gui.Kind.ToolButton, bar, 'Run', 0, 0, 0, 0) ;
+  where := Gui.Add (Gui.Kind.ToolButton, bar, 'Where', 0, 0, 0, 0) ;
+  status := Gui.Add (Gui.Kind.StatusBar, Gui.Window, 'ready', 0, 0, 100, 23) ;
+  Gui.Dock (status, Layout.Align.Bottom) ;
+  pages := Gui.Add (Gui.Kind.PageControl, Gui.Window, '', 0, 0, 100, 100) ;
+  Gui.Dock (pages, Layout.Align.Client) ;
+  code := Gui.Add (Gui.Kind.TabSheet, pages, 'code', 0, 0, 0, 0) ;
+  code := Gui.Add (Gui.Kind.CodeEdit, code, 'MODULE Ä ;' + 0AC + '  (* two' + 0AC + '     lines *)' + 0AC + 'END Ä.' + 0AC, 0, 0, 100, 100) ;
+  Gui.Dock (code, Layout.Align.Client) ;
+  Code.Paint (code) ;
+  process := Gui.Add (Gui.Kind.Process, Gui.Window, '', 0, 0, 0, 0) ;
+  folder := Gui.Add (Gui.Kind.SelectDirectoryDialog, Gui.Window, '', 0, 0, 0, 0) ;
+  ask := Gui.Form ('Really', 200, 80) ;
+  sure := Gui.Button (ask, 'Yes', 20, 20, 80, 30) ;
+  Say ('as it was: ' + Lines (Gui.GetText (code)) + ' ' + Fmt.I64Str (Gui.GetNumber (code, Gui.Prop.Modified))) ;
+  Gui.Run (Heard) ;
+  Say ('the end')
+EXCEPT
+| Gui.GuiError (why) : Io.ErrLine ('tools: ' + why) ; Io.Halt (1)
+END Tools.

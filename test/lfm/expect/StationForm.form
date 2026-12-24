@@ -26,6 +26,7 @@ form StationForm
     BorderSpacing.Left = 6
     Text = 'Hyltemossa & "HTM"'
     OnChange = NameEditChange
+    OnKeyDown = NameEditKeyDown
   end
   (* was a TBitBtn *)
   Button OkButton
@@ -59,13 +60,11 @@ form StationForm
     Text = "eco'system"
     Style = DropDownList
   end
-  (* was a TSynEdit *)
-  Panel Editor
+  CodeEdit Editor
     Left = 8
     Top = 110
     Width = 200
     Height = 60
-    Caption = 'TSynEdit'
   end
   StringGrid Table
     Left = 216

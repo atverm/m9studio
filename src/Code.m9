@@ -1,0 +1,98 @@
+STATEFUL DEFINITION MODULE Code ;
+
+(* Code gives a CodeEdit the colours of M9, by the compiler's own lexer.
+   A form file has the same words, comments and texts, so it does for one
+   too.
+   STATEFUL: Lex keeps the comments of one text at a time. *)
+
+IMPORT Gui ;
+
+PROCEDURE Spans (VAR pool: POOL ; RO text: STR) : SLICE OF Gui.Span ;
+  (* Spans is what has a colour in text, from the beginning to the end.  A
+     comment of several lines is a span in each. *)
+
+PROCEDURE Paint (edit: I64) RAISES Gui.GuiError ;
+  (* Paint colours what a CodeEdit holds now: call it in its Change event,
+     and after the program has set the text. *)
+
+END Code.
+
+
+IMPLEMENTATION MODULE Code ;
+
+IMPORT Lex ;
+IMPORT Text ;
+
+CONST
+  (* Lex's codes, which it promises never to change *)
+  KEOF = 0 ; KError = 1 ; KInt = 3 ; KReal = 4 ; KChar = 5 ; KStr = 6 ; KFirst = 7 ; KLast = 199 ;
+
+(* one more in the list, which doubles when it is full *)
+PROCEDURE Put (VAR pool: POOL ; VAR list: SLICE OF Gui.Span ; VAR n: I64 ; row, col, len: I64 ; ink: Gui.Ink) =
+VAR
+  more : SLICE OF Gui.Span ;
+  i : I64 ;
+BEGIN
+  IF n = LEN (list) THEN
+    more := NEW (pool, Gui.Span, 2 * n + 64) ;
+    FOR i := 0 TO n - 1 DO more[i] := list[i] END ;
+    list := more
+  END ;
+  list[n] := Gui.Span (row, col, len, ink) ;
+  n := n + 1
+END Put ;
+
+(* the comments up to a place, each line of them *)
+PROCEDURE Comments (VAR pool: POOL ; VAR list: SLICE OF Gui.Span ; VAR n: I64 ; VAR next: I64 ; count: I64) =
+VAR
+  c : Lex.Comment ;
+  parts : SLICE OF STR ;
+  i, col : I64 ;
+BEGIN
+  WHILE next < count DO
+    c := Lex.ComAt (next) ;
+    parts := Text.Split (c.text, 0AC) ;
+    col := c.col ;
+    FOR i := 0 TO LEN (parts) - 1 DO
+      IF Text.BLen (parts[i]) > 0 THEN Put (pool, list, n, c.line + i, col, Text.CpCount (parts[i]), Gui.Ink.Comment) END ;
+      col := 1
+    END ;
+    next := next + 1
+  END
+END Comments ;
+
+PROCEDURE Spans (VAR pool: POOL ; RO text: STR) : SLICE OF Gui.Span =
+VAR
+  lx : Lex.Lexer ;
+  t : Lex.Token ;
+  list : SLICE OF Gui.Span ;
+  n, next : I64 ;
+BEGIN
+  list := NEW (pool, Gui.Span, Text.BLen (text) DIV 8 + 64) ;
+  n := 0 ;
+  next := 0 ;
+  Lex.Collect (TRUE) ;
+  Lex.InitUtf (lx, text) ;
+  LOOP
+    Lex.Next (lx, t) ;
+    Comments (pool, list, n, next, Lex.ComCount ()) ;      (* those before t *)
+    IF t.kind = KEOF THEN EXIT END ;
+    IF t.kind = KError THEN Put (pool, list, n, t.line, t.col, 1, Gui.Ink.Wrong)
+    ELSIF t.kind = KInt OR t.kind = KReal THEN Put (pool, list, n, t.line, t.col, Text.CpCount (t.text), Gui.Ink.Number)
+    ELSIF t.kind = KChar THEN Put (pool, list, n, t.line, t.col, Text.CpCount (t.text), Gui.Ink.Quoted)
+    ELSIF t.kind = KStr THEN Put (pool, list, n, t.line, t.col, Text.CpCount (t.text) + 2, Gui.Ink.Quoted)
+    ELSIF t.kind >= KFirst AND t.kind <= KLast THEN Put (pool, list, n, t.line, t.col, Text.CpCount (t.text), Gui.Ink.Keyword)
+    END
+  END ;
+  Lex.Collect (FALSE) ;
+  RETURN SLICE (list, 0, n)
+END Spans ;
+
+PROCEDURE Paint (edit: I64) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+BEGIN
+  Gui.SetColors (edit, Spans (scratch, Gui.GetText (edit)))
+END Paint ;
+
+END Code.

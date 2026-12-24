@@ -14,7 +14,8 @@ TYPE
   Class = (Window, Label, Edit, Button, Panel, Memo, CheckBox, RadioButton, RadioGroup,
            ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox,
            ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox,
-           MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart) ;
+           MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
+           SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process) ;
   (* The order is Gui.Kind's, and the backends'. *)
 
   Kind = (Plain, Truth, Number, Choice, Lines, Numbers, Color, Style, File, Ref, Event) ;
@@ -66,15 +67,16 @@ IMPORT Layout ;
 IMPORT Text ;
 
 CONST
-  Classes = 33 ;
+  Classes = 39 ;
   (* what several controls have *)
   Look = ' Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain Color:Color Font.Color:Color'
          + ' Font.Height:Number=0 Font.Style:Style=[] PopupMenu:Ref(PopupMenu)' ;
   Mouse = ' OnClick:Event=Click OnDblClick:Event=DblClick OnMouseDown:Event=MouseDown'
           + ' OnMouseMove:Event=MouseMove OnMouseUp:Event=MouseUp' ;
-  Focus = ' OnEnter:Event=Enter OnExit:Event=Exit' ;
+  Focus = ' OnEnter:Event=Enter OnExit:Event=Exit OnKeyDown:Event=KeyDown' ;
   Inside = 'Label,Edit,Button,Panel,Memo,CheckBox,RadioButton,RadioGroup,ComboBox,ListBox,SpinEdit,DateEdit,'
-           + 'ProgressBar,TrackBar,Image,GroupBox,ScrollBox,PageControl,Splitter,StringGrid,TreeView,PaintBox,Chart' ;
+           + 'ProgressBar,TrackBar,Image,GroupBox,ScrollBox,PageControl,Splitter,StringGrid,TreeView,PaintBox,Chart,'
+           + 'CodeEdit,ToolBar,StatusBar' ;
 
 VAR
   pool : POOL ;
@@ -245,10 +247,10 @@ BEGIN
   names := NEW (pool, STR, Classes) ;
   FOR i := 0 TO Classes - 1 DO names[i] := Text.Keep (pool, NAME (Class (i))) END ;
   Enter (Class.Window, 320, 240, TRUE,
-         Inside + ',MainMenu,PopupMenu,ActionList,Timer,OpenDialog,SaveDialog', 'Caption',
+         Inside + ',MainMenu,PopupMenu,ActionList,Timer,OpenDialog,SaveDialog,SelectDirectoryDialog,Process', 'Caption',
          'Caption:Plain>Text Color:Color Font.Color:Color Font.Height:Number=0 Font.Style:Style=[]'
          + ' OnCreate:Event=Create OnShow:Event=Show OnClose:Event=Closed OnResize:Event=Resize'
-         + ' OnReturn:Event=Return') ;
+         + ' OnReturn:Event=Return OnCloseQuery:Event=CloseQuery OnKeyDown:Event=KeyDown') ;
   Enter (Class.Label, 65, 17, TRUE, '', 'Caption',
          'Caption:Plain>Text Alignment:Choice(Left,Center,Right) Layout:Choice(Top,Center,Bottom)>VerticalAlign'
          + ' WordWrap:Truth=TRUE AutoSize:Truth' + Look + Mouse) ;
@@ -318,7 +320,19 @@ BEGIN
   Enter (Class.SaveDialog, 0, 0, FALSE, '', '',
          'Title:Plain Filter:Plain FileName:Plain>Text DefaultExt:Plain OnAccept:Event=Accept') ;
   Enter (Class.Chart, 300, 200, TRUE, '', 'Title',
-         'Title:Plain>Text ChartStyle:Choice(Line,Points,Bars) BottomTitle:Plain LeftTitle:Plain' + Look + Mouse)
+         'Title:Plain>Text ChartStyle:Choice(Line,Points,Bars) BottomTitle:Plain LeftTitle:Plain' + Look + Mouse) ;
+  Enter (Class.SelectDirectoryDialog, 0, 0, FALSE, '', '',
+         'Title:Plain FileName:Plain>Text OnAccept:Event=Accept') ;
+  Enter (Class.CodeEdit, 200, 150, TRUE, '', 'Lines',
+         'Lines:Lines>Text ReadOnly:Truth' + Look + ' OnChange:Event=Change OnStatusChange:Event=Selection' + Focus) ;
+  Enter (Class.ToolBar, 150, 28, TRUE, 'ToolButton', '', Look) ;
+  Enter (Class.ToolButton, 0, 0, FALSE, '', 'Caption',
+         'Caption:Plain>Text Down:Truth>Checked Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain Action:Ref(Action)'
+         + ' OnClick:Event=Click') ;
+  Enter (Class.StatusBar, 150, 23, TRUE, '', 'SimpleText', 'SimpleText:Plain>Text' + Look) ;
+  Enter (Class.Process, 0, 0, FALSE, '', '',
+         'Executable:Plain Parameters:Lines CurrentDirectory:Plain Environment:Lines'
+         + ' OnReadData:Event=Output OnTerminate:Event=Ended')
 END Fill ;
 
 BEGIN

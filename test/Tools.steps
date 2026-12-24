@@ -1,0 +1,41 @@
+wait 0.5
+click 22 12
+lines 3
+key F5
+lines 4
+click 200 200
+key Control+End
+type x
+lines 5
+key Backspace
+desktop click 48 12
+page click 74 12
+wait 0.2
+shot
+desktop click 88 12
+page click 138 12
+lines 7
+type a
+lines 8
+type b
+lines 9
+windows click 116 12
+linux click 145 12
+page click 188 12
+lines 11
+windows click 149 12
+linux click 180 12
+page click 234 12
+lines 12
+desktop lines 14
+linux click 223 12
+windows click 184 12
+desktop choose lfm
+desktop lines 15
+page click 283 12
+page lines 13
+wait 0.3
+close
+window Really
+click 60 35
+wait 0.5

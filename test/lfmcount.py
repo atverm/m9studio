@@ -15,7 +15,7 @@ import collections, re, sys
 TOKEN = re.compile(r"\s+|((?:'(?:[^'\n]|'')*'|#\d+)+)|([\w.\u0080-\uffff]+)|(.)")
 
 # an & marks a key in these, and && is one &
-Marked = ('Label', 'Button', 'CheckBox', 'RadioButton', 'GroupBox', 'RadioGroup', 'MenuItem', 'Action')
+Marked = ('Label', 'Button', 'CheckBox', 'RadioButton', 'GroupBox', 'RadioGroup', 'MenuItem', 'Action', 'ToolButton')
 
 def tokens(text):
     out, at = [], 0

@@ -44,7 +44,11 @@ try {
     } else if (step === 'gone') {
       await win.waitFor ({ state: 'hidden' })
       win = page.locator ('.m9-window').first () ; inside = await win.locator ('.m9-client').boundingBox ()
-    } else if (step === 'close') await win.locator ('.m9-close').click ()
+    } else if (step === 'close') {
+      // the main window has no button for it: the page is asked if it may be left
+      if (await win.locator ('.m9-close').count () > 0) await win.locator ('.m9-close').click ()
+      else await page.evaluate (() => dispatchEvent (new Event ('beforeunload', { cancelable: true })))
+    }
     else if (step === 'click' || step === 'rclick') {
       const [x, y] = arg.split (' ').map (Number)
       await page.mouse.click (inside.x + x, inside.y + y, { button: step === 'click' ? 'left' : 'right' })

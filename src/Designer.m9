@@ -93,6 +93,7 @@ BEGIN
       c := class ;
       IF class = Catalog.Class.TabSheet THEN Refuse ('a TabSheet goes in a PageControl: choose one first')
       ELSIF class = Catalog.Class.Action THEN Refuse ('an Action goes in an ActionList: choose one first')
+      ELSIF class = Catalog.Class.ToolButton THEN Refuse ('a ToolButton goes in a ToolBar: choose one first')
       ELSIF class = Catalog.Class.MenuItem THEN Refuse ('a MenuItem goes in a MainMenu, a PopupMenu or a MenuItem: choose one first') END ;
       Refuse ('a ' + NAME (c) + ' cannot be added')
     END ;
@@ -322,6 +323,9 @@ BEGIN
       r := f.controls[j].place.drawn ;
       f.controls[j].place.drawn := Layout.Rect (e.x, e.y, Size (e.w, r.w), Size (e.h, r.h)) ;
       f.controls[j].was := f.controls[j].place.drawn ;
+      (* where they are in every program, and in Lazarus *)
+      IF class = Catalog.Class.ToolBar THEN Forms.SetProperty (f, j, 'Align', 'Top')
+      ELSIF class = Catalog.Class.StatusBar THEN Forms.SetProperty (f, j, 'Align', 'Bottom') END ;
       select := f.controls[j].name
   | SetProp :
       Forms.SetProperty (f, k, e.prop, Written (f.controls[k].class, e.prop, e.value))

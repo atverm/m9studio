@@ -2,7 +2,11 @@ linux offset 0 28
 windows offset 0 19
 lines 50
 click 82 45
-type abc
+type a
+lines 51
+type b
+lines 52
+type c
 key Tab
 lines 54
 click 200 45
@@ -23,7 +27,11 @@ type z
 lines 61
 click 40 181
 wait 0.2
-type red
+type r
+lines 62
+type e
+lines 63
+type d
 lines 64
 key Tab
 key ArrowDown

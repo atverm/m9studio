@@ -1,0 +1,28 @@
+tools.lfm, as ToolsForm.form
+
+12 components: 12 here, 0 left out.
+57 properties: 36 brought over, 14 that say nothing here, 7 lost.
+
+Components that are another here, or none:
+  Mixed: TToolBar                                 the nearest is a Panel
+  OneButton: TToolButton                          the nearest is a Button
+  Odd: TNobodysControl                            a Panel keeps its place; there is no such control here
+
+Brought over, but not quite as it was:
+  SaveButton.Caption = '&Save'                    without the & for a key
+
+Lost:
+  ToolsForm.Left = 300                            a window opens in the middle of the screen
+  ToolsForm.Top = 200                             a window opens in the middle of the screen
+  Bar.ShowCaptions = True                         a ToolBar has none
+  Gap.Style = tbsSeparator                        a ToolButton has none
+  Status.Panels = <0 items>                       a StatusBar has none
+  Runner.Active = False                           a Process has none
+  Runner.Options = []                             a Process has none
+
+Say nothing here, and how often each is there:
+  Height 2
+  Width 1
+  Left 5
+  Top 5
+  Caption 1

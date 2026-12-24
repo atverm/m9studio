@@ -9,20 +9,24 @@
 export const Kinds = ('Window Label Edit Button Panel Memo CheckBox RadioButton RadioGroup ' +
   'ComboBox ListBox SpinEdit DateEdit ProgressBar TrackBar Image GroupBox ' +
   'ScrollBox PageControl TabSheet Splitter StringGrid TreeView PaintBox ' +
-  'MainMenu PopupMenu MenuItem ActionList Action Timer OpenDialog SaveDialog Chart').split (' ')
+  'MainMenu PopupMenu MenuItem ActionList Action Timer OpenDialog SaveDialog Chart ' +
+  'SelectDirectoryDialog CodeEdit ToolBar ToolButton StatusBar Process').split (' ')
 const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint PopupMenu ' +
   'Alignment VerticalAlign WordWrap AutoSize ReadOnly MaxLength TextHint EchoMode ' +
   'Default Cancel Action BevelOuter Checked Items ItemIndex Columns ComboStyle ' +
   'MinValue MaxValue Value Increment Picture Stretch Proportional Center ActivePage ' +
   'ColCount RowCount FixedCols FixedRows DefaultColWidth Titles Editing Row Col ' +
   'ShortCut Interval Title Filter DefaultExt ChartStyle BottomTitle LeftTitle ' +
-  'ModalResult').split (' ')
+  'ModalResult Modified SelText Executable Parameters CurrentDirectory Environment ExitCode').split (' ')
 const Events = ('Click DblClick Change EditingDone Selection Enter Exit MouseDown MouseMove ' +
-  'MouseUp Paint Timer Accept Resize Closed Show Return').split (' ')
+  'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended').split (' ')
 // Gui's own
 Props[100] = 'Cell' ; Props[101] = 'Width' ; Props[102] = 'Content' ; Props[103] = 'Run'
 Props[104] = 'WantW' ; Props[105] = 'WantH' ; Props[106] = 'Moved'
 Props[107] = 'MouseX' ; Props[108] = 'MouseY' ; Props[109] = 'MouseButton'
+Props[110] = 'Colors' ; Props[111] = 'Marks' ; Props[115] = 'Focus' ; Props[116] = 'Remove'
+Props[117] = 'Key' ; Props[118] = 'Command' ; Props[119] = 'Select'
+const Inks = ['', 'kw', 'num', 'str', 'com', 'err']          // Gui.Ink, as cell.js calls them
 const Resized = 100, Moved = 101
 const NoValue = -2147483648
 const Ev = Object.fromEntries (Events.map ((name, k) => [name, k]))
@@ -280,6 +284,22 @@ export function control (kindName) {
     break
   }
   case 'StringGrid': grid (c, name, say) ; break
+  case 'CodeEdit': code (c, name, say) ; break
+  case 'ToolBar':
+    c.el = c.inside = make ('div', name) ; c.el.setAttribute ('role', 'toolbar')
+    break
+  case 'ToolButton':
+    c.el = make ('button', name) ; c.el.type = 'button' ; c.el.tabIndex = -1       // the Tab key goes past, as on the desktop
+    c.prop.Text = [(s) => { c.el.classList.toggle ('m9-gap', s === '-') ; c.el.textContent = s === '-' ? '' : s ; c.line = s === '-' },
+      () => c.line ? '-' : c.el.textContent]
+    c.prop.Checked = [(v) => { c.el.setAttribute ('aria-pressed', v !== 0) }, () => c.el.getAttribute ('aria-pressed') === 'true' ? 1 : 0]
+    c.el.addEventListener ('mousedown', (e) => e.preventDefault ())                  // the field keeps the keyboard
+    c.el.addEventListener ('click', () => { if (!c.line) say ('Click') })
+    break
+  case 'StatusBar':
+    c.el = make ('div', name) ; c.el.setAttribute ('role', 'status')
+    c.prop.Text = text (c.el)
+    break
   case 'TreeView': tree (c, name, say) ; break
   case 'PaintBox': case 'Chart':
     c.el = make ('canvas', name)
@@ -299,6 +319,7 @@ export function control (kindName) {
       if (kindName !== 'ComboBox') c.prop.ReadOnly = [(v) => { c.el.readOnly = v !== 0 }]
     }
     if (c.focus) {
+      c.el.addEventListener ('keydown', (e) => { if (!Alone.includes (e.key)) say ('KeyDown') })
       c.el.addEventListener ('focusin', (e) => { if (!c.el.contains (e.relatedTarget)) say ('Enter') })
       c.el.addEventListener ('focusout', (e) => { if (!c.el.contains (e.relatedTarget)) say ('Exit') })
     }
@@ -486,11 +507,77 @@ function tree (c, name, say) {
   })
 }
 
+// A CodeEdit is the tutorial's editor, m9c's tools/edit/cell.js, which
+// index.html loads.  The program brings the colours and the mistakes.
+// Columns count characters, and JavaScript's strings do not.
+function code (c, name, say) {
+  c.el = make ('div', name)
+  const gutter = make ('pre', 'm9-gutter'), stack = make ('div', 'm9-stack'), back = make ('pre'), area = c.focus = make ('textarea')
+  gutter.setAttribute ('aria-hidden', 'true') ; back.setAttribute ('aria-hidden', 'true')
+  area.spellcheck = false ; area.wrap = 'off' ; area.setAttribute ('autocapitalize', 'off')
+  stack.append (back, area) ; c.el.append (gutter, stack)
+  const cell = globalThis.M9Cell.attach ({ textarea: area, backdrop: back, gutter, lex: null, check: null, indent: true })
+  let kept = '', modified = false, marks = [], where = ''
+  const all = () => area.value.split ('\n')
+  const wide = (s) => /[\ud800-\udbff]/.test (s)
+  const units = (s, col) => wide (s) ? [...s].slice (0, col - 1).join ('').length + 1 : col      // a column as JavaScript counts
+  const offset = (row, col) => {
+    const l = all (), r = Math.min (Math.max (row, 1), l.length)
+    return l.slice (0, r - 1).reduce ((n, s) => n + s.length + 1, 0) + Math.min (units (l[r - 1], Math.max (col, 1)) - 1, l[r - 1].length)
+  }
+  const cursor = () => {
+    const at = area.selectionDirection === 'backward' ? area.selectionStart : area.selectionEnd, before = area.value.slice (0, at)
+    return [before.split ('\n').length, [...before.slice (before.lastIndexOf ('\n') + 1)].length + 1]
+  }
+  const place = () => area.selectionStart + ' ' + area.selectionEnd
+  const choose = (a, b) => {
+    area.setSelectionRange (a, b) ; where = place ()
+    const h = parseFloat (getComputedStyle (area).lineHeight), top = (area.value.slice (0, b).split ('\n').length - 1) * h
+    if (top < area.scrollTop || top + 2 * h > area.scrollTop + area.clientHeight) area.scrollTop = Math.max (top - area.clientHeight / 2, 0)
+    cell.syncScroll ()
+  }
+  c.prop.Text = [(s) => { cell.setBuffer (s) ; kept = s ; modified = false ; choose (0, 0) }, () => area.value]
+  c.prop.ReadOnly = [(v) => { area.readOnly = v !== 0 }]
+  c.prop.Modified = [(v) => { modified = v !== 0 ; kept = area.value }, () => modified || area.value !== kept ? 1 : 0]
+  c.prop.Row = [(v) => { const a = offset (v, 1) ; choose (a, a) }, () => cursor ()[0]]
+  c.prop.Col = [(v) => { const a = offset (cursor ()[0], v) ; choose (a, a) }, () => cursor ()[1]]
+  c.prop.Select = [(s) => { const [r, k, r2, k2] = s.split (' ').map (Number) ; choose (offset (r, k), offset (r2, k2)) }]
+  c.prop.SelText = [(s) => { cell.insert (s) ; where = place () }, () => area.value.slice (area.selectionStart, area.selectionEnd)]
+  c.prop.Colors = [(s) => {
+    const l = all ()
+    cell.paint (s.split ('\n').filter (Boolean).map ((x) => {
+      const [row, col, len, ink] = x.split (' ').map (Number), t = l[row - 1] ?? ''
+      return [row, units (t, col), units (t, col + len), Inks[ink]]
+    }))
+    cell.syncScroll ()
+  }]
+  c.prop.Marks = [(s) => {
+    const l = all ()
+    marks = s.split ('\n').filter (Boolean).map ((x) => {
+      const [, row, col, msg] = /^(\d+) (\d+) (.*)$/.exec (x)
+      return { line: +row, col: units (l[row - 1] ?? '', +col), msg }
+    })
+    cell.mark (marks)
+  }]
+  area.addEventListener ('input', () => say ('Change'))
+  document.addEventListener ('selectionchange', () => {
+    if (document.activeElement !== area || place () === where) return
+    where = place () ; say ('Selection')
+  })
+  area.addEventListener ('mousemove', (e) => {
+    const look = getComputedStyle (area)
+    const row = Math.floor ((e.offsetY + area.scrollTop - parseFloat (look.paddingTop)) / parseFloat (look.lineHeight)) + 1
+    area.title = marks.find ((m) => m.line === row)?.msg ?? ''
+  })
+  c.insert = cell.insert
+}
+
 const Keys = { Enter: 'Enter', Escape: 'Esc', Delete: 'Del', Insert: 'Ins', Home: 'Home', End: 'End', PageUp: 'PgUp', PageDown: 'PgDn',
   ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', ' ': 'Space', Tab: 'Tab', Backspace: 'BkSp' }
 // a key as Lazarus writes a short cut; the parts of `s' may be in any order
 const keyOf = (e) => (e.ctrlKey ? 'Ctrl+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.altKey ? 'Alt+' : '') + (e.metaKey ? 'Meta+' : '') +
   (Keys[e.key] || (/^(Key|Digit)/.test (e.code) ? e.code.slice (-1) : e.key.toUpperCase ()))
+const Alone = ['Control', 'Shift', 'Alt', 'Meta', 'CapsLock', 'AltGraph']
 const ordered = (s) => { const p = s.split ('+'), k = p.pop () ; return ['Ctrl', 'Shift', 'Alt', 'Meta'].filter ((m) => p.includes (m)).map ((m) => m + '+').join ('') + k }
 
 export async function start (url, root) {
@@ -501,6 +588,8 @@ export async function start (url, root) {
   let aside = false                            // the keyboard leaves a field and comes back at once
   let setting = false                          // the program is at work: the change is not the user's
   const mouse = { x: 0, y: 0, button: 0 }, moved = { by: 0 }
+  let pressed = ''                             // the key of a KeyDown
+  let going = false, agreed = false            // the page is about to be left; the program lets it
   const asked = new Set ()                     // paint boxes that are to be drawn
 
   // The memory's buffer is a new one after each growth: never keep a view.
@@ -604,6 +693,11 @@ export async function start (url, root) {
   let barDue = false
   const rebar = () => { if (barDue) return ; barDue = true ; queueMicrotask (() => { barDue = false ; items.filter ((c) => c.kind === 'Window').forEach (menubar) }) }
 
+  // the window hears of a key first, as on the desktop
+  addEventListener ('keydown', (e) => {
+    if (open || Alone.includes (e.key) || shown.length === 0) return
+    pressed = keyOf (e) ; tell (shown.at (-1).id, 'KeyDown')
+  }, true)
   addEventListener ('keydown', (e) => {
     if (open) {
       const all = [...open.querySelectorAll ('.m9-item')].filter ((el) => el.offsetParent)
@@ -692,7 +786,8 @@ export async function start (url, root) {
   }
   // the first field has the keyboard, as on the desktop
   function firstFocus (win) {
-    const first = items.find ((c, k) => c.focus && c.el.offsetParent && !c.off && windowOf (k) === win)
+    const first = win.wanted ?? items.find ((c, k) => c.focus && c.el.offsetParent && !c.off && windowOf (k) === win)
+    win.wanted = null
     if (first) first.focus.focus ({ preventScroll: true })
   }
   function show (win, modal) {
@@ -708,7 +803,10 @@ export async function start (url, root) {
     }
     watch (win) ; firstFocus (win)
   }
-  function close (win) {
+  // the program is asked first, and closes it with leave if it agrees
+  function close (win) { if (shown.includes (win)) deliver (win.id, Ev.CloseQuery) }
+  function leave (win) {
+    if (going) { agreed = true ; return }
     if (!shown.includes (win)) return
     shut ()
     shown.splice (shown.indexOf (win), 1)
@@ -746,6 +844,9 @@ export async function start (url, root) {
       c.prop.Enabled = [(v) => { on = v !== 0 ; wind () }, () => on ? 1 : 0]
       wind ()
     }
+    if (c.kind === 'SelectDirectoryDialog') c.prop.Title = [() => {}]        // it has no Run: a page has no folders
+    // nor can it start a program: it takes what the form gives a Process, and has no Run
+    if (c.kind === 'Process') for (const p of ['Executable', 'Parameters', 'CurrentDirectory', 'Environment']) c.prop[p] = [() => {}]
     if (c.kind === 'OpenDialog' || c.kind === 'SaveDialog') {
       let filter = '', ext = ''
       c.prop.Title = [(s) => { c.title = s }]
@@ -786,6 +887,35 @@ export async function start (url, root) {
         }]
       }
     }
+  }
+
+  // --- controls that come and go
+  function remove (id) {
+    const c = items[id], up = items[c.parent]
+    if (c.kind === 'Timer') c.prop.Enabled[0] (0)
+    if (c.kind === 'TabSheet') {
+      const k = up.pages.indexOf (c) ; up.pages.splice (k, 1) ; c.tab.remove ()
+      if (up.active === c) { up.active = null ; if (up.pages.length > 0) up.show (up.pages[Math.min (k, up.pages.length - 1)]) }
+    }
+    c.el?.remove ()
+    items[id] = { kind: 'Gone', prop: {}, on: () => {} }
+    rebar ()
+  }
+  function focus (id) {
+    for (let c = items[id] ; c ; c = items[c.parent]) if (c.kind === 'TabSheet') items[c.parent].show (c)
+    const win = windowOf (id)
+    if (shown.includes (win)) items[id].focus.focus ({ preventScroll: true }) ; else win.wanted = items[id]
+  }
+  // Gui.Command, and the chosen text, of what is written in
+  function edits (c) {
+    if (!['Edit', 'Memo', 'CodeEdit'].includes (c.kind)) return
+    const f = c.focus
+    c.prop.SelText ??= [(s) => { f.setRangeText (s, f.selectionStart, f.selectionEnd, 'end') }, () => f.value.slice (f.selectionStart, f.selectionEnd)]
+    c.prop.Command = [(v) => {
+      setting = false                          // as if the user had done it
+      f.focus ()
+      if (v === 5) f.select () ; else if (v !== 4) document.execCommand (['undo', 'redo', 'cut', 'copy'][v])
+    }]
   }
 
   // --- drawing: x and y are whole pixels, and a line one pixel wide is on
@@ -836,6 +966,7 @@ export async function start (url, root) {
     open (p, n, w, h) {
       if (items.length > 0) return -1
       const win = newWindow (str (p, n), w, h)
+      win.prop.Key = [null, () => pressed]
       win.prop.MouseX = [null, () => mouse.x] ; win.prop.MouseY = [null, () => mouse.y]
       win.prop.MouseButton = [null, () => mouse.button] ; win.prop.Moved = [null, () => moved.by]
       win.el.style.visibility = 'hidden'       // it is there, so that AutoSize can be measured; show makes it seen
@@ -853,7 +984,7 @@ export async function start (url, root) {
         else {
           c.el.dataset.control = id
           c.w = w ; c.h = h
-          if (c.kind !== 'TabSheet') place (c.el, x, y, w, h)
+          if (c.kind !== 'TabSheet' && c.kind !== 'ToolButton') place (c.el, x, y, w, h)
           if (c.kind === 'Label') c.el.setAttribute ('aria-live', 'polite')   // a result is read out
           if (c.radio) {
             c.radio.name = 'm9p' + parent      // one of those that stand together
@@ -870,6 +1001,8 @@ export async function start (url, root) {
         }
         if (c.kind === 'PageControl')
           c.prop.ActivePage = [(v) => { if (items[v]) c.show (items[v]) }, () => c.active ? items.indexOf (c.active) : 0]
+        c.prop.Remove = [() => remove (id)]
+        if (c.focus) { c.prop.Focus = [() => focus (id)] ; edits (c) }
         rebar ()
         return id
       })
@@ -877,7 +1010,7 @@ export async function start (url, root) {
     bounds (c, x, y, w, h) {
       if (c === 0 || !items[c]?.el) return -1
       items[c].w = w ; items[c].h = h
-      if (items[c].kind !== 'TabSheet') place (items[c].el, x, y, w, h)
+      if (items[c].kind !== 'TabSheet' && items[c].kind !== 'ToolButton') place (items[c].el, x, y, w, h)
       return 0
     },
     width: (c) => items[c]?.wide ?? 0,
@@ -907,7 +1040,7 @@ export async function start (url, root) {
     },
     window (c, what, by) {
       const win = items[c] ; if (win?.kind !== 'Window') return -1
-      if (what === 3) close (win) ; else show (win, what === 2)
+      if (what === 3) close (win) ; else if (what === 4) leave (win) ; else show (win, what === 2)
       return 0
     },
     show () {
@@ -916,6 +1049,11 @@ export async function start (url, root) {
       raise (items[0]) ; watch (items[0])
       // once the program is parked and can hear of it
       setTimeout (() => { if (shown.length === 1 && !root.contains (document.activeElement)) firstFocus (items[0]) })
+      addEventListener ('beforeunload', (e) => {
+        if (stopped || busy) return
+        going = true ; agreed = false ; deliver (0, Ev.CloseQuery) ; going = false
+        if (!agreed) e.preventDefault ()       // the browser asks whether to stay
+      })
       addEventListener ('pagehide', () => { if (!stopped) deliver (0, Ev.Closed) }, { once: true })
       return 1                                 // the page delivers
     },

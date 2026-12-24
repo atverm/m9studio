@@ -1,6 +1,7 @@
 # An IDE for M9, made with M9 Studio
 
-A plan. Nothing of it is built yet, except what it says is there.
+A plan. Stage 1 is built: `sh ide.sh`. The three decisions at the end
+were taken as recommended.
 
 ## The aim
 
@@ -91,6 +92,16 @@ bar and the small things. The IDE opens a project, edits its files in
 tabs, checks as one types, lists the errors and goes to them, builds
 and runs for the desktop and the page, and shows the output.
 *Done when* the IDE's own source is edited, checked and rebuilt in it.
+
+*Done:* `test/stage5.sh` does that on Linux. What is otherwise than
+planned:
+
+- The browser designer's own code pane is still there. It goes with that
+  designer, at the end of stage 2.
+- The list of files is flat: a project, its forms and its modules.
+- Building from the IDE starts the Studio's shell scripts, so on Windows
+  it waits for stage 5. The new controls themselves run under Wine.
+- A page cannot start programs, so `Process` refuses there.
 
 **2. The designer inside.** The surface, the palette and the object
 inspector, over `Designer.m9`. F12 between form and code.

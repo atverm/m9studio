@@ -1,0 +1,69 @@
+form ToolsForm
+  ClientWidth = 400
+  ClientHeight = 200
+  Caption = 'Tools'
+  OnCloseQuery = FormCloseQuery
+  ToolBar Bar
+    Left = 0
+    Top = 0
+    Width = 400
+    Height = 26
+    Align = Top
+    ToolButton OpenButton
+      Caption = 'Open'
+      Hint = 'Open a file'
+      OnClick = OpenButtonClick
+    end
+    ToolButton Gap
+      Caption = '-'
+    end
+    ToolButton SaveButton
+      Caption = 'Save'
+      OnClick = SaveButtonClick
+    end
+  end
+  (* was a TToolBar *)
+  Panel Mixed
+    Left = 0
+    Top = 26
+    Width = 400
+    Height = 30
+    Align = Top
+    (* was a TToolButton *)
+    Button OneButton
+      Left = 1
+      Top = 2
+      Width = 75
+      Height = 25
+      Caption = 'One'
+    end
+    ComboBox Box
+      Left = 60
+      Top = 2
+      Width = 100
+      Height = 23
+    end
+  end
+  StatusBar Status
+    Left = 0
+    Top = 177
+    Width = 400
+    Height = 23
+    Align = Bottom
+    SimpleText = 'ready'
+  end
+  (* was a TNobodysControl *)
+  Panel Odd
+    Left = 20
+    Top = 80
+    Width = 200
+    Height = 60
+    Caption = 'odd'
+  end
+  Process Runner
+    OnTerminate = RunnerTerminate
+  end
+  SelectDirectoryDialog Folder
+    Title = 'Where to'
+  end
+end

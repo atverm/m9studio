@@ -1,6 +1,7 @@
 #!/bin/sh
 # build-native.sh PROG.m9 builds a desktop program: build/native/PROG,
-# and libm9gui.so beside it, which it finds there.
+# and libm9gui.so beside it, which it finds there; libm9code.so for a program
+# with a CodeEdit.
 #
 # PROG.form is a form file, and PROG.project names several: m9form writes
 # their program first, beside it.
@@ -22,33 +23,44 @@ NAME=$(basename "$SRC" .m9)
 
 SO=so; WIDGETS=gtk2; RPATH='-Wl,-rpath,$ORIGIN'; NAMED=
 if [ "$(uname)" = Darwin ]; then
-  SO=dylib; WIDGETS=cocoa; RPATH=-Wl,-rpath,@executable_path; NAMED="-k-install_name -k@rpath/libm9gui.dylib -k-framework -kUserNotifications -XR$(xcrun --show-sdk-path)"
+  SO=dylib; WIDGETS=cocoa; RPATH=-Wl,-rpath,@executable_path; NAMED="-k-install_name -k@rpath/lib@GUI@.dylib -k-framework -kUserNotifications -XR$(xcrun --show-sdk-path)"
   LAZARUS=${LAZARUS:-$(ls -d /Applications/Lazarus /Library/Lazarus 2>/dev/null | tail -1)}
 fi
 CC=${CC:-gcc}
-LIB=$HERE/build/native; OUT=${M9STUDIO_OUT:-$HERE/build}/native; mkdir -p "$LIB/lcl" "$OUT/$NAME.d"
+LIB=$HERE/build/native; OUT=${M9STUDIO_OUT:-$HERE/build}/native; mkdir -p "$LIB" "$OUT/$NAME.d"
+
+cd "$OUT/$NAME.d"
+"$M9C" -I "$HERE/src" --make --dev -c "$SRC"
+library "$SRC"
+cd "$HERE"
 
 # the library, when it is older than its source
-if [ ! -f "$LIB/libm9gui.$SO" ] || [ native/m9gui.lpr -nt "$LIB/libm9gui.$SO" ]; then
+if [ ! -f "$LIB/lib$GUI.$SO" ] || [ native/m9gui.lpr -nt "$LIB/lib$GUI.$SO" ]; then
   LAZARUS=${LAZARUS:-$(ls -d /usr/lib/lazarus/[0-9]* 2>/dev/null | tail -1)}
   WIDGETSET=${WIDGETSET:-$WIDGETS}
   CPU=$(fpc -iTP)-$(fpc -iTO)
   [ -d "$LAZARUS/lcl/units/$CPU/$WIDGETSET" ] ||
     { echo "build-native.sh: no LCL units for $WIDGETSET in '$LAZARUS': set LAZARUS"; exit 1; }
-  fpc -l- -v0we $NAMED -Cg -O2 -XX -Xs -dLCL "-dLCL$WIDGETSET" \
+  mkdir -p "$LIB/$GUI.d"
+  set --
+  if [ $GUI = m9code ]; then
+    [ -d "$LAZARUS/components/synedit/units/$CPU/$WIDGETSET" ] ||
+      { echo "build-native.sh: no SynEdit units for $WIDGETSET in '$LAZARUS'"; exit 1; }
+    set -- -dCODEEDIT "-Fu$LAZARUS/components/synedit/units/$CPU/$WIDGETSET"
+  fi
+  fpc -l- -v0we $(echo "$NAMED" | sed "s/@GUI@/$GUI/") "$@" -Cg -O2 -XX -Xs -dLCL "-dLCL$WIDGETSET" \
       "-Fu$LAZARUS/lcl/units/$CPU" "-Fu$LAZARUS/lcl/units/$CPU/$WIDGETSET" \
       "-Fu$LAZARUS/components/lazutils/lib/$CPU" "-Fu$LAZARUS/packager/units/$CPU" \
-      "-FU$LIB/lcl" "-o$LIB/libm9gui.$SO" native/m9gui.lpr > "$LIB/lcl/log" 2>&1 ||
-    { cat "$LIB/lcl/log"; echo "build-native.sh: FAIL building libm9gui.$SO"; exit 1; }
+      "-FU$LIB/$GUI.d" "-o$LIB/lib$GUI.$SO" native/m9gui.lpr > "$LIB/$GUI.d/log" 2>&1 ||
+    { cat "$LIB/$GUI.d/log"; echo "build-native.sh: FAIL building lib$GUI.$SO"; exit 1; }
 fi
 
 # by its name, so that a program that has the old one open keeps it
-cmp -s "$LIB/libm9gui.$SO" "$OUT/libm9gui.$SO" ||
-  { cp "$LIB/libm9gui.$SO" "$OUT/new.$$"; mv "$OUT/new.$$" "$OUT/libm9gui.$SO"; }
+cmp -s "$LIB/lib$GUI.$SO" "$OUT/lib$GUI.$SO" ||
+  { cp "$LIB/lib$GUI.$SO" "$OUT/new.$$"; mv "$OUT/new.$$" "$OUT/lib$GUI.$SO"; }
 
 cd "$OUT/$NAME.d"
-"$M9C" -I "$HERE/src" --make --dev -c "$SRC"
 [ m9rt.o -nt "$M9RUNTIME/m9rt.c" ] || "$CC" -O2 -w -c "$M9RUNTIME/m9rt.c" -iquote "$M9RUNTIME" -o m9rt.o
-"$CC" ./*.o -L"$OUT" -lm9gui -lpthread -lm "$RPATH" -o "$OUT/$NAME"
+"$CC" ./*.o -L"$OUT" -l$GUI -lpthread -lm "$RPATH" -o "$OUT/$NAME"
 pictures "$SRC" "$OUT"
 echo "build-native.sh: built $OUT/$NAME"

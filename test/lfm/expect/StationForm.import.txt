@@ -1,11 +1,10 @@
 station.lfm, as StationForm.form
 
 18 components: 17 here, 1 left out.
-119 properties: 89 brought over, 17 that say nothing here, 13 lost.
+119 properties: 90 brought over, 17 that say nothing here, 12 lost.
 
 Components that are another here, or none:
   OkButton: TBitBtn                               the nearest is a Button
-  Editor: TSynEdit                                a Panel keeps its place; there is no such control here
   ButtonPanel1: TButtonPanel                      the nearest is a Panel
   Images: TImageList                              left out, with 2 properties: there is nothing like it here
 
@@ -32,9 +31,8 @@ Lost:
   Station_Form.Constraints.MinWidth = 200         a Window has none
   Station_Form.OnDestroy = FormDestroy            a Window has none
   Label_1.FocusControl = NameEdit                 a Label has none
-  NameEdit.OnKeyDown = NameEditKeyDown            an Edit has none
-  Editor.Gutter.Width = 57                        a Panel has none
-  Editor.Keystrokes = <1 item>                    a Panel has none
+  Editor.Gutter.Width = 57                        a CodeEdit has none
+  Editor.Keystrokes = <1 item>                    a CodeEdit has none
   SaveIt.OnUpdate = SaveItUpdate                  an Action has none
 
 Say nothing here, and how often each is there:

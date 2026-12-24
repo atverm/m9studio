@@ -31,6 +31,17 @@ pictures () {
   done
 }
 
+# library SRC sets GUI to the desktop library the program needs: m9code when
+# a module of its own has a CodeEdit, and m9gui, which has none.  The current
+# folder has a NAME.h for each module.
+library () {
+  GUI=m9gui
+  for _h in ./*.h; do
+    _f=$(dirname "$1")/$(basename "$_h" .h).m9
+    if [ -f "$_f" ] && grep -q 'Kind\.CodeEdit' "$_f"; then GUI=m9code; fi
+  done
+}
+
 J=$(nproc 2>/dev/null || echo 2); if [ "$J" -gt 4 ]; then J=4; fi
 
 # closure SRC writes the program SRC and all it imports as C in the current

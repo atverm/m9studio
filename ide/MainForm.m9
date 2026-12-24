@@ -1,0 +1,228 @@
+STATEFUL DEFINITION MODULE MainForm ;
+
+(* MainForm is the IDE's main window.  What it does stands in Work. *)
+
+IMPORT Gui ;
+IMPORT MainUi ;
+
+TYPE
+  Form = RECORD
+    ui : MainUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE MainCreate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE MainClose (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE MainReturn (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE MainCloseQuery (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE NewClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE OpenClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE SaveClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE SaveAllClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE CloseClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE QuitClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE EditClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE FindClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE NextClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE LineClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE RunClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE BuildClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE PageClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE StopClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE AboutClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE FilesDblClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ErrorsClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE PagesChange (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE OpeningAccept (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE MakingAccept (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE CheckTimerTimer (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE DiskTimerTimer (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE CheckerTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE BuilderReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE BuilderTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE RunnerReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE RunnerTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+
+END MainForm.
+
+
+IMPLEMENTATION MODULE MainForm ;
+
+IMPORT Work ;
+IMPORT AboutUi ;
+IMPORT AskUi ;
+IMPORT FindForm ;
+IMPORT FindUi ;
+IMPORT LineUi ;
+
+PROCEDURE MainCreate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Begin ()
+END MainCreate ;
+
+PROCEDURE MainClose (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.End ()
+END MainClose ;
+
+PROCEDURE MainReturn (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+VAR
+  line : LineUi.Ui ;
+BEGIN
+  IF Gui.Returned () = AskUi.Get ().Ask THEN Work.Answered () ; RETURN END ;
+  line := LineUi.Get () ;
+  IF Gui.Returned () = line.Line AND Gui.GetResult (line.Line) = Gui.Result.Ok THEN
+    Work.GoToLine (Gui.GetText (line.Number))
+  END
+END MainReturn ;
+
+PROCEDURE MainCloseQuery (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Leave ()
+END MainCloseQuery ;
+
+PROCEDURE NewClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.Execute (f.ui.Making)
+END NewClick ;
+
+PROCEDURE OpenClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.Execute (f.ui.Opening)
+END OpenClick ;
+
+PROCEDURE SaveClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Save ()
+END SaveClick ;
+
+PROCEDURE SaveAllClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+VAR
+  all : BOOL ;
+BEGIN
+  all := Work.SaveAll ()
+END SaveAllClick ;
+
+PROCEDURE CloseClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.CloseFile ()
+END CloseClick ;
+
+PROCEDURE QuitClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.Close (f.ui.Main)
+END QuitClick ;
+
+PROCEDURE EditClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE sender OF
+  | UndoItem : Work.Perform (Gui.Command.Undo)
+  | RedoItem : Work.Perform (Gui.Command.Redo)
+  | CutItem : Work.Perform (Gui.Command.Cut)
+  | CopyItem : Work.Perform (Gui.Command.Copy)
+  | PasteItem : Work.Perform (Gui.Command.Paste)
+  | SelectItem : Work.Perform (Gui.Command.SelectAll)
+  ELSE
+  END
+END EditClick ;
+
+PROCEDURE FindClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.Show (FindUi.Get ().Find)
+END FindClick ;
+
+PROCEDURE NextClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  FindForm.Next ()
+END NextClick ;
+
+PROCEDURE LineClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF Work.Lines () > 0 THEN Gui.ShowModal (LineUi.Get ().Line) END
+END LineClick ;
+
+PROCEDURE RunClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Make (Work.Goal.Run)
+END RunClick ;
+
+PROCEDURE BuildClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Make (Work.Goal.Build)
+END BuildClick ;
+
+PROCEDURE PageClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Make (Work.Goal.Page)
+END PageClick ;
+
+PROCEDURE StopClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Stop ()
+END StopClick ;
+
+PROCEDURE AboutClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.ShowModal (AboutUi.Get ().About)
+END AboutClick ;
+
+PROCEDURE FilesDblClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.OpenChosen ()
+END FilesDblClick ;
+
+PROCEDURE ErrorsClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.GoToChosen ()
+END ErrorsClick ;
+
+PROCEDURE PagesChange (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Turned ()
+END PagesChange ;
+
+PROCEDURE OpeningAccept (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Open (Gui.GetText (f.ui.Opening))
+END OpeningAccept ;
+
+PROCEDURE MakingAccept (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.New (Gui.GetText (f.ui.Making))
+END MakingAccept ;
+
+PROCEDURE CheckTimerTimer (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Check ()
+END CheckTimerTimer ;
+
+PROCEDURE DiskTimerTimer (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Look ()
+END DiskTimerTimer ;
+
+PROCEDURE CheckerTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Checked ()
+END CheckerTerminate ;
+
+PROCEDURE BuilderReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Heard (f.ui.Builder)
+END BuilderReadData ;
+
+PROCEDURE BuilderTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Built ()
+END BuilderTerminate ;
+
+PROCEDURE RunnerReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Heard (f.ui.Runner)
+END RunnerReadData ;
+
+PROCEDURE RunnerTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Ran ()
+END RunnerTerminate ;
+
+END MainForm.

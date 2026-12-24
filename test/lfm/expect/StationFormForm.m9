@@ -11,6 +11,7 @@ TYPE
 PROCEDURE FormCreate (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
 PROCEDURE FormClose (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
 PROCEDURE NameEditChange (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
+PROCEDURE NameEditKeyDown (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
 PROCEDURE OkClick (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
 PROCEDURE QuitItemClick (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
 PROCEDURE SaveItExecute (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError ;
@@ -45,6 +46,10 @@ begin
 end;
   *)
 END NameEditChange ;
+
+PROCEDURE NameEditKeyDown (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError =
+BEGIN
+END NameEditKeyDown ;
 
 PROCEDURE OkClick (VAR f: Form ; sender: StationFormUi.Control) RAISES Gui.GuiError =
 BEGIN

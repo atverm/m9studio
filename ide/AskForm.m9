@@ -1,0 +1,17 @@
+STATEFUL DEFINITION MODULE AskForm ;
+
+IMPORT Gui ;
+IMPORT AskUi ;
+
+TYPE
+  Form = RECORD
+    ui : AskUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+
+END AskForm.
+
+
+IMPLEMENTATION MODULE AskForm ;
+
+END AskForm.

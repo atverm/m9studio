@@ -1,0 +1,120 @@
+offset 0 27
+resize 780 560
+until checked Ide.project
+dblclick 60 201
+until checked LineForm.m9
+key Control+g
+window Go to line
+type 24
+key Enter
+gone
+type Gui.Focsu (1) ; 
+until error LineForm.m9:24:11  LineForm.LineShow: unknown procedure: Gui.Focsu
+until checked LineForm.m9
+click 200 401
+until at LineForm.m9:24:11
+shot
+key Control+f
+window Find and replace
+type focsu
+click 200 59
+type Focus
+click 360 94
+window
+until replaced 1
+until checked LineForm.m9
+key Control+z
+until checked LineForm.m9
+key Control+Shift+z
+until checked LineForm.m9
+window Find and replace
+key Escape
+gone
+key Control+s
+until saved LineForm.m9
+dblclick 60 261
+until checked Work.m9
+key Control+g
+window Go to line
+type 44
+key Enter
+gone
+type PROCEDURE Extra () ; 
+until error Work.m9:73:1  Work.Extra: declared in the definition but not implemented fix: implement it, or remove it from the definition; the signature is the contract (par 3)
+until checked Work.m9
+dblclick 60 201
+until checked LineForm.m9
+key Control+g
+window Go to line
+type 24
+key Enter
+gone
+type Work.Extra () ; 
+until checked LineForm.m9
+key Control+w
+window M9 Studio
+click 264 112
+gone
+until close LineForm.m9
+until checked Work.m9
+key Control+w
+window M9 Studio
+click 264 112
+gone
+until close Work.m9
+dblclick 60 61
+until checked About.form
+key Control+f
+window Find and replace
+all
+type GPL-3
+click 200 59
+all
+type GPL 3, made anew
+click 360 94
+key Escape
+gone
+until replaced 1
+key Control+s
+until saved About.form
+key Control+F9
+until built Ide
+shell grep -q 'GPL 3, made anew' build/native/Ide
+key F9
+until running Ide
+wait 1
+window
+key Control+F2
+until Ide was stopped
+shell echo oops >> AskForm.m9
+key Control+F9
+until not built
+shell sed -i -e '$d' -e 's/$/\r/' AskForm.m9
+dblclick 60 121
+until checked AskForm.m9
+type (* here *)
+until checked AskForm.m9
+key Control+s
+until saved AskForm.m9
+shell test $(grep -c . AskForm.m9) = $(grep -c "$(printf '\r')" AskForm.m9)
+shell sleep 1.1; echo '(* from outside *)' >> AskForm.m9
+until read again AskForm.m9
+until checked AskForm.m9
+key Control+End
+type (* mine *)
+until checked AskForm.m9
+shell sleep 1.1; echo '(* theirs *)' >> AskForm.m9
+key Control+s
+until asks: Another program has changed AskForm.m9. Write yours over it?
+window M9 Studio
+click 264 112
+gone
+close
+until asks: Save the changes to AskForm.m9?
+window M9 Studio
+click 360 112
+gone
+close
+window M9 Studio
+click 264 112
+wait 1

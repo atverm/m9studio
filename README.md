@@ -6,14 +6,15 @@ and run it as a desktop program and as a web page.
     export M9C=/path/to/m9c/out/m9c           # or have m9c on PATH
     sh m9studio.sh examples/Mean.form         # or the name of a new form
     sh m9studio.sh examples/Notes.project     # a program of several forms
+    sh ide.sh examples/Notes.project          # the same in the IDE
 
 ![The designer](docs/designer.png)
 
 This is stages 0 to 3 of the
 [plan](https://github.com/atverm/m9c/blob/claude/practical-brown-lypjgl/docs/gui-plan.md):
-the designer with 32 kinds of control, menus and dialogs, and the import of
-Lazarus forms. Programs of several forms came after them. What is next is
-an [IDE for M9, made with this](docs/ide-plan.md): a plan so far.
+the designer with 38 kinds of control, menus and dialogs, and the import of
+Lazarus forms. Programs of several forms came after them, and then the
+first stage of an [IDE for M9, made with this](docs/ide-plan.md).
 
 A form (`examples/Mean.form`), with Lazarus' names for things:
 
@@ -89,6 +90,35 @@ Every form is made when the program starts. A Lazarus project file
 (`.lpr`) is not imported yet: import its forms one by one, and name them
 in a project.
 
+## The IDE
+
+![The IDE, on its own source](docs/ide.png)
+
+    sh ide.sh ide/Ide.project
+
+A desktop program, whose own forms and code are the project in `ide/`.
+It is where M9 is written; the forms are still drawn in the designer
+below, until the IDE can do that too.
+
+- **It checks while you type**, with `m9c` itself, and lists the errors; a
+  click goes to one. What is not saved yet in one file is what the others
+  are checked against.
+- **The colours** come from the compiler's own lexer.
+- **A form or a project is text here.** Saving it writes its modules, so a
+  handler that is missing is an error at once.
+- **A file that another program changes** is read again. If you changed it
+  too, nothing is written over without a question.
+
+| | |
+|---|---|
+| Ctrl+N, O, S, Shift+S, W | new, open, save, save all, close |
+| Ctrl+F, F3, Ctrl+G | find and replace, find next, go to a line |
+| F9, Ctrl+F9, Shift+F9, Ctrl+F2 | run, build, run in your browser, stop |
+
+What it builds goes in `build/` beside the project. It has been run on
+Linux only. Building from it needs a Unix shell, so on Windows it could
+edit and check, but not build.
+
 ## The designer
 
 It is a page in your web browser, served by a program on your own
@@ -139,7 +169,7 @@ Code is not translated: only the form is.
 
     sh build-native.sh examples/Mean.form && build/native/Mean
     sh build-web.sh examples/Mean.form
-    python3 -m http.server -d build/web/Mean
+    sh m9serve.sh build/web/Mean              # shows it in your browser
 
     sh build-windows.sh examples/Mean.form    # build/windows/Mean, a folder to give away
 
@@ -162,13 +192,16 @@ On Ubuntu 24.04 the rest is:
 | web | `gcc clang lld wasi-libc libclang-rt-18-dev-wasm32` |
 | Windows, built on Linux | `gcc-mingw-w64-x86-64 fp-compiler fpc-source lazarus-src lcl-units` |
 | its test | `wine64` |
-| the test on Linux | `xvfb xdotool libx11-dev nodejs`, Playwright with Chromium |
+| the test on Linux | `xvfb xdotool x11-utils libx11-dev nodejs`, Playwright with Chromium |
 
 ## What is where
 
 | | |
 |---|---|
 | `src/Gui.m9` | the module a program imports |
+| `src/Code.m9` | colours for a `CodeEdit` that shows M9 |
+| `ide.sh`, `ide/` | the IDE, a project of the Studio itself. What it does stands in `ide/Work.m9` |
+| `m9serve.sh`, `tools/m9serve.m9` | shows a page that was built in your browser |
 | `src/Layout.m9` | Align, Anchors, BorderSpacing and Constraints, for both sides |
 | `src/Forms.m9`, `tools/m9form.m9` | the form file's reader and the generator |
 | `src/Lfm.m9`, `src/FromLfm.m9`, `tools/m9import.m9` | the import: reading a `.lfm`, and making a form of it |
@@ -177,9 +210,10 @@ On Ubuntu 24.04 the rest is:
 | `studio-run.sh` | builds and runs a form for it, in `build/` beside the form |
 | `native/m9gui.lpr` | the desktop half: the LCL behind plain C names |
 | `web/gui_web.c`, `web/gui.js` | the page's half, behind the same names |
+| `web/cell.js` | the tutorial's editor, a copy from `m9c`: a `CodeEdit` in a page |
 | `native/m9gui_win64.c` | keeps the registers Free Pascal loses on Windows |
 | `src/Project.m9` | the project file, and what is written for a program |
-| `test/stage0.sh` to `stage4.sh` | the gates |
+| `test/stage0.sh` to `stage5.sh` | the gates |
 | `test/windrive.c`, `.github/workflows/windows.yml` | the same steps on Windows itself, started by hand on GitHub |
 | `test/macos.sh`, `.github/workflows/macos.yml` | one of every control on a Mac, started by hand on GitHub |
 | `test/lcl/` | what the LCL does with 399 random forms, and the program that recorded it |
@@ -192,10 +226,13 @@ form in the designer, writes its handler, and runs it on both sides.
 `stage3.sh` does so with one of every control, on Windows' side under
 Wine too, and imports every `.lfm` of Lazarus: a second reader, in
 Python, counts that no property went missing without a word. It takes
-four minutes. `stage4.sh` is for programs of several forms.
+four minutes. `stage4.sh` is for programs of several forms. `stage5.sh`
+is for the IDE, which it has change, check and rebuild a copy of itself.
 
 ## Not yet
 
+- In the IDE: drawing forms, completion, going to a declaration, and a
+  debugger. The [plan](docs/ide-plan.md) has them.
 - Choosing several controls at once in the designer, and undo for the
   code and the form together: each has its own.
 - Importing a Lazarus project whole. Several forms have run on Linux, in
@@ -220,3 +257,7 @@ M9 Studio is free software under the GNU General Public License,
 version 3 ([`LICENSE`](LICENSE)). The parts of it that end up in the programs it
 builds carry an exception, as `m9c`'s runtime does, so your program can
 have the licence you like ([`RUNTIME-EXCEPTION`](RUNTIME-EXCEPTION)).
+
+A desktop program with a `CodeEdit` also carries SynEdit, from Lazarus,
+under the MPL 1.1 or the GPL 2 or later. It has a library of its own for
+that, `m9code` in the place of `m9gui`, and other programs do not carry it.

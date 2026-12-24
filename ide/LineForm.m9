@@ -1,0 +1,28 @@
+STATEFUL DEFINITION MODULE LineForm ;
+
+IMPORT Gui ;
+IMPORT LineUi ;
+
+TYPE
+  Form = RECORD
+    ui : LineUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE LineShow (VAR f: Form ; sender: LineUi.Control) RAISES Gui.GuiError ;
+
+END LineForm.
+
+
+IMPLEMENTATION MODULE LineForm ;
+
+IMPORT Fmt ;
+IMPORT Work ;
+
+PROCEDURE LineShow (VAR f: Form ; sender: LineUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetText (f.ui.Number, '') ;
+  Gui.SetString (f.ui.Number, Gui.Prop.TextHint, '1 to ' + Fmt.I64Str (Work.Lines ())) ;
+  Gui.Focus (f.ui.Number)
+END LineShow ;
+
+END LineForm.

@@ -1,0 +1,19 @@
+as it was: MODULE Ä ;|  (* two|     lines *)|END Ä.| 0
+chosen: MODULE
+text: MODULE Ä ;|  (* two|     lines *)|END Ä.|
+key F5 at 1:7
+text: MODULE Ä ;|  (* two|     lines *)|END Ä.|x
+text: MODULE Ä ;|  (* two|     lines *)|END Ä.|
+one page more
+the new page: a
+the new page: ab
+and gone
+refused: there is no control 18
+refused: the program could not be started
+it wrote first|hello|
+and answered 3
+the folder lfm
+not yet
+it may go
+closed
+the end

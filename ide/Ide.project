@@ -1,0 +1,9 @@
+(* The M9 Studio's IDE, which is itself a project of the Studio.
+   ../ide.sh builds and starts it. *)
+project Ide
+  form Main
+  form Find      (* stays beside Main, with Show *)
+  form Line      (* which line to go to *)
+  form Ask       (* a question before something is lost *)
+  form About
+end

@@ -1,4 +1,4 @@
-library m9gui;
+library {$IFDEF CODEEDIT} m9code {$ELSE} m9gui {$ENDIF};
 
 { m9gui is Gui's window on the desktop: the LCL behind plain C names.
 
@@ -8,14 +8,23 @@ library m9gui;
   exception leaves either; every entry catches, says so on stderr, and
   answers -1.
 
+  With -dCODEEDIT it is the library m9code, which has CodeEdit too:
+  SynEdit draws its text and has the keyboard, the clipboard and undo.
+  What the text means it is told by the program.  Only programs with a
+  CodeEdit take it along.
+
   Build: build-native.sh. }
 
 {$mode objfpc}{$H+}
 {$IFDEF LCLcocoa}{$modeswitch objectivec1}{$ENDIF}
+{$WARN 5024 OFF} { events have parameters that not each handler needs }
 
 uses
   {$IFDEF LCLcocoa} CocoaAll, {$ENDIF}
-  {$IFDEF LCLgtk2} xlib, gtk2, Gtk2Int, {$ELSE} Interfaces, {$ENDIF}
+  {$IFDEF LCLgtk2} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, gtk2, Gtk2Int, {$ELSE} Interfaces, {$ENDIF}
+  {$IFDEF UNIX} BaseUnix, {$ENDIF}
+  {$IFDEF CODEEDIT} SynEdit, SynEditTypes, SynEditHighlighter, SynEditMiscClasses, SynEditKeyCmds, SynGutter, {$ENDIF}
+  Process, LazUTF8,
   InterfaceBase, WSForms, Classes, SysUtils, Math, LCLType, LCLPlatformDef, LCLProc, LazFileUtils, Graphics, Forms, Controls, StdCtrls,
   ExtCtrls, ComCtrls, Spin, EditBtn, Grids, Menus, ActnList, Dialogs;
 
@@ -25,7 +34,8 @@ type
   TKind = (kWindow, kLabel, kEdit, kButton, kPanel, kMemo, kCheckBox, kRadioButton, kRadioGroup,
     kComboBox, kListBox, kSpinEdit, kDateEdit, kProgressBar, kTrackBar, kImage, kGroupBox,
     kScrollBox, kPageControl, kTabSheet, kSplitter, kStringGrid, kTreeView, kPaintBox,
-    kMainMenu, kPopupMenu, kMenuItem, kActionList, kAction, kTimer, kOpenDialog, kSaveDialog, kChart);
+    kMainMenu, kPopupMenu, kMenuItem, kActionList, kAction, kTimer, kOpenDialog, kSaveDialog, kChart,
+    kSelectDirectoryDialog, kCodeEdit, kToolBar, kToolButton, kStatusBar, kProcess);
 
   TProp = (pText, pColor, pFontColor, pFontHeight, pFontStyle, pEnabled, pVisible, pHint, pPopupMenu,
     pAlignment, pVerticalAlign, pWordWrap, pAutoSize, pReadOnly, pMaxLength, pTextHint, pEchoMode,
@@ -33,10 +43,11 @@ type
     pMinValue, pMaxValue, pValue, pIncrement, pPicture, pStretch, pProportional, pCenter, pActivePage,
     pColCount, pRowCount, pFixedCols, pFixedRows, pDefaultColWidth, pTitles, pEditing, pRow, pCol,
     pShortCut, pInterval, pTitle, pFilter, pDefaultExt, pChartStyle, pBottomTitle, pLeftTitle,
-    pModalResult);
+    pModalResult, pModified, pSelText, pExecutable, pParameters, pCurrentDirectory, pEnvironment, pExitCode);
 
   TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
-    eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn);
+    eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn,
+    eCloseQuery, eKeyDown, eOutput, eEnded);
 
 const
   EvResized = 100;      { Gui's own }
@@ -51,15 +62,50 @@ const
   PMouseX = 107;
   PMouseY = 108;
   PMouseButton = 109;
+  PColors = 110;
+  PMarks = 111;
+  PInput = 112;
+  POutput = 113;
+  PStop = 114;
+  PFocus = 115;
+  PRemove = 116;
+  PKey = 117;
+  PCommand = 118;
+  PSelect = 119;
   NoValue = Low(LongInt);
   DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
   DClear = 7; DShow = 8;
-  WShow = 1; WModal = 2; WClose = 3;
+  WShow = 1; WModal = 2; WClose = 3; WForce = 4;
+  Enough = 1 shl 20;    { what a program wrote and nobody took: then it waits }
 
 type
   TEvent = record
     Control, Event: LongInt;
     X, Y, Button: LongInt;       { of a mouse event; X is how far, of Moved }
+    Key: string;
+  end;
+
+  TItem = class;
+
+  { a program that runs beside this one }
+  TRunner = class(TComponent)
+  public
+    Item: TItem;
+    P: TProcess;
+    Clock: TTimer;
+    Got, Given: string;          { what it wrote; the part that is being fetched }
+    Code: LongInt;
+    Ending: QWord;               { when it was asked to end }
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    function Runs: Boolean;
+    procedure Fork(Sender: TObject);
+    procedure Start;
+    procedure Stop;
+    procedure Kill(Hard: Boolean);
+    procedure Read;
+    procedure Take;
+    procedure Tick(Sender: TObject);
   end;
 
   TItem = class
@@ -76,6 +122,8 @@ type
     Across: Boolean;
     Last: Integer;               { of a SpinEdit: the value it told last }
     Touched: Boolean;            { of a grid: a cell was typed in }
+    Leaving: Boolean;            { of a window: the program agreed to its closing }
+    Wanted: TWinControl;         { of a window: what is to have the keyboard when it is seen }
     function Control: TControl;
     procedure Click(Sender: TObject);
     procedure DblClick(Sender: TObject);
@@ -99,7 +147,52 @@ type
     procedure Tick(Sender: TObject);
     procedure Resize(Sender: TObject);
     procedure Close(Sender: TObject; var Action: TCloseAction);
+    procedure KeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    {$IFDEF CODEEDIT}
+    procedure Status(Sender: TObject; Changes: TSynStatusChanges);
+    procedure LineLook(Sender: TObject; Line: Integer; var Special: Boolean; Look: TSynSelectedColor);
+    procedure Why(Sender: TObject; Info: PHintInfo);
+    {$ENDIF}
   end;
+
+  {$IFDEF CODEEDIT}
+  { from column From, which counts characters from 1, Len characters }
+  TSpan = record
+    From, Len, Ink: Integer;
+  end;
+  TMark = record
+    Row, Col: Integer;
+    Why: string;
+  end;
+
+  { The highlighter knows no language.  It has a list of spans for each
+    line, and gives them back to SynEdit. }
+  TInk = class(TSynCustomHighlighter)
+  public
+    Rows: array of array of TSpan;
+    Marks: array of TMark;
+    Look: array[0..5, Boolean] of TSynHighlighterAttributes;   { by ink, and with a mark }
+    Text: string;
+    Here, Past, K, Ink: Integer;       { the token is Text from Here up to Past }
+    MarkA, MarkB: Integer;             { the marked word, in bytes }
+    AtEnd, Marked: Boolean;
+    constructor Create(AOwner: TComponent); override;
+    procedure Colour(Dark: Boolean);
+    procedure PutColors(const S: string);
+    procedure PutMarks(const S: string);
+    function MarkOf(Row: Integer): Integer;
+    function ByteAt(Col: Integer): Integer;
+    procedure SetLine(const NewValue: string; LineNumber: Integer); override;
+    procedure Next; override;
+    function GetEol: Boolean; override;
+    function GetToken: string; override;
+    procedure GetTokenEx(out TokenStart: PChar; out TokenLength: Integer); override;
+    function GetTokenAttribute: TSynHighlighterAttributes; override;
+    function GetTokenKind: Integer; override;
+    function GetTokenPos: Integer; override;
+    function GetDefaultAttribute(Index: Integer): TSynHighlighterAttributes; override;
+  end;
+  {$ENDIF}
 
   { what the LCL has for every control and publishes for some }
   TOpen = class(TControl)
@@ -135,7 +228,7 @@ begin
   {$ENDIF}
 end;
 
-procedure Push(Id, E: LongInt; X: LongInt = 0; Y: LongInt = 0; Button: LongInt = 0);
+procedure Push(Id, E: LongInt; X: LongInt = 0; Y: LongInt = 0; Button: LongInt = 0; const Key: string = '');
 var
   N: Integer;
 begin
@@ -151,6 +244,7 @@ begin
   Queue[N].X := X;
   Queue[N].Y := Y;
   Queue[N].Button := Button;
+  Queue[N].Key := Key;
 end;
 
 { one of these is enough in the queue, with the latest X }
@@ -185,7 +279,7 @@ begin
     if (TSpinEdit(C).Value = Last) and not Setting then Exit;
     Last := TSpinEdit(C).Value;
   end;
-  Push(Id, Ord(eChange));
+  if Kind = kCodeEdit then PushOnce(Id, Ord(eChange)) else Push(Id, Ord(eChange));
 end;
 
 { a box ticked is a change and a click }
@@ -311,10 +405,38 @@ end;
 
 { The window is hidden, not freed: the Closed handler may still read it. }
 procedure TItem.Close(Sender: TObject; var Action: TCloseAction);
+var
+  I: Integer;
 begin
+  if not Leaving then
+  begin
+    { the program is asked first, and closes it if it agrees }
+    Action := caNone;
+    PushOnce(Id, Ord(eCloseQuery));
+    Exit;
+  end;
+  if Id = 0 then                { what runs beside ends with it }
+    for I := 1 to Items.Count - 1 do
+      if (Items[I] <> nil) and (TItem(Items[I]).Kind = kProcess) then FreeAndNil(TItem(Items[I]).C);
   Action := caHide;
   EndModal(Self);
   Push(Id, Ord(eClosed));
+end;
+
+{ whether the desktop writes light on dark }
+function Dark: Boolean;
+var
+  C: LongInt;
+begin
+  C := ColorToRGB(clWindow);
+  Result := Red(C) + Green(C) + Blue(C) < 380;
+end;
+
+{ the key as a short cut is written; Shift alone is no key }
+procedure TItem.KeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key in [VK_UNKNOWN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_LSHIFT..VK_RMENU, VK_CAPITAL] then Exit;
+  Push(Id, Ord(eKeyDown), 0, 0, 0, ShortCutToText(ShortCut(Key, Shift)));
 end;
 
 function Failed(const Where: string; E: Exception): LongInt;
@@ -334,6 +456,506 @@ begin
   if (Items = nil) or (Id < 0) or (Id >= Items.Count) then Result := nil
   else Result := TItem(Items[Id]);
 end;
+
+{ ---- a program that runs beside ---- }
+
+constructor TRunner.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  P := TProcess.Create(nil);
+  P.Options := [poUsePipes, poStderrToOutPut, poNoConsole];
+  {$IFDEF UNIX}
+  P.OnForkEvent := @Fork;
+  {$ENDIF}
+  Clock := TTimer.Create(nil);
+  Clock.Enabled := False;
+  Clock.Interval := 30;
+  Clock.OnTimer := @Tick;
+end;
+
+destructor TRunner.Destroy;
+begin
+  Clock.Free;
+  try
+    if Runs then Kill(True);
+  except
+    on E: Exception do Failed('stop', E);
+  end;
+  P.Free;
+  inherited Destroy;
+end;
+
+function TRunner.Runs: Boolean;
+begin
+  Result := Clock.Enabled;
+end;
+
+{ in the new process, before it becomes the other program: a group of its
+  own, so that Stop reaches what it starts itself }
+procedure TRunner.Fork(Sender: TObject);
+begin
+  {$IFDEF UNIX}
+  FpSetSid;
+  FpSignal(SIGPIPE, signalhandler(SIG_DFL));
+  {$ENDIF}
+end;
+
+procedure TRunner.Start;
+var
+  All: TStringList;
+  I: Integer;
+begin
+  if Runs then raise Exception.Create('it runs already');
+  {$IFDEF UNIX}
+  { writing to a program that has ended is an error, and not our end }
+  FpSignal(SIGPIPE, signalhandler(SIG_IGN));
+  {$ENDIF}
+  Got := '';
+  Code := NoValue;
+  Ending := 0;
+  All := TStringList.Create;
+  try
+    { what is set is added to what there is; no variable at all means that
+      it has ours }
+    All.Assign(P.Environment);
+    if All.Count > 0 then
+    begin
+      for I := 1 to GetEnvironmentVariableCount do
+        if (GetEnvironmentString(I) <> '') and (GetEnvironmentString(I)[1] <> '=') and
+           (All.IndexOfName(Copy(GetEnvironmentString(I), 1, Pos('=', GetEnvironmentString(I)) - 1)) < 0)
+        then P.Environment.Add(GetEnvironmentString(I));
+    end;
+    try
+      P.Execute;
+    finally
+      P.Environment.Assign(All);
+    end;
+  finally
+    All.Free;
+  end;
+  Clock.Enabled := True;
+end;
+
+procedure TRunner.Kill(Hard: Boolean);
+{$IFNDEF UNIX}
+var
+  K: TProcess;
+{$ENDIF}
+begin
+  {$IFDEF UNIX}
+  if Hard then FpKill(-P.ProcessID, SIGKILL) else FpKill(-P.ProcessID, SIGTERM);
+  {$ELSE}
+  { with what it has started; and it alone, should there be no taskkill }
+  K := TProcess.Create(nil);
+  try
+    K.Options := [poNoConsole, poWaitOnExit];
+    K.Executable := 'taskkill';
+    K.Parameters.Add('/T');
+    K.Parameters.Add('/F');
+    K.Parameters.Add('/PID');
+    K.Parameters.Add(IntToStr(P.ProcessID));
+    try
+      K.Execute;
+    except
+    end;
+  finally
+    K.Free;
+  end;
+  if P.Running then P.Terminate(1);
+  {$ENDIF}
+end;
+
+{ It is asked to end, and has two seconds for that. }
+procedure TRunner.Stop;
+begin
+  if not Runs then Exit;
+  Kill(False);
+  if Ending = 0 then Ending := GetTickCount64;
+end;
+
+procedure TRunner.Read;
+var
+  N, L: LongInt;
+begin
+  while Length(Got) < Enough do
+  begin
+    N := P.Output.NumBytesAvailable;
+    if N <= 0 then Exit;
+    if N > 65536 then N := 65536;
+    L := Length(Got);
+    SetLength(Got, L + N);
+    N := P.Output.Read(Got[L + 1], N);
+    SetLength(Got, L + Max(N, 0));
+    if N <= 0 then Exit;
+  end;
+end;
+
+{ Take moves what may be fetched from Got to Given.  A character of which
+  only the beginning has come waits for the rest, and what is no UTF-8 is
+  a question mark, one for each byte. }
+procedure TRunner.Take;
+var
+  Bad, From: PtrInt;
+begin
+  Given := Got;
+  Got := '';
+  From := 0;
+  repeat
+    Bad := FindInvalidUTF8Codepoint(PChar(Given) + From, Length(Given) - From);
+    if Bad < 0 then Break;
+    Bad := Bad + From;
+    if Runs and (Length(Given) - Bad < 4) and (UTF8CodepointSizeFast(PChar(Given) + Bad) > Length(Given) - Bad) then
+    begin
+      Got := Copy(Given, Bad + 1, 4);
+      SetLength(Given, Bad);
+      Break;
+    end;
+    Given[Bad + 1] := '?';
+    From := Bad + 1;
+  until False;
+  Given := StringReplace(Given, #13#10, #10, [rfReplaceAll]);
+end;
+
+procedure TRunner.Tick(Sender: TObject);
+var
+  Alive: Boolean;
+  Had: Integer;
+begin
+  try
+    Alive := P.Running;           { asked before its last words are read }
+    Had := Length(Got);
+    Read;
+    if Length(Got) > Had then PushOnce(Item.Id, Ord(eOutput));
+    if Alive then
+    begin
+      if (Ending <> 0) and (GetTickCount64 > Ending + 2000) then Kill(True);
+      Exit;
+    end;
+    if P.Output.NumBytesAvailable > 0 then Exit;
+    Clock.Enabled := False;
+    {$IFDEF UNIX}
+    if wifexited(P.ExitStatus) then Code := wexitstatus(P.ExitStatus) else Code := -(P.ExitStatus and 127);
+    {$ELSE}
+    Code := P.ExitStatus;
+    {$ENDIF}
+    P.CloseInput;
+    P.CloseOutput;
+    Push(Item.Id, Ord(eEnded));
+  except
+    on E: Exception do
+    begin
+      Clock.Enabled := False;
+      Failed('reading from a program', E);
+      Push(Item.Id, Ord(eEnded));
+    end;
+  end;
+end;
+
+{ ---- the code editor ---- }
+
+{$IFDEF CODEEDIT}
+constructor TInk.Create(AOwner: TComponent);
+const
+  Names: array[0..5] of string = ('Plain', 'Keyword', 'Number', 'String', 'Comment', 'Wrong');
+var
+  I: Integer;
+  M: Boolean;
+begin
+  inherited Create(AOwner);
+  for I := 0 to 5 do
+    for M := False to True do
+    begin
+      Look[I, M] := TSynHighlighterAttributes.Create(Names[I], Names[I] + BoolToStr(M, '!', ''));
+      AddAttribute(Look[I, M]);
+      if M or (I = 5) then
+      begin
+        Look[I, M].FrameColor := $3030d0;
+        Look[I, M].FrameEdges := sfeBottom;
+        Look[I, M].FrameStyle := slsWaved;
+      end;
+    end;
+end;
+
+{ the colours that the page has: see .m9-codeedit in web/gui.css }
+procedure TInk.Colour(Dark: Boolean);
+const
+  Inks: array[Boolean, 1..5] of TColor = (($a03010, $6a5a00, $206020, $808080, $2020c0),
+                                         ($ffa870, $90c8e0, $90d090, $909090, $8080ff));
+var
+  I: Integer;
+  M: Boolean;
+begin
+  for I := 1 to 5 do
+    for M := False to True do Look[I, M].Foreground := Inks[Dark, I];
+  for M := False to True do
+  begin
+    Look[1, M].Style := [fsBold];
+    Look[4, M].Style := [fsItalic];
+  end;
+end;
+
+{ the numbers at the beginning of a line of ours }
+function NextNumber(const S: string; var P: Integer): Integer;
+begin
+  Result := 0;
+  while (P <= Length(S)) and (S[P] in ['0'..'9']) do
+  begin
+    Result := 10 * Result + Ord(S[P]) - Ord('0');
+    Inc(P);
+  end;
+  Inc(P);
+end;
+
+{ lines of: row, column, length, ink; in the order of the text }
+procedure TInk.PutColors(const S: string);
+var
+  P, R, N: Integer;
+begin
+  SetLength(Rows, 0);
+  P := 1;
+  while P <= Length(S) do
+  begin
+    R := NextNumber(S, P);
+    if R > Length(Rows) then SetLength(Rows, R + 256);
+    N := Length(Rows[R - 1]);
+    SetLength(Rows[R - 1], N + 1);
+    Rows[R - 1][N].From := NextNumber(S, P);
+    Rows[R - 1][N].Len := NextNumber(S, P);
+    Rows[R - 1][N].Ink := Min(NextNumber(S, P), 5);
+  end;
+end;
+
+{ lines of: row, column, and why }
+procedure TInk.PutMarks(const S: string);
+var
+  P, Q: Integer;
+  M: TMark;
+begin
+  SetLength(Marks, 0);
+  P := 1;
+  while P <= Length(S) do
+  begin
+    M.Row := NextNumber(S, P);
+    M.Col := NextNumber(S, P);
+    Q := P;
+    while (Q <= Length(S)) and (S[Q] <> #10) do Inc(Q);
+    M.Why := Copy(S, P, Q - P);
+    P := Q + 1;
+    SetLength(Marks, Length(Marks) + 1);
+    Marks[High(Marks)] := M;
+  end;
+end;
+
+{ the first mark in a row, or -1 }
+function TInk.MarkOf(Row: Integer): Integer;
+begin
+  for Result := 0 to High(Marks) do
+    if Marks[Result].Row = Row then Exit;
+  Result := -1;
+end;
+
+{ the byte, from 0, at which a column of Text begins }
+function TInk.ByteAt(Col: Integer): Integer;
+begin
+  Result := UTF8CodepointToByteIndex(PChar(Text), Length(Text), Max(Col - 1, 0));
+  if Result < 0 then Result := Length(Text);
+end;
+
+procedure TInk.SetLine(const NewValue: string; LineNumber: Integer);
+var
+  M: Integer;
+begin
+  inherited;
+  Text := NewValue;
+  Past := 0;
+  K := 0;
+  AtEnd := False;
+  MarkA := -1;
+  MarkB := -1;
+  M := MarkOf(LineNumber + 1);
+  if M >= 0 then
+  begin
+    MarkA := ByteAt(Marks[M].Col);
+    MarkB := MarkA;
+    while (MarkB < Length(Text)) and (Text[MarkB + 1] in ['0'..'9', 'A'..'Z', 'a'..'z', '_', #128..#255]) do Inc(MarkB);
+    if MarkB = MarkA then Inc(MarkB);
+  end;
+  Next;
+end;
+
+procedure TInk.Next;
+var
+  R, A, B: Integer;
+begin
+  Here := Past;
+  if Here >= Length(Text) then
+  begin
+    AtEnd := True;
+    Exit;
+  end;
+  Past := Length(Text);
+  Ink := 0;
+  R := LineIndex;
+  if (R >= 0) and (R < Length(Rows)) then
+    while K < Length(Rows[R]) do
+    begin
+      A := ByteAt(Rows[R][K].From);
+      B := ByteAt(Rows[R][K].From + Rows[R][K].Len);
+      if B <= Here then
+      begin
+        Inc(K);
+        Continue;
+      end;
+      if A > Here then Past := A
+      else
+      begin
+        Past := B;
+        Ink := Rows[R][K].Ink;
+      end;
+      Break;
+    end;
+  Marked := (MarkA <= Here) and (Here < MarkB);
+  if Marked then Past := Min(Past, MarkB)
+  else if MarkA > Here then Past := Min(Past, MarkA);
+end;
+
+function TInk.GetEol: Boolean;
+begin
+  Result := AtEnd;
+end;
+
+function TInk.GetToken: string;
+begin
+  Result := Copy(Text, Here + 1, Past - Here);
+end;
+
+procedure TInk.GetTokenEx(out TokenStart: PChar; out TokenLength: Integer);
+begin
+  TokenStart := PChar(Text) + Here;
+  TokenLength := Past - Here;
+end;
+
+function TInk.GetTokenAttribute: TSynHighlighterAttributes;
+begin
+  Result := Look[Ink, Marked];
+end;
+
+function TInk.GetTokenKind: Integer;
+begin
+  Result := Ink;
+end;
+
+function TInk.GetTokenPos: Integer;
+begin
+  Result := Here;
+end;
+
+function TInk.GetDefaultAttribute(Index: Integer): TSynHighlighterAttributes;
+begin
+  Result := nil;
+end;
+
+function InkOf(T: TItem): TInk;
+begin
+  Result := TInk(TSynEdit(T.C).Highlighter);
+end;
+
+procedure TItem.Status(Sender: TObject; Changes: TSynStatusChanges);
+begin
+  if (Changes * [scCaretX, scCaretY, scSelection] <> []) and not Setting then PushOnce(Id, Ord(eSelection));
+end;
+
+{ a line with a mark has another ground }
+procedure TItem.LineLook(Sender: TObject; Line: Integer; var Special: Boolean; Look: TSynSelectedColor);
+begin
+  if InkOf(Self).MarkOf(Line) < 0 then Exit;
+  Special := True;
+  if Dark then Look.Background := $30305a else Look.Background := $e4e4ff;
+  Look.Foreground := clNone;     { the words keep their own; it was white }
+end;
+
+{ under the mouse, what a mark says }
+procedure TItem.Why(Sender: TObject; Info: PHintInfo);
+var
+  E: TSynEdit;
+  Row, M, Top: Integer;
+begin
+  E := TSynEdit(C);
+  Row := E.PixelsToRowColumn(Info^.CursorPos).Y;
+  M := InkOf(Self).MarkOf(Row);
+  Top := E.RowColumnToPixels(Point(1, Row)).Y;
+  { only here: on another line it is asked again }
+  Info^.CursorRect := Rect(0, Top, E.Width, Top + E.LineHeight);
+  if M >= 0 then Info^.HintStr := InkOf(Self).Marks[M].Why;
+end;
+
+{ a column that counts characters, for one that counts bytes, and back }
+function ToByte(E: TSynEdit; Row, Col: Integer): Integer;
+var
+  S: string;
+begin
+  if (Row < 1) or (Row > E.Lines.Count) then Exit(1);
+  S := E.Lines[Row - 1];
+  Result := UTF8CodepointToByteIndex(PChar(S), Length(S), Max(Col - 1, 0)) + 1;
+  if (Result < 1) or (Result > Length(S) + 1) then Result := Length(S) + 1;
+end;
+
+function ToColumn(E: TSynEdit; const P: TPoint): Integer;
+begin
+  if (P.Y < 1) or (P.Y > E.Lines.Count) then Exit(P.X);
+  Result := UTF8Length(Copy(E.Lines[P.Y - 1], 1, P.X - 1)) + 1;
+end;
+
+procedure PutSelection(E: TSynEdit; Row, Col, ToRow, ToCol: Integer);
+var
+  A, B: TPoint;
+begin
+  Row := EnsureRange(Row, 1, Max(E.Lines.Count, 1));
+  ToRow := EnsureRange(ToRow, 1, Max(E.Lines.Count, 1));
+  A := Point(ToByte(E, Row, Col), Row);
+  B := Point(ToByte(E, ToRow, ToCol), ToRow);
+  E.LogicalCaretXY := B;
+  E.BlockBegin := A;
+  E.BlockEnd := B;
+  { one that was out of sight is seen in the middle }
+  if (B.Y < E.TopLine) or (B.Y >= E.TopLine + E.LinesInWindow) then E.TopLine := Max(B.Y - E.LinesInWindow div 2, 1);
+  E.EnsureCursorPosVisible;
+end;
+
+procedure MakeCodeEdit(T: TItem; F: TForm);
+var
+  E: TSynEdit;
+  I: Integer;
+begin
+  E := TSynEdit.Create(F);
+  T.C := E;
+  E.Highlighter := TInk.Create(E);
+  InkOf(T).Colour(Dark);
+  E.Font.Name := {$IF DEFINED(MSWINDOWS)} 'Consolas' {$ELSEIF DEFINED(DARWIN)} 'Menlo' {$ELSE} 'Monospace' {$ENDIF};
+  E.Font.Height := -13;
+  E.Font.Quality := fqDefault;
+  E.Font.Color := clWindowText;
+  E.Color := clWindow;
+  E.TabWidth := 2;
+  E.BlockIndent := 2;
+  E.MaxUndo := 100000;
+  E.Options := [eoAutoIndent, eoBracketHighlight, eoGroupUndo, eoKeepCaretX, eoTabIndent, eoTabsToSpaces, eoEnhanceHomeKey];
+  E.RightEdge := 0;
+  { line numbers, and what was changed; no marks, and nothing to fold }
+  E.Gutter.MarksPart.Visible := False;
+  E.Gutter.CodeFoldPart.Visible := False;
+  { these are the menu's in most programs }
+  for I := E.Keystrokes.Count - 1 downto 0 do
+    if (E.Keystrokes[I].ShortCut = ShortCut(VK_N, [ssCtrl])) or (E.Keystrokes[I].ShortCut = ShortCut(VK_F, [ssCtrl])) then
+      E.Keystrokes[I].Free;
+  E.OnChange := @T.Change;
+  E.OnStatusChange := @T.Status;
+  E.OnSpecialLineMarkup := @T.LineLook;
+  E.OnShowHint := @T.Why;
+  E.ShowHint := True;
+  E.Hint := ' ';                 { with none it would not be asked }
+end;
+{$ENDIF}
 
 { GTK 2 ends the whole process when there is no display.  So the display
   is asked for first, and its absence is an answer the program hears.
@@ -483,14 +1105,32 @@ begin
       else TDateEdit(T.C).Date := NullDate;
     kMenuItem: if S = '-' then TMenuItem(T.C).Caption := S else TMenuItem(T.C).Caption := Marked(S);
     kAction: TAction(T.C).Caption := Marked(S);
-    kOpenDialog, kSaveDialog: TOpenDialog(T.C).FileName := S;
+    kOpenDialog, kSaveDialog, kSelectDirectoryDialog: TOpenDialog(T.C).FileName := S;
+    kStatusBar: TStatusBar(T.C).SimpleText := S;
+    kToolButton:
+      if S = '-' then TToolButton(T.C).Style := tbsDivider
+      else
+      begin
+        TToolButton(T.C).Style := tbsButton;
+        TToolButton(T.C).Caption := Marked(S);
+      end;
+    {$IFDEF CODEEDIT}
+    kCodeEdit:
+      begin
+        PutLines(TSynEdit(T.C).Lines, S);
+        TSynEdit(T.C).ClearUndo;
+        TSynEdit(T.C).Modified := False;
+        TSynEdit(T.C).MarkTextAsSaved;
+      end;
+    {$ENDIF}
   end;
 end;
 
 function HasText(K: TKind): Boolean;
 begin
   Result := K in [kWindow, kEdit, kMemo, kLabel, kPanel, kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox,
-                  kTabSheet, kComboBox, kDateEdit, kMenuItem, kAction, kOpenDialog, kSaveDialog];
+                  kTabSheet, kComboBox, kDateEdit, kMenuItem, kAction, kOpenDialog, kSaveDialog,
+                  kSelectDirectoryDialog, kCodeEdit, kToolButton, kStatusBar];
 end;
 
 function ReadText(T: TItem): string;
@@ -509,7 +1149,12 @@ begin
       else Result := FormatDateTime('yyyy"-"mm"-"dd', TDateEdit(T.C).Date);
     kMenuItem: Result := Unmarked(TMenuItem(T.C).Caption);
     kAction: Result := Unmarked(TAction(T.C).Caption);
-    kOpenDialog, kSaveDialog:
+    kStatusBar: Result := TStatusBar(T.C).SimpleText;
+    kToolButton: if TToolButton(T.C).Style = tbsDivider then Result := '-' else Result := Unmarked(TToolButton(T.C).Caption);
+    {$IFDEF CODEEDIT}
+    kCodeEdit: Result := LinesOf(TSynEdit(T.C).Lines);
+    {$ENDIF}
+    kOpenDialog, kSaveDialog, kSelectDirectoryDialog:
       { with / on Windows too, which takes it: a handler that looks for the
         last one is then right everywhere }
       Result := StringReplace(TOpenDialog(T.C).FileName, PathDelim, '/', [rfReplaceAll]);
@@ -535,6 +1180,7 @@ procedure Focuses(T: TItem);
 begin
   TOpenWin(T.C).OnEnter := @T.Enter;
   TOpenWin(T.C).OnExit := @T.Leave;
+  TOpenWin(T.C).OnKeyDown := @T.KeyDown;
 end;
 
 { what every window needs; T.C is there }
@@ -550,6 +1196,8 @@ begin
   F.ClientHeight := H;
   if F = Form then F.Position := poScreenCenter else F.Position := poMainFormCenter;
   F.OnClose := @T.Close;
+  F.KeyPreview := True;
+  F.OnKeyDown := @T.KeyDown;
   T.Wide := W;
   T.High := H;
   F.OnResize := @T.Resize;
@@ -570,6 +1218,7 @@ begin
     SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide,
                       exOverflow, exUnderflow, exPrecision]);
     {$IFDEF LCLgtk2}
+    FreeAndNil(WidgetSet);        { m9first's }
     CreateWidgetset(TGtk2WidgetSet);
     {$ENDIF}
     Application.Initialize;
@@ -777,6 +1426,44 @@ begin
         T.C := TSaveDialog.Create(F);
         TSaveDialog(T.C).Options := TSaveDialog(T.C).Options + [ofOverwritePrompt];
       end;
+    kSelectDirectoryDialog: T.C := TSelectDirectoryDialog.Create(F);
+    kCodeEdit:
+      begin
+        {$IFDEF CODEEDIT}
+        MakeCodeEdit(T, F);
+        Focuses(T);
+        {$ELSE}
+        raise Exception.Create('a CodeEdit needs the library m9code, which the build scripts take when a module says Gui.Kind.CodeEdit');
+        {$ENDIF}
+      end;
+    kToolBar:
+      begin
+        T.C := TToolBar.Create(F);
+        TToolBar(T.C).AutoSize := False;
+        TToolBar(T.C).ShowCaptions := True;
+        TToolBar(T.C).Wrapable := False;
+        TToolBar(T.C).EdgeBorders := [];
+        TToolBar(T.C).ButtonHeight := 26;
+      end;
+    kToolButton:
+      begin
+        T.C := TToolButton.Create(F);
+        TToolButton(T.C).AutoSize := True;
+        TToolButton(T.C).OnClick := @T.Click;
+        TToolButton(T.C).Left := 100000;             { after the others }
+        TToolButton(T.C).Parent := TToolBar(P.C);
+      end;
+    kStatusBar:
+      begin
+        T.C := TStatusBar.Create(F);
+        TStatusBar(T.C).AutoSize := False;
+        TStatusBar(T.C).SimplePanel := True;
+      end;
+    kProcess:
+      begin
+        T.C := TRunner.Create(F);
+        TRunner(T.C).Item := T;
+      end;
   end;
 end;
 
@@ -801,7 +1488,7 @@ begin
       end;
       T.Win := P.Win;
       Make(T, P);
-      if T.Kind <> kTabSheet then
+      if not (T.Kind in [kTabSheet, kToolButton]) then
         if T.Control <> nil then
         begin
           T.Control.SetBounds(X, Y, W, H);
@@ -825,7 +1512,7 @@ begin
   T := ItemAt(Control);
   if (T = nil) or (T.Control = nil) or (T.Kind = kWindow) then Exit;
   Result := 0;
-  if T.Kind = kTabSheet then Exit;    { the tabs see to that }
+  if T.Kind in [kTabSheet, kToolButton] then Exit;    { what holds them sees to that }
   try
     T.Control.SetBounds(X, Y, W, H);
   except
@@ -871,6 +1558,7 @@ var
   F: TFileStream;
   L: TStringList;
   K: Integer;
+  {$IFDEF CODEEDIT} Row: Integer; {$ENDIF}
 begin
   Result := True;
   if (Prop = PCell) and (T.Kind = kStringGrid) then
@@ -888,8 +1576,42 @@ begin
     end;
     Exit;
   end;
+  {$IFDEF CODEEDIT}
+  if T.Kind = kCodeEdit then
+    case Prop of
+      PColors, PMarks:
+        begin
+          if Prop = PColors then InkOf(T).PutColors(S) else InkOf(T).PutMarks(S);
+          TSynEdit(T.C).Invalidate;
+          Exit;
+        end;
+      PSelect:
+        begin
+          K := 1;
+          I := NextNumber(S, K);
+          J := NextNumber(S, K);
+          Row := NextNumber(S, K);
+          PutSelection(TSynEdit(T.C), I, J, Row, NextNumber(S, K));
+          Exit;
+        end;
+    end;
+  {$ENDIF}
+  if (Prop = PInput) and (T.Kind = kProcess) then
+  begin
+    if not TRunner(T.C).Runs then Exit(False);
+    if S = '' then TRunner(T.C).P.CloseInput
+    else TRunner(T.C).P.Input.WriteBuffer(S[1], Length(S));
+    Exit;
+  end;
   if (Prop < 0) or (Prop > Ord(High(TProp))) then Exit(False);
   case TProp(Prop) of
+    pSelText:
+      {$IFDEF CODEEDIT} if T.Kind = kCodeEdit then TSynEdit(T.C).SelText := S else {$ENDIF}
+      if T.C is TCustomEdit then TCustomEdit(T.C).SelText := S else Exit(False);
+    pExecutable: if T.Kind = kProcess then TRunner(T.C).P.Executable := S else Exit(False);
+    pParameters: if T.Kind = kProcess then PutLines(TRunner(T.C).P.Parameters, S) else Exit(False);
+    pEnvironment: if T.Kind = kProcess then PutLines(TRunner(T.C).P.Environment, S) else Exit(False);
+    pCurrentDirectory: if T.Kind = kProcess then TRunner(T.C).P.CurrentDirectory := S else Exit(False);
     pText:
       if HasText(T.Kind) then PutText(T, S) else Exit(False);
     pColor:
@@ -969,6 +1691,12 @@ begin
       F.Free;
     end;
   end
+  else if Prop = PKey then S := Current.Key
+  else if (Prop = POutput) and (T.Kind = kProcess) then S := TRunner(T.C).Given
+  {$IFDEF CODEEDIT}
+  else if (Prop = Ord(pSelText)) and (T.Kind = kCodeEdit) then S := StringReplace(TSynEdit(T.C).SelText, LineEnding, #10, [rfReplaceAll])
+  {$ENDIF}
+  else if (Prop = Ord(pSelText)) and (T.C is TCustomEdit) then S := TCustomEdit(T.C).SelText
   else if (Prop = Ord(pText)) and HasText(T.Kind) then S := ReadText(T)
   else if (Prop = Ord(pItems)) and (T.Kind = kTreeView) then S := TreeText(TTreeView(T.C))
   else if (Prop = Ord(pItems)) and (ListOf(T) <> nil) then S := LinesOf(ListOf(T))
@@ -1007,6 +1735,7 @@ begin
   T := ItemAt(Control);
   if T = nil then Exit;
   try
+    if (Prop = POutput) and (T.Kind = kProcess) then TRunner(T.C).Take;      { m9gui_str hands it over }
     if GetString(T, Prop, I, J, S) then Result := Length(S);
   except
     on E: Exception do Result := Failed('str_len', E);
@@ -1039,6 +1768,51 @@ begin
   if V and 8 <> 0 then Include(Result, fsStrikeOut);
 end;
 
+{ the keyboard for a control; the pages it stands on are turned to }
+function PutFocus(T: TItem): Boolean;
+var
+  P: TWinControl;
+begin
+  if not (T.C is TWinControl) or (T.Kind = kWindow) then Exit(False);
+  Result := True;
+  P := TWinControl(T.C).Parent;
+  while P <> nil do
+  begin
+    if P is TTabSheet then TTabSheet(P).PageControl.ActivePage := TTabSheet(P);
+    P := P.Parent;
+  end;
+  if TForm(T.Win.C).Visible and TWinControl(T.C).CanFocus then TWinControl(T.C).SetFocus
+  else T.Win.Wanted := TWinControl(T.C);
+end;
+
+{ Gui.Command, as if the user had done it: so the events come }
+function PutCommand(T: TItem; V: LongInt): Boolean;
+{$IFDEF CODEEDIT}
+const
+  Does: array[0..5] of TSynEditorCommand = (ecUndo, ecRedo, ecCut, ecCopy, ecPaste, ecSelectAll);
+{$ENDIF}
+begin
+  Result := (V >= 0) and (V <= 5);
+  if not Result then Exit;
+  Setting := False;
+  {$IFDEF CODEEDIT}
+  if T.Kind = kCodeEdit then
+  begin
+    TSynEdit(T.C).CommandProcessor(Does[V], '', nil);
+    Exit;
+  end;
+  {$ENDIF}
+  if not (T.C is TCustomEdit) then Exit(False);
+  case V of
+    0: TCustomEdit(T.C).Undo;
+    1: ;                         { the LCL's fields have none }
+    2: TCustomEdit(T.C).CutToClipboard;
+    3: TCustomEdit(T.C).CopyToClipboard;
+    4: TCustomEdit(T.C).PasteFromClipboard;
+    5: TCustomEdit(T.C).SelectAll;
+  end;
+end;
+
 function PutInt(T: TItem; Prop, I, V: LongInt): Boolean;
 const
   Bevels: array[0..2] of TPanelBevel = (bvNone, bvLowered, bvRaised);
@@ -1057,6 +1831,11 @@ begin
       end;
     PRun:
       begin
+        if T.Kind = kProcess then
+        begin
+          TRunner(T.C).Start;
+          Exit;
+        end;
         if not (T.C is TOpenDialog) then Exit(False);
         SetLength(Asked, Length(Asked) + 1);
         Asked[High(Asked)] := T;
@@ -1069,6 +1848,14 @@ begin
         if T.Across then T.Control.Cursor := crHSplit else T.Control.Cursor := crVSplit;
         Exit;
       end;
+    PStop:
+      begin
+        if T.Kind <> kProcess then Exit(False);
+        TRunner(T.C).Stop;
+        Exit;
+      end;
+    PFocus: Exit(PutFocus(T));
+    PCommand: Exit(PutCommand(T, V));
   end;
   if (Prop < 0) or (Prop > Ord(High(TProp))) then Exit(False);
   case TProp(Prop) of
@@ -1124,6 +1911,7 @@ begin
         kMemo: TMemo(T.C).ReadOnly := V <> 0;
         kSpinEdit: TSpinEdit(T.C).ReadOnly := V <> 0;
         kDateEdit: TDateEdit(T.C).ReadOnly := V <> 0;
+        {$IFDEF CODEEDIT} kCodeEdit: TSynEdit(T.C).ReadOnly := V <> 0; {$ENDIF}
       else
         Exit(False);
       end;
@@ -1145,6 +1933,7 @@ begin
         kRadioButton: TRadioButton(T.C).Checked := V <> 0;
         kMenuItem: TMenuItem(T.C).Checked := V <> 0;
         kAction: TAction(T.C).Checked := V <> 0;
+        kToolButton: TToolButton(T.C).Down := V <> 0;
       else
         Exit(False);
       end;
@@ -1200,6 +1989,15 @@ begin
       end;
     pColCount, pRowCount, pFixedCols, pFixedRows, pDefaultColWidth, pEditing, pRow, pCol:
       begin
+        {$IFDEF CODEEDIT}
+        if (T.Kind = kCodeEdit) and (TProp(Prop) in [pRow, pCol]) then
+        begin
+          with TSynEdit(T.C) do
+            if TProp(Prop) = pRow then PutSelection(TSynEdit(T.C), V, 1, V, 1)
+            else PutSelection(TSynEdit(T.C), CaretY, V, CaretY, V);
+          Exit;
+        end;
+        {$ENDIF}
         if T.Kind <> kStringGrid then Exit(False);
         with TStringGrid(T.C) do
           case TProp(Prop) of
@@ -1214,6 +2012,14 @@ begin
           end;
       end;
     pInterval: if T.Kind = kTimer then TTimer(T.C).Interval := V else Exit(False);
+    {$IFDEF CODEEDIT}
+    pModified:
+      begin
+        if T.Kind <> kCodeEdit then Exit(False);
+        TSynEdit(T.C).Modified := V <> 0;
+        if V = 0 then TSynEdit(T.C).MarkTextAsSaved;
+      end;
+    {$ENDIF}
   else
     Exit(False);
   end;
@@ -1272,6 +2078,7 @@ begin
         kRadioButton: Result := Ord(TRadioButton(T.C).Checked);
         kMenuItem: Result := Ord(TMenuItem(T.C).Checked);
         kAction: Result := Ord(TAction(T.C).Checked);
+        kToolButton: Result := Ord(TToolButton(T.C).Down);
       end;
     pItemIndex:
       case T.Kind of
@@ -1306,12 +2113,20 @@ begin
       begin
         Result := 0;
         for W := 1 to Items.Count - 1 do
-          if TItem(Items[W]).C = TPageControl(T.C).ActivePage then Result := W;
+          if (Items[W] <> nil) and (TItem(Items[W]).C = TPageControl(T.C).ActivePage) then Result := W;
       end;
     pColCount: if T.Kind = kStringGrid then Result := TStringGrid(T.C).ColCount;
     pRowCount: if T.Kind = kStringGrid then Result := TStringGrid(T.C).RowCount;
-    pRow: if T.Kind = kStringGrid then Result := TStringGrid(T.C).Row;
-    pCol: if T.Kind = kStringGrid then Result := TStringGrid(T.C).Col;
+    pRow:
+      if T.Kind = kStringGrid then Result := TStringGrid(T.C).Row
+      {$IFDEF CODEEDIT} else if T.Kind = kCodeEdit then Result := TSynEdit(T.C).CaretY {$ENDIF};
+    pCol:
+      if T.Kind = kStringGrid then Result := TStringGrid(T.C).Col
+      {$IFDEF CODEEDIT} else if T.Kind = kCodeEdit then Result := ToColumn(TSynEdit(T.C), TSynEdit(T.C).LogicalCaretXY) {$ENDIF};
+    {$IFDEF CODEEDIT}
+    pModified: if T.Kind = kCodeEdit then Result := Ord(TSynEdit(T.C).Modified);
+    {$ENDIF}
+    pExitCode: if T.Kind = kProcess then Result := TRunner(T.C).Code;
     pInterval: if T.Kind = kTimer then Result := TTimer(T.C).Interval;
   end;
 end;
@@ -1326,6 +2141,17 @@ begin
   Setting := True;
   try
     try
+      if Prop = PRemove then
+      begin
+        { its number is not used again }
+        if T.Kind = kWindow then Exit;
+        Items[Control] := nil;
+        if (T.Win.Wanted <> nil) and (T.Win.Wanted = T.C) then T.Win.Wanted := nil;
+        T.C.Free;
+        T.Picture.Free;
+        T.Free;
+        Exit(0);
+      end;
       if PutInt(T, Prop, I, V) then Result := 0;
     except
       on E: Exception do Result := Failed('set_int', E);
@@ -1457,6 +2283,16 @@ begin
       if F.Visible then F.Close;
       Exit;
     end;
+    if What = WForce then
+    begin
+      T.Leaving := True;
+      try
+        if F.Visible then F.Close;
+      finally
+        T.Leaving := False;
+      end;
+      Exit;
+    end;
     if F.Visible then
     begin
       F.ShowOnTop;
@@ -1470,6 +2306,8 @@ begin
     end
     else F.PopupMode := pmNone;
     F.ActiveControl := nil;       { the first field has the keyboard, each time }
+    if T.Wanted <> nil then F.ActiveControl := T.Wanted;
+    T.Wanted := nil;
     Fresh(T);
     if What = WModal then
     begin
@@ -1500,6 +2338,8 @@ begin
   if Form = nil then Exit;
   try
     Fresh(ItemAt(0));
+    if ItemAt(0).Wanted <> nil then Form.ActiveControl := ItemAt(0).Wanted;
+    ItemAt(0).Wanted := nil;
     Form.Show;
     {$IFDEF LCLcocoa}
     { started by its name and not from a bundle, it would stay behind }

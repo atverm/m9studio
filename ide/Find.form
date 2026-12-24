@@ -1,0 +1,79 @@
+form Find
+  Caption = 'Find and replace'
+  ClientWidth = 420
+  ClientHeight = 150
+  OnShow = FindShow
+  Label WhatLabel
+    Left = 12
+    Top = 16
+    Width = 80
+    Height = 20
+    Caption = 'Find'
+  end
+  Edit What
+    Left = 100
+    Top = 12
+    Width = 200
+    Height = 26
+  end
+  Label ByLabel
+    Left = 12
+    Top = 50
+    Width = 80
+    Height = 20
+    Caption = 'Replace with'
+  end
+  Edit By
+    Left = 100
+    Top = 46
+    Width = 200
+    Height = 26
+  end
+  CheckBox SameCase
+    Left = 100
+    Top = 82
+    Width = 200
+    Height = 22
+    Caption = 'Capitals matter'
+  end
+  Label Said
+    Left = 12
+    Top = 118
+    Width = 290
+    Height = 20
+  end
+  Button NextButton
+    Left = 312
+    Top = 12
+    Width = 96
+    Height = 28
+    Caption = 'Next'
+    Default = TRUE
+    OnClick = NextClick
+  end
+  Button ReplaceButton
+    Left = 312
+    Top = 46
+    Width = 96
+    Height = 28
+    Caption = 'Replace'
+    OnClick = ReplaceClick
+  end
+  Button AllButton
+    Left = 312
+    Top = 80
+    Width = 96
+    Height = 28
+    Caption = 'Replace all'
+    OnClick = AllClick
+  end
+  Button CloseButton
+    Left = 312
+    Top = 114
+    Width = 96
+    Height = 28
+    Caption = 'Close'
+    Cancel = TRUE
+    OnClick = CloseClick
+  end
+end

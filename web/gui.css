@@ -86,3 +86,22 @@ dialog.m9-window::backdrop { background: #0003; }
 .m9-file { display: none; }
 .m9-ask { background: var(--face); color: var(--text); border: 1px solid var(--line); border-radius: 6px; } .m9-ask form { display: flex; gap: 8px; align-items: end; } .m9-ask label { display: grid; gap: 4px; } .m9-ask button { height: 26px; }
 .m9-stopped { max-width: 60ch; padding: 12px; white-space: pre-wrap; border: 1px solid #c0392b; border-radius: 6px; background: var(--face); }
+.m9-toolbar { display: flex; align-items: center; gap: 2px; padding: 0 2px; overflow: hidden; }
+.m9-client .m9-toolbutton[data-control] { position: static; }
+.m9-toolbutton { flex: none; height: 24px; padding: 0 8px; background: none; border: 1px solid transparent; border-radius: 4px; white-space: nowrap; cursor: pointer; }
+.m9-toolbutton:hover, .m9-toolbutton[aria-pressed=true] { background: var(--field); border-color: var(--line); }
+.m9-toolbutton.m9-gap { width: 1px; padding: 0; margin: 0 5px; height: 18px; background: var(--line); border: 0; border-radius: 0; cursor: default; }
+.m9-statusbar { padding: 0 8px; border-top: 1px solid var(--line); line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a CodeEdit: the text is drawn behind, in colours, and written in front, unseen */
+.m9-codeedit { display: flex; background: var(--field); border: 1px solid var(--line); overflow: hidden;
+  --kw: #1030a0; --num: #005a6a; --str: #206020; --com: #707070; --err: #c02020; --row: #ffe4e4; --cell: #f7b3b3; }
+@media (prefers-color-scheme: dark) { .m9-codeedit { --kw: #70a8ff; --num: #e0c890; --str: #90d090; --com: #909090; --err: #ff8080; --row: #5a3030; --cell: #803838; } }
+.m9-codeedit pre, .m9-client .m9-codeedit textarea { margin: 0; padding: 4px 6px; border: 0; font: 13px/18px ui-monospace, Consolas, Menlo, monospace; tab-size: 2; white-space: pre; box-sizing: border-box; }
+.m9-gutter { flex: none; min-width: 34px; text-align: right; opacity: .55; overflow: hidden; background: var(--face); user-select: none; }
+.m9-stack { position: relative; flex: 1; min-width: 0; }
+.m9-stack > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.m9-stack pre { pointer-events: none; overflow: hidden; }
+.m9-client .m9-stack textarea { background: none; color: transparent; caret-color: var(--text); resize: none; outline: none; overflow: auto; }
+.m9-codeedit .kw { color: var(--kw); font-weight: 600; } .m9-codeedit .num { color: var(--num); } .m9-codeedit .str { color: var(--str); }
+.m9-codeedit .com { color: var(--com); font-style: italic; } .m9-codeedit .err { color: var(--err); text-decoration: underline wavy; }
+.m9-codeedit .dline { display: inline-block; min-width: 100%; background: var(--row); } .m9-codeedit .dcell { background: var(--cell); border-radius: 2px; }

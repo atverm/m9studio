@@ -1,7 +1,7 @@
 #!/bin/sh
 # build-windows.sh PROG.m9 | PROG.form | PROG.project builds a program for 64-bit Windows,
 # on Linux: build/windows/PROG/PROG.exe, with m9gui.dll and its pictures
-# beside it.  The folder is all there is to give to somebody.
+# beside it, or m9code.dll for a program with a CodeEdit.  The folder is all there is to give to somebody.
 #
 # M9STUDIO_OUT names another folder than build/.
 # It needs m9c, MinGW's gcc, Free Pascal, and the sources of Free Pascal
@@ -19,8 +19,14 @@ NAME=$(basename "$SRC" .m9)
 W64=x86_64-w64-mingw32
 command -v $W64-gcc > /dev/null || { echo "build-windows.sh: no $W64-gcc"; exit 1; }
 
+TO=${M9STUDIO_OUT:-$HERE/build}; OUT=$TO/windows/$NAME; W=$TO/windows.d/$NAME
+rm -rf "$W"; mkdir -p "$OUT" "$W"; cd "$W"
+closure "$SRC"
+library "$SRC"
+cd "$HERE"
+
 LIB=$HERE/build/windows.d/lib
-if [ ! -f "$LIB/m9gui.dll" ] || [ native/m9gui.lpr -nt "$LIB/m9gui.dll" ]; then
+if [ ! -f "$LIB/$GUI.dll" ] || [ native/m9gui.lpr -nt "$LIB/$GUI.dll" ]; then
   FPCSRC=${FPCSRC:-/usr/share/fpcsrc/$(fpc -iV)}
   LAZARUS=${LAZARUS:-$(ls -d /usr/lib/lazarus/[0-9]* 2>/dev/null | tail -1)}
   R=$FPCSRC/rtl; P=$FPCSRC/packages
@@ -50,22 +56,21 @@ if [ ! -f "$LIB/m9gui.dll" ] || [ native/m9gui.lpr -nt "$LIB/m9gui.dll" ]; then
            fcl-json/src fcl-registry/src fcl-res/src paszlib/src pasjpeg/src hash/src regexpr/src chm/src; do
     [ ! -d "$P/$d" ] || set -- "$@" "-Fu$P/$d" "-Fi$P/$d"
   done
-  for d in lcl lcl/interfaces/win32 lcl/widgetset lcl/forms components/lazutils components/freetype; do
+  for d in lcl lcl/interfaces/win32 lcl/widgetset lcl/forms components/lazutils components/freetype components/synedit; do
     set -- "$@" "-Fu$LAZARUS/$d"
   done
-  for d in lcl/include lcl/interfaces/win32 components/lazutils; do set -- "$@" "-Fi$LAZARUS/$d"; done
-  pascal "$@" -Mobjfpc -Schgi -Cg -XX -Xs -dLCL -dLCLwin32 "-FU$LIB/lcl" "-o$LIB/m9gui.dll" native/m9gui.lpr
+  for d in lcl/include lcl/interfaces/win32 components/lazutils components/synedit; do set -- "$@" "-Fi$LAZARUS/$d"; done
+  [ $GUI = m9gui ] || set -- "$@" -dCODEEDIT
+  pascal "$@" -Mobjfpc -Schgi -Cg -XX -Xs -dLCL -dLCLwin32 "-FU$LIB/lcl" "-o$LIB/$GUI.dll" native/m9gui.lpr
 fi
 
-TO=${M9STUDIO_OUT:-$HERE/build}; OUT=$TO/windows/$NAME; W=$TO/windows.d/$NAME
-rm -rf "$W"; mkdir -p "$OUT" "$W"; cd "$W"
-closure "$SRC"
+cd "$W"
 cp "$M9RUNTIME/m9rt.c" "$HERE/native/m9gui_win64.c" .
 export M9RUNTIME W64
 ls ./*.c | xargs -P "$J" -I{} sh -c '$W64-gcc -std=gnu11 -O2 -w -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
 echo "1 24 \"$HERE/native/m9gui.manifest\"" > manifest.rc
 $W64-windres manifest.rc -o manifest.o
-$W64-gcc ./*.o "$LIB/m9gui.dll" -static -lpthread -lbcrypt -lws2_32 -lpsapi -s -mwindows -o "$OUT/$NAME.exe"
-cp "$LIB/m9gui.dll" "$OUT/"
+$W64-gcc ./*.o "$LIB/$GUI.dll" -static -lpthread -lbcrypt -lws2_32 -lpsapi -s -mwindows -o "$OUT/$NAME.exe"
+cp "$LIB/$GUI.dll" "$OUT/"
 pictures "$SRC" "$OUT"
 echo "build-windows.sh: built $OUT/$NAME.exe"

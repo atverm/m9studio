@@ -27,6 +27,12 @@ for l in 7 12; do
   grep -q "cut.lfm:[0-9]*: " "$W/log" || fail "a file cut off at line $l: no line in the message" "$W/log"
 done
 
+# a tool bar of tool buttons is one, and one with something else is a Panel
+sh m9import.sh test/lfm/tools/tools.lfm "$W/tl" > "$W/log" 2>&1 || fail "test/lfm/tools/tools.lfm" "$W/log"
+for f in ToolsForm.form ToolsForm.import.txt; do
+  diff "test/lfm/tools/$f" "$W/tl/$f" > "$W/diff" || fail "tools.lfm: $f is not test/lfm/tools/$f" "$W/diff"
+done
+
 cp -r "$W/st" "$W/stw"
 sh build-native.sh "$W/st/StationForm.form" > "$W/b1" 2>&1 & A=$!
 sh build-web.sh "$W/stw/StationForm.form" > "$W/b2" 2>&1 & B=$!

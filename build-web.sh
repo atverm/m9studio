@@ -30,7 +30,7 @@ export CC M9RUNTIME
 ls ./*.c | xargs -P "$J" -I{} sh -c '$CC -std=gnu11 -O2 -w -ffunction-sections -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
 $CC -mexec-model=reactor ./*.o -lwasi-emulated-signal -lwasi-emulated-process-clocks \
     -lwasi-emulated-mman -lm -Wl,--gc-sections -Wl,-s -o "$OUT/$NAME.wasm"
-cp "$HERE/web/gui.js" "$HERE/web/gui.css" "$OUT/"
+cp "$HERE/web/gui.js" "$HERE/web/gui.css" "$HERE/web/cell.js" "$OUT/"
 sed "s/@NAME@/$NAME/g" "$HERE/web/page.html" > "$OUT/index.html"
 pictures "$SRC" "$OUT"
 echo "build-web.sh: built $OUT ($(wc -c < "$OUT/$NAME.wasm") bytes of WebAssembly)"

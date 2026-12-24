@@ -5,12 +5,15 @@
 # stderr.  browser.mjs reads the same STEPS:
 #   click X Y    in the window's inside     type TEXT
 #   rclick X Y   with the right button      drag X Y X2 Y2
+#   dblclick X Y twice (desktop)
 #   key NAME     Tab, space, End, Control+Q all          select all
 #   choose FILE  in the dialog for opening: a file beside STEPS
 #   save FILE    in the one for saving: in a folder of this run's own,
 #                and what it holds is printed at the end
 #   resize W H   make the window's inside this large
 #   lines N      wait until the program has printed N lines
+#   until TEXT   wait until it has printed this line, since the last `until'
+#   shell WORDS  a command, in the folder STEPS stands in (desktop)
 #   desktop STEP, page STEP, linux STEP, windows STEP   only there
 #   offset X Y   where the window's inside begins (desktop: a menu is above it)
 #   window TITLE from here on, what is in this window, once it is seen;
@@ -47,12 +50,23 @@ case $PROG in
   (cd "$(dirname "$PROG")" && exec "$WINE" "$(basename "$PROG")") > "$W/out" 2>"$W/err" & PP=$! ;;
 *) "$PROG" > "$W/out" 2>"$W/err" & PP=$! ;;
 esac
-WIN=$(timeout 40 xdotool search --sync --onlyvisible --name '^M9' | head -1) || :
+# seek SECONDS NAME [head] answers the window seen by that name, the last of
+# them, or with `head' the first.
+# xdotool ends with an error when a window goes while it walks through
+# them all, as Wine's do, so it is asked again and again.
+seek () {
+  _n=$(($1 * 10))
+  until _w=$(xdotool search --onlyvisible --name "$2" 2>/dev/null | ${3:-tail} -1); [ -n "$_w" ]; do
+    _n=$((_n-1)); [ $_n -gt 0 ] || return 0; sleep 0.1
+  done
+  echo "$_w"
+}
+WIN=$(seek 40 '^M9' head)
 [ -n "$WIN" ] || fail "no window"
 MAIN=$WIN
 xdotool windowfocus --sync "$WIN" 2>/dev/null || :
 
-OX=0; OY=0; MX=0; MY=0
+OX=0; OY=0; MX=0; MY=0; SEEN=0
 to () { xdotool mousemove --window "$WIN" $(($1 + OX)) $(($2 + OY)); }
 # As long as a finger takes.  With no time between, the first click in a
 # memo reached the LCL release first, and it then kept the mouse: 16 of 16
@@ -60,7 +74,7 @@ to () { xdotool mousemove --window "$WIN" $(($1 + OX)) $(($2 + OY)); }
 press () { xdotool mousedown $1; sleep 0.04; xdotool mouseup $1; }
 # a file dialog; in GTK's, Ctrl+L asks for the whole name
 dialog () {
-  D=$(timeout 10 xdotool search --sync --onlyvisible --name "$1" | tail -1) || fail "no dialog $1"
+  D=$(seek 10 "$1"); [ -n "$D" ] || fail "no dialog $1"
   sleep 0.3; xdotool windowfocus --sync "$D" 2>/dev/null || :
   file=$2
   case $PROG in
@@ -80,32 +94,41 @@ while read -r step arg; do
   case $step in
   window) if [ -z "$arg" ]; then WIN=$MAIN; OX=$MX; OY=$MY; else
             OX=0; OY=0
-            WIN=$(timeout 10 xdotool search --sync --onlyvisible --name "^$arg\$" | tail -1) || :
+            WIN=$(seek 10 "^$arg\$")
             [ -n "$WIN" ] || fail "no window $arg"
           fi
           sleep 0.3; xdotool windowfocus --sync "$WIN" 2>/dev/null || : ;;
   gone)   i=0
-          while xdotool search --onlyvisible --name '.' | grep -qx "$WIN"; do
+          while xwininfo -id "$WIN" 2>/dev/null | grep -q IsViewable; do
             i=$((i+1)); [ $i -lt 100 ] || fail "a window is still seen"; sleep 0.05
           done
           WIN=$MAIN; OX=$MX; OY=$MY; sleep 0.2; xdotool windowfocus --sync "$WIN" 2>/dev/null || : ;;
-  close)  "$W/closewin" "$WIN" ;;
+  close)  "$W/closewin" "$WIN" ||
+            fail "window $WIN cannot be closed; there are: $(for x in $(xdotool search --name '.' 2>/dev/null); do echo "$x $(xdotool getwindowname "$x" 2>/dev/null),"; done | tr '\n' ' ')" ;;
   offset) OX=${arg% *}; OY=${arg#* }; [ "$WIN" != "$MAIN" ] || { MX=$OX; MY=$OY; } ;;
   click) to $arg; press 1 ;;
+  dblclick) to $arg; press 1; sleep 0.05; press 1; sleep 0.2 ;;
   rclick) to $arg; press 3; sleep 0.2 ;;
   drag)  set -- $arg; to $1 $2; xdotool mousedown 1; sleep 0.05
          to $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 0.1; to $3 $4; sleep 0.1; xdotool mouseup 1; sleep 0.1 ;;
   wait)  sleep "$arg" ;;
-  choose) dialog 'Open' "$(dirname "$STEPS")/$arg" ;;
+  choose) dialog 'Open|Select Folder' "$(dirname "$STEPS")/$arg" ;;
   save)  mkdir -p "$W/save"; dialog 'Save' "$W/save/$arg" all ;;
   type)  xdotool type --delay 40 -- "$arg" ;;
-  key)   xdotool key "$(echo "$arg" | sed 's/Control/ctrl/; s/Arrow//; s/Enter/Return/')" ;;
+  key)   xdotool key "$(echo "$arg" | sed 's/Control/ctrl/; s/Arrow//; s/Enter/Return/; s/Backspace/BackSpace/')" ;;
   all)   xdotool key ctrl+a ;;
   resize) xdotool windowsize --sync "$WIN" $arg; sleep 0.3 ;;   # no window manager: it is the inside
   lines) i=0
          while [ "$(wc -l < "$W/out")" -lt "$arg" ]; do
            i=$((i+1)); [ $i -lt 100 ] || fail "no line $arg"; sleep 0.05
          done ;;
+  until) i=0
+         while at=$(tail -n +$((SEEN+1)) "$W/out" | grep -nxF -- "$arg" | head -1 | cut -d: -f1); [ -z "$at" ]; do
+           i=$((i+1)); [ $i -lt "${PATIENCE:-900}" ] || fail "it never said: $arg"; sleep 0.1
+           kill -0 $PP 2>/dev/null || fail "it ended before it said: $arg"
+         done
+         SEEN=$((SEEN+at)) ;;
+  shell) (cd "$(dirname "$STEPS")" && sh -c "$arg") || fail "$arg" ;;
   shot)  [ -z "$SHOT" ] || { sleep 0.3; import -window "$WIN" "$SHOT"; SHOT=${SHOT%.png}2.png; } ;;
   *)     fail "no such step: $step" ;;
   esac

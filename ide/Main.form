@@ -1,0 +1,247 @@
+form Main
+  Caption = 'M9 Studio'
+  ClientWidth = 960
+  ClientHeight = 640
+  OnCreate = MainCreate
+  OnCloseQuery = MainCloseQuery
+  OnClose = MainClose
+  OnReturn = MainReturn
+
+  MainMenu Menu
+    MenuItem FileMenu
+      Caption = 'File'
+      MenuItem NewItem
+        Caption = 'New...'
+        ShortCut = 'Ctrl+N'
+        OnClick = NewClick
+      end
+      MenuItem OpenItem
+        Caption = 'Open...'
+        ShortCut = 'Ctrl+O'
+        OnClick = OpenClick
+      end
+      MenuItem Line1
+        Caption = '-'
+      end
+      MenuItem SaveItem
+        Caption = 'Save'
+        ShortCut = 'Ctrl+S'
+        OnClick = SaveClick
+      end
+      MenuItem SaveAllItem
+        Caption = 'Save all'
+        ShortCut = 'Ctrl+Shift+S'
+        OnClick = SaveAllClick
+      end
+      MenuItem CloseItem
+        Caption = 'Close'
+        ShortCut = 'Ctrl+W'
+        OnClick = CloseClick
+      end
+      MenuItem Line2
+        Caption = '-'
+      end
+      MenuItem QuitItem
+        Caption = 'Quit'
+        ShortCut = 'Ctrl+Q'
+        OnClick = QuitClick
+      end
+    end
+    MenuItem EditMenu
+      Caption = 'Edit'
+      MenuItem UndoItem
+        Caption = 'Undo'
+        OnClick = EditClick
+      end
+      MenuItem RedoItem
+        Caption = 'Redo'
+        OnClick = EditClick
+      end
+      MenuItem Line3
+        Caption = '-'
+      end
+      MenuItem CutItem
+        Caption = 'Cut'
+        OnClick = EditClick
+      end
+      MenuItem CopyItem
+        Caption = 'Copy'
+        OnClick = EditClick
+      end
+      MenuItem PasteItem
+        Caption = 'Paste'
+        OnClick = EditClick
+      end
+      MenuItem SelectItem
+        Caption = 'Select all'
+        OnClick = EditClick
+      end
+      MenuItem Line4
+        Caption = '-'
+      end
+      MenuItem FindItem
+        Caption = 'Find...'
+        ShortCut = 'Ctrl+F'
+        OnClick = FindClick
+      end
+      MenuItem NextItem
+        Caption = 'Find next'
+        ShortCut = 'F3'
+        OnClick = NextClick
+      end
+      MenuItem LineItem
+        Caption = 'Go to line...'
+        ShortCut = 'Ctrl+G'
+        OnClick = LineClick
+      end
+    end
+    MenuItem RunMenu
+      Caption = 'Run'
+      MenuItem RunItem
+        Caption = 'Run'
+        ShortCut = 'F9'
+        OnClick = RunClick
+      end
+      MenuItem BuildItem
+        Caption = 'Build'
+        ShortCut = 'Ctrl+F9'
+        OnClick = BuildClick
+      end
+      MenuItem PageItem
+        Caption = 'Run in a page'
+        ShortCut = 'Shift+F9'
+        OnClick = PageClick
+      end
+      MenuItem StopItem
+        Caption = 'Stop'
+        ShortCut = 'Ctrl+F2'
+        OnClick = StopClick
+      end
+    end
+    MenuItem HelpMenu
+      Caption = 'Help'
+      MenuItem AboutItem
+        Caption = 'About'
+        OnClick = AboutClick
+      end
+    end
+  end
+  ToolBar Tools
+    Align = Top
+    Height = 28
+    ToolButton OpenTool
+      Caption = 'Open'
+      Hint = 'Open a project or a file (Ctrl+O)'
+      OnClick = OpenClick
+    end
+    ToolButton SaveTool
+      Caption = 'Save'
+      Hint = 'Save this file (Ctrl+S)'
+      OnClick = SaveClick
+    end
+    ToolButton SaveAllTool
+      Caption = 'Save all'
+      Hint = 'Save every file (Ctrl+Shift+S)'
+      OnClick = SaveAllClick
+    end
+    ToolButton Gap1
+      Caption = '-'
+    end
+    ToolButton BuildTool
+      Caption = 'Build'
+      Hint = 'Save and build (Ctrl+F9)'
+      OnClick = BuildClick
+    end
+    ToolButton RunTool
+      Caption = 'Run'
+      Hint = 'Save, build and run (F9)'
+      OnClick = RunClick
+    end
+    ToolButton PageTool
+      Caption = 'Page'
+      Hint = 'Save, build and run in the browser (Shift+F9)'
+      OnClick = PageClick
+    end
+    ToolButton StopTool
+      Caption = 'Stop'
+      Hint = 'Stop the build or the program (Ctrl+F2)'
+      OnClick = StopClick
+    end
+  end
+  StatusBar Status
+    Top = 617
+    Align = Bottom
+    Height = 23
+  end
+  TreeView Files
+    Width = 210
+    Align = Left
+    OnDblClick = FilesDblClick
+  end
+  Splitter Split1
+    Left = 210
+    Align = Left
+  end
+  PageControl Below
+    Top = 460
+    Height = 150
+    Align = Bottom
+    TabSheet ErrorsPage
+      Caption = 'Errors'
+      ListBox Errors
+        Align = Client
+        OnClick = ErrorsClick
+      end
+    end
+    TabSheet OutputPage
+      Caption = 'Output'
+      CodeEdit Output
+        Align = Client
+        ReadOnly = TRUE
+      end
+    end
+  end
+  Splitter Split2
+    Top = 455
+    Height = 5
+    Align = Bottom
+  end
+  PageControl Pages
+    Align = Client
+    OnChange = PagesChange
+  end
+  OpenDialog Opening
+    Title = 'Open a project or a file'
+    Filter = 'M9 projects and files|*.project;*.form;*.m9|All files|*'
+    OnAccept = OpeningAccept
+  end
+  SaveDialog Making
+    Title = 'Save a new module, form or project'
+    Filter = 'M9 module|*.m9|Form|*.form|Project|*.project'
+    DefaultExt = 'm9'
+    OnAccept = MakingAccept
+  end
+  (* checks when nobody has typed for so long *)
+  Timer CheckTimer
+    Enabled = FALSE
+    Interval = 400
+    OnTimer = CheckTimerTimer
+  end
+  (* looks whether another program has changed a file *)
+  Timer DiskTimer
+    Interval = 2000
+    OnTimer = DiskTimerTimer
+  end
+  Process Checker
+    OnTerminate = CheckerTerminate
+  end
+  Process Builder
+    OnReadData = BuilderReadData
+    OnTerminate = BuilderTerminate
+  end
+  (* the program that was built, or what serves its page *)
+  Process Runner
+    OnReadData = RunnerReadData
+    OnTerminate = RunnerTerminate
+  end
+end

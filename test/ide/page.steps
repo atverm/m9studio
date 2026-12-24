@@ -1,0 +1,23 @@
+offset 0 27
+resize 780 560
+until checked Ide.project
+key Control+n
+save First.project
+until open Main.form
+until open First.project
+until checked First.project
+key Shift+F9
+until built First
+until running First
+until http://127.0.0.1:8910/
+wait 0.5
+shell curl -sf http://127.0.0.1:8910/ | grep -q First.wasm
+shell curl -sf http://127.0.0.1:8910/First.wasm | head -c 4 | grep -q asm
+key Control+F2
+until First was stopped
+shell ! curl -s http://127.0.0.1:8910/
+key Control+n
+save Sums.m9
+until open Sums.m9
+until checked Sums.m9
+shot

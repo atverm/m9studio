@@ -167,10 +167,11 @@ function drawForm () {
   const made = { [f.name]: { inside: $ ('surface') } }
   $ ('surface').replaceChildren ()
   for (const c of model.slice (1)) {
-    if (!seen (c)) continue
+    const row = c.class === 'ToolButton'                   // the bar places it
+    if (!seen (c) && !row) continue
     const g = control (c.class) ; made[c.name] = g
     g.el.dataset.control = c.name
-    if (c.class !== 'TabSheet') box (g.el, c.x, c.y, c.w, c.h)
+    if (c.class !== 'TabSheet' && !row) box (g.el, c.x, c.y, c.w, c.h)
     for (const el of [g.el, ...g.el.querySelectorAll ('*')]) el.tabIndex = -1
     const into = made[c.parent]
     into.inside.append (g.el)
@@ -527,9 +528,9 @@ function add (cls, place) {
 }
 const Tabs = {
   Standard: ['Label', 'Edit', 'Button', 'Memo', 'CheckBox', 'RadioButton', 'RadioGroup', 'ComboBox', 'ListBox', 'SpinEdit', 'DateEdit', 'ProgressBar', 'TrackBar', 'Image'],
-  Containers: ['Panel', 'GroupBox', 'PageControl', 'TabSheet', 'ScrollBox', 'Splitter'],
-  Larger: ['StringGrid', 'TreeView', 'PaintBox', 'Chart'],
-  'Not visible': ['MainMenu', 'PopupMenu', 'MenuItem', 'ActionList', 'Action', 'Timer', 'OpenDialog', 'SaveDialog'],
+  Containers: ['Panel', 'GroupBox', 'PageControl', 'TabSheet', 'ScrollBox', 'Splitter', 'ToolBar', 'ToolButton', 'StatusBar'],
+  Larger: ['StringGrid', 'TreeView', 'PaintBox', 'Chart', 'CodeEdit'],
+  'Not visible': ['MainMenu', 'PopupMenu', 'MenuItem', 'ActionList', 'Action', 'Timer', 'OpenDialog', 'SaveDialog', 'SelectDirectoryDialog', 'Process'],
 }
 function drawPalette () {
   const pointed = (cls) => classes[cls].visible && cls !== 'TabSheet'

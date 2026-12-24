@@ -64,7 +64,7 @@ try {
   await draws ('SpinEdit', 8, 168, 56, 24) ; await draws ('DateEdit', 8, 200, 120, 24) ; await draws ('ProgressBar', 136, 200, 104, 16)
   await draws ('TrackBar', 8, 232, 120, 32) ; await draws ('Image', 248, 96, 48, 48)
   await draws ('StringGrid', 8, 272, 232, 88) ; await draws ('TreeView', 248, 152, 104, 88)
-  await draws ('PaintBox', 248, 248, 104, 40) ; await draws ('Chart', 8, 368, 344, 104)
+  await draws ('CodeEdit', 136, 228, 104, 36) ; await draws ('PaintBox', 248, 248, 104, 40) ; await draws ('Chart', 8, 368, 344, 104)
   await draws ('Panel', 368, 8, 264, 464) ; await set ('Align', 'Right') ; await propIs ('Left', '376')
   await draws ('GroupBox', 384, 16, 240, 80) ; await set ('Align', 'Top')
   await draws ('Splitter', 384, 120, 240, 8) ; await set ('Align', 'Top')
@@ -81,8 +81,13 @@ try {
   await page.locator ('#window .m9-bar').getByText ('File').click () ; await propIs ('Name', 'MenuItem1')
   await adds ('ActionList') ; await adds ('Action') ; await set ('ShortCut', 'Ctrl+K')
   await adds ('PopupMenu') ; await adds ('Timer') ; await adds ('OpenDialog') ; await adds ('SaveDialog')
+  await adds ('SelectDirectoryDialog') ; await adds ('Process')
   same ((await page.locator ('#tray button').evaluateAll ((l) => l.map ((b) => b.dataset.name))).join (' '),
-    'MainMenu1 ActionList1 PopupMenu1 Timer1 OpenDialog1 SaveDialog1', 'the tray')
+    'MainMenu1 ActionList1 PopupMenu1 Timer1 OpenDialog1 SaveDialog1 SelectDirectoryDialog1 Process1', 'the tray')
+  // the bars go to their edges by themselves, and what stood there makes room
+  await choose ('Many') ; await draws ('ToolBar', 8, 0, 120, 7) ; await propIs ('Align', 'Top')
+  await adds ('ToolButton') ; await set ('Caption', 'Go')
+  await choose ('Many') ; await draws ('StatusBar', 8, 473, 120, 6) ; await propIs ('Align', 'Bottom') ; await set ('SimpleText', 'ready')
   await page.locator ('#tray [data-name=Timer1]').click () ; await propIs ('Interval', '1000')
   const all = await page.locator ('#palette [data-class]').evaluateAll ((l) => l.map ((b) => b.dataset.class))
   same (all.filter ((c) => !put.has (c)).join (' '), '', 'the palette has nothing else')
@@ -98,6 +103,7 @@ try {
   await until (() => page.locator ('#surface img').evaluate ((i) => i.naturalWidth > 0), 'the picture is shown')
   await choose ('StringGrid1') ; await set ('ColCount', '3') ; await set ('ColWidths', '[40, 100, 60]')
   await choose ('Button1') ; await set ('Action', 'Action1')
+  await choose ('CodeEdit1') ; await set ('Lines', 'MODULE M ;\nEND M.')
   // typed, and left by a click on another: the value is set, the click heard
   await choose ('Edit1') ; await field ('Text').fill ('typed') ; await choose ('CheckBox1') ; await choose ('Edit1') ; await propIs ('Text', 'typed')
   // and it is heard when the answer comes only after it

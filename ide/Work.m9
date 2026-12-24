@@ -1,0 +1,1221 @@
+STATEFUL DEFINITION MODULE Work ;
+
+(* Work is what the IDE does: the open files, checking them, and building
+   and running the project.  The forms call it, and it uses the main
+   window's controls.
+
+   What the compiler says is all it knows of M9.  A file is checked as it
+   is in its editor: the texts that are not saved go to a folder of the
+   IDE's own, where m9c finds them before the files on disk. *)
+
+IMPORT Gui ;
+
+PROCEDURE Begin () RAISES Gui.GuiError ;
+  (* Begin opens what the command line names. *)
+
+PROCEDURE Open (RO path: STR) RAISES Gui.GuiError ;
+  (* Open opens a file in a tab, or turns to the one it has.  A project
+     becomes the project; so does a form, or a program, when there is
+     none. *)
+PROCEDURE New (RO path: STR) RAISES Gui.GuiError ;
+  (* New writes a first text for a module, a form or a project, by its
+     name, and opens it.  A file that is there is only opened. *)
+PROCEDURE Save () RAISES Gui.GuiError ;
+PROCEDURE SaveAll () : BOOL RAISES Gui.GuiError ;
+  (* SaveAll is FALSE when one could not be saved. *)
+PROCEDURE CloseFile () RAISES Gui.GuiError ;
+PROCEDURE Leave () RAISES Gui.GuiError ;
+  (* Leave, in the main window's CloseQuery, asks about what is not saved. *)
+PROCEDURE Answered () RAISES Gui.GuiError ;
+  (* Answered goes on with what AskForm was asked. *)
+PROCEDURE End () RAISES Gui.GuiError ;
+
+PROCEDURE Turned () RAISES Gui.GuiError ;
+  (* another tab is in front *)
+PROCEDURE Look () RAISES Gui.GuiError ;
+  (* Look takes in what other programs have changed on the disk. *)
+PROCEDURE OpenChosen () RAISES Gui.GuiError ;
+PROCEDURE GoToChosen () RAISES Gui.GuiError ;
+  (* the file chosen in the tree, and the place of the error chosen *)
+
+PROCEDURE Perform (command: Gui.Command) RAISES Gui.GuiError ;
+PROCEDURE Lines () : I64 RAISES Gui.GuiError ;
+PROCEDURE GoTo (row, col: I64) RAISES Gui.GuiError ;
+PROCEDURE GoToLine (RO number: STR) RAISES Gui.GuiError ;
+PROCEDURE Chosen () : STR RAISES Gui.GuiError ;
+  (* the text chosen in the file in front *)
+PROCEDURE Find (RO what: STR ; sameCase: BOOL) : BOOL RAISES Gui.GuiError ;
+  (* Find chooses the next `what' after the cursor, going on at the
+     beginning after the end.  FALSE: there is none. *)
+PROCEDURE Replace (RO what, by: STR ; sameCase: BOOL) : BOOL RAISES Gui.GuiError ;
+  (* Replace puts `by' in the place of a `what' that is chosen, and finds
+     the next. *)
+PROCEDURE ReplaceAll (RO what, by: STR ; sameCase: BOOL) : I64 RAISES Gui.GuiError ;
+  (* ReplaceAll answers how many.  One undo takes them all back. *)
+
+PROCEDURE Check () RAISES Gui.GuiError ;
+PROCEDURE Checked () RAISES Gui.GuiError ;
+
+TYPE
+  Goal = (Build, Run, Page) ;
+
+PROCEDURE Make (what: Goal) RAISES Gui.GuiError ;
+PROCEDURE Stop () RAISES Gui.GuiError ;
+PROCEDURE Heard (process: I64) RAISES Gui.GuiError ;
+PROCEDURE Built () RAISES Gui.GuiError ;
+PROCEDURE Ran () RAISES Gui.GuiError ;
+  (* Make saves everything and builds; Heard, Built and Ran are the events
+     of the two processes. *)
+
+END Work.
+
+
+IMPLEMENTATION MODULE Work ;
+
+IMPORT Code ;
+IMPORT Diag ;
+IMPORT DynStr ;
+IMPORT Fmt ;
+IMPORT Forms ;
+IMPORT Io ;
+IMPORT Layout ;
+IMPORT Project ;
+IMPORT System ;
+IMPORT Text ;
+IMPORT AskUi ;
+IMPORT MainUi ;
+
+CONST
+  Most = 100 ;            (* files open at once *)
+  MostErrors = 300 ;
+  Week = 604800 ;         (* seconds *)
+  MostOutput = 200000 ;   (* octets of output that are kept *)
+
+TYPE
+  File = RECORD
+    path : STR ;
+    tab, edit : I64 ;
+    seen : I64 ;          (* the time of the file when it was read or written *)
+    print : I64 ;         (* Print of what the file held then *)
+    crlf : BOOL ;         (* its lines end as on Windows, and stay so *)
+    starred : BOOL ;      (* its tab says it is changed *)
+    made : BOOL ;         (* m9form writes it: it is only to be read *)
+  END ;
+
+  Error = RECORD
+    path, why : STR ;
+    row, col : I64 ;
+  END ;
+
+  Question = (Nothing, ToLeave, ToClose, ToOverwrite) ;
+
+VAR
+  pool : POOL ;
+  ui : MainUi.Ui ;
+  files : ARRAY 100 OF File ;
+  count : I64 ;
+  errors : ARRAY 300 OF Error ;
+  errorCount : I64 ;
+  tree : ARRAY 1000 OF STR ;       (* the path of each line of the tree *)
+  treeCount : I64 ;
+  project : STR ;                  (* .project, .form or .m9; '' is none *)
+  home : STR ;                     (* where the Studio is, with a / *)
+  compiler : STR ;
+  shadow : STR ;                   (* the folder for texts not saved, with a / *)
+  talks : BOOL ;                   (* says what happens, for the tests *)
+  note : STR ;                     (* at the end of the status bar *)
+  asked : Question ;
+  askedFile : I64 ;                (* the edit of the file it is about *)
+  leaving : BOOL ;
+  checking, building, running, again, rerun : BOOL ;
+  stopping : BOOL ;                (* asked to; it may still end as if by itself *)
+  checked : STR ;                  (* the path being checked *)
+  goal : Goal ;
+
+(* ---- small things ---- *)
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  IF talks THEN Io.WriteLine (line) ; Io.Flush () END
+END Say ;
+
+PROCEDURE Least (n, least: I64) : I64 =
+BEGIN
+  IF n < least THEN RETURN least END ;
+  RETURN n
+END Least ;
+
+PROCEDURE Folder (RO path: STR) : STR =
+BEGIN
+  RETURN SLICE (path, 0, Text.LastChar (path, '/') + 1)
+END Folder ;
+
+PROCEDURE Name (RO path: STR) : STR =
+VAR
+  at : I64 ;
+BEGIN
+  at := Text.LastChar (path, '/') + 1 ;
+  RETURN SLICE (path, at, Text.BLen (path) - at)
+END Name ;
+
+(* a file's name without what it ends in *)
+PROCEDURE Stem (RO path: STR) : STR =
+VAR
+  name : STR ;
+  at : I64 ;
+BEGIN
+  name := Name (path) ;
+  at := Text.LastChar (name, '.') ;
+  IF at < 0 THEN RETURN name END ;
+  RETURN SLICE (name, 0, at)
+END Stem ;
+
+(* a number that is another one when the text is, but for one case in 10^15 *)
+PROCEDURE Print (RO text: STR) : I64 =
+CONST
+  Prime = 1125899906842597 ;
+VAR
+  h, i : I64 ;
+BEGIN
+  h := 7 ;
+  FOR i := 0 TO Text.BLen (text) - 1 DO h := (h * 257 + I64 (Text.BAt (text, i))) MOD Prime END ;
+  RETURN h
+END Print ;
+
+PROCEDURE Status () RAISES Gui.GuiError =
+VAR
+  s : STR ;
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  s := '' ;
+  IF k >= 0 THEN
+    s := Fmt.I64Str (Gui.GetNumber (files[k].edit, Gui.Prop.Row)) + ':'
+         + Fmt.I64Str (Gui.GetNumber (files[k].edit, Gui.Prop.Col)) + '   ' + files[k].path ;
+    IF files[k].made THEN s := s + '   made by m9form' END
+  END ;
+  IF NOT Text.Eq (note, '') THEN s := s + '   ' + note END ;
+  Gui.SetText (ui.Status, s)
+END Status ;
+
+PROCEDURE Tell (RO what: STR) RAISES Gui.GuiError =
+BEGIN
+  note := Text.Keep (pool, what) ;
+  Say (what) ;
+  Status ()
+END Tell ;
+
+(* the file in front, or -1 *)
+PROCEDURE Front () : I64 RAISES Gui.GuiError =
+VAR
+  tab, k : I64 ;
+BEGIN
+  IF count = 0 THEN RETURN -1 END ;
+  tab := Gui.GetNumber (ui.Pages, Gui.Prop.ActivePage) ;
+  FOR k := 0 TO count - 1 DO IF files[k].tab = tab THEN RETURN k END END ;
+  RETURN -1
+END Front ;
+
+PROCEDURE Opened (RO path: STR) : I64 =
+VAR
+  k : I64 ;
+BEGIN
+  FOR k := 0 TO count - 1 DO IF Text.Eq (files[k].path, path) THEN RETURN k END END ;
+  RETURN -1
+END Opened ;
+
+PROCEDURE Changed (k: I64) : BOOL RAISES Gui.GuiError =
+BEGIN
+  RETURN Gui.GetOn (files[k].edit, Gui.Prop.Modified)
+END Changed ;
+
+PROCEDURE Star (k: I64) RAISES Gui.GuiError =
+VAR
+  on : BOOL ;
+BEGIN
+  on := Changed (k) ;
+  IF on = files[k].starred THEN RETURN END ;
+  files[k].starred := on ;
+  IF on THEN Gui.SetText (files[k].tab, '* ' + Name (files[k].path)) ELSE Gui.SetText (files[k].tab, Name (files[k].path)) END
+END Star ;
+
+PROCEDURE Later () RAISES Gui.GuiError =
+BEGIN
+  Gui.SetOn (ui.CheckTimer, Gui.Prop.Enabled, FALSE) ;      (* it begins anew *)
+  Gui.SetOn (ui.CheckTimer, Gui.Prop.Enabled, TRUE)
+END Later ;
+
+PROCEDURE Paint (k: I64) RAISES Gui.GuiError =
+BEGIN
+  Code.Paint (files[k].edit)
+END Paint ;
+
+(* ---- the errors ---- *)
+
+PROCEDURE Mark (k: I64) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  marks : SLICE OF Gui.Mark ;
+  i, n : I64 ;
+BEGIN
+  marks := NEW (scratch, Gui.Mark, MostErrors) ;
+  n := 0 ;
+  FOR i := 0 TO errorCount - 1 DO
+    IF Text.Eq (errors[i].path, files[k].path) THEN
+      marks[n] := Gui.Mark (errors[i].row, errors[i].col, errors[i].why) ;
+      n := n + 1
+    END
+  END ;
+  Gui.SetMarks (files[k].edit, SLICE (marks, 0, n))
+END Mark ;
+
+PROCEDURE ShowErrors () RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString IN scratch ;
+  i : I64 ;
+  line : STR ;
+BEGIN
+  d := DynStr.New (scratch) ;
+  FOR i := 0 TO errorCount - 1 DO
+    IF i > 0 THEN DynStr.AppendChar (d, 0AC) END ;
+    line := Name (errors[i].path) + ':' + Fmt.I64Str (errors[i].row) + ':' + Fmt.I64Str (errors[i].col) + '  ' + errors[i].why ;
+    Say ('error ' + line) ;
+    DynStr.Append (d, line)
+  END ;
+  Gui.SetString (ui.Errors, Gui.Prop.Items, DynStr.View (d)) ;
+  IF errorCount = 0 THEN Gui.SetText (ui.ErrorsPage, 'Errors')
+  ELSE Gui.SetText (ui.ErrorsPage, 'Errors (' + Fmt.I64Str (errorCount) + ')') END ;
+  FOR i := 0 TO count - 1 DO Mark (i) END
+END ShowErrors ;
+
+PROCEDURE AddError (RO path: STR ; row, col: I64 ; RO told: STR) =
+VAR
+  why : STR ;
+  i, at : I64 ;
+BEGIN
+  why := told ;
+  at := Text.Find (why, '  [m9c --explain ') ;
+  IF at >= 0 THEN why := SLICE (why, 0, at) END ;
+  (* a build says it once for each module that needed this one *)
+  FOR i := 0 TO errorCount - 1 DO
+    IF errors[i].row = row AND errors[i].col = col AND Text.Eq (errors[i].path, path) THEN RETURN END
+  END ;
+  IF errorCount = MostErrors THEN RETURN END ;
+  errors[errorCount] := Error (Text.Keep (pool, path), Text.Keep (pool, Text.Join (Text.Split (why, 0AC), ' ')), Least (row, 1), Least (col, 1)) ;
+  errorCount := errorCount + 1
+END AddError ;
+
+(* takes the errors of one file away *)
+PROCEDURE Forget (RO path: STR) =
+VAR
+  i, n : I64 ;
+BEGIN
+  n := 0 ;
+  FOR i := 0 TO errorCount - 1 DO
+    IF NOT Text.Eq (errors[i].path, path) THEN errors[n] := errors[i] ; n := n + 1 END
+  END ;
+  errorCount := n
+END Forget ;
+
+(* the file that a message names, which may be the text in the shadow *)
+PROCEDURE Meant (RO path: STR) : STR =
+VAR
+  k : I64 ;
+BEGIN
+  IF Text.Eq (path, '') THEN RETURN checked END ;
+  IF NOT Text.StartsWith (path, shadow) THEN RETURN path END ;
+  IF Text.Eq (Name (path), Name (checked)) THEN RETURN checked END ;
+  FOR k := 0 TO count - 1 DO IF Text.Eq (Name (files[k].path), Name (path)) THEN RETURN files[k].path END END ;
+  RETURN path
+END Meant ;
+
+(* what the compiler wrote, as errors; answers how many there are *)
+PROCEDURE ReadErrors (RO output: STR) : I64 =
+VAR
+  lines : SLICE OF STR ;
+  f : Diag.Finding ;
+  i, at, n : I64 ;
+  path, why : STR ;
+  row, col : I64 ;
+BEGIN
+  lines := Text.Split (output, 0AC) ;
+  n := 0 ;
+  path := '' ; why := '' ; row := 0 ; col := 0 ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    IF NOT Text.StartsWith (lines[i], ' ') AND Diag.Parse (lines[i], f) THEN
+      IF row > 0 THEN AddError (Meant (path), row, col, why) END ;
+      at := Text.Find (lines[i], ':' + Fmt.I64Str (f.line) + ':') ;
+      path := SLICE (lines[i], 0, Least (at, 0)) ;
+      why := f.msg ; row := f.line ; col := f.col ;
+      n := n + 1
+    ELSIF row > 0 AND Text.StartsWith (lines[i], '  ') THEN
+      IF NOT Text.StartsWith (lines[i], '  explain: ') THEN why := why + ' ' + Text.Trim (lines[i]) END
+    ELSIF row > 0 THEN
+      AddError (Meant (path), row, col, why) ;
+      row := 0
+    END
+  END ;
+  IF row > 0 THEN AddError (Meant (path), row, col, why) END ;
+  RETURN n
+END ReadErrors ;
+
+(* ---- the files ---- *)
+
+PROCEDURE Refuse (RO path, why: STR) RAISES Gui.GuiError =
+BEGIN
+  Tell (Name (path) + ': ' + why)
+END Refuse ;
+
+(* the text of a file with plain line ends *)
+PROCEDURE Read (RO path: STR ; VAR crlf: BOOL) : STR RAISES ValueRange, Io.IOError =
+VAR
+  text : STR ;
+BEGIN
+  text := Io.ReadFile (path) ;
+  crlf := Text.Contains (text, '' + 0DC + 0AC) ;
+  IF crlf THEN RETURN Text.Replace (text, '' + 0DC + 0AC, '' + 0AC) END ;
+  RETURN text
+END Read ;
+
+(* an editor's own events *)
+PROCEDURE Typed (control: I64 ; event: Gui.Event) =
+VAR
+  k : I64 ;
+BEGIN
+  FOR k := 0 TO count - 1 DO
+    IF files[k].edit = control THEN
+      IF event = Gui.Event.Change THEN Edited (k) ELSIF event = Gui.Event.Selection THEN Status () END
+    END
+  END
+EXCEPT
+| Gui.GuiError (why) : Io.ErrLine ('Ide: ' + why)
+END Typed ;
+
+PROCEDURE Edited (k: I64) RAISES Gui.GuiError =
+BEGIN
+  Paint (k) ;
+  Star (k) ;
+  Status () ;
+  Later ()
+END Edited ;
+
+PROCEDURE TurnTo (k: I64) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetNumber (ui.Pages, Gui.Prop.ActivePage, files[k].tab) ;
+  Gui.Focus (files[k].edit) ;
+  Status () ;
+  Later ()
+END TurnTo ;
+
+PROCEDURE Open (RO path: STR) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+  text : STR ;
+  crlf : BOOL ;
+BEGIN
+  IF Text.EndsWith (path, '.project') OR Text.Eq (project, '') THEN
+    project := Text.Keep (pool, path) ;
+    Gui.SetText (ui.Main, 'M9 Studio: ' + Stem (path)) ;
+    Tree ()
+  END ;
+  k := Opened (path) ;
+  IF k >= 0 THEN TurnTo (k) ; RETURN END ;
+  IF count = Most THEN Refuse (path, 'too many files are open') ; RETURN END ;
+  text := Read (path, crlf) ;
+  k := count ;
+  files[k].path := Text.Keep (pool, path) ;
+  files[k].seen := Io.ModTime (path) ;
+  files[k].print := Print (text) ;
+  files[k].crlf := crlf ;
+  files[k].starred := FALSE ;
+  files[k].made := Text.StartsWith (text, Forms.Mark) ;
+  files[k].tab := Gui.Add (Gui.Kind.TabSheet, ui.Pages, Name (path), 0, 0, 0, 0) ;
+  files[k].edit := Gui.Add (Gui.Kind.CodeEdit, files[k].tab, text, 0, 0, 100, 100) ;
+  count := count + 1 ;
+  Gui.Dock (files[k].edit, Layout.Align.Client) ;
+  Gui.SetOn (files[k].edit, Gui.Prop.ReadOnly, files[k].made) ;
+  Gui.Listen (files[k].edit, Typed) ;
+  Paint (k) ;
+  Mark (k) ;
+  note := '' ;
+  TurnTo (k) ;
+  Say ('open ' + Name (path))
+EXCEPT
+| Io.IOError (p) : Refuse (path, 'it cannot be read')
+| ValueRange : Refuse (path, 'it is not a text in UTF-8')
+END Open ;
+
+PROCEDURE New (RO path: STR) RAISES Gui.GuiError =
+VAR
+  name, text : STR ;
+BEGIN
+  name := Stem (path) ;
+  IF Io.Exists (path) THEN Open (path) ; RETURN END ;
+  IF NOT Text.AllAlnum (name) OR Text.AllDigits (SLICE (name, 0, 1)) THEN
+    Refuse (path, 'a name is letters and digits, beginning with a letter') ; RETURN
+  END ;
+  IF Text.EndsWith (path, '.project') THEN text := 'project ' + name + 0AC + '  form Main' + 0AC + 'end' + 0AC
+  ELSIF Text.EndsWith (path, '.form') THEN
+    text := 'form ' + name + 0AC + "  Caption = '" + name + "'" + 0AC + '  ClientWidth = 320' + 0AC + '  ClientHeight = 240' + 0AC + 'end' + 0AC
+  ELSIF Text.EndsWith (path, '.m9') THEN
+    text := 'DEFINITION MODULE ' + name + ' ;' + 0AC + 0AC + 'END ' + name + '.' + 0AC + 0AC + 0AC
+            + 'IMPLEMENTATION MODULE ' + name + ' ;' + 0AC + 0AC + 'END ' + name + '.' + 0AC
+  ELSE Refuse (path, 'a new file is a .m9, a .form or a .project') ; RETURN END ;
+  Io.WriteFile (path, text) ;
+  IF Text.EndsWith (path, '.project') AND NOT Io.Exists (Folder (path) + 'Main.form') THEN
+    New (Folder (path) + 'Main.form')
+  END ;
+  Open (path) ;
+  Generate (path) ;
+  Tree () ;
+  Look ()
+EXCEPT
+| Io.IOError (p) : Refuse (path, 'it cannot be written')
+| ValueRange : Refuse (path, 'that name cannot be used')
+END New ;
+
+(* takes the text on disk, and stays where it was *)
+PROCEDURE Reread (k: I64 ; RO text: STR) RAISES Gui.GuiError =
+VAR
+  row, col : I64 ;
+BEGIN
+  row := Gui.GetNumber (files[k].edit, Gui.Prop.Row) ;
+  col := Gui.GetNumber (files[k].edit, Gui.Prop.Col) ;
+  Gui.SetText (files[k].edit, text) ;
+  files[k].print := Print (text) ;
+  files[k].made := Text.StartsWith (text, Forms.Mark) ;
+  Gui.SetOn (files[k].edit, Gui.Prop.ReadOnly, files[k].made) ;
+  Paint (k) ;
+  Star (k) ;
+  Gui.Select (files[k].edit, row, col, row, col) ;
+  Mark (k) ;
+  Say ('read again ' + Name (files[k].path))
+END Reread ;
+
+PROCEDURE LookAt (k: I64) RAISES Gui.GuiError =
+VAR
+  seen : I64 ;
+  text : STR ;
+  crlf : BOOL ;
+BEGIN
+  seen := Io.ModTime (files[k].path) ;
+  IF seen = files[k].seen THEN RETURN END ;
+  text := Read (files[k].path, crlf) ;
+  IF Print (text) = files[k].print THEN files[k].seen := seen ; RETURN END ;
+  files[k].seen := seen ;
+  IF Changed (k) THEN Refuse (files[k].path, 'another program has changed it, and so have you')
+  ELSE
+    files[k].crlf := crlf ;
+    Reread (k, text) ;
+    Later ()
+  END
+EXCEPT
+| Io.IOError (p) :                        (* gone, or between two writes *)
+| ValueRange :
+END LookAt ;
+
+PROCEDURE Look () RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  FOR k := 0 TO count - 1 DO LookAt (k) END
+END Look ;
+
+(* what stands in the file is not what was read from it *)
+PROCEDURE Foreign (k: I64) : BOOL =
+VAR
+  crlf : BOOL ;
+BEGIN
+  IF NOT Io.Exists (files[k].path) THEN RETURN FALSE END ;
+  RETURN Print (Read (files[k].path, crlf)) # files[k].print
+EXCEPT
+| ValueRange : RETURN TRUE
+| Io.IOError (p) : RETURN FALSE            (* writing it will say why *)
+END Foreign ;
+
+PROCEDURE Write (k: I64) : BOOL RAISES Gui.GuiError =
+VAR
+  text : STR ;
+BEGIN
+  text := Gui.GetText (files[k].edit) ;
+  IF files[k].crlf THEN Io.WriteFile (files[k].path, Text.Replace (text, '' + 0AC, '' + 0DC + 0AC))
+  ELSE Io.WriteFile (files[k].path, text) END ;
+  files[k].seen := Io.ModTime (files[k].path) ;
+  files[k].print := Print (text) ;
+  Gui.SetOn (files[k].edit, Gui.Prop.Modified, FALSE) ;
+  Star (k) ;
+  Tell ('saved ' + Name (files[k].path)) ;
+  Generate (files[k].path) ;
+  RETURN TRUE
+EXCEPT
+| Io.IOError (p) : Refuse (files[k].path, 'it cannot be written') ; RETURN FALSE
+| ValueRange : Refuse (files[k].path, 'it cannot be written') ; RETURN FALSE
+END Write ;
+
+PROCEDURE Ask (what: Question ; k: I64 ; RO question: STR) RAISES Gui.GuiError =
+VAR
+  ask : AskUi.Ui ;
+BEGIN
+  ask := AskUi.Get () ;
+  asked := what ;
+  IF k >= 0 THEN askedFile := files[k].edit END ;
+  Say ('asks: ' + question) ;
+  Gui.SetText (ask.Question, question) ;
+  Gui.ShowModal (ask.Ask)
+END Ask ;
+
+PROCEDURE SaveOne (k: I64) : BOOL RAISES Gui.GuiError =
+BEGIN
+  IF NOT Changed (k) THEN RETURN TRUE END ;
+  IF Foreign (k) THEN
+    TurnTo (k) ;
+    Ask (Question.ToOverwrite, k, 'Another program has changed ' + Name (files[k].path) + '. Write yours over it?') ;
+    RETURN FALSE
+  END ;
+  RETURN Write (k)
+END SaveOne ;
+
+PROCEDURE Save () RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  IF k < 0 THEN RETURN END ;
+  IF SaveOne (k) THEN Look () ; Later () END
+END Save ;
+
+PROCEDURE SaveAll () : BOOL RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  FOR k := 0 TO count - 1 DO IF NOT SaveOne (k) THEN RETURN FALSE END END ;
+  Look () ;
+  Later () ;
+  RETURN TRUE
+END SaveAll ;
+
+(* A form or a project that was saved becomes its modules at once, so that
+   the code is checked against it. *)
+PROCEDURE Generate (RO path: STR) RAISES Gui.GuiError =
+VAR
+  plan : Project.Plan ;
+  form : Forms.Form ;
+  k : I64 ;
+  ours : BOOL ;
+BEGIN
+  IF Text.EndsWith (path, '.project') THEN
+    Project.Read (plan, Io.ReadFile (path)) ;
+    Project.GenerateAll (Folder (path), plan) ;
+    Tree ()
+  ELSIF Text.EndsWith (path, '.form') THEN
+    IF Text.Eq (path, project) THEN
+      Project.Load (form, Folder (path), Stem (path)) ;
+      Project.Generate (Folder (path), form)
+    ELSIF Text.EndsWith (project, '.project') AND Text.Eq (Folder (path), Folder (project)) THEN
+      Project.Read (plan, Io.ReadFile (project)) ;
+      ours := FALSE ;
+      FOR k := 0 TO plan.count - 1 DO IF Text.Eq (plan.forms[k], Stem (path)) THEN ours := TRUE END END ;
+      IF ours THEN Project.GenerateAll (Folder (path), plan) ; Tree () END
+    END
+  END
+EXCEPT
+| Project.NotOurs (file) : Refuse (file, 'm9form did not write it, so it stays, and the form is not built')
+| Project.BadForm (file, line, col, why) : Refuse (file, Fmt.I64Str (line) + ':' + Fmt.I64Str (col) + ' ' + why)
+| Project.ProjectError (line, col, why) : Refuse (project, Fmt.I64Str (line) + ':' + Fmt.I64Str (col) + ' ' + why)
+| Io.IOError (p) : Refuse (p, 'it cannot be read or written')
+| ValueRange : Refuse (path, 'it is not a text in UTF-8')
+END Generate ;
+
+PROCEDURE Drop (k: I64) RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  Say ('close ' + Name (files[k].path)) ;
+  Forget (files[k].path) ;
+  Gui.Remove (files[k].tab) ;
+  FOR i := k TO count - 2 DO files[i] := files[i + 1] END ;
+  count := count - 1 ;
+  ShowErrors () ;
+  Status () ;
+  Later ()
+END Drop ;
+
+PROCEDURE CloseFile () RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  IF k < 0 THEN RETURN END ;
+  IF Changed (k) THEN Ask (Question.ToClose, k, 'Save the changes to ' + Name (files[k].path) + '?') ELSE Drop (k) END
+END CloseFile ;
+
+PROCEDURE Leave () RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+  names : STR ;
+BEGIN
+  IF leaving THEN RETURN END ;
+  names := '' ;
+  FOR k := 0 TO count - 1 DO
+    IF Changed (k) THEN
+      IF NOT Text.Eq (names, '') THEN names := names + ', ' END ;
+      names := names + Name (files[k].path)
+    END
+  END ;
+  IF Text.Eq (names, '') THEN RETURN END ;
+  Gui.Stay () ;
+  Ask (Question.ToLeave, -1, 'Save the changes to ' + names + '?')
+END Leave ;
+
+PROCEDURE Answered () RAISES Gui.GuiError =
+VAR
+  answer : Gui.Result ;
+  what : Question ;
+  k, i : I64 ;
+BEGIN
+  answer := Gui.GetResult (AskUi.Get ().Ask) ;
+  what := asked ;
+  asked := Question.Nothing ;
+  k := -1 ;
+  FOR i := 0 TO count - 1 DO IF files[i].edit = askedFile THEN k := i END END ;
+  IF answer # Gui.Result.Yes AND answer # Gui.Result.No THEN RETURN END ;
+  CASE what OF
+  | Nothing :
+  | ToLeave :
+      IF answer = Gui.Result.Yes THEN IF NOT SaveAll () THEN RETURN END END ;
+      leaving := TRUE ;
+      Gui.Close (ui.Main)
+  | ToClose :
+      IF k < 0 THEN RETURN END ;
+      IF answer = Gui.Result.Yes THEN IF NOT SaveOne (k) THEN RETURN END END ;
+      Drop (k)
+  | ToOverwrite :
+      IF k >= 0 AND answer = Gui.Result.Yes THEN IF Write (k) THEN Look () ; Later () END END
+  END
+END Answered ;
+
+PROCEDURE Turned () RAISES Gui.GuiError =
+BEGIN
+  note := '' ;
+  Status () ;
+  Later ()
+END Turned ;
+
+(* ---- the project ---- *)
+
+PROCEDURE Sort (VAR names: SLICE OF STR) =
+VAR
+  i, k : I64 ;
+  name : STR ;
+BEGIN
+  FOR i := 1 TO LEN (names) - 1 DO
+    k := i ;
+    WHILE k > 0 AND Text.Compare (Text.Lower (names[k]), Text.Lower (names[k - 1])) < 0 DO
+      name := names[k] ; names[k] := names[k - 1] ; names[k - 1] := name ;
+      k := k - 1
+    END
+  END
+END Sort ;
+
+PROCEDURE Leaf (VAR d: PTR DynStr.DString ; RO path: STR) =
+BEGIN
+  IF treeCount = LEN (tree) THEN RETURN END ;
+  IF treeCount > 0 THEN DynStr.AppendChar (d, 0AC) END ;
+  DynStr.Append (d, Name (path)) ;
+  tree[treeCount] := Text.Keep (pool, path) ;
+  treeCount := treeCount + 1
+END Leaf ;
+
+(* m9form wrote it *)
+PROCEDURE Made (RO path: STR) : BOOL =
+BEGIN
+  RETURN Text.StartsWith (Io.ReadFile (path), Forms.Mark)
+EXCEPT
+| Io.IOError (p) : RETURN FALSE
+| ValueRange : RETURN FALSE
+END Made ;
+
+(* the project, its forms with their code, and the modules beside them *)
+PROCEDURE Tree () RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString IN scratch ;
+  names : SLICE OF STR ;
+  folder, stem : STR ;
+  i : I64 ;
+BEGIN
+  IF Text.Eq (project, '') THEN RETURN END ;
+  d := DynStr.New (scratch) ;
+  treeCount := 0 ;
+  folder := Folder (project) ;
+  names := Io.ListDir (scratch, folder) ;
+  Sort (names) ;
+  Leaf (d, project) ;
+  FOR i := 0 TO LEN (names) - 1 DO
+    IF Text.EndsWith (names[i], '.form') THEN
+      IF NOT Text.Eq (folder + names[i], project) THEN Leaf (d, folder + names[i]) END ;
+      stem := SLICE (names[i], 0, Text.BLen (names[i]) - 5) ;
+      IF Text.OneOf (stem + 'Form.m9', names) THEN Leaf (d, folder + stem + 'Form.m9') END
+    END
+  END ;
+  FOR i := 0 TO LEN (names) - 1 DO
+    IF Text.EndsWith (names[i], '.m9') AND NOT Text.Eq (folder + names[i], project) THEN
+      stem := SLICE (names[i], 0, Text.BLen (names[i]) - 3) ;
+      IF Text.EndsWith (stem, 'Form') THEN stem := SLICE (stem, 0, Text.BLen (stem) - 4) END ;
+      IF NOT Text.OneOf (stem + '.form', names) OR NOT Text.EndsWith (names[i], 'Form.m9') THEN
+        IF NOT Made (folder + names[i]) THEN Leaf (d, folder + names[i]) END
+      END
+    END
+  END ;
+  Gui.SetString (ui.Files, Gui.Prop.Items, DynStr.View (d))
+EXCEPT
+| Io.IOError (p) : Refuse (p, 'the folder cannot be read')
+| ValueRange : Refuse (project, 'the folder has a name that is not UTF-8')
+END Tree ;
+
+PROCEDURE OpenChosen () RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Gui.GetNumber (ui.Files, Gui.Prop.ItemIndex) ;
+  IF k >= 0 AND k < treeCount THEN Open (tree[k]) END
+END OpenChosen ;
+
+PROCEDURE GoToChosen () RAISES Gui.GuiError =
+VAR
+  k, f : I64 ;
+  e : Error ;
+BEGIN
+  k := Gui.GetNumber (ui.Errors, Gui.Prop.ItemIndex) ;
+  IF k < 0 OR k >= errorCount THEN RETURN END ;
+  e := errors[k] ;
+  Open (e.path) ;
+  f := Opened (e.path) ;
+  IF f < 0 THEN RETURN END ;
+  Gui.Select (files[f].edit, e.row, e.col, e.row, e.col) ;
+  Status () ;
+  Say ('at ' + Name (e.path) + ':' + Fmt.I64Str (Gui.GetNumber (files[f].edit, Gui.Prop.Row)) + ':'
+       + Fmt.I64Str (Gui.GetNumber (files[f].edit, Gui.Prop.Col)))
+END GoToChosen ;
+
+(* ---- in the text ---- *)
+
+PROCEDURE Perform (command: Gui.Command) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  IF k >= 0 THEN Gui.Focus (files[k].edit) ; Gui.Perform (files[k].edit, command) END
+END Perform ;
+
+PROCEDURE Lines () : I64 RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  IF k < 0 THEN RETURN 0 END ;
+  RETURN Text.CountChar (Gui.GetText (files[k].edit), 0AC) + 1
+END Lines ;
+
+PROCEDURE GoTo (row, col: I64) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  IF k < 0 THEN RETURN END ;
+  Gui.Select (files[k].edit, row, col, row, col) ;
+  Gui.Focus (files[k].edit) ;
+  Status ()
+END GoTo ;
+
+PROCEDURE GoToLine (RO number: STR) RAISES Gui.GuiError =
+BEGIN
+  GoTo (Io.ParseI64 (Text.Trim (number)), 1)
+EXCEPT
+| ValueRange : Tell ('that is no line')
+END GoToLine ;
+
+PROCEDURE Chosen () : STR RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  IF k < 0 THEN RETURN '' END ;
+  RETURN Gui.GetString (files[k].edit, Gui.Prop.SelText)
+END Chosen ;
+
+(* s to be compared: in small letters, when that is as long *)
+PROCEDURE Plain (RO s: STR ; sameCase: BOOL) : STR =
+VAR
+  low : STR ;
+BEGIN
+  IF sameCase THEN RETURN s END ;
+  low := Text.Lower (s) ;
+  IF Text.BLen (low) # Text.BLen (s) THEN RETURN s END ;
+  RETURN low
+END Plain ;
+
+PROCEDURE Find (RO what: STR ; sameCase: BOOL) : BOOL RAISES Gui.GuiError =
+VAR
+  lines : SLICE OF STR ;
+  line, key : STR ;
+  k, i, row, at, from, col, n : I64 ;
+  c : CHAR ;
+BEGIN
+  k := Front () ;
+  IF k < 0 OR Text.Eq (what, '') THEN RETURN FALSE END ;
+  lines := Text.Split (Gui.GetText (files[k].edit), 0AC) ;
+  key := Plain (what, sameCase) ;
+  row := Gui.GetNumber (files[k].edit, Gui.Prop.Row) - 1 ;
+  col := Gui.GetNumber (files[k].edit, Gui.Prop.Col) ;
+  FOR i := 0 TO LEN (lines) DO                (* the first line twice: its end, and all of it *)
+    n := (row + i) MOD LEN (lines) ;
+    line := Plain (lines[n], sameCase) ;
+    from := 0 ;
+    IF i = 0 THEN
+      WHILE col > 1 AND from < Text.BLen (line) DO c := Text.NextCp (line, from) ; col := col - 1 END
+    END ;
+    at := Text.Find (SLICE (line, from, Text.BLen (line) - from), key) ;
+    IF at >= 0 THEN
+      col := Text.CpCount (SLICE (line, 0, from + at)) + 1 ;
+      Gui.Select (files[k].edit, n + 1, col, n + 1, col + Text.CpCount (key)) ;
+      Status () ;
+      Say ('found at ' + Fmt.I64Str (n + 1) + ':' + Fmt.I64Str (col)) ;
+      RETURN TRUE
+    END
+  END ;
+  RETURN FALSE
+END Find ;
+
+PROCEDURE Replace (RO what, by: STR ; sameCase: BOOL) : BOOL RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  IF k < 0 OR files[k].made THEN RETURN FALSE END ;
+  IF NOT Text.Eq (what, '') AND Text.Eq (Plain (Chosen (), sameCase), Plain (what, sameCase)) THEN
+    Gui.SetString (files[k].edit, Gui.Prop.SelText, by) ;
+    Edited (k)
+  END ;
+  RETURN Find (what, sameCase)
+END Replace ;
+
+PROCEDURE ReplaceAll (RO what, by: STR ; sameCase: BOOL) : I64 RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString IN scratch ;
+  text, low, key : STR ;
+  k, n, from, at, row, col : I64 ;
+BEGIN
+  k := Front () ;
+  IF k < 0 OR Text.Eq (what, '') THEN RETURN 0 END ;
+  IF files[k].made THEN RETURN 0 END ;
+  row := Gui.GetNumber (files[k].edit, Gui.Prop.Row) ;
+  col := Gui.GetNumber (files[k].edit, Gui.Prop.Col) ;
+  text := Gui.GetText (files[k].edit) ;
+  low := Plain (text, sameCase) ;
+  key := Plain (what, sameCase) ;
+  d := DynStr.New (scratch) ;
+  n := 0 ;
+  from := 0 ;
+  LOOP
+    at := Text.Find (SLICE (low, from, Text.BLen (low) - from), key) ;
+    IF at < 0 THEN EXIT END ;
+    DynStr.Append (d, SLICE (text, from, at)) ;
+    DynStr.Append (d, by) ;
+    from := from + at + Text.BLen (key) ;
+    n := n + 1
+  END ;
+  IF n = 0 THEN RETURN 0 END ;
+  DynStr.Append (d, SLICE (text, from, Text.BLen (text) - from)) ;
+  Gui.Perform (files[k].edit, Gui.Command.SelectAll) ;
+  Gui.SetString (files[k].edit, Gui.Prop.SelText, DynStr.View (d)) ;
+  Gui.Select (files[k].edit, row, col, row, col) ;
+  Edited (k) ;
+  Say ('replaced ' + Fmt.I64Str (n)) ;
+  RETURN n
+END ReplaceAll ;
+
+(* ---- checking ---- *)
+
+PROCEDURE CheckForm (k: I64 ; RO text: STR) RAISES Gui.GuiError =
+VAR
+  form : Forms.Form ;
+BEGIN
+  Forget (files[k].path) ;
+  Forms.Read (form, text)
+EXCEPT
+| Forms.FormError (line, col, why) : AddError (files[k].path, line, col, why)
+END CheckForm ;
+
+PROCEDURE CheckProject (k: I64 ; RO text: STR) RAISES Gui.GuiError =
+VAR
+  plan : Project.Plan ;
+BEGIN
+  Forget (files[k].path) ;
+  Project.Read (plan, text)
+EXCEPT
+| Project.ProjectError (line, col, why) : AddError (files[k].path, line, col, why)
+END CheckProject ;
+
+PROCEDURE Check () RAISES Gui.GuiError =
+VAR
+  k, i : I64 ;
+  text, file : STR ;
+BEGIN
+  Gui.SetOn (ui.CheckTimer, Gui.Prop.Enabled, FALSE) ;
+  k := Front () ;
+  IF k < 0 THEN RETURN END ;
+  IF checking THEN again := TRUE ; RETURN END ;
+  text := Gui.GetText (files[k].edit) ;
+  IF Text.EndsWith (files[k].path, '.form') THEN CheckForm (k, text) ; Shown (k) ; RETURN END ;
+  IF Text.EndsWith (files[k].path, '.project') THEN CheckProject (k, text) ; Shown (k) ; RETURN END ;
+  IF NOT Text.EndsWith (files[k].path, '.m9') THEN RETURN END ;
+  Io.MkDirs (Bare (shadow)) ;
+  FOR i := 0 TO count - 1 DO
+    IF Text.EndsWith (files[i].path, '.m9') THEN
+      file := shadow + Name (files[i].path) ;
+      IF i = k THEN Io.WriteFile (file, text)
+      ELSIF Changed (i) THEN Io.WriteFile (file, Gui.GetText (files[i].edit))
+      ELSIF Io.Exists (file) AND NOT Text.Eq (Name (files[i].path), Name (files[k].path)) THEN
+        IF NOT Io.Remove (file) THEN Io.ErrLine ('Ide: cannot remove ' + file) END
+      END
+    END
+  END ;
+  checked := files[k].path ;
+  Gui.SetString (ui.Checker, Gui.Prop.Executable, compiler) ;
+  Gui.SetString (ui.Checker, Gui.Prop.Parameters,
+                 Text.Join (['-I', Bare (shadow), '-I', Bare (Folder (checked)), '-I', Bare (Folder (project)),
+                             '-I', home + 'src', '--check', shadow + Name (checked)], '' + 0AC)) ;
+  Gui.Start (ui.Checker) ;
+  checking := TRUE
+EXCEPT
+| Io.IOError (p) : Refuse (p, 'it cannot be written, so nothing is checked')
+| ValueRange : Refuse (shadow, 'it cannot be used, so nothing is checked')
+END Check ;
+
+(* a folder without the / *)
+PROCEDURE Bare (RO folder: STR) : STR =
+BEGIN
+  IF Text.Eq (folder, '') THEN RETURN '.' END ;
+  RETURN SLICE (folder, 0, Text.BLen (folder) - 1)
+END Bare ;
+
+PROCEDURE Shown (k: I64) RAISES Gui.GuiError =
+BEGIN
+  ShowErrors () ;
+  Say ('checked ' + Name (files[k].path))
+END Shown ;
+
+PROCEDURE Checked () RAISES Gui.GuiError =
+VAR
+  output : STR ;
+  k : I64 ;
+BEGIN
+  checking := FALSE ;
+  output := Gui.Output (ui.Checker) ;
+  k := Opened (checked) ;
+  IF k >= 0 THEN                          (* it may have been closed *)
+    Forget (checked) ;
+    IF ReadErrors (output) = 0 AND Gui.GetNumber (ui.Checker, Gui.Prop.ExitCode) # 0 THEN
+      AddError (checked, 1, 1, Text.Trim (output))
+    END ;
+    Shown (k)
+  END ;
+  IF again THEN again := FALSE ; Check () END
+END Checked ;
+
+(* ---- building and running ---- *)
+
+PROCEDURE Append (RO text: STR) RAISES Gui.GuiError =
+VAR
+  all : STR ;
+  at : I64 ;
+BEGIN
+  IF Text.Eq (text, '') THEN RETURN END ;
+  Say (Text.Trim (text)) ;
+  all := Gui.GetText (ui.Output) + Text.Replace (text, '' + 0DC + 0AC, '' + 0AC) ;
+  IF Text.BLen (all) > MostOutput THEN
+    (* from the beginning of a line, and not from within a character *)
+    at := Text.BLen (all) - MostOutput DIV 2 ;
+    WHILE at < Text.BLen (all) AND NOT Text.BIs (all, at - 1, 0AC) DO at := at + 1 END ;
+    all := '...' + 0AC + SLICE (all, at, Text.BLen (all) - at)
+  END ;
+  Gui.SetText (ui.Output, all) ;
+  Gui.SetNumber (ui.Output, Gui.Prop.Row, Text.CountChar (all, 0AC) + 1)
+END Append ;
+
+PROCEDURE Heard (process: I64) RAISES Gui.GuiError =
+BEGIN
+  Append (Gui.Output (process))
+END Heard ;
+
+(* where what is built goes: beside the project *)
+PROCEDURE Place () : STR =
+BEGIN
+  RETURN Folder (project) + 'build/'
+END Place ;
+
+PROCEDURE Make (what: Goal) RAISES Gui.GuiError =
+VAR
+  script : STR ;
+BEGIN
+  IF Text.Eq (project, '') THEN Tell ('open a project first') ; RETURN END ;
+  IF building THEN Tell ('it is being built already') ; RETURN END ;
+  IF NOT SaveAll () THEN RETURN END ;
+  goal := what ;
+  script := 'build-native.sh' ;
+  IF goal = Goal.Page THEN script := 'build-web.sh' END ;
+  errorCount := 0 ;
+  ShowErrors () ;
+  Gui.SetText (ui.Output, '') ;
+  Gui.SetNumber (ui.Below, Gui.Prop.ActivePage, ui.OutputPage) ;
+  Gui.SetString (ui.Builder, Gui.Prop.Executable, 'sh') ;
+  Gui.SetString (ui.Builder, Gui.Prop.Parameters, home + script + 0AC + project) ;
+  Gui.SetString (ui.Builder, Gui.Prop.Environment, 'M9STUDIO_OUT=' + Bare (Place ())) ;
+  Gui.Start (ui.Builder) ;
+  building := TRUE ;
+  Tell ('building ' + Stem (project))
+EXCEPT
+| Gui.GuiError (why) : Tell ('no build: ' + why)
+END Make ;
+
+PROCEDURE Built () RAISES Gui.GuiError =
+VAR
+  code : I64 ;
+BEGIN
+  building := FALSE ;
+  code := Gui.GetNumber (ui.Builder, Gui.Prop.ExitCode) ;
+  IF code < 0 OR stopping THEN stopping := FALSE ; Tell ('stopped') ; RETURN END ;
+  IF code # 0 THEN
+    checked := project ;
+    IF ReadErrors (Gui.GetText (ui.Output)) > 0 THEN
+      Gui.SetNumber (ui.Below, Gui.Prop.ActivePage, ui.ErrorsPage)
+    END ;
+    ShowErrors () ;
+    Tell ('not built') ;
+    RETURN
+  END ;
+  Tell ('built ' + Stem (project)) ;
+  IF goal = Goal.Build THEN RETURN END ;
+  IF running THEN rerun := TRUE ; Gui.Stop (ui.Runner) ELSE Start () END
+END Built ;
+
+PROCEDURE Start () RAISES Gui.GuiError =
+VAR
+  program : STR ;
+BEGIN
+  program := Place () + 'native/' + Stem (project) ;
+  IF goal = Goal.Page THEN
+    Gui.SetString (ui.Runner, Gui.Prop.Executable, 'sh') ;
+    Gui.SetString (ui.Runner, Gui.Prop.Parameters, home + 'm9serve.sh' + 0AC + Place () + 'web/' + Stem (project))
+  ELSIF Io.Exists ('/usr/bin/stdbuf') THEN
+    (* a line at a time, so that it is seen when it is written *)
+    Gui.SetString (ui.Runner, Gui.Prop.Executable, '/usr/bin/stdbuf') ;
+    Gui.SetString (ui.Runner, Gui.Prop.Parameters, '-oL' + 0AC + program)
+  ELSE
+    Gui.SetString (ui.Runner, Gui.Prop.Executable, program) ;
+    Gui.SetString (ui.Runner, Gui.Prop.Parameters, '')
+  END ;
+  Gui.SetString (ui.Runner, Gui.Prop.CurrentDirectory, Bare (Folder (project))) ;
+  Gui.Start (ui.Runner) ;
+  running := TRUE ;
+  Tell ('running ' + Stem (project))
+EXCEPT
+| Gui.GuiError (why) : Tell ('not started: ' + why)
+| ValueRange : Tell ('not started')
+END Start ;
+
+PROCEDURE Ran () RAISES Gui.GuiError =
+VAR
+  code : I64 ;
+BEGIN
+  running := FALSE ;
+  code := Gui.GetNumber (ui.Runner, Gui.Prop.ExitCode) ;
+  IF code < 0 OR stopping THEN Tell (Stem (project) + ' was stopped') ELSE Tell (Stem (project) + ' ended with ' + Fmt.I64Str (code)) END ;
+  stopping := FALSE ;
+  IF rerun THEN rerun := FALSE ; Start () END
+END Ran ;
+
+PROCEDURE Stop () RAISES Gui.GuiError =
+BEGIN
+  rerun := FALSE ;
+  stopping := building OR running ;
+  IF building THEN Gui.Stop (ui.Builder) ELSIF running THEN Gui.Stop (ui.Runner) ELSE Tell ('nothing runs') END
+END Stop ;
+
+(* ---- the beginning and the end ---- *)
+
+(* The Studio's folder is above this program, wherever that was built. *)
+PROCEDURE FindHome () RAISES ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  at : STR ;
+BEGIN
+  at := Io.Env (scratch, 'M9STUDIO') ;
+  IF Text.Eq (at, '') THEN
+    at := Folder (Text.Replace (System.ExecutableUtf (scratch), '\', '/')) ;
+    WHILE Text.BLen (at) > 1 AND NOT Io.Exists (at + 'm9form.sh') DO at := Folder (Bare (at)) END
+  ELSIF NOT Text.EndsWith (at, '/') THEN at := at + '/' END ;
+  home := Text.Keep (pool, at)
+END FindHome ;
+
+(* a folder in the user's own, for this run, which Check makes.  One that a
+   run left behind, for it was killed, goes after a week. *)
+PROCEDURE FindShadow () RAISES ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  at : STR ;
+  old : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  at := Io.Env (scratch, 'XDG_CACHE_HOME') ;
+  IF Text.Eq (at, '') THEN at := Text.Replace (Io.Env (scratch, 'LOCALAPPDATA'), '\', '/') END ;
+  IF Text.Eq (at, '') THEN at := Io.Env (scratch, 'HOME') + '/.cache' END ;
+  at := at + '/m9studio/' ;
+  shadow := Text.Keep (pool, at + 'ide-' + Fmt.I64Str (System.ProcessId ()) + '/') ;
+  Io.MkDirs (Bare (at)) ;
+  Io.WriteFile (at + 'now', '') ;         (* a file of this moment, to compare with *)
+  old := Io.ListDir (scratch, at) ;
+  FOR i := 0 TO LEN (old) - 1 DO
+    IF Text.StartsWith (old[i], 'ide-') AND Text.AllDigits (SLICE (old[i], 4, Text.BLen (old[i]) - 4))
+       AND Io.ModTime (at + 'now') - Io.ModTime (at + old[i]) > Week THEN Io.RemoveTree (at + old[i]) END
+  END ;
+  IF NOT Io.Remove (at + 'now') THEN Io.ErrLine ('Ide: cannot remove ' + at + 'now') END
+END FindShadow ;
+
+PROCEDURE Begin () RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  args : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  ui := MainUi.Get () ;
+  count := 0 ; errorCount := 0 ; treeCount := 0 ;
+  project := '' ; note := '' ; checked := '' ; shadow := '' ; home := '' ;
+  asked := Question.Nothing ; askedFile := -1 ; leaving := FALSE ;
+  checking := FALSE ; building := FALSE ; running := FALSE ; again := FALSE ; rerun := FALSE ; stopping := FALSE ;
+  goal := Goal.Build ;
+  talks := NOT Text.Eq (Io.Env (scratch, 'M9IDE_TALK'), '') ;
+  compiler := Text.Keep (pool, Io.Env (scratch, 'M9C')) ;
+  IF Text.Eq (compiler, '') THEN compiler := 'm9c' END ;
+  FindHome () ;
+  FindShadow () ;
+  args := System.Positional (scratch) ;
+  FOR i := 0 TO LEN (args) - 1 DO Open (args[i]) END
+EXCEPT
+| ValueRange : Tell ('the command line or a folder has a name that is not UTF-8')
+| IndexError : Tell ('the command line cannot be read')
+| Io.IOError (p) : Refuse (p, 'it cannot be made, so nothing is checked')
+END Begin ;
+
+PROCEDURE End () RAISES Gui.GuiError =
+BEGIN
+  IF NOT Text.Eq (shadow, '') AND Io.Exists (Bare (shadow)) THEN Io.RemoveTree (Bare (shadow)) END
+EXCEPT
+| Io.IOError (p) : Io.ErrLine ('Ide: cannot remove ' + p)
+| ValueRange : Io.ErrLine ('Ide: cannot remove ' + shadow)
+END End ;
+
+END Work.

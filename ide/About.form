@@ -1,0 +1,32 @@
+form About
+  Caption = 'About'
+  ClientWidth = 380
+  ClientHeight = 170
+  Label Name
+    Left = 20
+    Top = 16
+    Width = 340
+    Height = 30
+    Caption = 'M9 Studio'
+    Font.Height = 24
+    Font.Style = [Bold]
+  end
+  Label Words
+    Left = 20
+    Top = 54
+    Width = 340
+    Height = 60
+    Caption = 'An IDE for M9, written in M9 and made with itself. The colours, the errors and the builds come from the compiler. GPL-3.'
+    WordWrap = TRUE
+  end
+  Button OkButton
+    Left = 276
+    Top = 128
+    Width = 84
+    Height = 28
+    Caption = 'OK'
+    Default = TRUE
+    Cancel = TRUE
+    ModalResult = Ok
+  end
+end

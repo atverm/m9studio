@@ -5,7 +5,8 @@
 #              Pascal and JavaScript (test/names.sh)
 #   controls   a form with one of every control reads back what is set,
 #              and hears the mouse and the keyboard, with the same bytes
-#              on the desktop and in Chromium (test/all)
+#              on the desktop and in Chromium (test/all); six are in
+#              stage5's test/Tools.m9
 #   import     every .lfm file of Lazarus itself imports, and each of its
 #              properties is in the form or in the report (test/import.sh)
 #   Windows    the same form, steps and lines under Wine (test/win64.sh),
@@ -26,7 +27,8 @@ sh test/import.sh > "$W/import" 2>&1 & I=$!
 sh m9form.sh test/all/All.form > "$W/gen" 2>&1 || fail "m9form on All.form" "$W/gen"
 [ ! -s "$W/gen" ] || fail "test/all: what m9form writes is not what is committed" "$W/gen"
 for c in $(sed -n '/^  Class = (/,/)/p' src/Catalog.m9 | sed 's/.*(//; s/).*//' | tr -d ' \n' | tr ',' ' '); do
-  [ "$c" = Window ] || grep -q "^ *$c " test/all/All.form || fail "All.form has no $c"
+  # the bars, the code editor and the like have a program of their own, in stage5
+  [ "$c" = Window ] || grep -q "^ *$c " test/all/All.form || grep -q "Gui\.Kind\.$c," test/Tools.m9 || fail "neither All.form nor Tools.m9 has a $c"
 done
 sh build-native.sh test/all/All.form > "$W/b1" 2>&1 & A=$!
 sh build-web.sh test/all/All.form > "$W/b2" 2>&1 & B=$!

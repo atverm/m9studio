@@ -1,0 +1,75 @@
+STATEFUL DEFINITION MODULE FindForm ;
+
+IMPORT Gui ;
+IMPORT FindUi ;
+
+TYPE
+  Form = RECORD
+    ui : FindUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE FindShow (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
+PROCEDURE NextClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ReplaceClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
+PROCEDURE AllClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
+PROCEDURE CloseClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
+
+PROCEDURE Next () RAISES Gui.GuiError ;
+  (* Next finds the next place again, for F3. *)
+
+END FindForm.
+
+
+IMPLEMENTATION MODULE FindForm ;
+
+IMPORT Fmt ;
+IMPORT Text ;
+IMPORT Work ;
+
+PROCEDURE Told (found: BOOL) RAISES Gui.GuiError =
+BEGIN
+  IF found THEN Gui.SetText (FindUi.Get ().Said, '') ELSE Gui.SetText (FindUi.Get ().Said, 'not found') END
+END Told ;
+
+PROCEDURE Next () RAISES Gui.GuiError =
+VAR
+  ui : FindUi.Ui ;
+BEGIN
+  ui := FindUi.Get () ;
+  Told (Work.Find (Gui.GetText (ui.What), Gui.GetOn (ui.SameCase, Gui.Prop.Checked)))
+END Next ;
+
+PROCEDURE FindShow (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
+VAR
+  chosen : STR ;
+BEGIN
+  chosen := Work.Chosen () ;
+  IF NOT Text.Eq (chosen, '') AND NOT Text.Contains (chosen, '' + 0AC) THEN Gui.SetText (f.ui.What, chosen) END ;
+  Gui.SetText (f.ui.Said, '') ;
+  Gui.Focus (f.ui.What)
+END FindShow ;
+
+PROCEDURE NextClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Next ()
+END NextClick ;
+
+PROCEDURE ReplaceClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Told (Work.Replace (Gui.GetText (f.ui.What), Gui.GetText (f.ui.By), Gui.GetOn (f.ui.SameCase, Gui.Prop.Checked)))
+END ReplaceClick ;
+
+PROCEDURE AllClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
+VAR
+  n : I64 ;
+BEGIN
+  n := Work.ReplaceAll (Gui.GetText (f.ui.What), Gui.GetText (f.ui.By), Gui.GetOn (f.ui.SameCase, Gui.Prop.Checked)) ;
+  Gui.SetText (f.ui.Said, Fmt.I64Str (n) + ' replaced')
+END AllClick ;
+
+PROCEDURE CloseClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.Close (f.ui.Find)
+END CloseClick ;
+
+END FindForm.
