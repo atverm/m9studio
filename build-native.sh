@@ -20,7 +20,7 @@ NAME=$(basename "$SRC" .m9)
 
 SO=so; WIDGETS=gtk2; RPATH='-Wl,-rpath,$ORIGIN'; NAMED=
 if [ "$(uname)" = Darwin ]; then
-  SO=dylib; WIDGETS=cocoa; RPATH=-Wl,-rpath,@executable_path; NAMED="-k-install_name -k@rpath/libm9gui.dylib -XR$(xcrun --show-sdk-path)"
+  SO=dylib; WIDGETS=cocoa; RPATH=-Wl,-rpath,@executable_path; NAMED="-k-install_name -k@rpath/libm9gui.dylib -k-framework -kUserNotifications -XR$(xcrun --show-sdk-path)"
   LAZARUS=${LAZARUS:-$(ls -d /Applications/Lazarus /Library/Lazarus 2>/dev/null | tail -1)}
 fi
 CC=${CC:-gcc}

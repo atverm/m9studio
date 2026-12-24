@@ -22,7 +22,7 @@ jobs:
           fpc -iV; fpc -iTP; "$CC" --version | head -1; sw_vers
       - name: The LCL, kept from last time
         id: lcl
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: lazarus
           key: lcl-cocoa-${{ runner.os }}-${{ runner.arch }}-${{ env.LAZARUS_TAG }}-1
@@ -35,6 +35,11 @@ jobs:
             make -C "$d" PP="$(command -v fpc)" > log 2>&1 || { tail -40 log; exit 1; }
           done
           make -C lcl lclbase intf LCL_PLATFORM=cocoa PP="$(command -v fpc)" > log 2>&1 || { tail -40 log; exit 1; }
+      - uses: actions/cache/save@v4
+        if: steps.lcl.outputs.cache-hit != 'true'
+        with:
+          path: lazarus
+          key: ${{ steps.lcl.outputs.cache-primary-key }}
       - name: m9c
         run: cd m9c && ./build.sh > log 2>&1 || { tail -40 log; exit 1; }
       - name: Every control
