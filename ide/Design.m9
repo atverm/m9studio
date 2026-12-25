@@ -43,6 +43,10 @@ PROCEDURE Retext (edit: I64 ; RO text: STR) RAISES Gui.GuiError ;
   (* Retext: the form's text is another now, typed or read from the disk. *)
 
 PROCEDURE Hear (control: I64 ; event: Gui.Event ; VAR a: Ask) RAISES Gui.GuiError ;
+PROCEDURE Live () RAISES Gui.GuiError ;
+  (* Live turns the form's data on and off in the drawing: its grids and
+     fields show the first rows of their queries, as Lazarus' designer
+     does for an active dataset.  It is never written into the form. *)
 PROCEDURE Undo (edit: I64 ; back: BOOL ; VAR a: Ask) RAISES Gui.GuiError ;
   (* Undo goes one edit back, or with back FALSE forward again. *)
 PROCEDURE Clip (edit: I64 ; command: Gui.Command ; VAR a: Ask) RAISES Gui.GuiError ;
@@ -58,11 +62,15 @@ END Design.
 IMPLEMENTATION MODULE Design ;
 
 IMPORT Catalog ;
+IMPORT DataCore ;
+IMPORT DataPg ;
+IMPORT DataSqlite ;
 IMPORT Designer ;
 IMPORT Fmt ;
 IMPORT Forms ;
 IMPORT FromLfm ;
 IMPORT Io ;
+IMPORT Json ;
 IMPORT Layout ;
 IMPORT Lfm ;
 IMPORT Sketch ;
@@ -74,6 +82,8 @@ CONST
   MostRows = 80 ;
   MostTray = 40 ;
   MostParts = 400 ;
+  MostCache = 32 ;
+  MostShown = 50 ;                    (* rows a grid shows in the drawing *)
   RowH = 24 ;             (* a line of the inspector *)
   LabelW = 112 ;
   Groups = ['Standard', 'Containers', 'Larger', 'Not visible', 'Data'] ;
@@ -90,6 +100,7 @@ TYPE
   Sheet = RECORD
     edit, tab : I64 ;
     path, name : STR ;            (* name: the form's, as its file is called *)
+    folder : STR ;                (* where it is: an SQLite file is found beside it *)
     view : Sketch.View ;
     panel, box, surface, tray : I64 ;
     text : STR ;                  (* what was last shown *)
@@ -132,6 +143,9 @@ VAR
   events : ARRAY 80 OF Line ;
   eventCount : I64 ;
   shownFor : STR ;                    (* the control the inspector shows *)
+  live : BOOL ;                       (* the form's data is shown *)
+  cacheKeys, cacheAnswers : ARRAY 32 OF STR ;   (* what Peeked was told *)
+  cacheCount : I64 ;
   shownAll : SLICE OF STR ;           (* and those it shows with it: their common properties *)
   parts : ARRAY 400 OF STR ;          (* the name on each line of the tree *)
   partCount : I64 ;
@@ -217,6 +231,8 @@ BEGIN
   Group (3, Unseen) ;
   Group (4, DataClasses) ;
   Turn (0) ;
+  DataSqlite.Use () ;                    (* the IDE reads a form's data itself *)
+  DataPg.Use () ;
   Hears (main.Parts)
 END Begin ;
 
@@ -417,7 +433,10 @@ VAR
 BEGIN
   names := Sketch.Together (sheets[k].view, pool) ;
   IF LEN (names) > 1 THEN rows := Common (scratch, f, names)
-  ELSE rows := Designer.Rows (scratch, f, Place (f, names[0])) END ;
+  ELSE
+    rows := Designer.Rows (scratch, f, Place (f, names[0])) ;
+    Fields (scratch, k, f, Place (f, names[0]), rows)
+  END ;
   np := 0 ;
   ne := 0 ;
   yp := 0 ;
@@ -451,6 +470,241 @@ BEGIN
   shownAll := names
 END Inspect ;
 
+(* ---- the form's data, as the IDE can read it ---- *)
+
+(* the control a data control's property names, or 0 *)
+PROCEDURE Named (RO f: Forms.Form ; k: I64 ; RO prop: STR) : I64 =
+VAR
+  c : I64 ;
+BEGIN
+  c := Forms.Find (f, Forms.ValueOf (f, k, prop)) ;
+  IF c < 0 THEN RETURN 0 END ;
+  RETURN c
+END Named ;
+
+(* what query q reads from: FALSE, and why, when it cannot be read here *)
+PROCEDURE Source (s: I64 ; RO f: Forms.Form ; q: I64 ; VAR engine, database, sql, why: STR) : BOOL RAISES ValueRange =
+VAR
+  c : I64 ;
+BEGIN
+  c := Named (f, q, 'Connection') ;
+  IF c = 0 THEN why := 'it has no Connection' ; RETURN FALSE END ;
+  engine := Forms.ValueOf (f, c, 'Driver') ;
+  database := Forms.Plain (Forms.ValueOf (f, c, 'Database')) ;
+  sql := Forms.Unlist (Forms.ValueOf (f, q, 'SQL')) ;
+  IF Text.Eq (engine, 'SQLite') AND NOT Text.StartsWith (database, '/') AND NOT Text.Eq (database, ':memory:') THEN
+    database := sheets[s].folder + database ;
+    IF NOT Io.Exists (database) THEN why := database + ' is not there' ; RETURN FALSE END      (* SQLite would make it *)
+  END ;
+  RETURN TRUE
+END Source ;
+
+(* q's first `most' rows, as DataCore.Peek answers; a query that follows
+   another takes its parameters from the master's first row.  Asked once,
+   until Live is turned on again. *)
+PROCEDURE Peeked (s: I64 ; RO f: Forms.Form ; q, most: I64) : STR RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  engine, database, sql, why, key, answer : STR ;
+  names, params, heads, first : SLICE OF STR ;
+  doc : PTR Json.Node ;
+  m, i, j : I64 ;
+BEGIN
+  IF NOT Source (s, f, q, engine, database, sql, why) THEN RETURN '{"error":' + Json.Quote (why) + '}' END ;
+  sql := DataCore.Placeholders (sql, '?', names) ;
+  sql := Forms.Unlist (Forms.ValueOf (f, q, 'SQL')) ;
+  params := NEW (scratch, STR, LEN (names)) ;
+  FOR i := 0 TO LEN (names) - 1 DO params[i] := DataCore.Null END ;
+  m := Named (f, q, 'Master') ;
+  IF m > 0 AND m # q AND LEN (names) > 0 THEN
+    doc := Json.Parse (Peeked (s, f, m, 1)) ;
+    IF Json.Field (doc, 'names') IS SOME ns THEN
+      IF Json.Field (doc, 'rows') IS SOME rs THEN
+        IF Json.Count (rs) > 0 THEN
+          heads := DataCore.Texts (scratch, ns) ;
+          first := DataCore.Texts (scratch, Json.Item (rs, 0)) ;
+          FOR i := 0 TO LEN (names) - 1 DO
+            FOR j := 0 TO LEN (heads) - 1 DO
+              IF Text.Eq (Text.Lower (heads[j]), Text.Lower (names[i])) THEN params[i] := first[j] END
+            END
+          END
+        END
+      END
+    END
+  END ;
+  key := engine + 0AC + database + 0AC + sql + 0AC + Fmt.I64Str (most) + 0AC + Text.Join (params, '' + 0AC) ;
+  FOR i := 0 TO cacheCount - 1 DO IF Text.Eq (cacheKeys[i], key) THEN RETURN cacheAnswers[i] END END ;
+  answer := DataCore.Peek (engine, database, sql, params, most) ;
+  IF cacheCount < MostCache THEN
+    cacheKeys[cacheCount] := Text.Keep (pool, key) ;
+    cacheAnswers[cacheCount] := Text.Keep (pool, answer) ;
+    cacheCount := cacheCount + 1
+  END ;
+  RETURN answer
+EXCEPT
+| Json.ParseError (a, b) : RETURN '{"error":"the database said what is no JSON"}'
+| Json.TypeMismatch : RETURN '{"error":"the database said what is no JSON"}'
+| IndexError : RETURN '{"error":"a row of another length"}'
+END Peeked ;
+
+(* the error of an answer of Peeked, or '' *)
+PROCEDURE Wrong (doc: PTR Json.Node) : STR RAISES Json.TypeMismatch, ValueRange =
+BEGIN
+  IF Json.Field (doc, 'error') IS SOME e THEN RETURN Json.Text (e) END ;
+  RETURN ''
+END Wrong ;
+
+(* A data control's Field is chosen from its query's columns, and a query's
+   SQL is held to the database: what it says is in the status line. *)
+PROCEDURE Fields (VAR scratch: POOL ; s: I64 ; RO f: Forms.Form ; k: I64 ; VAR rows: RowList) RAISES Gui.GuiError =
+VAR
+  doc : PTR Json.Node ;
+  heads, choices : SLICE OF STR ;
+  q, i, j, n : I64 ;
+  wrong, value : STR ;
+  found : BOOL ;
+BEGIN
+  IF f.controls[k].class = Catalog.Class.Query THEN
+    doc := Json.Parse (Peeked (s, f, k, 0)) ;
+    wrong := Wrong (doc) ;
+    IF NOT Text.Eq (wrong, '') THEN Tell (f.controls[k].name + ': ' + wrong) END ;
+    RETURN
+  END ;
+  IF NOT Text.OneOf (NAME (f.controls[k].class), ['DBEdit', 'DBMemo', 'DBCheckBox', 'DBText']) THEN RETURN END ;
+  q := Named (f, k, 'Query') ;
+  IF q = 0 THEN RETURN END ;
+  doc := Json.Parse (Peeked (s, f, q, 0)) ;
+  wrong := Wrong (doc) ;
+  IF NOT Text.Eq (wrong, '') THEN Tell (f.controls[q].name + ': ' + wrong) ; RETURN END ;
+  IF Json.Field (doc, 'names') IS SOME ns THEN heads := DataCore.Texts (scratch, ns) ELSE RETURN END ;
+  FOR i := 0 TO LEN (rows) - 1 DO
+    IF Text.Eq (rows[i].name, 'Field') THEN
+      value := rows[i].value ;
+      found := Text.Eq (value, '') ;
+      choices := NEW (scratch, STR, LEN (heads) + 2) ;
+      choices[0] := '' ;
+      n := 1 ;
+      FOR j := 0 TO LEN (heads) - 1 DO
+        choices[n] := heads[j] ;
+        n := n + 1 ;
+        IF Text.Eq (heads[j], value) THEN found := TRUE END
+      END ;
+      IF NOT found THEN choices[n] := value ; n := n + 1 END ;     (* what the form says stays to be seen *)
+      rows[i].kind := Designer.RowKind.Choice ;
+      rows[i].choices := SLICE (choices, 0, n) ;
+      Say ('design: fields of ' + f.controls[q].name + ': ' + Text.Join (heads, ' '))
+    END
+  END
+EXCEPT
+| Json.ParseError (a, b) : Tell ('the database said what is no JSON')
+| Json.TypeMismatch : Tell ('the database said what is no JSON')
+| ValueRange : Tell ('a name that is not UTF-8')
+| IndexError : Tell ('a row of another length')
+END Fields ;
+
+(* a navigator shows what its buttons will be *)
+PROCEDURE Navigators (s: I64 ; RO f: Forms.Form) RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 1 TO f.count - 1 DO
+    IF f.controls[i].class = Catalog.Class.DBNavigator AND i < sheets[s].view.count THEN
+      IF sheets[s].view.items[i].control > 0 THEN Gui.SetText (sheets[s].view.items[i].control, '|<   <   >   >|   +   -   OK   X') END
+    END
+  END
+END Navigators ;
+
+(* the data controls of the drawing show their queries' first rows, or,
+   with live off, nothing; say: tell the tests *)
+PROCEDURE Fill (s: I64 ; RO f: Forms.Form ; say: BOOL) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  doc : PTR Json.Node ;
+  heads, cells : SLICE OF STR ;
+  i, j, r, c, n, col : I64 ;
+  told, wrong, field : STR ;
+BEGIN
+  told := '' ;
+  FOR i := 1 TO f.count - 1 DO
+    c := 0 ;
+    IF i < sheets[s].view.count THEN c := sheets[s].view.items[i].control END ;
+    IF c > 0 AND Text.OneOf (NAME (f.controls[i].class), ['DBGrid', 'DBEdit', 'DBMemo', 'DBCheckBox', 'DBText']) THEN
+      n := 0 ;
+      heads := NEW (scratch, STR, 0) ;
+      cells := NEW (scratch, STR, 0) ;
+      IF live AND Named (f, i, 'Query') > 0 THEN
+        doc := Json.Parse (Peeked (s, f, Named (f, i, 'Query'), MostShown)) ;
+        wrong := Wrong (doc) ;
+        IF NOT Text.Eq (wrong, '') THEN told := told + ' ' + f.controls[i].name + ': ' + wrong END ;
+        IF Json.Field (doc, 'names') IS SOME ns THEN heads := DataCore.Texts (scratch, ns) END ;
+        IF Json.Field (doc, 'rows') IS SOME rs THEN
+          n := Json.Count (rs) ;
+          cells := NEW (scratch, STR, n * LEN (heads) + 1) ;
+          FOR r := 0 TO n - 1 DO
+            FOR j := 0 TO LEN (heads) - 1 DO cells[r * LEN (heads) + j] := DataCore.Texts (scratch, Json.Item (rs, r))[j] END
+          END
+        END
+      END ;
+      IF f.controls[i].class = Catalog.Class.DBGrid THEN
+        IF live THEN
+          Gui.SetNumber (c, Gui.Prop.FixedCols, 0) ;
+          Gui.SetNumber (c, Gui.Prop.ColCount, Max (LEN (heads), 1)) ;
+          Gui.SetNumber (c, Gui.Prop.RowCount, n + 1) ;
+          Gui.SetNumber (c, Gui.Prop.FixedRows, 1) ;
+          FOR j := 0 TO LEN (heads) - 1 DO
+            Gui.SetCell (c, j, 0, heads[j]) ;
+            FOR r := 0 TO n - 1 DO Gui.SetCell (c, j, r + 1, Shown (cells[r * LEN (heads) + j])) END
+          END ;
+          IF say THEN told := told + ' ' + f.controls[i].name + ' ' + Fmt.I64Str (n) + ' rows' END
+        ELSE
+          Gui.SetNumber (c, Gui.Prop.RowCount, 1) ;
+          Gui.SetNumber (c, Gui.Prop.ColCount, 1) ;
+          Gui.SetCell (c, 0, 0, '')
+        END
+      ELSE
+        field := Forms.Plain (Forms.ValueOf (f, i, 'Field')) ;
+        col := -1 ;
+        FOR j := 0 TO LEN (heads) - 1 DO IF Text.Eq (Text.Lower (heads[j]), Text.Lower (field)) THEN col := j END END ;
+        IF f.controls[i].class = Catalog.Class.DBCheckBox THEN
+          Gui.SetOn (c, Gui.Prop.Checked, col >= 0 AND n > 0 AND Text.OneOf (Text.Lower (Shown (cells[col])), ['1', 't', 'true']))
+        ELSIF col >= 0 AND n > 0 THEN Gui.SetText (c, Shown (cells[col]))
+        ELSIF NOT live AND f.controls[i].class # Catalog.Class.DBMemo THEN Gui.SetText (c, field)    (* its name, as before *)
+        ELSE Gui.SetText (c, '') END ;
+        IF say AND live AND col >= 0 AND n > 0 THEN told := told + ' ' + f.controls[i].name + '=' + Text.Replace (Shown (cells[col]), '' + 0AC, '|') END
+      END
+    END
+  END ;
+  IF say THEN
+    IF live THEN Tell ('the data:' + told) ELSE Tell ('the data is not shown') END
+  ELSIF NOT Text.Eq (told, '') THEN Tell ('the data:' + told) END
+EXCEPT
+| Json.ParseError (a, b) : Tell ('the database said what is no JSON')
+| Json.TypeMismatch : Tell ('the database said what is no JSON')
+| ValueRange : Tell ('a value that is not UTF-8')
+| IndexError : Tell ('a row of another length')
+END Fill ;
+
+PROCEDURE Shown (RO v: STR) : STR =
+BEGIN
+  IF Text.Eq (v, DataCore.Null) THEN RETURN '' END ;
+  RETURN v
+END Shown ;
+
+PROCEDURE Max (a, b: I64) : I64 = BEGIN IF a > b THEN RETURN a END ; RETURN b END Max ;
+
+PROCEDURE Live () RAISES Gui.GuiError =
+VAR
+  f : Forms.Form ;
+BEGIN
+  live := NOT live ;
+  cacheCount := 0 ;                      (* asked anew: the data may be another now *)
+  IF front < 0 THEN RETURN END ;
+  Forms.Read (f, sheets[front].text) ;
+  Fill (front, f, TRUE)
+EXCEPT
+| Forms.FormError (line, col, why) : Tell ('the form cannot be read: ' + why)
+END Live ;
+
 (* Show brings sheet k's drawing, tree, tray and inspector to its text *)
 PROCEDURE Show (k: I64) RAISES Gui.GuiError =
 VAR
@@ -461,6 +715,8 @@ BEGIN
   Sketch.Show (sheets[k].view, f) ;
   Sketch.Pick (sheets[k].view, sheets[k].view.picked) ;
   Tray (k, f) ;
+  Navigators (k, f) ;
+  IF live AND k = front THEN Fill (k, f, FALSE) END ;
   IF k = front THEN Tree (f) ; Inspect (k, f) END
 EXCEPT
 | Forms.FormError (line, col, why) :
@@ -498,6 +754,7 @@ BEGIN
   sheets[k].tab := tab ;
   sheets[k].path := Text.Keep (pool, path) ;
   sheets[k].name := Text.Keep (pool, name) ;
+  sheets[k].folder := Text.Keep (pool, folder) ;
   sheets[k].panel := Gui.Add (Gui.Kind.Panel, tab, '', 0, 0, 100, 100) ;
   Gui.SetNumber (sheets[k].panel, Gui.Prop.BevelOuter, 0) ;
   Gui.Dock (sheets[k].panel, Layout.Align.Client) ;

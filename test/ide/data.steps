@@ -1,0 +1,32 @@
+offset 0 27
+resize 780 560
+until checked Ide.project
+shell cp ../../../test/data/Notes.form ../../../test/data/NotesForm.m9 . && python3 -I ../../../test/data/make.py notes.db
+key Control+o
+choose Notes.form
+until checked Notes.form
+click 560 173
+until design: picked TagQuery
+key Down
+key Down
+key Down
+until design: picked TitleEdit
+until design: fields of NoteQuery: id title body done
+click 695 260
+key Down
+key Return
+until design: SetProp TitleEdit Field body -> TitleEdit
+key Control+Alt+d
+until design: the data: Grid 3 rows TitleEdit=milk|bread BodyMemo=milk|bread DoneBox=0 IdText=1 TagGrid 2 rows
+wait 0.3
+shot
+click 397 366
+until design: picked TagQuery
+click 695 293
+all
+type SELECT tag FROM tags
+click 695 236
+until design: TagQuery: no such table: tags
+key Control+Shift+s
+until saved Notes.form
+shell grep -q 'FROM tags' Notes.form

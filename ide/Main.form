@@ -107,6 +107,11 @@ form Main
         ShortCut = 'Alt+F12'
         OnClick = TextClick
       end
+      MenuItem LiveItem
+        Caption = 'Show the data'
+        ShortCut = 'Ctrl+Alt+D'
+        OnClick = LiveClick
+      end
     end
     MenuItem RunMenu
       Caption = 'Run'

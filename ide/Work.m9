@@ -60,6 +60,8 @@ PROCEDURE Flip () RAISES Gui.GuiError ;
   (* Flip goes from a form to its module and back, as F12 in Lazarus. *)
 PROCEDURE AsText () RAISES Gui.GuiError ;
   (* AsText shows a form being drawn as its text, or the text drawn. *)
+PROCEDURE Live () RAISES Gui.GuiError ;
+  (* Live shows the data of a form being drawn, or no longer. *)
 
 TYPE
   Goal = (Build, Run, Page) ;
@@ -830,6 +832,11 @@ BEGIN
 EXCEPT
 | ValueRange : Tell ('a file name is not UTF-8')
 END Flip ;
+
+PROCEDURE Live () RAISES Gui.GuiError =
+BEGIN
+  Design.Live ()
+END Live ;
 
 PROCEDURE AsText () RAISES Gui.GuiError =
 VAR

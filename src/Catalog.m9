@@ -345,14 +345,15 @@ BEGIN
   Enter (Class.DBGrid, 320, 120, TRUE, '', '',
          'Query:Ref(Query)>- DefaultColWidth:Number=64 ColWidths:Numbers' + Look
          + ' OnDblClick:Event=DblClick' + Focus) ;
-  Enter (Class.DBEdit, 80, 23, TRUE, '', '',
-         'Query:Ref(Query)>- Field:Plain>- ReadOnly:Truth MaxLength:Number=0' + Look + ' OnChange:Event=Change' + Focus) ;
+  (* a DBEdit and a DBText show their field's name until there is data, as in Lazarus *)
+  Enter (Class.DBEdit, 80, 23, TRUE, '', 'Field',
+         'Query:Ref(Query)>- Field:Plain>Text ReadOnly:Truth MaxLength:Number=0' + Look + ' OnChange:Event=Change' + Focus) ;
   Enter (Class.DBMemo, 185, 90, TRUE, '', '',
          'Query:Ref(Query)>- Field:Plain>- ReadOnly:Truth WordWrap:Truth=TRUE' + Look + ' OnChange:Event=Change' + Focus) ;
   Enter (Class.DBCheckBox, 100, 19, TRUE, '', 'Caption',
          'Caption:Plain>Text Query:Ref(Query)>- Field:Plain>-' + Look + ' OnChange:Event=Change' + Focus) ;
-  Enter (Class.DBText, 60, 17, TRUE, '', '',
-         'Query:Ref(Query)>- Field:Plain>- Alignment:Choice(Left,Center,Right)' + Look + Mouse) ;
+  Enter (Class.DBText, 60, 17, TRUE, '', 'Field',
+         'Query:Ref(Query)>- Field:Plain>Text Alignment:Choice(Left,Center,Right)' + Look + Mouse) ;
   Enter (Class.DBNavigator, 241, 25, TRUE, '', '', 'Query:Ref(Query)>-' + Look)
 END Fill ;
 

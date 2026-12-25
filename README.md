@@ -239,6 +239,8 @@ is for the IDE, which it has change, check and rebuild a copy of itself.
 - An assistant (Claude Code) in the IDE, and charts from `Plot` and
   `Map`: [a plan](docs/final-plan.md).
 - A look like Bootstrap for a form, on both sides: [a plan](docs/style-plan.md).
+- One command to install, a program for every system from any system,
+  and updates: [a plan](docs/install-plan.md).
 - Undo for the code and the form together: each has its own.
 - Importing a Lazarus project whole. Several forms have run on Linux, in
   Chromium and under Wine, but not yet on Windows itself or on a Mac.

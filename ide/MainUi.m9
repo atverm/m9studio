@@ -12,25 +12,25 @@ TYPE
              SaveAllItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
              RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem,
              Line4, FindItem, NextItem, LineItem, ViewMenu, FlipItem,
-             TextItem, RunMenu, RunItem, BuildItem, PageItem, StopItem,
-             HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-             Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status,
-             Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
-             Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage,
-             Events, Pages, Opening, Making, CheckTimer, DiskTimer, Checker,
-             Builder, Runner) ;
+             TextItem, LiveItem, RunMenu, RunItem, BuildItem, PageItem,
+             StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+             SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool,
+             Palette, Status, Files, Split1, Below, ErrorsPage, Errors,
+             OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage,
+             Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
+             DiskTimer, Checker, Builder, Runner) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
     Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    ViewMenu, FlipItem, TextItem, RunMenu, RunItem, BuildItem, PageItem,
-    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
-    Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
-    Parts, Sides, PropsPage, Props, EventsPage, Events, Pages, Opening,
-    Making, CheckTimer, DiskTimer, Checker, Builder, Runner : I64 ;
+    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+    Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -88,6 +88,8 @@ BEGIN
   Gui.SetString (ui.FlipItem, Gui.Prop.ShortCut, 'F12') ;
   ui.TextItem := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, 'Form as text', 0, 0, 0, 0) ;
   Gui.SetString (ui.TextItem, Gui.Prop.ShortCut, 'Alt+F12') ;
+  ui.LiveItem := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, 'Show the data', 0, 0, 0, 0) ;
+  Gui.SetString (ui.LiveItem, Gui.Prop.ShortCut, 'Ctrl+Alt+D') ;
   ui.RunMenu := Gui.Add (Gui.Kind.MenuItem, ui.Menu, 'Run', 0, 0, 0, 0) ;
   ui.RunItem := Gui.Add (Gui.Kind.MenuItem, ui.RunMenu, 'Run', 0, 0, 0, 0) ;
   Gui.SetString (ui.RunItem, Gui.Prop.ShortCut, 'F9') ;

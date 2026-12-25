@@ -43,10 +43,10 @@ BEGIN
   ui.TagQuery := Gui.Add (Gui.Kind.Query, ui.Notes, '', 0, 0, 0, 0) ;
   ui.Nav := Gui.Add (Gui.Kind.DBNavigator, ui.Notes, '', 8, 8, 241, 25) ;
   ui.Grid := Gui.Add (Gui.Kind.DBGrid, ui.Notes, '', 8, 40, 300, 140) ;
-  ui.TitleEdit := Gui.Add (Gui.Kind.DBEdit, ui.Notes, '', 320, 40, 220, 23) ;
+  ui.TitleEdit := Gui.Add (Gui.Kind.DBEdit, ui.Notes, 'title', 320, 40, 220, 23) ;
   ui.BodyMemo := Gui.Add (Gui.Kind.DBMemo, ui.Notes, '', 320, 72, 220, 72) ;
   ui.DoneBox := Gui.Add (Gui.Kind.DBCheckBox, ui.Notes, 'Done', 320, 152, 100, 19) ;
-  ui.IdText := Gui.Add (Gui.Kind.DBText, ui.Notes, '', 430, 152, 60, 17) ;
+  ui.IdText := Gui.Add (Gui.Kind.DBText, ui.Notes, 'id', 430, 152, 60, 17) ;
   ui.TagGrid := Gui.Add (Gui.Kind.DBGrid, ui.Notes, '', 8, 190, 300, 110) ;
   DataSqlite.Use () ;
   Data.Connection (ui.Db, 'SQLite', 'notes.db') ;

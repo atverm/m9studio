@@ -30,12 +30,12 @@ BEGIN
   | Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    ViewMenu, FlipItem, TextItem, RunMenu, RunItem, BuildItem, PageItem,
-    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
-    Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
-    Parts, Sides, PropsPage, Props, EventsPage, Events, Pages, Opening,
-    Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
+    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+    Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
   END
 END MainOnClosed ;
 
@@ -46,12 +46,12 @@ BEGIN
   | Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    ViewMenu, FlipItem, TextItem, RunMenu, RunItem, BuildItem, PageItem,
-    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
-    Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
-    Parts, Sides, PropsPage, Props, EventsPage, Events, Pages, Opening,
-    Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
+    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+    Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
   END
 END MainOnReturn ;
 
@@ -62,12 +62,12 @@ BEGIN
   | Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    ViewMenu, FlipItem, TextItem, RunMenu, RunItem, BuildItem, PageItem,
-    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
-    Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
-    Parts, Sides, PropsPage, Props, EventsPage, Events, Pages, Opening,
-    Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
+    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+    Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
   END
 END MainOnCloseQuery ;
 
@@ -91,6 +91,7 @@ BEGIN
   | LineItem : MainForm.LineClick (theMain, c)
   | FlipItem : MainForm.FlipClick (theMain, c)
   | TextItem : MainForm.TextClick (theMain, c)
+  | LiveItem : MainForm.LiveClick (theMain, c)
   | RunItem : MainForm.RunClick (theMain, c)
   | BuildItem : MainForm.BuildClick (theMain, c)
   | PageItem : MainForm.PageClick (theMain, c)
@@ -119,12 +120,12 @@ BEGIN
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    ViewMenu, FlipItem, TextItem, RunMenu, RunItem, BuildItem, PageItem,
-    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Split1,
-    Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts,
-    Sides, PropsPage, Props, EventsPage, Events, Pages, Opening, Making,
-    CheckTimer, DiskTimer, Checker, Builder, Runner :
+    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2,
+    Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events, Pages,
+    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
   END
 END MainOnDblClick ;
 
@@ -135,12 +136,12 @@ BEGIN
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    ViewMenu, FlipItem, TextItem, RunMenu, RunItem, BuildItem, PageItem,
-    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
-    Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
-    Parts, Sides, PropsPage, Props, EventsPage, Events, Opening, Making,
-    CheckTimer, DiskTimer, Checker, Builder, Runner :
+    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
   END
 END MainOnChange ;
 
@@ -152,12 +153,12 @@ BEGIN
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    ViewMenu, FlipItem, TextItem, RunMenu, RunItem, BuildItem, PageItem,
-    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
-    Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
-    Parts, Sides, PropsPage, Props, EventsPage, Events, Pages, CheckTimer,
-    DiskTimer, Checker, Builder, Runner :
+    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+    Pages, CheckTimer, DiskTimer, Checker, Builder, Runner :
   END
 END MainOnAccept ;
 
@@ -169,12 +170,12 @@ BEGIN
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    ViewMenu, FlipItem, TextItem, RunMenu, RunItem, BuildItem, PageItem,
-    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
-    Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
-    Parts, Sides, PropsPage, Props, EventsPage, Events, Pages, Opening,
-    Making, Checker, Builder, Runner :
+    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+    Pages, Opening, Making, Checker, Builder, Runner :
   END
 END MainOnTimer ;
 
@@ -187,12 +188,12 @@ BEGIN
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    ViewMenu, FlipItem, TextItem, RunMenu, RunItem, BuildItem, PageItem,
-    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
-    Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
-    Parts, Sides, PropsPage, Props, EventsPage, Events, Pages, Opening,
-    Making, CheckTimer, DiskTimer :
+    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+    Pages, Opening, Making, CheckTimer, DiskTimer :
   END
 END MainOnEnded ;
 
@@ -204,12 +205,12 @@ BEGIN
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    ViewMenu, FlipItem, TextItem, RunMenu, RunItem, BuildItem, PageItem,
-    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
-    Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
-    Parts, Sides, PropsPage, Props, EventsPage, Events, Pages, Opening,
-    Making, CheckTimer, DiskTimer, Checker :
+    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+    Pages, Opening, Making, CheckTimer, DiskTimer, Checker :
   END
 END MainOnOutput ;
 

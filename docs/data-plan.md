@@ -183,7 +183,16 @@ and the palette with a tab for data, before any of the data exists.
    `DataPg.m9`, which ask the server, in place of the drivers.
    `DataCore` is what `Data` and the server share, and needs no window.
 5. The import of SQLdb forms, and the IDE's field list, SQL check and
-   live rows.
+   live rows. *The IDE's part is done* (2026-12-25): a data control's
+   Field is chosen from its query's columns, a query picked in the
+   designer has its SQL run with no rows and the database's words for a
+   mistake in the status line, and View > Show the data (Ctrl+Alt+D)
+   fills the drawing's grids and fields with the first rows, a detail's
+   from the master's first row, never into the form. A DBEdit and a
+   DBText show their field's name until then, and a navigator its
+   buttons, as in Lazarus. An SQLite file is looked for beside the form,
+   and never made. `test/ide/data.steps`, in stage5. The import of SQLdb
+   forms is still to do.
 
 *Done when* the master-detail program prints the same lines on Linux,
 in Chromium and on Windows, against PostgreSQL and against SQLite, and

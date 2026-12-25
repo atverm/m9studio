@@ -58,6 +58,12 @@ PROCEDURE Handle (c: I64) : I64 RAISES DataError ;
   (* Handle is the driver's number for connection c, which it opens when
      it is not open. *)
 
+PROCEDURE Peek (RO engine, database, sql: STR ; RO params: SLICE OF STR ; most: I64) : STR ;
+  (* Peek is a query's first `most' rows, as Serve answers a page:
+     {"names", "rows", "key"}, or {"error"}; with most 0 its columns
+     alone.  params are the values of its `:name' parameters, in their
+     order (Placeholders).  The IDE shows a form's data with it. *)
+
 PROCEDURE Placeholders (RO sql: STR ; mark: CHAR ; VAR names: SLICE OF STR) : STR ;
   (* Placeholders makes `:name' the driver's ?n or $n, outside quotes;
      names are the distinct names, in their order.  `::' is Postgres'
@@ -450,6 +456,27 @@ EXCEPT
 | ValueRange : refused := TRUE ; RETURN Problem ('the request is not as Data sends it')
 | IndexError : refused := TRUE ; RETURN Problem ('the request is not as Data sends it')
 END Serve ;
+
+PROCEDURE Peek (RO engine, database, sql: STR ; RO params: SLICE OF STR ; most: I64) : STR =
+VAR
+  e : Engine ;
+  d : Driver ;
+  c, h : I64 ;
+  names : SLICE OF STR ;
+  written, wrapped : STR ;
+BEGIN
+  IF NOT EngineOf (engine, e) THEN RETURN Problem ('no driver called ' + engine) END ;
+  c := ConnTo (e, database) ;
+  h := Handle (c) ;
+  d := EngineDriver (e) ;
+  written := Placeholders (sql, d.mark, names) ;
+  IF LEN (params) # LEN (names) THEN RETURN Problem ('the statement has another number of parameters') END ;
+  IF most > 0 THEN wrapped := 'SELECT * FROM (' + written + ') AS m9q LIMIT ' + Fmt.I64Str (most)
+  ELSE wrapped := 'SELECT * FROM (' + written + ') AS m9q WHERE 1 = 0' END ;
+  RETURN Rows (d, h, sql, wrapped, params)
+EXCEPT
+| DataError (why) : RETURN Problem (why)
+END Peek ;
 
 PROCEDURE DriverFor (engine: Engine) : Driver =
 BEGIN
