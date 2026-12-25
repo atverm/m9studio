@@ -1,0 +1,711 @@
+diff --git a/lcl/interfaces/gtk3/gtk3widgets.pas b/lcl/interfaces/gtk3/gtk3widgets.pas
+index 7a4d55c4..af12b0d1 100644
+--- a/lcl/interfaces/gtk3/gtk3widgets.pas
++++ b/lcl/interfaces/gtk3/gtk3widgets.pas
+@@ -656,6 +656,7 @@ type
+   TGtk3ComboBox = class(TGtk3Bin)
+   private
+     FCellView: PGtkCellView;
++    FLastIndex: Integer; { the active item LCL last knew of: a change from it is a selection }
+     function GetItemIndex: Integer;
+     procedure SetDroppedDown(AValue: boolean);
+     procedure SetItemIndex(AValue: Integer);
+@@ -1110,6 +1111,20 @@ begin
+   Result := False;
+   if Assigned(Application) and Application.Terminated then
+       exit;
++  { A control on a form being designed acts on nothing: the LCL hears the
++    button and asks the designer, gtk never sees it.  A double or triple
++    press comes after a second press the LCL has heard already. }
++  if (TGtk3Widget(Data).LCLObject <> nil) and
++    (csDesigning in TGtk3Widget(Data).LCLObject.ComponentState) then
++    case event^.type_ of
++    GDK_BUTTON_PRESS, GDK_BUTTON_RELEASE:
++      begin
++        TGtk3Widget(Data).GtkEventMouse(Widget, Event);
++        exit(True);
++      end;
++    GDK_2BUTTON_PRESS, GDK_3BUTTON_PRESS:
++      exit(True);
++    end;
+   case event^.type_ of
+   GDK_DELETE:
+     begin
+@@ -1162,7 +1177,9 @@ begin
+           LCLIntf.SetFocus(HWND(TGtk3Widget(Data)));
+       end;
+ 
+-      if TGtk3Widget(Data).LCLObject is TButtonControl then exit;
++      { A button's own click is gtk's; its right button brings its popup
++        menu (the release stays out: it would be a click). }
++      if (TGtk3Widget(Data).LCLObject is TButtonControl) and (Event^.button.button <> 3) then exit;
+ 
+ 
+       Result:=TGtk3Widget(Data).GtkEventMouse(Widget , Event);
+@@ -1202,12 +1219,15 @@ begin
+     end;
+   GDK_KEY_PRESS:
+     begin
+-      if Widget^.has_focus or Widget^.is_toplevel then
++      { The focused widget has the key first, as in gtk2; LCL goes from
++        there to the form (shortcuts, KeyPreview, the default button).
++        The window takes it only when nothing in it has focus. }
++      if Widget^.has_focus or (Widget^.is_toplevel and (gtk_window_get_focus(PGtkWindow(Widget)) = nil)) then
+         Result := TGtk3Widget(Data).GtkEventKey(Widget, Event, True);
+     end;
+   GDK_KEY_RELEASE:
+     begin
+-      if Widget^.has_focus or Widget^.is_toplevel then // or (Widget = TGtk3Widget(data).GetContainerWidget) then
++      if Widget^.has_focus or (Widget^.is_toplevel and (gtk_window_get_focus(PGtkWindow(Widget)) = nil)) then // or (Widget = TGtk3Widget(data).GetContainerWidget) then
+         Result := TGtk3Widget(Data).GtkEventKey(Widget, Event, False);
+     end;
+   GDK_ENTER_NOTIFY:
+@@ -1279,6 +1299,9 @@ begin
+         dec(act_count);
+       end;
+ 
++      if (wtWindow in TGtk3Widget(Data).WidgetType) and Gtk3IsGtkWindow(Widget) then
++        TGtk3Window(Data).Gtk3ActivateWindow(Event);
++
+       if wtComboBox in TGtk3Widget(Data).WidgetType then
+       begin
+         TGtk3ComboBox(Data).DumpPrivateStructValues('GDK_FOCUS_CHANGE='+IntToStr(Event^.focus_change.in_));
+@@ -2009,6 +2032,37 @@ begin
+   gtk_grab_add(GetContainerWidget);
+ end;
+ 
++{ The key of a character that is not a letter, a digit or the space: its
++  keyval is not a VK code ('(' would be VK_DOWN).  The keyval of the key
++  without shift tells which: a digit or letter as itself, else VK_OEM_*,
++  as on Windows; VK_UNKNOWN leaves it to the character alone. }
++function Gtk3CharKeyToVK(AKeyCode: guint; AGroup: gint): Word;
++var
++  kv: guint;
++begin
++  kv := 0;
++  if not gdk_keymap_translate_keyboard_state(gdk_keymap_get_for_display(gdk_display_get_default),
++    AKeyCode, [], AGroup, @kv, nil, nil, nil) then
++    exit(VK_UNKNOWN);
++  case kv of
++    Ord('a')..Ord('z'): Result := kv - 32;
++    Ord('A')..Ord('Z'), Ord('0')..Ord('9'): Result := kv;
++    Ord(';'): Result := VK_OEM_1;
++    Ord('='): Result := VK_OEM_PLUS;
++    Ord(','): Result := VK_OEM_COMMA;
++    Ord('-'): Result := VK_OEM_MINUS;
++    Ord('.'): Result := VK_OEM_PERIOD;
++    Ord('/'): Result := VK_OEM_2;
++    Ord('`'): Result := VK_OEM_3;
++    Ord('['): Result := VK_OEM_4;
++    Ord('\'): Result := VK_OEM_5;
++    Ord(']'): Result := VK_OEM_6;
++    Ord(''''): Result := VK_OEM_7;
++  else
++    Result := VK_UNKNOWN;
++  end;
++end;
++
+ function TGtk3Widget.GtkEventKey(Sender: PGtkWidget; Event: PGdkEvent; AKeyPress: Boolean): Boolean;
+   cdecl;
+ const
+@@ -2066,6 +2120,9 @@ begin
+   // else
+   //  writeln('KeyRelease: ',dbgsName(LCLObject),' Dump state=',AEvent.state,' hwkey=',KeyCode,' keyvalue=',KeyValue,' modifier=',AEvent.Bitfield0.is_modifier);
+ 
++  if (KeyValue <= $FF) and not (Chr(KeyValue) in ['A'..'Z', '0'..'9', ' ']) then
++    KeyValue := Gtk3CharKeyToVK(AEvent.hardware_keycode, AEvent.group);
++
+   // this is just for testing purposes.
+   ACharCode := GdkKeyToLCLKey(KeyValue);
+   if KeyValue > VK_UNDEFINED then
+@@ -2109,7 +2166,15 @@ begin
+       {$IFDEF GTK3DEBUGKEYPRESS}
+       DebugLn('CN_KeyDownMsgs handled ... exiting');
+       {$ENDIF}
+-      if ([wtEntry,wtMemo] * WidgetType <>[]) then
++      { An arrow LCL left alone goes on to gtk: through the window to the
++        focused widget, and there it moves a combo, a list, a track bar.
++        A control LCL draws has had it already. }
++      { A key LCL ate (Key := 0) stops here: an Enter that ended a grid's
++        edit does not go on to the grid. }
++      if Msg.CharCode = VK_UNKNOWN then
++        exit(True);
++      if ([wtEntry,wtMemo,wtComboBox] * WidgetType <>[]) or
++        (IsArrowKey and not (wtCustomControl in WidgetType)) then
+       exit(false)
+       else
+       exit(True);
+@@ -2132,7 +2197,11 @@ begin
+ 
+     {$warning workaround for GtkTreeView key bindings.Must find out what LCL does with
+      this keys.}
+-    if {IsArrowKey and} ([wtListBox,wtListView,wtEntry,wtMemo] * WidgetType <> []) then
++    { Return and Escape in an entry still go to LCL: they press the form's
++      default or cancel button. }
++    if {IsArrowKey and} ([wtListBox,wtListView,wtEntry,wtMemo] * WidgetType <> []) and
++      not ((wtEntry in WidgetType) and not (wtMemo in WidgetType) and
++        ((ACharCode = VK_RETURN) or (ACharCode = VK_ESCAPE))) then
+     // let gtk3 select cell for now. Must check what LCL does with arrow keys
+     // since gtk3 becomes crazy after delivery of this message
+     else
+@@ -2858,6 +2927,12 @@ begin
+   w:=fWidget;
+   tw:=w^.get_toplevel;
+   gw:=tw^.window;
++  { An allocation is relative to the nearest parent with a window of its
++    own, not to the parent: adding them up counts a notebook's tabs twice.
++    gtk knows the way through the windows. }
++  if (w <> tw) and gtk_widget_translate_coordinates(w, tw, 0, 0, @x, @y) then
++    pt := Point(x, y)
++  else
+   while Assigned(w) {and (w<>tw)} do
+   begin
+     w^.get_allocation(@TempAlloc);
+@@ -5217,6 +5292,8 @@ begin
+   ABuffer := PGtkTextBuffer^.new(PGtkTextTagTable^.new);
+   ABuffer^.set_text(PgChar(AMemo.Text), -1);
+   PGtkTextView(FCentralWidget)^.set_buffer(ABuffer);
++  // the memo says what was typed, as an edit does
++  g_signal_connect_data(ABuffer, 'changed', TGCallback(@Gtk3EntryChanged), Self, nil, G_CONNECT_DEFAULT);
+ 
+   PGtkScrolledWindow(Result)^.add(FCentralWidget);
+ 
+@@ -6627,6 +6704,7 @@ end;
+ 
+ procedure TGtk3ComboBox.SetItemIndex(AValue: Integer);
+ begin
++  FLastIndex := AValue;
+   if IsWidgetOK and Gtk3IsComboBox(GetContainerWidget) then
+     PGtkComboBox(GetContainerWidget)^.set_active(AValue);
+ end;
+@@ -6682,6 +6760,15 @@ begin
+     Result := PGtkComboBox(GetContainerWidget)^.priv3^.cell_view_frame;
+ end;
+ 
++{ a toggle button inside a widget takes no focus: a combo box's arrow }
++procedure Gtk3NoFocusButtons(AWidget: PGtkWidget; AData: gpointer); cdecl;
++begin
++  if g_type_check_instance_is_a(PGTypeInstance(AWidget), gtk_toggle_button_get_type) then
++    AWidget^.set_can_focus(False)
++  else if g_type_check_instance_is_a(PGTypeInstance(AWidget), gtk_container_get_type) then
++    gtk_container_forall(PGtkContainer(AWidget), @Gtk3NoFocusButtons, nil);
++end;
++
+ function TGtk3ComboBox.CreateWidget(const Params: TCreateParams): PGtkWidget;
+ var
+   ACombo: TCustomComboBox;
+@@ -6691,6 +6778,7 @@ var
+   bs: string;
+   pos: gint;
+ begin
++  FLastIndex := -1;
+   FWidgetType := FWidgetType + [wtTreeModel, wtComboBox];
+   ACombo := TCustomComboBox(LCLObject);
+   ListStore := gtk_list_store_new (2, [G_TYPE_STRING, G_TYPE_POINTER, nil]);
+@@ -6708,6 +6796,9 @@ begin
+     // do not allow combo button to get focus, entry should take focus
+     if PGtkComboBox(Result)^.priv3^.button <> nil then
+       PGtkComboBox(Result)^.priv3^.button^.set_can_focus(False);
++    // priv3 is GTK's private record, and misses the button on some versions:
++    // the inner widgets are walked, as GTK lets them be
++    gtk_container_forall(PGtkContainer(Result), @Gtk3NoFocusButtons, nil);
+ 
+     bs := Self.LCLObject.Caption;
+     pos := 0;
+@@ -6847,17 +6938,26 @@ begin
+     inherited SetFocus;
+ end;
+ 
+-procedure Gtk3ComboBoxChanged({%H-}ACombo: PGtkComboBox; AData: gpointer); cdecl;
++procedure Gtk3ComboBoxChanged(ACombo: PGtkComboBox; AData: gpointer); cdecl;
+ var
+   Msg: TLMessage;
+ begin
+   if AData <> nil then
+   begin
+     if TGtk3Widget(AData).InUpdate then
++    begin
++      TGtk3ComboBox(AData).FLastIndex := ACombo^.get_active;
+       Exit;
++    end;
+     FillChar(Msg{%H-}, SizeOf(Msg), #0);
+     Msg.Msg := LM_CHANGED;
+     TGtk3Widget(AData).DeliverMessage(Msg);
++    { as gtk2 does: a new active item is a selection too }
++    if ACombo^.get_active <> TGtk3ComboBox(AData).FLastIndex then
++    begin
++      TGtk3ComboBox(AData).FLastIndex := ACombo^.get_active;
++      LCLSendSelectionChangedMsg(TGtk3Widget(AData).LCLObject);
++    end;
+   end;
+ end;
+ 
+@@ -7249,6 +7349,9 @@ begin
+   // gtk_container_add() will now automatically add a GtkViewport if the child doesn't implement GtkScrollable.
+ 
+   PGtkScrolledWindow(Result)^.add(FCentralWidget);
++  { No scroll bars until SetScrollInfo or ShowScrollBar asks for them:
++    with AUTOMATIC the scrolled window is never smaller than its bars. }
++  PGtkScrolledWindow(Result)^.set_policy(GTK_POLICY_NEVER, GTK_POLICY_NEVER);
+ 
+   // PGtkViewport(PGtkScrolledWindow(Result)^.get_child)^.;
+   // also works fine with 3.6 but raises asserts
+@@ -7673,7 +7776,22 @@ var
+   x: gint;
+   y: gint;
+   AViewPort: PGtkViewport;
++  MinH, NatH: gint;
+ begin
++  { Not shown yet: gtk's windows are still its default 200x200, so the
++    inside is LCL's size less the menu bar.  A ClientWidth set now
++    would otherwise give the form 120 pixels more than asked. }
++  if not LCLObject.Visible then
++  begin
++    Result := Rect(0, 0, LCLObject.Width, LCLObject.Height);
++    if (FMenuBar <> nil) and (TCustomForm(LCLObject).Menu <> nil) then
++    begin
++      PGtkWidget(FMenuBar)^.show; { a hidden widget is 0 high, and this one will be seen }
++      PGtkWidget(FMenuBar)^.get_preferred_height(@MinH, @NatH);
++      Dec(Result.Bottom, NatH);
++    end;
++    exit;
++  end;
+   AViewPort := PGtkViewPort(FCentralWidget^.get_parent);
+   if Gtk3IsViewPort(AViewPort) and Gtk3IsGdkWindow(AViewPort^.get_view_window) then
+   begin
+@@ -7706,6 +7824,13 @@ var
+   AMinSize, ANaturalSize: gint;
+ begin
+   AForm := TCustomForm(LCLObject);
++  { A form inside another control is no gtk window: it is placed and sized
++    as any widget is, or its parent gives it its natural size (46x46). }
++  if not Gtk3IsGtkWindow(fWidget) then
++  begin
++    inherited SetBounds(ALeft, ATop, AWidth, AHeight);
++    exit;
++  end;
+   BeginUpdate;
+   ARect.x := ALeft;
+   ARect.y := ATop;
+@@ -7839,6 +7964,15 @@ begin
+   FillChar(MsgActivate{%H-}, SizeOf(MsgActivate), #0);
+   MsgActivate.Msg := LM_ACTIVATE;
+ 
++  { The window's own focus says it at once; is_active is set after this,
++    and only by a window manager at the first map. }
++  if (AEvent <> nil) and (AEvent^.type_ = GDK_FOCUS_CHANGE) then
++  begin
++    if AEvent^.focus_change.in_ <> 0 then
++      MsgActivate.Active := WA_ACTIVE
++    else
++      MsgActivate.Active := WA_INACTIVE;
++  end else
+   if (AEvent <> nil) and PGtkWindow(Widget)^.is_active then
+     MsgActivate.Active := WA_ACTIVE
+   else
+diff --git a/lcl/interfaces/gtk3/gtk3winapi.inc b/lcl/interfaces/gtk3/gtk3winapi.inc
+index 14b328fc..5c14b8f0 100644
+--- a/lcl/interfaces/gtk3/gtk3winapi.inc
++++ b/lcl/interfaces/gtk3/gtk3winapi.inc
+@@ -123,57 +123,216 @@ const
+   sPrimary = 'PRIMARY';
+   sClipboard = 'CLIPBOARD';
+ 
+-function TGtk3WidgetSet.ClipboardGetData(ClipboardType: TClipboardType;
+-  FormatID: TClipboardFormat; Stream: TStream): boolean;
++{ GdkAtom is a pointer in C: these take it as one. }
++function Gtk3AtomName(atom: Pointer): Pgchar; cdecl; external LazGdk3_library name 'gdk_atom_name';
++function Gtk3TargetsIncludeText(targets: Pointer; n_targets: gint): gboolean; cdecl; external LazGtk3_library name 'gtk_targets_include_text';
++function Gtk3WaitForContents(clipboard: PGtkClipboard; target: Pointer): PGtkSelectionData; cdecl; external LazGtk3_library name 'gtk_clipboard_wait_for_contents';
++procedure Gtk3SelectionDataSet(selection_data: PGtkSelectionData; type_: Pointer; format: gint; data: Pguint8; length: gint); cdecl; external LazGtk3_library name 'gtk_selection_data_set';
++function Gtk3SelectionDataTarget(selection_data: PGtkSelectionData): Pointer; cdecl; external LazGtk3_library name 'gtk_selection_data_get_target';
++
++type
++  { What one clipboard was given by LCL: gtk asks for it until another
++    program takes the clipboard over. }
++  PGtk3ClipOffer = ^TGtk3ClipOffer;
++  TGtk3ClipOffer = record
++    OnRequest: TClipboardRequestEvent;
++    Formats: array of TClipboardFormat;   { by the info of each target }
++    Names: array of string;               { the targets, kept for gtk }
++  end;
++
+ var
+-  pclp:PGtkClipboard;
+-  pc:pgchar;
+-  pcname:PgdkAtom;
++  Gtk3ClipOffers: array[TClipboardType] of PGtk3ClipOffer;
++
++function Gtk3ClipAtom(ClipboardType: TClipboardType): PGdkAtom;
+ begin
+   case ClipboardType of
+-  ctPrimarySelection: pcname:=TGdkAtom.intern(sPrimary,false);
+-  ctSecondarySelection: pcname:=nil;
+-  ctClipboard: pcname:=TGdkAtom.intern(sClipboard,false);
++  ctPrimarySelection: Result := TGdkAtom.intern(sPrimary, False);
++  ctClipboard: Result := TGdkAtom.intern(sClipboard, False);
++  else
++    Result := nil;
+   end;
++end;
++
++function Gtk3TextFormat: TClipboardFormat;
++begin
++  Result := TClipboardFormat(TGdkAtom.intern('text/plain', False));
++end;
++
++procedure Gtk3ClipGet(clipboard: PGtkClipboard; selection_data: PGtkSelectionData;
++  info: guint; user_data_or_owner: gpointer); cdecl;
++var
++  Offer: PGtk3ClipOffer;
++  Stream: TMemoryStream;
++  Size: Int64;
++begin
++  Offer := PGtk3ClipOffer(user_data_or_owner);
++  if (Offer = nil) or (info >= guint(Length(Offer^.Formats))) or not Assigned(Offer^.OnRequest) then
++    exit;
++  Stream := TMemoryStream.Create;
++  try
++    Offer^.OnRequest(Offer^.Formats[info], Stream);
++    Size := Stream.Size;
++    { LCL's text may end in a #0 that no other program wants }
++    while (Size > 0) and (PByte(Stream.Memory)[Size - 1] = 0) do
++      Dec(Size);
++    Gtk3SelectionDataSet(selection_data, Gtk3SelectionDataTarget(selection_data), 8,
++      Stream.Memory, Size);
++  finally
++    Stream.Free;
++  end;
++end;
++
++procedure Gtk3ClipClear(clipboard: PGtkClipboard; user_data_or_owner: gpointer); cdecl;
++var
++  Offer: PGtk3ClipOffer;
++  T: TClipboardType;
++  Lost: Boolean;
++begin
++  Offer := PGtk3ClipOffer(user_data_or_owner);
++  if Offer = nil then exit;
++  { LCL hears of the loss only when another took it, not when LCL itself
++    gave the clipboard something new. }
++  Lost := False;
++  for T := Low(TClipboardType) to High(TClipboardType) do
++    if Gtk3ClipOffers[T] = Offer then
++    begin
++      Gtk3ClipOffers[T] := nil;
++      Lost := True;
++    end;
++  if Lost and Assigned(Offer^.OnRequest) then
++    Offer^.OnRequest(0, nil);
++  Dispose(Offer);
++end;
++
++function TGtk3WidgetSet.ClipboardGetData(ClipboardType: TClipboardType;
++  FormatID: TClipboardFormat; Stream: TStream): boolean;
++var
++  pclp: PGtkClipboard;
++  pc: pgchar;
++  pcname: PGdkAtom;
++  Data: PGtkSelectionData;
++begin
++  Result := False;
++  pcname := Gtk3ClipAtom(ClipboardType);
+   if not Assigned(pcname) then exit;
+-  pclp:=TGtkClipboard.get(pcname);
+-  if not Assigned(pclp) then exit(false);
+-  // text handling
+-  //pclp^.request_text(@ClipboardTextReceivedFunc,Stream);
+-  pc:=pclp^.wait_for_text;
+-  Stream.Write(pc^,strlen(pc));
+-  Result:=true;
++  pclp := TGtkClipboard.get(pcname);
++  if not Assigned(pclp) then exit;
++  if FormatID = Gtk3TextFormat then
++  begin
++    pc := pclp^.wait_for_text;
++    if pc = nil then exit;
++    Stream.Write(pc^, strlen(pc));
++    g_free(pc);
++    exit(True);
++  end;
++  Data := Gtk3WaitForContents(pclp, Pointer(FormatID));
++  if Data = nil then exit;
++  if gtk_selection_data_get_length(Data) >= 0 then
++  begin
++    Stream.Write(gtk_selection_data_get_data(Data)^, gtk_selection_data_get_length(Data));
++    Result := True;
++  end;
++  gtk_selection_data_free(Data);
+ end;
+ 
+ function TGtk3WidgetSet.ClipboardGetFormats(ClipboardType: TClipboardType;
+   var Count: integer; var List: PClipboardFormat): boolean;
++var
++  pclp: PGtkClipboard;
++  pcname: PGdkAtom;
++  Targets: PPGdkAtom;
++  N, I: gint;
+ begin
+-  {$IFDEF GTK3DEBUGNOTIMPLEMENTED}
+-  DebugLn('WARNING: TGtk3WidgetSet.ClipboardGetFormats not implemented ...');
+-  {$ENDIF}
+-  Result:=inherited ClipboardGetFormats(ClipboardType, Count, List);
++  Result := False;
++  Count := 0;
++  List := nil;
++  pcname := Gtk3ClipAtom(ClipboardType);
++  if not Assigned(pcname) then exit;
++  pclp := TGtkClipboard.get(pcname);
++  if not Assigned(pclp) then exit;
++  Targets := nil;
++  N := 0;
++  if not gtk_clipboard_wait_for_targets(pclp, @Targets, @N) then
++    exit(True);                           { nothing there: no formats }
++  { every target, and LCL's text when one of them is text }
++  GetMem(List, (N + 1) * SizeOf(TClipboardFormat));
++  for I := 0 to N - 1 do
++    List[I] := TClipboardFormat(Targets[I]);
++  Count := N;
++  if Gtk3TargetsIncludeText(Targets, N) then
++  begin
++    List[Count] := Gtk3TextFormat;
++    Inc(Count);
++  end;
++  g_free(Targets);
++  Result := True;
+ end;
+ 
+ function TGtk3WidgetSet.ClipboardGetOwnerShip(ClipboardType: TClipboardType;
+   OnRequestProc: TClipboardRequestEvent; FormatCount: integer;
+   Formats: PClipboardFormat): boolean;
+ var
+-  pclp:PGtkClipboard;
+-  pcname:PgdkAtom;
+-begin
+-  case ClipboardType of
+-  ctPrimarySelection: pcname:=TGdkAtom.intern(sPrimary,false);
+-  ctSecondarySelection: pcname:=nil;
+-  ctClipboard: pcname:=TGdkAtom.intern(sClipboard,false);
++  pclp: PGtkClipboard;
++  pcname: PGdkAtom;
++  Offer, Old: PGtk3ClipOffer;
++  Entries: array of TGtkTargetEntry;
++  I, K: integer;
++  Name: Pgchar;
++
++  procedure Offers(const AName: string; AFormat: TClipboardFormat);
++  begin
++    K := Length(Offer^.Names);
++    SetLength(Offer^.Names, K + 1);
++    SetLength(Offer^.Formats, K + 1);
++    Offer^.Names[K] := AName;
++    Offer^.Formats[K] := AFormat;
+   end;
++
++begin
++  Result := False;
++  pcname := Gtk3ClipAtom(ClipboardType);
+   if not Assigned(pcname) then exit;
+-  pclp:=TGtkClipboard.get(pcname);
+-  if not Assigned(pclp) then exit(false);
+-{  // text handling
+-  //pclp^.request_text(@ClipboardTextReceivedFunc,Stream);
+-  pc:=pclp^.wait_for_text;
+-  Stream.Write(pc^,strlen(pc)); }
+-  Result:=true;
++  pclp := TGtkClipboard.get(pcname);
++  if not Assigned(pclp) then exit;
++
++  Old := Gtk3ClipOffers[ClipboardType];
++  Gtk3ClipOffers[ClipboardType] := nil;   { its clear is no loss to LCL }
++  if not Assigned(OnRequestProc) or (FormatCount <= 0) or (Formats = nil) then
++  begin
++    if Old <> nil then
++      gtk_clipboard_clear(pclp);
++    exit(True);
++  end;
++
++  New(Offer);
++  Offer^.OnRequest := OnRequestProc;
++  for I := 0 to FormatCount - 1 do
++  begin
++    Name := Gtk3AtomName(Pointer(Formats[I]));
++    Offers(Name, Formats[I]);
++    g_free(Name);
++    { the names other programs ask text by }
++    if Formats[I] = Gtk3TextFormat then
++    begin
++      Offers('UTF8_STRING', Formats[I]);
++      Offers('text/plain;charset=utf-8', Formats[I]);
++      Offers('STRING', Formats[I]);
++      Offers('TEXT', Formats[I]);
++    end;
++  end;
++  SetLength(Entries, Length(Offer^.Names));
++  for I := 0 to High(Entries) do
++  begin
++    Entries[I].target := PChar(Offer^.Names[I]);
++    Entries[I].flags := 0;
++    Entries[I].info := I;
++  end;
++  Result := gtk_clipboard_set_with_data(pclp, @Entries[0], Length(Entries),
++    @Gtk3ClipGet, @Gtk3ClipClear, Offer);
++  if Result then
++    Gtk3ClipOffers[ClipboardType] := Offer
++  else
++    Dispose(Offer);
+ end;
+ 
+ function TGtk3WidgetSet.ClipboardRegisterFormat(const AMimeType: string): TClipboardFormat;
+@@ -2837,6 +2996,21 @@ var
+   Allocation: TGtkAllocation;
+ begin
+   Result := 0;
++  { A form's size is LCL's: gtk's window can still be its default 200x200
++    when the form is shown, before the resize got there, and LCL would
++    centre that.  LCL hears of every later size from gtk. }
++  if (Handle <> 0) and (TGtk3Widget(Handle) is TGtk3Window) and
++    (TGtk3Widget(Handle).LCLObject <> nil) then
++  begin
++    ARect := TGtk3Widget(Handle).LCLObject.BoundsRect;
++    AWindow := TGtk3Widget(Handle).GetWindow;
++    if (AWindow <> nil) and TGtk3Widget(Handle).Widget^.get_realized then
++    begin
++      AWindow^.get_origin(@x, @y);
++      ARect := Bounds(x, y, ARect.Width, ARect.Height);
++    end;
++    exit(1);
++  end;
+   if Handle <> 0 then
+   begin
+     AWindow := TGtk3Widget(Handle).GetWindow;
+diff --git a/lcl/interfaces/gtk3/gtk3wscomctrls.pp b/lcl/interfaces/gtk3/gtk3wscomctrls.pp
+index 0d9ce74c..bd3588c1 100644
+--- a/lcl/interfaces/gtk3/gtk3wscomctrls.pp
++++ b/lcl/interfaces/gtk3/gtk3wscomctrls.pp
+@@ -313,11 +313,12 @@ end;
+ 
+ class function TGtk3WSToolBar.CreateHandle(const AWinControl: TWinControl;
+   const AParams: TCreateParams): TLCLHandle;
+-var
+-  AToolBar: TGtk3ToolBar;
+ begin
+-  AToolBar := TGtk3ToolBar.Create(AWinControl, AParams);
+-  Result := TLCLHandle(AToolBar);
++  { The LCL draws a tool bar and its buttons, as on gtk2, win32, cocoa:
++    TGtk3ToolBar, a GtkToolbar made once from the buttons there then,
++    heard nothing of a caption, a button shown or hidden, a divider (an
++    empty button), and sent what did not fit behind an arrow. }
++  Result := TLCLHandle(TGtk3CustomControl.Create(AWinControl, AParams));
+ end;
+ 
+ { TGtk3WSProgressBar }
+@@ -1140,10 +1141,12 @@ class function TGtk3WSCustomTabControl.GetTabIndexAtPos(
+ var
+   NoteBookWidget: PGtkNotebook;
+   TabWidget, PageWidget: PGtkWidget;
+-  i: integer;
+-  AList: PGList;
++  i, n, Lo, Hi, Pad, At: integer;
+   Allocation: TGtkAllocation;
+-  ARect: TRect;
++  Tabs: array of TRect;
++  P: TPoint;
++  X, Y: gint;
++  Across: Boolean;
+ begin
+   Result:=-1;
+   if (ATabControl is TTabControl) then
+@@ -1151,29 +1154,51 @@ begin
+   NoteBookWidget := PGtkNotebook(TGtk3NoteBook(ATabControl.Handle).GetContainerWidget);
+   if (NotebookWidget=nil) then exit;
+ 
+-  AList := NoteBookWidget^.get_children;
+-  try
+-    for i := 0 to g_list_length(AList) - 1 do
++  { Each label on the screen, where the LCL puts the place too: the
++    allocation is in the window the label draws on. }
++  n := NoteBookWidget^.get_n_pages;
++  SetLength(Tabs, n);
++  for i := 0 to n - 1 do
++  begin
++    Tabs[i] := Rect(0, 0, 0, 0);
++    PageWidget := NoteBookWidget^.get_nth_page(i);
++    if PageWidget = nil then continue;
++    TabWidget := NoteBookWidget^.get_tab_label(PageWidget);
++    if (TabWidget = nil) or not TabWidget^.get_visible then continue;
++    gtk_widget_get_allocation(TabWidget, @Allocation);
++    Tabs[i] := RectFromGdkRect(Allocation);
++    if gtk_widget_get_window(TabWidget) <> nil then
+     begin
+-      PageWidget := NoteBookWidget^.get_nth_page(i);
+-      if (PageWidget<>nil) then
+-      begin
+-        TabWidget := NoteBookWidget^.get_tab_label(PageWidget);
+-        if TabWidget <> nil then
+-        begin
+-          gtk_widget_get_allocation(TabWidget, @Allocation);
+-          ARect := RectFromGdkRect(Allocation);
+-          if PtInRect(ARect, AClientPos) then
+-          begin
+-            Result := I;
+-            break;
+-          end;
+-        end;
+-      end;
++      gdk_window_get_origin(gtk_widget_get_window(TabWidget), @X, @Y);
++      OffsetRect(Tabs[i], X, Y);
+     end;
+-  finally
+-    if AList <> nil then
+-      g_list_free(Alist);
++  end;
++
++  { A tab is wider than its label: it reaches half way to the next label,
++    and as far on the outer sides. }
++  P := ATabControl.ClientToScreen(AClientPos);
++  Across := ATabControl.TabPosition in [tpTop, tpBottom];
++  Pad := 8;
++  for i := 1 to n - 1 do
++    if not IsRectEmpty(Tabs[i - 1]) and not IsRectEmpty(Tabs[i]) then
++    begin
++      if Across then Pad := (Tabs[i].Left - Tabs[i - 1].Right) div 2
++      else Pad := (Tabs[i].Top - Tabs[i - 1].Bottom) div 2;
++      break;
++    end;
++  if Pad < 0 then Pad := 0;
++  for i := 0 to n - 1 do
++  begin
++    if IsRectEmpty(Tabs[i]) then continue;
++    if Across then begin Lo := Tabs[i].Left; Hi := Tabs[i].Right; At := P.X; end
++    else begin Lo := Tabs[i].Top; Hi := Tabs[i].Bottom; At := P.Y; end;
++    if Across then
++    begin
++      if (P.Y < Tabs[i].Top - Pad) or (P.Y >= Tabs[i].Bottom + Pad) then continue;
++    end
++    else if (P.X < Tabs[i].Left - Pad) or (P.X >= Tabs[i].Right + Pad) then continue;
++    if (At >= Lo - Pad) and (At < Hi + Pad) then
++      exit(i);
+   end;
+ end;
+ 
+diff --git a/lcl/interfaces/gtk3/gtk3wsdialogs.pp b/lcl/interfaces/gtk3/gtk3wsdialogs.pp
+index 49013a7f..faa1faf9 100644
+--- a/lcl/interfaces/gtk3/gtk3wsdialogs.pp
++++ b/lcl/interfaces/gtk3/gtk3wsdialogs.pp
+@@ -71,13 +71,13 @@ type
+ 
+   { TGtk3WSSaveDialog }
+ 
+-  TGtk3WSSaveDialog = class(TWSSaveDialog)
++  TGtk3WSSaveDialog = class(TGtk3WSOpenDialog) { its CreateHandle makes a save chooser; empty, the slot was nil }
+   published
+   end;
+ 
+   { TGtk3WSSelectDirectoryDialog }
+ 
+-  TGtk3WSSelectDirectoryDialog = class(TWSSelectDirectoryDialog)
++  TGtk3WSSelectDirectoryDialog = class(TGtk3WSOpenDialog) { as the save dialog: the chooser picks the folder action itself }
+   published
+   end;
+ 

@@ -65,7 +65,16 @@ seek () {
   done
   echo "$_w"
 }
-WIN=$(seek 40 '^M9' head)
+# GTK 3 can show a window and put another in its place a moment later: the
+# main window is the one found twice in a row, a fifth of a second apart,
+# that still answers.  (A step on a window that went ends the run with an
+# X error and no word of why.)
+WIN=$(seek 40 '^M9' head); i=0
+while [ -n "$WIN" ] && [ $i -lt 20 ]; do
+  sleep 0.2; AGAIN=$(seek 10 '^M9' head)
+  [ "$AGAIN" != "$WIN" ] || ! xwininfo -id "$WIN" > /dev/null 2>&1 || break
+  WIN=$AGAIN; i=$((i+1))
+done
 [ -n "$WIN" ] || fail "no window"
 MAIN=$WIN
 xdotool windowfocus --sync "$WIN" 2>/dev/null || :
@@ -86,6 +95,11 @@ dialog () {
   *) if [ -n "${3:-}" ]; then xdotool key ctrl+a; else xdotool key ctrl+l; sleep 0.3; fi ;;
   esac
   xdotool type --delay 40 -- "$file"; sleep 0.3; xdotool key Return; sleep 0.3
+  # GTK 3 choosing a folder goes into it on Return and stays open: the
+  # second Return is its button, which takes the folder it is in.
+  if xdotool search --onlyvisible --name "$1" 2>/dev/null | grep -qx "$D"; then
+    xdotool key Return; sleep 0.3
+  fi
   xdotool windowfocus --sync "$WIN" 2>/dev/null || :
 }
 while read -r step arg; do

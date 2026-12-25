@@ -13,6 +13,8 @@ fail () { echo "win64: FAIL: $1"; [ ! -f "${2:-}" ] || head -40 "$2"; exit 1; }
 [ -d "${FPCSRC:-/usr/share/fpcsrc/$(fpc -iV)}/rtl/win64" ] || { echo "win64: skipped: no Free Pascal sources"; exit 77; }
 command -v x86_64-w64-mingw32-gcc > /dev/null || { echo "win64: skipped: no MinGW"; exit 77; }
 command -v wine64 > /dev/null || [ -x /usr/lib/wine/wine64 ] || { echo "win64: skipped: no Wine"; exit 77; }
+# M9_WINE=no: Windows is checked on a real one (a VM), not under Wine
+[ "${M9_WINE:-yes}" != no ] || { echo "win64: skipped: M9_WINE=no"; exit 77; }
 
 sh build-windows.sh test/all/All.form > "$W/b" 2>&1 || fail "building All" "$W/b"
 w=; if [ -n "${SHOTS:-}" ]; then mkdir -p "$SHOTS"; w=$SHOTS/All-windows.png; fi

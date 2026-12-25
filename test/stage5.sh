@@ -49,6 +49,7 @@ sh build-native.sh test/Tools.m9 > "$W/bt" 2>&1 || fail "building Tools for the 
 sh build-native.sh test/Draw.m9 > "$W/bd" 2>&1 || fail "building Draw for the desktop" "$W/bd"
 WINE=yes; command -v x86_64-w64-mingw32-gcc > /dev/null && { command -v wine64 > /dev/null || [ -x /usr/lib/wine/wine64 ]; } &&
   [ -d "${FPCSRC:-/usr/share/fpcsrc/$(fpc -iV)}/rtl/win64" ] || WINE=
+[ "${M9_WINE:-yes}" != no ] || WINE=  # Windows on a real one (a VM), not under Wine
 
 sed -e '/^it wrote/d; /^and answered/d; /^the end/d; s/^the folder lfm/refused: a page has no folders to choose from/' test/Tools.expect > "$W/Tools.page"
 cp test/Draw.expect "$W/Draw.page"
