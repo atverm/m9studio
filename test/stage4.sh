@@ -33,6 +33,7 @@ sh build-native.sh examples/Notes.project > "$W/bn" 2>&1 || fail "building Notes
 sh build-native.sh test/Windows.m9 > "$W/bw" 2>&1 || fail "building Windows for the desktop" "$W/bw"
 WINE=yes; command -v x86_64-w64-mingw32-gcc > /dev/null && { command -v wine64 > /dev/null || [ -x /usr/lib/wine/wine64 ]; } &&
   [ -d "${FPCSRC:-/usr/share/fpcsrc/$(fpc -iV)}/rtl/win64" ] || WINE=
+[ "${M9_WINE:-yes}" != no ] || WINE=  # Windows on a real one (a VM), not under Wine
 
 # side NAME SOURCE WHERE builds and plays one program
 side () {

@@ -2643,6 +2643,12 @@ begin
           TSheet(T.C).Designer := nil;
           Old.Free;
         end;
+        {$IFDEF LCLgtk3}
+        { A widget is hidden first, so that gtk moves the focus away from
+          it or from what is inside (a combo's own button): freed with the
+          focus, the window draws no more. }
+        if T.C is TWinControl then TWinControl(T.C).Hide;
+        {$ENDIF}
         T.C.Free;
         T.Picture.Free;
         T.Free;

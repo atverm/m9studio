@@ -12,7 +12,7 @@ type Hello
 key Enter
 until design: SetProp Button1 Caption Hello -> Button1
 click 252 40
-click 404 68
+click 378 68
 until design: AddNew Button1   -> Timer1
 dblclick 270 270
 until design: handler Button1Click
