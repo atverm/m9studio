@@ -1,0 +1,199 @@
+diff --git a/lcl/interfaces/gtk3/gtk3widgets.pas b/lcl/interfaces/gtk3/gtk3widgets.pas
+index 7a4d55c4..6503f70f 100644
+--- a/lcl/interfaces/gtk3/gtk3widgets.pas
++++ b/lcl/interfaces/gtk3/gtk3widgets.pas
+@@ -656,6 +656,7 @@ type
+   TGtk3ComboBox = class(TGtk3Bin)
+   private
+     FCellView: PGtkCellView;
++    FLastIndex: Integer; { the active item LCL last knew of: a change from it is a selection }
+     function GetItemIndex: Integer;
+     procedure SetDroppedDown(AValue: boolean);
+     procedure SetItemIndex(AValue: Integer);
+@@ -1162,7 +1163,9 @@ begin
+           LCLIntf.SetFocus(HWND(TGtk3Widget(Data)));
+       end;
+ 
+-      if TGtk3Widget(Data).LCLObject is TButtonControl then exit;
++      { A button's own click is gtk's; its right button brings its popup
++        menu (the release stays out: it would be a click). }
++      if (TGtk3Widget(Data).LCLObject is TButtonControl) and (Event^.button.button <> 3) then exit;
+ 
+ 
+       Result:=TGtk3Widget(Data).GtkEventMouse(Widget , Event);
+@@ -1202,12 +1205,15 @@ begin
+     end;
+   GDK_KEY_PRESS:
+     begin
+-      if Widget^.has_focus or Widget^.is_toplevel then
++      { The focused widget has the key first, as in gtk2; LCL goes from
++        there to the form (shortcuts, KeyPreview, the default button).
++        The window takes it only when nothing in it has focus. }
++      if Widget^.has_focus or (Widget^.is_toplevel and (gtk_window_get_focus(PGtkWindow(Widget)) = nil)) then
+         Result := TGtk3Widget(Data).GtkEventKey(Widget, Event, True);
+     end;
+   GDK_KEY_RELEASE:
+     begin
+-      if Widget^.has_focus or Widget^.is_toplevel then // or (Widget = TGtk3Widget(data).GetContainerWidget) then
++      if Widget^.has_focus or (Widget^.is_toplevel and (gtk_window_get_focus(PGtkWindow(Widget)) = nil)) then // or (Widget = TGtk3Widget(data).GetContainerWidget) then
+         Result := TGtk3Widget(Data).GtkEventKey(Widget, Event, False);
+     end;
+   GDK_ENTER_NOTIFY:
+@@ -2109,7 +2115,15 @@ begin
+       {$IFDEF GTK3DEBUGKEYPRESS}
+       DebugLn('CN_KeyDownMsgs handled ... exiting');
+       {$ENDIF}
+-      if ([wtEntry,wtMemo] * WidgetType <>[]) then
++      { An arrow LCL left alone goes on to gtk: through the window to the
++        focused widget, and there it moves a combo, a list, a track bar.
++        A control LCL draws has had it already. }
++      { A key LCL ate (Key := 0) stops here: an Enter that ended a grid's
++        edit does not go on to the grid. }
++      if Msg.CharCode = VK_UNKNOWN then
++        exit(True);
++      if ([wtEntry,wtMemo,wtComboBox] * WidgetType <>[]) or
++        (IsArrowKey and not (wtCustomControl in WidgetType)) then
+       exit(false)
+       else
+       exit(True);
+@@ -5217,6 +5231,8 @@ begin
+   ABuffer := PGtkTextBuffer^.new(PGtkTextTagTable^.new);
+   ABuffer^.set_text(PgChar(AMemo.Text), -1);
+   PGtkTextView(FCentralWidget)^.set_buffer(ABuffer);
++  // the memo says what was typed, as an edit does
++  g_signal_connect_data(ABuffer, 'changed', TGCallback(@Gtk3EntryChanged), Self, nil, G_CONNECT_DEFAULT);
+ 
+   PGtkScrolledWindow(Result)^.add(FCentralWidget);
+ 
+@@ -6627,6 +6643,7 @@ end;
+ 
+ procedure TGtk3ComboBox.SetItemIndex(AValue: Integer);
+ begin
++  FLastIndex := AValue;
+   if IsWidgetOK and Gtk3IsComboBox(GetContainerWidget) then
+     PGtkComboBox(GetContainerWidget)^.set_active(AValue);
+ end;
+@@ -6682,6 +6699,15 @@ begin
+     Result := PGtkComboBox(GetContainerWidget)^.priv3^.cell_view_frame;
+ end;
+ 
++{ a toggle button inside a widget takes no focus: a combo box's arrow }
++procedure Gtk3NoFocusButtons(AWidget: PGtkWidget; AData: gpointer); cdecl;
++begin
++  if g_type_check_instance_is_a(PGTypeInstance(AWidget), gtk_toggle_button_get_type) then
++    AWidget^.set_can_focus(False)
++  else if g_type_check_instance_is_a(PGTypeInstance(AWidget), gtk_container_get_type) then
++    gtk_container_forall(PGtkContainer(AWidget), @Gtk3NoFocusButtons, nil);
++end;
++
+ function TGtk3ComboBox.CreateWidget(const Params: TCreateParams): PGtkWidget;
+ var
+   ACombo: TCustomComboBox;
+@@ -6691,6 +6717,7 @@ var
+   bs: string;
+   pos: gint;
+ begin
++  FLastIndex := -1;
+   FWidgetType := FWidgetType + [wtTreeModel, wtComboBox];
+   ACombo := TCustomComboBox(LCLObject);
+   ListStore := gtk_list_store_new (2, [G_TYPE_STRING, G_TYPE_POINTER, nil]);
+@@ -6708,6 +6735,9 @@ begin
+     // do not allow combo button to get focus, entry should take focus
+     if PGtkComboBox(Result)^.priv3^.button <> nil then
+       PGtkComboBox(Result)^.priv3^.button^.set_can_focus(False);
++    // priv3 is GTK's private record, and misses the button on some versions:
++    // the inner widgets are walked, as GTK lets them be
++    gtk_container_forall(PGtkContainer(Result), @Gtk3NoFocusButtons, nil);
+ 
+     bs := Self.LCLObject.Caption;
+     pos := 0;
+@@ -6847,17 +6877,26 @@ begin
+     inherited SetFocus;
+ end;
+ 
+-procedure Gtk3ComboBoxChanged({%H-}ACombo: PGtkComboBox; AData: gpointer); cdecl;
++procedure Gtk3ComboBoxChanged(ACombo: PGtkComboBox; AData: gpointer); cdecl;
+ var
+   Msg: TLMessage;
+ begin
+   if AData <> nil then
+   begin
+     if TGtk3Widget(AData).InUpdate then
++    begin
++      TGtk3ComboBox(AData).FLastIndex := ACombo^.get_active;
+       Exit;
++    end;
+     FillChar(Msg{%H-}, SizeOf(Msg), #0);
+     Msg.Msg := LM_CHANGED;
+     TGtk3Widget(AData).DeliverMessage(Msg);
++    { as gtk2 does: a new active item is a selection too }
++    if ACombo^.get_active <> TGtk3ComboBox(AData).FLastIndex then
++    begin
++      TGtk3ComboBox(AData).FLastIndex := ACombo^.get_active;
++      LCLSendSelectionChangedMsg(TGtk3Widget(AData).LCLObject);
++    end;
+   end;
+ end;
+ 
+@@ -7673,7 +7712,22 @@ var
+   x: gint;
+   y: gint;
+   AViewPort: PGtkViewport;
++  MinH, NatH: gint;
+ begin
++  { Not shown yet: gtk's windows are still its default 200x200, so the
++    inside is LCL's size less the menu bar.  A ClientWidth set now
++    would otherwise give the form 120 pixels more than asked. }
++  if not LCLObject.Visible then
++  begin
++    Result := Rect(0, 0, LCLObject.Width, LCLObject.Height);
++    if (FMenuBar <> nil) and (TCustomForm(LCLObject).Menu <> nil) then
++    begin
++      PGtkWidget(FMenuBar)^.show; { a hidden widget is 0 high, and this one will be seen }
++      PGtkWidget(FMenuBar)^.get_preferred_height(@MinH, @NatH);
++      Dec(Result.Bottom, NatH);
++    end;
++    exit;
++  end;
+   AViewPort := PGtkViewPort(FCentralWidget^.get_parent);
+   if Gtk3IsViewPort(AViewPort) and Gtk3IsGdkWindow(AViewPort^.get_view_window) then
+   begin
+diff --git a/lcl/interfaces/gtk3/gtk3winapi.inc b/lcl/interfaces/gtk3/gtk3winapi.inc
+index 14b328fc..8b92e7c1 100644
+--- a/lcl/interfaces/gtk3/gtk3winapi.inc
++++ b/lcl/interfaces/gtk3/gtk3winapi.inc
+@@ -2837,6 +2837,21 @@ var
+   Allocation: TGtkAllocation;
+ begin
+   Result := 0;
++  { A form's size is LCL's: gtk's window can still be its default 200x200
++    when the form is shown, before the resize got there, and LCL would
++    centre that.  LCL hears of every later size from gtk. }
++  if (Handle <> 0) and (TGtk3Widget(Handle) is TGtk3Window) and
++    (TGtk3Widget(Handle).LCLObject <> nil) then
++  begin
++    ARect := TGtk3Widget(Handle).LCLObject.BoundsRect;
++    AWindow := TGtk3Widget(Handle).GetWindow;
++    if (AWindow <> nil) and TGtk3Widget(Handle).Widget^.get_realized then
++    begin
++      AWindow^.get_origin(@x, @y);
++      ARect := Bounds(x, y, ARect.Width, ARect.Height);
++    end;
++    exit(1);
++  end;
+   if Handle <> 0 then
+   begin
+     AWindow := TGtk3Widget(Handle).GetWindow;
+diff --git a/lcl/interfaces/gtk3/gtk3wsdialogs.pp b/lcl/interfaces/gtk3/gtk3wsdialogs.pp
+index 49013a7f..b781c65f 100644
+--- a/lcl/interfaces/gtk3/gtk3wsdialogs.pp
++++ b/lcl/interfaces/gtk3/gtk3wsdialogs.pp
+@@ -71,7 +71,7 @@ type
+ 
+   { TGtk3WSSaveDialog }
+ 
+-  TGtk3WSSaveDialog = class(TWSSaveDialog)
++  TGtk3WSSaveDialog = class(TGtk3WSOpenDialog) { its CreateHandle makes a save chooser; empty, the slot was nil }
+   published
+   end;
+ 

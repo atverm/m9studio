@@ -2840,6 +2840,8 @@ end;
 
 { 0: ask m9gui_next for the events.  (The page answers 1.) }
 function m9gui_show: LongInt; cdecl;
+var
+  Inside: TRect;
 begin
   Result := -1;
   if Form = nil then Exit;
@@ -2847,6 +2849,15 @@ begin
     Fresh(ItemAt(0));
     if ItemAt(0).Wanted <> nil then Form.ActiveControl := ItemAt(0).Wanted;
     ItemAt(0).Wanted := nil;
+    {$IFDEF LCLgtk3}
+    { The menu bar came after the size was set and takes its height from
+      the inside, which LCL does not see in what it remembers.  So the
+      widget set is asked, and the window made larger by what is missing. }
+    if LCLIntf.GetClientRect(Form.Handle, Inside) then
+      Form.SetBounds(Form.Left, Form.Top,
+        Form.Width + ItemAt(0).Wide - Inside.Right,
+        Form.Height + ItemAt(0).High - Inside.Bottom);
+    {$ENDIF}
     Form.Show;
     {$IFDEF LCLcocoa}
     { started by its name and not from a bundle, it would stay behind }

@@ -15,6 +15,15 @@ FPC=${FPC:-fpc}
 PP=$(command -v "$FPC")
 mkdir -p build
 [ -d "$L/lcl" ] || git clone -q --depth 1 -b "$TAG" https://gitlab.com/freepascal.org/lazarus/lazarus.git "$L"
+# Our changes to the LCL for WIDGETSET (native/lcl/WIDGETSET.diff): what
+# Lazarus 4.8 does not do yet for us (keys, combos, sizes; the diff says
+# why at each place).  Put in once; a tree that has them is left as it is.
+D=$HERE/native/lcl/$W.diff
+if [ -f "$D" ]; then
+  if git -C "$L" apply --check "$D" 2> /dev/null; then git -C "$L" apply "$D"; echo "lcl: $W.diff put in"
+  elif git -C "$L" apply --check -R "$D" 2> /dev/null; then echo "lcl: $W.diff is in"
+  else echo "lcl: FAIL: $W.diff fits neither way in $L"; exit 1; fi
+fi
 log=$L/build-$W.log; : > "$log"
 step () { echo "lcl: $*"; make "$@" PP="$PP" >> "$log" 2>&1 || { tail -30 "$log"; echo "lcl: FAIL: $log"; exit 1; }; }
 for d in packager/registration components/lazutils components/freetype components/lazedit; do step -C "$L/$d"; done
