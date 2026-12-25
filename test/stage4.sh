@@ -7,7 +7,7 @@
 #              one of its files was not generated
 #   windows    windows asked for before Run and in a Show event, one modal
 #              over another, a result taken back, calls refused: the same
-#              lines on the desktop, in Chromium and under Wine
+#              lines on the desktop, in Chromium and on Windows (M9_WINVM) or under Wine
 #   example    so for examples/Notes.project
 #   designer   forms of one project edited side by side, saved at once, one
 #              added, run and removed, and a project that was not there
@@ -31,9 +31,12 @@ FORM=$HERE/build/tools/m9form
 # the library first: the builds beside each other share it
 sh build-native.sh examples/Notes.project > "$W/bn" 2>&1 || fail "building Notes for the desktop" "$W/bn"
 sh build-native.sh test/Windows.m9 > "$W/bw" 2>&1 || fail "building Windows for the desktop" "$W/bw"
-WINE=yes; command -v x86_64-w64-mingw32-gcc > /dev/null && { command -v wine64 > /dev/null || [ -x /usr/lib/wine/wine64 ]; } &&
-  [ -d "${FPCSRC:-/usr/share/fpcsrc/$(fpc -iV)}/rtl/win64" ] || WINE=
-[ "${M9_WINE:-yes}" != no ] || WINE=  # Windows on a real one (a VM), not under Wine
+# Windows: on the one M9_WINVM names (test/winvm.sh), else under Wine
+WINE=yes; command -v x86_64-w64-mingw32-gcc > /dev/null && [ -d "${FPCSRC:-/usr/share/fpcsrc/$(fpc -iV)}/rtl/win64" ] || WINE=
+if [ -n "${M9_WINVM:-}" ]; then ON="on $M9_WINVM"; else ON="under Wine"
+  { command -v wine64 > /dev/null || [ -x /usr/lib/wine/wine64 ]; } || WINE=
+  [ "${M9_WINE:-yes}" != no ] || WINE=
+fi
 
 # side NAME SOURCE WHERE builds and plays one program
 side () {
@@ -43,7 +46,7 @@ side () {
   web) sh build-web.sh "$2" > "$W/$1.b" 2>&1 || { cat "$W/$1.b"; return 1; }
        node test/browser.mjs "build/web/$1" "test/$1.steps" $shot ;;
   windows) sh build-windows.sh "$2" > "$W/$1.bw" 2>&1 || { cat "$W/$1.bw"; return 1; }
-       sh test/native.sh "build/windows/$1/$1.exe" "test/$1.steps" $shot ;;
+       sh test/winrun.sh "$1" "test/$1.steps" $shot ;;
   esac > "$W/$1.$3" 2> "$W/$1.$3.err" && diff "test/$1.expect" "$W/$1.$3" > "$W/$1.$3.diff"
 }
 side Notes examples/Notes.project native & A=$!
@@ -91,6 +94,6 @@ wait $A || fail "Notes on the desktop" "$W/Notes.native.err"
 wait $B || fail "Windows on the desktop" "$W/Windows.native.err"
 wait $C || { cat "$W"/*.web.diff; fail "in the browser" "$W/Notes.web.err"; }
 wait $E || fail "the designer" "$W/project"
-if [ -n "$D" ]; then wait $D || { cat "$W"/*.windows.diff; fail "under Wine" "$W/Notes.windows.err"; }; where=", and under Wine"; else where="; Wine is not here"; fi
+if [ -n "$D" ]; then wait $D || { cat "$W"/*.windows.diff; fail "$ON" "$W/Notes.windows.err"; }; where=", and $ON"; else where="; no Windows here"; fi
 cat "$W/project"
 echo "stage4: $n mistakes in a project; four forms and $(wc -l < test/Windows.expect) lines of windows on both sides$where, as expected"

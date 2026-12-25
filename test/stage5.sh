@@ -6,7 +6,7 @@
 #   bytes      m9form writes the committed bytes of ide/
 #   tools      a CodeEdit, a tool bar, a status bar, keys, controls that come
 #              and go, a window that asks, a program beside: test/Tools.m9
-#              says the same on the desktop, under Wine and in Chromium,
+#              says the same on the desktop, on Windows (M9_WINVM) and in Chromium,
 #              which cannot start a program
 #   draw       a form is drawn on a Surface with the mouse and the keys, and
 #              no control on it acts: test/Draw.m9 says the same on all three
@@ -47,16 +47,19 @@ sh build-native.sh examples/Mean.form > "$W/bm" 2>&1 || fail "building Mean" "$W
 ! ldd build/native/Mean | grep -q m9code && ldd build/native/Ide | grep -q m9code || fail "which library a program has"
 sh build-native.sh test/Tools.m9 > "$W/bt" 2>&1 || fail "building Tools for the desktop" "$W/bt"
 sh build-native.sh test/Draw.m9 > "$W/bd" 2>&1 || fail "building Draw for the desktop" "$W/bd"
-WINE=yes; command -v x86_64-w64-mingw32-gcc > /dev/null && { command -v wine64 > /dev/null || [ -x /usr/lib/wine/wine64 ]; } &&
-  [ -d "${FPCSRC:-/usr/share/fpcsrc/$(fpc -iV)}/rtl/win64" ] || WINE=
-[ "${M9_WINE:-yes}" != no ] || WINE=  # Windows on a real one (a VM), not under Wine
+# Windows: on the one M9_WINVM names (test/winvm.sh), else under Wine
+WINE=yes; command -v x86_64-w64-mingw32-gcc > /dev/null && [ -d "${FPCSRC:-/usr/share/fpcsrc/$(fpc -iV)}/rtl/win64" ] || WINE=
+if [ -n "${M9_WINVM:-}" ]; then ON="on $M9_WINVM"; else ON="under Wine"
+  { command -v wine64 > /dev/null || [ -x /usr/lib/wine/wine64 ]; } || WINE=
+  [ "${M9_WINE:-yes}" != no ] || WINE=
+fi
 
 sed -e '/^it wrote/d; /^and answered/d; /^the end/d; s/^the folder lfm/refused: a page has no folders to choose from/' test/Tools.expect > "$W/Tools.page"
 cp test/Draw.expect "$W/Draw.page"
 # desktop NAME, page NAME, wine NAME: a program, its steps, and what it says
 desktop () { sh test/native.sh build/native/$1 test/$1.steps $(shot $1-native) > "$W/$1.n" && diff test/$1.expect "$W/$1.n"; }
 page () { sh build-web.sh test/$1.m9 && node test/browser.mjs build/web/$1 test/$1.steps $(shot $1-web) > "$W/$1.w" && diff "$W/$1.page" "$W/$1.w"; }
-wine () { sh build-windows.sh test/$1.m9 && sh test/native.sh build/windows/$1/$1.exe test/$1.steps $(shot $1-windows) > "$W/$1.x" && diff test/$1.expect "$W/$1.x"; }
+wine () { sh build-windows.sh test/$1.m9 && sh test/winrun.sh $1 test/$1.steps $(shot $1-windows) > "$W/$1.x" && diff test/$1.expect "$W/$1.x"; }
 for p in Tools Draw; do
   ( desktop $p ) > "$W/$p.nd" 2>&1 & eval "n$p=$!"
   ( page $p ) > "$W/$p.wd" 2>&1 & eval "w$p=$!"
@@ -67,7 +70,7 @@ for p in Tools Draw; do
   eval "wait \$n$p" || fail "$p on the desktop" "$W/$p.nd"
   eval "wait \$w$p" || fail "$p in the browser" "$W/$p.wd"
 done
-if [ -n "$WINE" ]; then wait $X || fail "Tools or Draw under Wine" "$W/xd"; where=", under Wine"; else where=", Wine is not here"; fi
+if [ -n "$WINE" ]; then wait $X || fail "Tools or Draw $ON" "$W/xd"; where=", $ON"; else where=", no Windows here"; fi
 
 sh test/ide.sh test/ide/edit.steps $(shot ide-edit) > "$W/ie" 2>&1 & A=$!
 sh test/ide.sh test/ide/page.steps $(shot ide-page) > "$W/ip" 2>&1 & B=$!

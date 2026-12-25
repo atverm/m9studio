@@ -12,8 +12,8 @@
 #   data       a master and its detail in SQLite, read, changed, written and
 #              refused, the file held to Python's reading; the same in a
 #              page through m9serve, and in PostgreSQL (test/data.sh)
-#   Windows    the same form, steps and lines under Wine (test/win64.sh),
-#              when MinGW, Wine and Free Pascal's sources are here
+#   Windows    the same form, steps and lines on Windows (test/win64.sh):
+#              the one M9_WINVM names, else under Wine, when MinGW and Free Pascal's sources are here
 #
 # macOS has a test of its own, test/macos.sh.  SHOTS=DIR keeps pictures.
 set -e

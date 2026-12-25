@@ -123,6 +123,7 @@ static void named (const char *s)
   else if (!strncmp (s, "Shift+", 6)) { held = 0x100; s += 6; }
   for (size_t i = 0; i < sizeof names / sizeof *names; i++)
     if (!strcmp (s, names[i].name)) { press (held | names[i].vk); return; }
+  if (s[0] == 'F' && atoi (s + 1) >= 1 && atoi (s + 1) <= 12) { press (held | (VK_F1 + atoi (s + 1) - 1)); return; }
   if (s[0] && !s[1]) { press (held | VkKeyScanA (*s)); return; }
   fail ("no such key:", s);
 }
@@ -134,6 +135,10 @@ static void dialog (const char *folder, const char *file)
   Sleep (1000); SetForegroundWindow (d);
   sprintf (path, "%s\\%s", folder, file);
   press (0x200 | 'A'); type (path); Sleep (300); press (VK_RETURN);
+  /* a folder picker goes into the folder on Return and stays: the second
+     Return is its button, which takes the folder it is in */
+  for (int i = 0; i < 20 && IsWindow (d) && IsWindowVisible (d); i++) Sleep (50);
+  if (IsWindow (d) && IsWindowVisible (d)) { SetForegroundWindow (d); Sleep (300); press (VK_RETURN); }
   for (int i = 0; IsWindow (d) && IsWindowVisible (d); i++) { if (i == 100) fail ("the dialog stays:", path); Sleep (50); }
   Sleep (300); SetForegroundWindow (win);
 }
@@ -175,7 +180,11 @@ int main (int argc, char **argv)
     arg = strchr (p, ' '); n = arg ? (int) (arg - p) : (int) strlen (p);
     sprintf (step, "%.*s", n, p); arg = arg ? arg + 1 : "";
     memset (a, 0, sizeof a); sscanf (arg, "%d %d %d %d", a, a + 1, a + 2, a + 3);
-    if (WaitForSingleObject (child.hProcess, 0) == WAIT_OBJECT_0) fail ("the program ended before", line);
+    /* a program the steps closed may end before a last wait */
+    if (WaitForSingleObject (child.hProcess, 0) == WAIT_OBJECT_0) {
+      if (!strcmp (step, "wait")) continue;
+      fail ("the program ended before", line);
+    }
     if (!strcmp (step, "offset") || !*step) ;
     else if (!strcmp (step, "click")) { mouse (MOUSEEVENTF_MOVE, a[0], a[1]); mouse (MOUSEEVENTF_LEFTDOWN, 0, 0); mouse (MOUSEEVENTF_LEFTUP, 0, 0); }
     else if (!strcmp (step, "sclick")) { key (VK_SHIFT, 0); mouse (MOUSEEVENTF_MOVE, a[0], a[1]); mouse (MOUSEEVENTF_LEFTDOWN, 0, 0); mouse (MOUSEEVENTF_LEFTUP, 0, 0); key (VK_SHIFT, 1); }
@@ -217,7 +226,7 @@ int main (int argc, char **argv)
     else fail ("no such step:", line);
   }
   fclose (f);
-  PostMessage (win, WM_CLOSE, 0, 0);
+  if (WaitForSingleObject (child.hProcess, 0) != WAIT_OBJECT_0) PostMessage (win, WM_CLOSE, 0, 0);
   if (WaitForSingleObject (child.hProcess, 5000) != WAIT_OBJECT_0) fail ("closing the window did not end the program", "");
   GetExitCodeProcess (child.hProcess, &rc);
   print (out); DeleteFileA (out);
