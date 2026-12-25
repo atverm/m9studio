@@ -13,7 +13,8 @@
 
 static PROCESS_INFORMATION child;
 static char out[MAX_PATH], dir[MAX_PATH], saved[MAX_PATH], shot[MAX_PATH];
-static HWND win, found;
+static HWND win, main_win, found;
+static const char *titled;            /* the window `window NAME' looks for */
 static int shots;
 
 static char *slurp (const char *name, DWORD *n)
@@ -62,6 +63,7 @@ static BOOL CALLBACK look (HWND h, LPARAM dialog)
   GetWindowThreadProcessId (h, &pid);
   if (pid != child.dwProcessId || !IsWindowVisible (h)) return TRUE;
   if (dialog) { GetClassNameA (h, s, sizeof s); if (strcmp (s, "#32770")) return TRUE; }
+  else if (titled) { char t[256]; GetWindowTextA (h, t, sizeof t); if (strcmp (t, titled)) return TRUE; }
   else { GetWindowTextA (h, s, sizeof s); if (strncmp (s, "M9", 2)) return TRUE; }
   found = h; return FALSE;
 }
@@ -73,7 +75,7 @@ static HWND window (int dialog)
     if (found) return found;
     Sleep (50);
   }
-  fail ("no window", dialog ? "of a dialog" : "");
+  fail ("no window", dialog ? "of a dialog" : titled ? titled : "");
   return NULL;
 }
 
@@ -162,7 +164,7 @@ int main (int argc, char **argv)
   sprintf (cmd, "\"%s\"", argv[1]);
   if (!CreateProcessA (NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &child)) { fprintf (stderr, "windrive: cannot start %s\n", argv[1]); return 1; }
   CloseHandle (si.hStdOutput);
-  win = window (0);
+  win = main_win = window (0);
   SetWindowPos (win, HWND_TOPMOST, 20, 20, 0, 0, SWP_NOSIZE); SetForegroundWindow (win); Sleep (300);
 
   if (!(f = fopen (argv[2], "r"))) fail ("no", argv[2]);
@@ -193,6 +195,18 @@ int main (int argc, char **argv)
     else if (!strcmp (step, "type")) type (arg);
     else if (!strcmp (step, "key")) named (arg);
     else if (!strcmp (step, "all")) press (0x200 | 'A');
+    /* another window of the program, by its title, or the main one again;
+       gone waits until it is no longer seen; close asks it to close */
+    else if (!strcmp (step, "window")) {
+      if (!*arg) win = main_win;
+      else { titled = arg; win = window (0); titled = NULL; }
+      SetForegroundWindow (win); Sleep (300);
+    }
+    else if (!strcmp (step, "gone")) {
+      for (int i = 0; IsWindow (win) && IsWindowVisible (win); i++) { if (i == 100) fail ("a window is still seen", ""); Sleep (50); }
+      win = main_win; Sleep (200); SetForegroundWindow (win);
+    }
+    else if (!strcmp (step, "close")) PostMessage (win, WM_CLOSE, 0, 0);
     else if (!strcmp (step, "resize")) {
       RECT r = {0, 0, a[0], a[1]};
       AdjustWindowRect (&r, GetWindowLong (win, GWL_STYLE), GetMenu (win) != NULL);
