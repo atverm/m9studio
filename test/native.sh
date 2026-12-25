@@ -33,17 +33,34 @@ fail () { echo "native: FAIL: $1" >&2; cat "$W/out" "$W/err" >&2; exit 1; }
 
 gcc "$HERE/closewin.c" -lX11 -o "$W/closewin"
 gcc "$HERE/setclip.c" -lX11 -o "$W/setclip"
+gcc "$HERE/fkey.c" -lX11 -lXtst -o "$W/fkey"
 # Two servers that start together can both take the same display, so they
 # start one after another, and one has started when it answers.
 exec 9> "${TMPDIR:-/tmp}/m9studio-xvfb.lock"; flock 9
 Xvfb -displayfd 3 -screen 0 800x600x24 -nolisten tcp 3>"$W/display" 9>&- 2>/dev/null & XP=$!
 i=0
-until [ -s "$W/display" ] && xdotool getdisplaygeometry > /dev/null 2>&1; do
+# The number is whole once its line has ended: ":1" read from a ":12" that
+# is still being written names another test's server, or none.
+until [ "$(wc -l < "$W/display")" -ge 1 ] && DISPLAY=:$(head -1 "$W/display") xdotool getdisplaygeometry > /dev/null 2>&1; do
   i=$((i+1)); [ $i -lt 100 ] || fail "no Xvfb"; sleep 0.1
-  DISPLAY=:$(cat "$W/display"); export DISPLAY
 done
+DISPLAY=:$(head -1 "$W/display"); export DISPLAY
 exec 9>&-
 unset WAYLAND_DISPLAY
+# One font on every machine: the places in the steps are measured with
+# DejaVu Sans (Ubuntu 24.04's sans), and Noto Sans moves them.  The
+# system's own fontconfig stays; DejaVu comes first where it is there.
+cat > "$W/fonts.conf" <<'FC'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <alias binding="strong"><family>sans-serif</family><prefer><family>DejaVu Sans</family></prefer></alias>
+  <alias binding="strong"><family>Sans</family><prefer><family>DejaVu Sans</family></prefer></alias>
+  <alias binding="strong"><family>monospace</family><prefer><family>DejaVu Sans Mono</family></prefer></alias>
+</fontconfig>
+FC
+FONTCONFIG_FILE=$W/fonts.conf; export FONTCONFIG_FILE
 
 case $PROG in
 *.exe) # under Wine, whose folder is made once
@@ -134,7 +151,10 @@ while read -r step arg; do
   choose) dialog 'Open|Select Folder' "$(dirname "$STEPS")/$arg" ;;
   save)  mkdir -p "$W/save"; dialog 'Save' "$W/save/$arg" all ;;
   type)  xdotool type --delay 40 -- "$arg" ;;
-  key)   xdotool key "$(echo "$arg" | sed 's/Control/ctrl/; s/Arrow//; s/Enter/Return/; s/Backspace/BackSpace/')" ;;
+  key)   # an F key by fkey: xdotool can hold Alt for one
+         f=$arg; m=; case $f in Control+*) m=ctrl; f=${f#Control+} ;; esac; case $f in Shift+*) m="$m shift"; f=${f#Shift+} ;; esac
+         case $f in F[1-9]|F1[0-2]) "$W/fkey" "${f#F}" $m; continue ;; esac
+         xdotool key "$(echo "$arg" | sed 's/Control/ctrl/; s/Arrow//; s/Enter/Return/; s/Backspace/BackSpace/')" ;;
   all)   xdotool key ctrl+a ;;
   resize) xdotool windowsize --sync "$WIN" $arg; sleep 0.3 ;;   # no window manager: it is the inside
   lines) i=0

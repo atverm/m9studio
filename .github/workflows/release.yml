@@ -33,7 +33,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           set -- fp-compiler fp-units-misc fpc-source lazarus-src lcl-units libgtk-3-dev libx11-dev \
-                 libssl-dev libsqlite3-dev xvfb xdotool x11-utils
+                 libssl-dev libsqlite3-dev xvfb xdotool x11-utils libxtst-dev
           [ "$(uname -m)" != x86_64 ] || set -- "$@" gcc-mingw-w64-x86-64 wine wine64
           sudo apt-get install -y -qq --no-install-recommends "$@" > log 2>&1 || { tail -30 log; exit 1; }
       # No distribution has the LCL for GTK 3: tools/lcl.sh builds Lazarus
