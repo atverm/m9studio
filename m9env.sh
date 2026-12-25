@@ -67,5 +67,10 @@ closure () {
 links () {
   LINKS=
   [ ! -f ./Sqlite.h ] || LINKS="$LINKS $M9RUNTIME/sqliteshim.c -lsqlite3"
-  [ ! -f ./Pg.h ] || LINKS="$LINKS $M9RUNTIME/pgshim.c -lpq"
+  if [ -f ./Pg.h ]; then
+    case $(uname) in
+      Darwin) LINKS="$LINKS $M9RUNTIME/pgshim.c -L/opt/homebrew/opt/libpq/lib -lpq" ;;
+      *) LINKS="$LINKS $M9RUNTIME/pgshim.c -l:libpq.so.5" ;;       # the library psql has; no -dev needed
+    esac
+  fi
 }

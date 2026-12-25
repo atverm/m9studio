@@ -159,7 +159,10 @@ and the palette with a tab for data, before any of the data exists.
    (2026-12-25): `src/Data.m9`, its driver `src/DataSqlite.m9`, and
    `test/data.sh`, whose judge of the file is Python's sqlite3. A driver
    is a record of procedure values, so a program links only the database
-   it uses. PostgreSQL's driver, `DataPg`, is still to be written.
+   it uses. *And for PostgreSQL*: `src/DataPg.m9`, over `m9c`'s `Pg`,
+   which gained `NullParam` for it. `test/data.sh` runs the same steps
+   against a server where one answers, and `psql` reads the database
+   back; only PostgreSQL's words for the refusal differ.
 3. The data controls: `DBGrid`, `DBEdit`, `DBMemo`, `DBCheckBox`,
    `DBComboBox`, `DBText`, `DBNavigator`. `DBLookupComboBox` after.
    *Done but `DBComboBox`*, on the desktop on Linux. They are the

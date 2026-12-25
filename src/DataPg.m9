@@ -1,0 +1,183 @@
+STATEFUL DEFINITION MODULE DataPg ;
+
+(* DataPg is Data's driver for PostgreSQL, over m9c's Pg.  A form with a
+   Connection whose Driver is Postgres imports it, and its Ui module calls
+   Use.  The Database is libpq's connection string: 'service=notes' names
+   an entry of pg_service.conf, and the password is in .pgpass or the
+   environment, never in the form (docs/data-plan.md).  STATEFUL: it
+   holds the connections and the last results. *)
+
+PROCEDURE Use () ;
+
+END DataPg.
+
+
+IMPLEMENTATION MODULE DataPg ;
+
+IMPORT Data ;
+IMPORT Pg ;
+IMPORT Text ;
+
+CONST
+  MostConns = 16 ;
+  Kept = 8 ;
+
+TYPE
+  Answer = RECORD
+    rows, cols : I64 ;
+    names, cells : SLICE OF STR ;
+  END ;
+
+VAR
+  pool : POOL ;
+  conns : ARRAY 16 OF OPT PTR Pg.Conn IN pool ;
+  connCount : I64 ;
+  answers : ARRAY 8 OF Answer ;
+  next : I64 ;
+
+(* libpq's message without its severity in front, as SQLite's has none:
+   every message Data gets is an error *)
+PROCEDURE Words (RO msg: STR) : STR =
+BEGIN
+  IF Text.StartsWith (msg, 'ERROR:  ') OR Text.StartsWith (msg, 'FATAL:  ') THEN
+    RETURN Text.Keep (pool, SLICE (msg, 8, Text.BLen (msg) - 8))
+  END ;
+  RETURN Text.Keep (pool, msg)
+END Words ;
+
+PROCEDURE Conn (h: I64) : PTR Pg.Conn IN pool RAISES Data.DataError =
+BEGIN
+  IF h >= 0 AND h < connCount THEN
+    IF conns[h] IS SOME c THEN RETURN c END
+  END ;
+  RAISE Data.DataError ('no such PostgreSQL connection')
+END Conn ;
+
+(* the connection again when the server has closed it *)
+PROCEDURE Ready (h: I64) : PTR Pg.Conn IN pool RAISES Data.DataError =
+VAR
+  c : PTR Pg.Conn IN pool ;
+BEGIN
+  c := Conn (h) ;
+  Pg.Ensure (c) ;
+  RETURN c
+EXCEPT
+| Pg.PgError (msg) : RAISE Data.DataError (Words (msg))
+| ValueRange : RAISE Data.DataError ('the connection string cannot be read')
+END Ready ;
+
+PROCEDURE Open (RO database: STR) : I64 RAISES Data.DataError =
+BEGIN
+  IF connCount = MostConns THEN RAISE Data.DataError ('too many PostgreSQL connections') END ;
+  conns[connCount] := SOME (Pg.Connect (pool, Text.Keep (pool, database))) ;      (* Pg keeps it, for Reconnect *)
+  connCount := connCount + 1 ;
+  RETURN connCount - 1
+EXCEPT
+| Pg.PgError (msg) : RAISE Data.DataError (Words (msg))
+| ValueRange : RAISE Data.DataError ('the connection string cannot be read')
+END Open ;
+
+PROCEDURE Query (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES Data.DataError =
+VAR
+  scratch : POOL ;
+  r : PTR Pg.Result IN scratch ;
+  a, i, j : I64 ;
+BEGIN
+  r := Pg.Query (scratch, Ready (h), sql, params) ;
+  a := next ;
+  next := (next + 1) MOD Kept ;
+  answers[a].rows := Pg.Rows (r) ;
+  answers[a].cols := Pg.Cols (r) ;
+  answers[a].names := NEW (pool, STR, answers[a].cols + 1) ;
+  answers[a].cells := NEW (pool, STR, answers[a].rows * answers[a].cols + 1) ;
+  FOR j := 0 TO answers[a].cols - 1 DO answers[a].names[j] := Text.Keep (pool, Pg.Name (r, j)) END ;
+  FOR i := 0 TO answers[a].rows - 1 DO
+    FOR j := 0 TO answers[a].cols - 1 DO
+      IF Pg.IsNull (r, i, j) THEN answers[a].cells[i * answers[a].cols + j] := Data.Null
+      ELSE answers[a].cells[i * answers[a].cols + j] := Text.Keep (pool, Pg.Cell (r, i, j)) END
+    END
+  END ;
+  RETURN a
+EXCEPT
+| Pg.PgError (msg) : RAISE Data.DataError (Words (msg))
+| ValueRange : RAISE Data.DataError ('a value PostgreSQL cannot take')
+| IndexError : RAISE Data.DataError ('too many parameters')
+END Query ;
+
+PROCEDURE Size (r: I64 ; VAR rows: I64 ; VAR cols: I64) =
+BEGIN
+  rows := 0 ;
+  cols := 0 ;
+  IF r < 0 OR r >= Kept THEN RETURN END ;
+  rows := answers[r].rows ;
+  cols := answers[r].cols
+END Size ;
+
+PROCEDURE Cell (r: I64 ; row: I64 ; col: I64) : STR =
+BEGIN
+  IF r < 0 OR r >= Kept OR col < 0 OR col >= answers[r].cols OR row >= answers[r].rows THEN RETURN Data.Null END ;
+  IF row < 0 THEN RETURN answers[r].names[col] END ;
+  RETURN answers[r].cells[row * answers[r].cols + col]
+END Cell ;
+
+PROCEDURE Exec (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES Data.DataError =
+BEGIN
+  RETURN Pg.Exec (Ready (h), sql, params)
+EXCEPT
+| Pg.PgError (msg) : RAISE Data.DataError (Words (msg))
+| ValueRange : RAISE Data.DataError ('a value PostgreSQL cannot take')
+| IndexError : RAISE Data.DataError ('too many parameters')
+END Exec ;
+
+(* the value the last INSERT took from a sequence, a serial key's or an
+   identity's; '' when it took none *)
+PROCEDURE Last (h: I64) : STR =
+VAR
+  scratch : POOL ;
+  r : PTR Pg.Result IN scratch ;
+BEGIN
+  r := Pg.Query (scratch, Ready (h), 'SELECT lastval ()', NEW (scratch, STR, 0)) ;
+  RETURN Text.Keep (pool, Pg.Cell (r, 0, 0))
+EXCEPT
+| Pg.PgError (msg) : RETURN ''
+| Data.DataError (why) : RETURN ''
+| ValueRange : RETURN ''
+| IndexError : RETURN ''
+END Last ;
+
+(* the column of the table's primary key, when it is one column *)
+PROCEDURE Key (h: I64 ; RO table: STR) : STR RAISES Data.DataError =
+VAR
+  scratch : POOL ;
+  r : PTR Pg.Result IN scratch ;
+BEGIN
+  r := Pg.Query (scratch, Ready (h),
+                 'SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)'
+                 + ' WHERE i.indrelid = $1::regclass AND i.indisprimary', [table]) ;
+  IF Pg.Rows (r) # 1 THEN RETURN '' END ;
+  RETURN Text.Keep (pool, Pg.Cell (r, 0, 0))
+EXCEPT
+| Pg.PgError (msg) : RAISE Data.DataError (Words (msg))
+| ValueRange : RAISE Data.DataError ('a table name PostgreSQL cannot take')
+| IndexError : RETURN ''
+END Key ;
+
+PROCEDURE Use () =
+VAR
+  d : Data.Driver ;
+BEGIN
+  d.open := SOME (Open) ;
+  d.query := SOME (Query) ;
+  d.size := SOME (Size) ;
+  d.cell := SOME (Cell) ;
+  d.exec := SOME (Exec) ;
+  d.last := SOME (Last) ;
+  d.key := SOME (Key) ;
+  d.mark := '$' ;
+  Data.Plug (Data.Engine.Postgres, d)
+END Use ;
+
+BEGIN
+  connCount := 0 ;
+  next := 0
+END DataPg.

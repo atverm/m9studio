@@ -205,7 +205,7 @@ On Ubuntu 24.04 the rest is:
 | `src/Layout.m9` | Align, Anchors, BorderSpacing and Constraints, for both sides |
 | `src/Forms.m9`, `tools/m9form.m9` | the form file's reader and the generator |
 | `src/Lfm.m9`, `src/FromLfm.m9`, `tools/m9import.m9` | the import: reading a `.lfm`, and making a form of it |
-| `src/Data.m9`, `src/DataSqlite.m9` | the data controls' rows: queries, a master and its detail, writing; and SQLite |
+| `src/Data.m9`, `src/DataSqlite.m9`, `src/DataPg.m9` | the data controls' rows: queries, a master and its detail, writing; SQLite and PostgreSQL |
 | `src/Sketch.m9` | a form drawn on a `Surface` with the mouse and the keys, for the IDE |
 | `src/Designer.m9`, `src/Handlers.m9` | what each edit does to a form, and adding a handler |
 | `m9studio.sh`, `tools/m9studio.m9`, `studio/` | the designer: how it starts, its server, its page |

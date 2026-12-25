@@ -23,6 +23,7 @@ IMPLEMENTATION MODULE NotesForm ;
 IMPORT Data ;
 IMPORT Fmt ;
 IMPORT Io ;
+IMPORT Text ;
 
 PROCEDURE NoteQueryAfterScroll (VAR f: Form ; sender: NotesUi.Control) RAISES Gui.GuiError =
 VAR
@@ -42,7 +43,7 @@ END NoteQueryAfterPost ;
 
 PROCEDURE NoteQueryPostError (VAR f: Form ; sender: NotesUi.Control) RAISES Gui.GuiError =
 BEGIN
-  Io.WriteLine ('refused: ' + Data.Error ()) ;
+  Io.WriteLine ('refused: ' + Text.Split (Data.Error (), 0AC)[0]) ;      (* PostgreSQL adds a DETAIL line *)
   Io.Flush ()
 END NoteQueryPostError ;
 
