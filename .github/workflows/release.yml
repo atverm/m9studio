@@ -111,7 +111,7 @@ jobs:
           V=$(cat VERSION); R=build/release/$V; mkdir -p "$R"
           find got -name 'm9studio-*.tar.gz' -exec cp {} "$R/" \;
           for f in install.sh install.ps1; do [ ! -f "$f" ] || cp "$f" "$R/"; done
-          ( cd "$R" && sha256sum m9studio-*.tar.gz install.* 2> /dev/null > SHA256SUMS; cat SHA256SUMS )
+          ( cd "$R" && sha256sum $(ls m9studio-*.tar.gz install.sh install.ps1 2> /dev/null) > SHA256SUMS && cat SHA256SUMS )
           for p in linux-x86_64 linux-arm64 macos-arm64 windows-x86_64; do
             [ -f "$R/m9studio-lib-$p-$V.tar.gz" ] || { echo "no libraries for $p"; exit 1; }
           done
