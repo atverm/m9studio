@@ -1,0 +1,57 @@
+DEFINITION MODULE Load ;
+
+(* One station's numbers for the Curve window, worked out by the demo's
+   own modules (examples/Curve/demo.pin): the values kept, their daily
+   and monthly means, NOAA's smooth curve and trend, and what the data
+   is to be cited by.  Nothing here computes; it only puts the demo's
+   answers in one record. *)
+
+IMPORT Series ;
+IMPORT Stations ;
+IMPORT Thoning ;
+
+TYPE
+  Station = RECORD
+    id : STR ;
+    good : BOOL ;              (* only the values flagged U, O or R *)
+    kept : I64 ;               (* the values the means are of *)
+    days : Series.Record ;     (* the daily means *)
+    months : Series.Months ;
+    fit : Thoning.Fit ;        (* fit.ok FALSE: too short for a curve *)
+    cite : Stations.Cite ;
+  END ;
+
+PROCEDURE Of (VAR pool: POOL ; RO store: STR ; RO id: STR ; good: BOOL) : Station
+  RAISES Series.Unknown, Series.Error, Stations.Error ;
+  (* store is a directory or an address, as the demo takes it *)
+
+END Load.
+
+
+IMPLEMENTATION MODULE Load ;
+
+IMPORT Series ;
+IMPORT Stations ;
+IMPORT Text ;
+IMPORT Thoning ;
+
+PROCEDURE Of (VAR pool: POOL ; RO store: STR ; RO id: STR ; good: BOOL) : Station
+  RAISES Series.Unknown, Series.Error, Stations.Error =
+VAR
+  s : Station ;
+  r : Series.Record ;
+  found : BOOL ;
+BEGIN
+  s.id := Text.Keep (pool, id) ;
+  s.good := good ;
+  r := Series.Load (pool, store, id, good) ;
+  s.kept := LEN (r.t) ;
+  s.days := Series.Daily (pool, r) ;
+  s.months := Series.Monthly (pool, r) ;
+  s.fit := Thoning.Curve (pool, s.days) ;
+  found := FALSE ;
+  s.cite := Stations.CiteOf (pool, store, id, found) ;
+  RETURN s
+END Of ;
+
+END Load.

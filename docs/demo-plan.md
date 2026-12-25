@@ -87,7 +87,14 @@ The map and the Evidence tab of the web demo are left out (see Limits).
 
 1. The project's skeleton: `Curve.project`, the `Load` module, the
    fixture. It prints its numbers with no window, and gate 1 runs on
-   Linux.
+   Linux. *Done 2026-12-26*: `examples/Curve/Load.m9` and
+   `CurveLines.m9` over the demo's Series, Stations and Thoning
+   (`demo.pin`, taken by `fetch.sh`); `test/curve.sh` holds the six
+   cases of the demo's `gate/cases.txt` to its `ref.py` references,
+   15,000 rows within 0.001 (the largest difference 9.7e-07), with a
+   control. It passes on the Mac and on arm64vm (9 s). Two sabotages
+   (`good` ignored, smooth and trend swapped) each turned it red.
+   `Curve.project` comes with the form, in step 2.
 2. The form in the IDE with the native style; gates 2 and 4 on GTK 3.
 3. The page with `m9serve`; gate 2 in Chromium.
 4. The Mac: native and page; then Windows: the cross build run on win11,

@@ -1,0 +1,15 @@
+# The curve demo's computation is the demo's own (atverm/m9demo), from
+# these commits: never copied into this repository.  fetch.sh takes the
+# files named below out of a checkout of the demo ($M9DEMO, else
+# ../demo beside this repository) by git archive.
+demo 7a7dd959963663ed677247f900f3ec7c1d4135a8
+kit 830c5310ef5f8ba12540acf124e815015bbd1d8d
+# from the demo
+src/Series.m9
+src/Stations.m9
+src/Thoning.m9
+gate/cases.txt
+gate/fixture
+gate/golden/ref
+# from the kit (the demo's submodule kit/)
+kit:src/Kept.m9
