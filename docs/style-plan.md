@@ -1,0 +1,149 @@
+# A look like Bootstrap
+
+A plan. A form can choose Bootstrap's look instead of the system's: its
+colours, rounded corners, buttons in variants, form fields with a focus
+ring, and a few components Bootstrap has and the LCL does not. The same
+form looks the same on the desktop and in a page.
+
+## What a user writes
+
+```
+form Order
+  Caption = 'Order'
+  Style = Bootstrap
+  Button Save
+    Caption = 'Save'
+    Variant = Primary
+  end
+  Button Cancel
+    Caption = 'Cancel'
+    Variant = Secondary
+    Outline = TRUE
+  end
+  Alert Saved
+    Caption = 'The order is saved.'
+    Variant = Success
+  end
+end
+```
+
+- `Style` on the form: `Native`, the default and what there is now, or
+  `Bootstrap`.
+- `Variant` on what can have one: `Primary`, `Secondary`, `Success`,
+  `Danger`, `Warning`, `Info`, `Light`, `Dark`, and `Link` for a
+  button. `Outline` for a button; `Size` (`Small`, `Normal`, `Large`)
+  for buttons and fields.
+- These go in `Catalog` like every property, so the inspector shows
+  them and the import leaves them out: a Lazarus form has no such
+  thing.
+
+## How
+
+### Lookalike, not Bootstrap itself
+
+The look is made by the Studio's own style sheet and drawing, with
+Bootstrap 5.3's values: its colours for each variant, light and dark,
+its radius, borders, padding, focus ring, and disabled, hover and
+pressed states. Bootstrap's own CSS is not in programs. It expects its
+own markup, and it would be a second style sheet beside `gui.css` to
+fight. It is MIT-licensed, so it can be the oracle of the tests (below).
+
+### In a page
+
+Easy: the controls are HTML already. A form with `Style = Bootstrap`
+gets a class, each control its variant, and `web/bootstrap.css` (ours)
+holds Bootstrap's values as `--bs-*` variables, with its dark colours
+under `prefers-color-scheme: dark`.
+
+### On the desktop
+
+Hard, and most of the work. GTK, Windows and Cocoa draw their own
+buttons and fields, and ignore a colour set on a button. So the controls
+of a Bootstrap form are drawn by the Studio, in `native/m9gui.lpr`:
+
+- **Button**: a control that paints a rounded rectangle in the variant's
+  colours, in its states, and has the keyboard as a button does: Space
+  and Enter, Default and Cancel, focus with Tab.
+- **Edit, Memo, SpinEdit, DateEdit**: the system's text field without its
+  border, inside a frame the Studio draws, with Bootstrap's focus ring.
+  The typing, the cursor and the clipboard stay the system's.
+- **CheckBox, RadioButton**: drawn, as Bootstrap's `form-check`.
+- **ComboBox, ListBox, StringGrid, TreeView**: the system's, with a drawn
+  border and Bootstrap's colours where the system lets them be set.
+  Their lists and popups stay native.
+- **ProgressBar, PageControl** (as Bootstrap's tabs), **ToolBar** (as a
+  navbar): drawn.
+
+The places and sizes stay what the form says: the style changes the
+look, not the layout. `AutoSize` measures with the style's padding, the
+same on both sides, as it measures now.
+
+### New components
+
+What Bootstrap has and the LCL does not, as ordinary controls with an
+import of nothing: `Alert` (a panel in a variant, with a close button
+that sends `Close`), `Badge` (a small label in a variant), `Card` (a
+panel with a header and a footer), and button groups as a `Panel` whose
+buttons join.
+
+### In the IDE
+
+The palette shows the new components, the inspector `Style`, `Variant`,
+`Outline` and `Size`, and the surface draws a Bootstrap form as it
+looks. The IDE's own windows stay native: a Lazarus user expects that.
+
+## Gates
+
+**The oracle is Bootstrap itself.** A test page with Bootstrap 5.3's CSS
+and its own markup (`<button class="btn btn-primary">` and so on, each
+variant and state) is drawn in Chromium, and its computed colours,
+radius, padding and border are read.
+
+1. The page's controls are held to those values, state by state: hover
+   and focus made with Playwright, disabled set by the program.
+2. The desktop's are held to the same, by the colours of pixels at known
+   points of each control in a picture of the window (fill, border,
+   text, focus ring), within a stated tolerance for antialiasing. On
+   Linux, under Wine, and on Windows and a Mac by hand.
+3. The keyboard of the drawn controls: Tab, Space, Enter, Default and
+   Cancel act as they do on a native form, with the same printed lines,
+   as the gates of every control do now.
+4. Sabotages: a variant's colour changed, the focus ring left out, a
+   drawn button that does not answer Space.
+
+## Steps
+
+1. The properties in `Catalog`; the page's style sheet; gate 1.
+2. Buttons drawn on the desktop; gates 2 and 3 for them.
+3. Fields, check boxes and radio buttons.
+4. Alert, Badge, Card, and the tabs, the navbar and the progress bar.
+5. The palette and the inspector in the IDE.
+
+*Done when* a form with every control in every variant, light and dark,
+holds gates 1 to 3 on Linux, in Chromium and under Wine.
+
+## Honest limits
+
+- **Screen readers** know the system's controls. A drawn button is one
+  only when the Studio tells them so, through the LCL's accessibility
+  objects; that is part of step 2, and has to be tried with Orca and
+  NVDA.
+- **The system's popups** (a combo box's list, a date picker, menus)
+  keep the system's look.
+- **Bootstrap moves on.** The values are those of 5.3, written down in
+  one file; a later version is a change to that file and its gate.
+
+## Order
+
+After the data controls. Before the charts (`docs/final-plan.md`), so
+that a chart in a Bootstrap form takes its colours from the same file.
+
+## Decisions
+
+1. **Our own style with Bootstrap's values**, and Bootstrap's CSS only
+   as the oracle of the tests. *Recommended: yes.*
+2. **Drawn controls on the desktop** for a Bootstrap form, the system's
+   for a native one. *Recommended: yes.* The other way is the look in a
+   page only, and the system's look on the desktop.
+3. **A form chooses**, and `Native` stays the default. *Recommended:
+   yes.*

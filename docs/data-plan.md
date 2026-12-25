@@ -146,7 +146,13 @@ and the palette with a tab for data, before any of the data exists.
 
 ## Steps
 
-1. `Sqlite` in `m9c`, with `SqliteFile`'s `Value`, gated against Python.
+1. `Sqlite` in `m9c`, gated against Python. *Done* (2026-12-25): it has
+   `Pg`'s shape, text first, and each cell's storage class instead of
+   `SqliteFile`'s `Value`. It links the system's SQLite. The Studio's
+   builds are to compile SQLite's single source once into a library of
+   their own and put it first, so that its programs carry one SQLite
+   everywhere: a shim compiled at every link would cost half a minute
+   each time.
 2. `Connection`, `Query` and `Data` on the desktop, with a test database
    for each driver in the test container: a master-detail program that
    opens, moves, edits, posts, deletes and refuses.
