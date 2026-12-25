@@ -235,6 +235,7 @@ is for the IDE, which it has change, check and rebuild a copy of itself.
 - In the IDE: drawing forms (the surface is there, the palette and the
   inspector are not), completion, going to a declaration, and a
   debugger. The [plan](docs/ide-plan.md) has them.
+- Data controls, PostgreSQL and SQLite: [a plan](docs/data-plan.md).
 - Choosing several controls at once in the designer, and undo for the
   code and the form together: each has its own.
 - Importing a Lazarus project whole. Several forms have run on Linux, in

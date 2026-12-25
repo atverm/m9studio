@@ -120,7 +120,8 @@ hold now, and the IDE's own forms are drawn in it.
   same 48 lines on Linux, in Chromium, under Wine, on Windows 11 and on a
   Mac. `test/stage5.sh` runs the first three.
 
-Still to do: the palette, the object inspector, F12, a tray for what has
+Still to do (with what data will need, from `docs/data-plan.md`): the
+palette, the object inspector, F12, a tray for what has
 no place on the form, and undo, copy and paste in the IDE. Small things
 left out of the surface: a cross for a cursor while placing, and the size
 shown while one drags.
