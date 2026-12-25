@@ -32,7 +32,7 @@ jobs:
       - name: Compilers, the LCL, and what the test needs
         run: |
           sudo apt-get update -qq
-          set -- fp-compiler fpc-source lazarus-src lcl-units lcl-gtk2 libgtk2.0-dev libx11-dev \
+          set -- fp-compiler fp-units-misc fpc-source lazarus-src lcl-units lcl-gtk2 libgtk2.0-dev libx11-dev \
                  libssl-dev libsqlite3-dev xvfb xdotool x11-utils
           [ "$(uname -m)" != x86_64 ] || set -- "$@" gcc-mingw-w64-x86-64 wine wine64
           sudo apt-get install -y -qq --no-install-recommends "$@" > log 2>&1 || { tail -30 log; exit 1; }
