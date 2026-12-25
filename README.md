@@ -216,6 +216,7 @@ On Ubuntu 24.04 the rest is:
 | `native/m9gui_win64.c` | keeps the registers Free Pascal loses on Windows |
 | `src/Project.m9` | the project file, and what is written for a program |
 | `test/stage0.sh` to `stage5.sh` | the gates |
+| `VERSION`, `tools/release.sh`, `test/release.sh`, `.github/workflows/release.yml` | a release: the sources, each system's desktop libraries, their SHA-256; started by hand |
 | `test/windrive.c`, `.github/workflows/windows.yml` | the same steps on Windows itself, started by hand on GitHub |
 | `test/macos.sh`, `.github/workflows/macos.yml` | one of every control on a Mac, started by hand on GitHub |
 | `test/lcl/` | what the LCL does with 399 random forms, and the program that recorded it |

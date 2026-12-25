@@ -35,11 +35,14 @@ library "$SRC"
 links
 cd "$HERE"
 
-# the library, when it is older than its source
-if [ ! -f "$LIB/lib$GUI.$SO" ] || [ native/m9gui.lpr -nt "$LIB/lib$GUI.$SO" ]; then
+# the library: the one a release brought, or built when it is older than its source
+PRE=$HERE/lib/$(platform)/lib$GUI.$SO
+if [ -z "${M9STUDIO_FROM_SOURCE:-}" ] && [ -f "$PRE" ]; then
+  mkdir -p "$LIB"; cmp -s "$PRE" "$LIB/lib$GUI.$SO" || cp "$PRE" "$LIB/lib$GUI.$SO"
+elif [ ! -f "$LIB/lib$GUI.$SO" ] || [ native/m9gui.lpr -nt "$LIB/lib$GUI.$SO" ]; then
   LAZARUS=${LAZARUS:-$(ls -d /usr/lib/lazarus/[0-9]* 2>/dev/null | tail -1)}
   WIDGETSET=${WIDGETSET:-$WIDGETS}
-  CPU=$(fpc -iTP)-$(fpc -iTO)
+  CPU=$($FPC -iTP)-$($FPC -iTO)
   [ -d "$LAZARUS/lcl/units/$CPU/$WIDGETSET" ] ||
     { echo "build-native.sh: no LCL units for $WIDGETSET in '$LAZARUS': set LAZARUS"; exit 1; }
   mkdir -p "$LIB/$GUI.d"
@@ -51,7 +54,7 @@ if [ ! -f "$LIB/lib$GUI.$SO" ] || [ native/m9gui.lpr -nt "$LIB/lib$GUI.$SO" ]; t
       { echo "build-native.sh: no SynEdit units for $WIDGETSET in '$LAZARUS'"; exit 1; }
     set -- "$@" -dCODEEDIT "-Fu$LAZARUS/components/synedit/units/$CPU/$WIDGETSET"
   fi
-  fpc -l- -v0we $(echo "$NAMED" | sed "s/@GUI@/$GUI/") "$@" -Cg -O2 -XX -Xs -dLCL "-dLCL$WIDGETSET" \
+  $FPC -l- -v0we $(echo "$NAMED" | sed "s/@GUI@/$GUI/") "$@" -Cg -O2 -XX -Xs -dLCL "-dLCL$WIDGETSET" \
       "-Fu$LAZARUS/lcl/units/$CPU" "-Fu$LAZARUS/lcl/units/$CPU/$WIDGETSET" \
       "-Fu$LAZARUS/components/lazutils/lib/$CPU" "-Fu$LAZARUS/packager/units/$CPU" \
       "-FU$LIB/$GUI.d" "-o$LIB/lib$GUI.$SO" native/m9gui.lpr > "$LIB/$GUI.d/log" 2>&1 ||

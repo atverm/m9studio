@@ -1,0 +1,114 @@
+# Makes a release of M9 Studio from a tag: the sources, the desktop
+# libraries of each system built with Free Pascal, and their SHA-256, as a
+# draft release that the author publishes.  Each system's job holds its
+# libraries first (test/release.sh): built from the release alone, with no
+# Free Pascal, the Draw test prints what Draw.expect says.  It starts by
+# hand only: a Mac's minutes are dear.  docs/install-plan.md says why.
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'the tag to release, v and the VERSION file: v0.1.0'
+        required: true
+permissions:
+  contents: read
+env:
+  M9C_REF: claude/practical-brown-lypjgl
+jobs:
+  linux:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.tag }}', path: m9studio }
+      - uses: actions/checkout@v4
+        with: { repository: atverm/m9c, ref: '${{ env.M9C_REF }}', path: m9c }
+      - name: The tag is the VERSION
+        run: test "${{ inputs.tag }}" = "v$(cat m9studio/VERSION)"
+      - name: Compilers, the LCL, and what the test needs
+        run: |
+          sudo apt-get update -qq
+          set -- fp-compiler fpc-source lazarus-src lcl-units lcl-gtk2 libgtk2.0-dev libx11-dev \
+                 libssl-dev libsqlite3-dev xvfb xdotool x11-utils
+          [ "$(uname -m)" != x86_64 ] || set -- "$@" gcc-mingw-w64-x86-64 wine wine64
+          sudo apt-get install -y -qq --no-install-recommends "$@" > log 2>&1 || { tail -30 log; exit 1; }
+      - name: m9c
+        run: cd m9c && ./build.sh > log 2>&1 || { tail -40 log; exit 1; }
+      - name: The release's files, and their test
+        run: |
+          export M9C="$PWD/m9c/out/m9c"; cd m9studio
+          set -- lib
+          [ "$(uname -m)" != x86_64 ] || set -- source lib windows
+          sh tools/release.sh "$@" sums
+          sh test/release.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: 'release-${{ matrix.runner }}', path: 'm9studio/build/release/*/m9studio-*.tar.gz', if-no-files-found: error }
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      LAZARUS_TAG: lazarus_4_8
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.tag }}', path: m9studio }
+      - uses: actions/checkout@v4
+        with: { repository: atverm/m9c, ref: '${{ env.M9C_REF }}', path: m9c }
+      - name: Free Pascal and a C compiler
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q fpc
+          CC=$(ls /opt/homebrew/bin/gcc-[0-9]* | sort -V | tail -1); echo "CC=$CC" >> "$GITHUB_ENV"
+      - name: The LCL, kept from last time
+        id: lcl
+        uses: actions/cache/restore@v4
+        with:
+          path: lazarus
+          key: lcl-cocoa-${{ runner.os }}-${{ runner.arch }}-${{ env.LAZARUS_TAG }}-1
+      - name: The LCL, from its source
+        if: steps.lcl.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth 1 -b "$LAZARUS_TAG" https://gitlab.com/freepascal.org/lazarus/lazarus.git
+          cd lazarus; rm -rf .git
+          for d in packager/registration components/lazutils components/freetype; do
+            make -C "$d" PP="$(command -v fpc)" > log 2>&1 || { tail -40 log; exit 1; }
+          done
+          make -C lcl lclbase intf LCL_PLATFORM=cocoa PP="$(command -v fpc)" > log 2>&1 || { tail -40 log; exit 1; }
+      - uses: actions/cache/save@v4
+        if: steps.lcl.outputs.cache-hit != 'true'
+        with:
+          path: lazarus
+          key: ${{ steps.lcl.outputs.cache-primary-key }}
+      - name: m9c
+        run: cd m9c && ./build.sh > log 2>&1 || { tail -40 log; exit 1; }
+      - name: The release's files, and their test
+        run: |
+          export M9C="$PWD/m9c/out/m9c" LAZARUS="$PWD/lazarus"; cd m9studio
+          sh tools/release.sh source lib sums
+          sh test/release.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: release-macos, path: 'm9studio/build/release/*/m9studio-lib-*.tar.gz', if-no-files-found: error }
+  publish:
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.tag }}' }
+      - uses: actions/download-artifact@v4
+        with: { path: got, pattern: 'release-*', merge-multiple: true }
+      - name: The files, their sums, a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(cat VERSION); R=build/release/$V; mkdir -p "$R"
+          find got -name 'm9studio-*.tar.gz' -exec cp {} "$R/" \;
+          for f in install.sh install.ps1; do [ ! -f "$f" ] || cp "$f" "$R/"; done
+          ( cd "$R" && sha256sum m9studio-*.tar.gz install.* 2> /dev/null > SHA256SUMS; cat SHA256SUMS )
+          for p in linux-x86_64 linux-arm64 macos-arm64 windows-x86_64; do
+            [ -f "$R/m9studio-lib-$p-$V.tar.gz" ] || { echo "no libraries for $p"; exit 1; }
+          done
+          gh release create "${{ inputs.tag }}" --draft --title "M9 Studio $V" --notes "M9 Studio $V. docs/install-plan.md says how to install it." "$R"/*

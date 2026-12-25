@@ -26,14 +26,17 @@ library "$SRC"
 cd "$HERE"
 
 LIB=$HERE/build/windows.d/lib
-if [ ! -f "$LIB/$GUI.dll" ] || [ native/m9gui.lpr -nt "$LIB/$GUI.dll" ]; then
-  FPCSRC=${FPCSRC:-/usr/share/fpcsrc/$(fpc -iV)}
+PRE=$HERE/lib/windows-x86_64/$GUI.dll       # what a release brought
+if [ -z "${M9STUDIO_FROM_SOURCE:-}" ] && [ -f "$PRE" ]; then
+  mkdir -p "$LIB"; cmp -s "$PRE" "$LIB/$GUI.dll" || cp "$PRE" "$LIB/$GUI.dll"
+elif [ ! -f "$LIB/$GUI.dll" ] || [ native/m9gui.lpr -nt "$LIB/$GUI.dll" ]; then
+  FPCSRC=${FPCSRC:-/usr/share/fpcsrc/$($FPC -iV)}
   LAZARUS=${LAZARUS:-$(ls -d /usr/lib/lazarus/[0-9]* 2>/dev/null | tail -1)}
   R=$FPCSRC/rtl; P=$FPCSRC/packages
   [ -f "$R/win64/system.pp" ] || { echo "build-windows.sh: no Free Pascal sources in '$FPCSRC': set FPCSRC"; exit 1; }
   [ -d "$LAZARUS/lcl/interfaces/win32" ] || { echo "build-windows.sh: no LCL sources in '$LAZARUS': set LAZARUS"; exit 1; }
   mkdir -p "$LIB/rtl" "$LIB/lcl"
-  pascal () { fpc -n -Twin64 -Px86_64 -O2 -v0we -XP$W64- "$@" >> "$LIB/log" 2>&1 ||
+  pascal () { $FPC -n -Twin64 -Px86_64 -O2 -v0we -XP$W64- "$@" >> "$LIB/log" 2>&1 ||
               { grep -i 'error\|fatal' "$LIB/log" | head -5; echo "build-windows.sh: FAIL: $LIB/log"; exit 1; }; }
   : > "$LIB/log"
 

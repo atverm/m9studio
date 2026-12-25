@@ -77,3 +77,15 @@ links () {
     esac
   fi
 }
+
+# platform says which system this is, as a release names its libraries:
+# linux-x86_64, linux-arm64, macos-arm64, macos-x86_64.  A tree that came
+# from a release has the desktop library built in lib/PLATFORM/, and the
+# builds take it from there instead of building it with Free Pascal,
+# unless M9STUDIO_FROM_SOURCE is set.  FPC names Free Pascal (fpc).
+platform () {
+  case $(uname -s) in Darwin) _o=macos ;; Linux) _o=linux ;; *) _o=$(uname -s | tr A-Z a-z) ;; esac
+  case $(uname -m) in x86_64|amd64) _m=x86_64 ;; arm64|aarch64) _m=arm64 ;; *) _m=$(uname -m) ;; esac
+  echo "$_o-$_m"
+}
+FPC=${FPC:-fpc}

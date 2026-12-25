@@ -130,6 +130,16 @@ Windows machine on GitHub cost the user's minutes.
 ## Steps
 
 1. Releases: the workflow, the libraries for each system, checksums.
+   *Made* (2026-12-25): `VERSION`; `tools/release.sh` makes the source
+   tarball, each system's libraries and `SHA256SUMS`;
+   `.github/workflows/release.yml` makes them on Linux x86_64 and arm64
+   (Windows' on Linux too) and macOS arm64, and a draft release;
+   `build-native.sh` and `build-windows.sh` take a library from
+   `lib/PLATFORM/` when one is there. `test/release.sh` builds the Draw
+   test from a release alone with no Free Pascal: a local 0.1.0 passed
+   on Linux, under Wine, and was built on this Mac. The workflow has not
+   run yet. macOS has no code editor: SynEdit is not built for Cocoa,
+   so the IDE itself waits on a Mac.
 2. `install.sh` and `install.ps1`, and their gates in containers and the
    two machines.
 3. `zig cc` for other targets; Linux and Windows first, then macOS, then
