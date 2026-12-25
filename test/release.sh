@@ -7,7 +7,8 @@
 #              alone, build the Draw test with no Free Pascal at all (FPC
 #              names `false'), and it prints test/Draw.expect -- on Linux
 #              on a virtual display; on a Mac it is built and not run
-#   windows    the same for Windows under Wine, where MinGW and Wine are
+#   windows    the same for Windows under Wine, where MinGW and Wine are;
+#              RELEASE_WINE=no builds it only (GitHub's Wine drags otherwise)
 # What a release brings is what an installed Studio has: this is install
 # step 3 of docs/install-plan.md without the downloads.
 set -e
@@ -49,9 +50,13 @@ if [ -f "$R/m9studio-lib-windows-x86_64-$VERSION.tar.gz" ] && command -v x86_64-
    { command -v wine64 > /dev/null || [ -x /usr/lib/wine/wine64 ]; }; then
   tar -C "$T" -xzf "$R/m9studio-lib-windows-x86_64-$VERSION.tar.gz"
   ( cd "$T" && FPC=false sh build-windows.sh test/Draw.m9 ) > "$W/bw" 2>&1 || fail "Draw for Windows does not build from the release" "$W/bw"
-  ( cd "$T" && sh test/native.sh build/windows/Draw/Draw.exe test/Draw.steps ) > "$W/outw" 2> "$W/errw" || fail "Draw under Wine" "$W/errw"
-  grep -v '^build' "$W/outw" | diff "$T/test/Draw.expect" - > "$W/d" || fail "Draw under Wine: not what Draw.expect says" "$W/d"
-  said="$said; for Windows the same, under Wine"
+  if [ "${RELEASE_WINE:-}" = no ]; then
+    said="$said; for Windows built, not run"         # Windows itself runs it: windows.yml
+  else
+    ( cd "$T" && sh test/native.sh build/windows/Draw/Draw.exe test/Draw.steps ) > "$W/outw" 2> "$W/errw" || fail "Draw under Wine" "$W/errw"
+    grep -v '^build' "$W/outw" | diff "$T/test/Draw.expect" - > "$W/d" || fail "Draw under Wine: not what Draw.expect says" "$W/d"
+    said="$said; for Windows the same, under Wine"
+  fi
   WINEPREFIX=$T/build/wine wineserver -k 2> /dev/null || :      # so that its folder can go
 fi
 echo "release $VERSION: $said"
