@@ -48,7 +48,7 @@ type
 
   TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
     eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn,
-    eCloseQuery, eKeyDown, eOutput, eEnded, eScroll, ePosted, eFailed);   { the last three are Data's }
+    eCloseQuery, eKeyDown, eOutput, eEnded, eScroll, ePosted, eFailed, eAnswer);   { the last four are Data's }
 
 const
   EvResized = 100;      { Gui's own }

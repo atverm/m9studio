@@ -10,7 +10,8 @@
 #   import     every .lfm file of Lazarus itself imports, and each of its
 #              properties is in the form or in the report (test/import.sh)
 #   data       a master and its detail in SQLite, read, changed, written and
-#              refused, the file held to Python's reading (test/data.sh)
+#              refused, the file held to Python's reading; the same in a
+#              page through m9serve, and in PostgreSQL (test/data.sh)
 #   Windows    the same form, steps and lines under Wine (test/win64.sh),
 #              when MinGW, Wine and Free Pascal's sources are here
 #

@@ -1,4 +1,5 @@
 // browser.mjs DIR STEPS [SHOT] serves DIR, opens its page in Chromium,
+// (DIR may be an address instead, of a page that a server serves: m9serve's),
 // feeds it STEPS (native.sh says what they are), and prints what the
 // program printed.  Everything else goes to stderr.
 import http from 'node:http'
@@ -15,7 +16,7 @@ const server = http.createServer ((q, r) => {
   r.writeHead (200, { 'content-type': types[path.extname (f)] || 'application/octet-stream' })
   r.end (fs.readFileSync (f))
 })
-await new Promise ((ok) => server.listen (0, '127.0.0.1', ok))
+if (!dir.startsWith ('http')) await new Promise ((ok) => server.listen (0, '127.0.0.1', ok))
 
 const browser = await chromium.launch ()
 let bad = 0
@@ -29,7 +30,7 @@ try {
     if (m.type () === 'log') { printed++ ; console.log (m.text ()) } else console.error (m.text ())
   })
   page.on ('pageerror', (e) => need (false, 'page error: ' + e))
-  await page.goto (`http://127.0.0.1:${server.address ().port}/`)
+  await page.goto (dir.startsWith ('http') ? dir : `http://127.0.0.1:${server.address ().port}/`)
   const chooser = page.waitForEvent ('filechooser') ; chooser.catch (() => {})
   let win = page.locator ('.m9-window').first ()
   let inside = await win.locator ('.m9-client').boundingBox ()
@@ -89,5 +90,5 @@ try {
   // but the console of a page that is going away is not heard here.
   await page.evaluate (() => dispatchEvent (new PageTransitionEvent ('pagehide')))
   for (const s of saved) console.log (s)
-} finally { await browser.close () ; server.close () }
+} finally { await browser.close () ; if (server.listening) server.close () }
 process.exitCode = bad

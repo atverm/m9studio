@@ -145,6 +145,10 @@ PROCEDURE AnchorList (RO it: Layout.Item) : STR ;
 
 PROCEDURE UiModule (RO f: Form) : STR ;
 PROCEDURE HasData (RO f: Form) : BOOL ;
+PROCEDURE DataList (RO f: Form) : STR ;
+  (* DataList is NAME.data: the statements of the form's queries, which
+     its page may have m9serve run, one JSON object a line, under a line
+     that says where it comes from. *)
   (* HasData: the form has a Connection, a Query or a data control, so
      its program imports Data and gives it every event first. *)
 PROCEDURE Program (RO f: Form) : STR ;
@@ -171,6 +175,7 @@ IMPLEMENTATION MODULE Forms ;
 IMPORT DynStr ;
 IMPORT Fmt ;
 IMPORT Io ;
+IMPORT Json ;
 IMPORT Lex ;
 IMPORT Text ;
 
@@ -1412,7 +1417,7 @@ BEGIN
   IF Drives (f, 'Postgres') THEN Line (o, '  DataPg.Use () ;') END ;
   FOR i := 1 TO f.count - 1 DO
     IF f.controls[i].class = Catalog.Class.Connection THEN
-      Line (o, '  Data.Connection (ui.' + f.controls[i].name + ', Data.Engine.' + ValueOf (f, i, 'Driver') + ', '
+      Line (o, '  Data.Connection (ui.' + f.controls[i].name + ", '" + ValueOf (f, i, 'Driver') + "', "
                + ValueOf (f, i, 'Database') + ') ;')
     END
   END ;
@@ -1447,6 +1452,26 @@ BEGIN
 END DataLines ;
 
 PROCEDURE Max (a, b: I64) : I64 = BEGIN IF a > b THEN RETURN a END ; RETURN b END Max ;
+
+PROCEDURE DataList (RO f: Form) : STR =
+VAR
+  scratch : POOL ;
+  o : Out ;
+  i, c : I64 ;
+BEGIN
+  o := DynStr.New (scratch) ;
+  Line (o, Mark + f.controls[0].name + '.form: the statements its page may have m9serve run. *)') ;
+  FOR i := 1 TO f.count - 1 DO
+    IF f.controls[i].class = Catalog.Class.Query THEN
+      c := Find (f, ValueOf (f, i, 'Connection')) ;
+      IF c > 0 THEN
+        Line (o, '{"engine":' + Json.Quote (ValueOf (f, c, 'Driver')) + ',"database":' + Json.Quote (Plain (ValueOf (f, c, 'Database')))
+                 + ',"sql":' + Json.Quote (Unlist (ValueOf (f, i, 'SQL'))) + '}')
+      END
+    END
+  END ;
+  RETURN DynStr.View (o)
+END DataList ;
 
 PROCEDURE UiModule (RO f: Form) : STR =
 VAR

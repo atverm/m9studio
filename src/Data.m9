@@ -21,52 +21,20 @@ STATEFUL DEFINITION MODULE Data ;
      says why).  In a page the answer comes from the network, later; so
      it comes later on the desktop too, through Gui.Post.
 
-   The databases are drivers, plugged in by the Ui module (DataSqlite,
-   and DataPg), so a program carries only the libraries it uses.
-   A NULL is Null, one character that no text means. *)
+   The databases are drivers, plugged into DataCore by the Ui module
+   (DataSqlite, and DataPg), so a program carries only the libraries it
+   uses. *)
 
 IMPORT Gui ;
 
-EXCEPTION
-  DataError (RO why: STR) ;
-
-CONST
-  Null = '' + 1C ;
-
 TYPE
-  Engine = (SQLite, Postgres) ;
-
-  (* a driver: a connection and a result are numbers of its own *)
-  OpenProc = PROCEDURE (RO database: STR) : I64 RAISES DataError ;
-  QueryProc = PROCEDURE (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES DataError ;
-  SizeProc = PROCEDURE (r: I64 ; VAR rows: I64 ; VAR cols: I64) ;
-  CellProc = PROCEDURE (r: I64 ; row: I64 ; col: I64) : STR ;
-    (* a cell, Null for NULL; row -1 is the names of the columns *)
-  ExecProc = PROCEDURE (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES DataError ;
-  LastProc = PROCEDURE (h: I64) : STR ;
-    (* the key of the row the last INSERT made, when the database made it *)
-  KeyProc = PROCEDURE (h: I64 ; RO table: STR) : STR RAISES DataError ;
-    (* the one column that is the table's key, or '' *)
-
-  Driver = RECORD
-    open : OPT OpenProc ;
-    query : OPT QueryProc ;
-    size : OPT SizeProc ;
-    cell : OPT CellProc ;
-    exec : OPT ExecProc ;
-    last : OPT LastProc ;
-    key : OPT KeyProc ;
-    mark : CHAR ;                (* '?': parameters are ?1 ?2; '$': $1 $2 *)
-  END ;
-
   Shown = (Text, Edit, Memo, Check) ;
     (* how a control shows a field: a DBText, DBEdit, DBMemo, DBCheckBox *)
 
-PROCEDURE Plug (engine: Engine ; RO d: Driver) ;
-
 (* ---- what the Ui module says ---- *)
 
-PROCEDURE Connection (control: I64 ; engine: Engine ; RO database: STR) ;
+PROCEDURE Connection (control: I64 ; RO engine, database: STR) ;
+  (* engine: the Connection's Driver, SQLite or Postgres *)
 PROCEDURE Query (control, connection: I64 ; RO sql: STR ; master: I64) ;
   (* master: the Query control it follows, or 0 *)
 PROCEDURE Field (control, query: I64 ; RO field: STR ; as: Shown) ;
@@ -108,8 +76,10 @@ END Data.
 
 IMPLEMENTATION MODULE Data ;
 
+IMPORT DataCore ;
 IMPORT Fmt ;
 IMPORT Io ;
+IMPORT Json ;
 IMPORT Text ;
 
 CONST
@@ -122,13 +92,15 @@ CONST
 
 TYPE
   State = (Browse, Editing, Inserting) ;
+  Pending = (Idle, Reading, Writing) ;   (* in a page: what the server is asked *)
+  After = (Opening, Wrote, WroteMoving, Gone) ;
+    (* what a read comes after: open or follow, a write, a write before a
+       move, a delete *)
 
   Conn = RECORD
     control : I64 ;
-    engine : Engine ;
-    database : STR ;
-    h : I64 ;
-    open : BOOL ;
+    engine : DataCore.Engine ;
+    core : I64 ;                    (* DataCore's connection *)
   END ;
 
   Q = RECORD
@@ -136,7 +108,7 @@ TYPE
     sql, written : STR ;            (* written: with the driver's parameters *)
     params : SLICE OF STR ;         (* the names of `:name' in it, in order *)
     rows, cols : I64 ;
-    names, cells : SLICE OF STR ;   (* cells row by row; Null is NULL *)
+    names, cells : SLICE OF STR ;   (* cells row by row; DataCore.Null is NULL *)
     row : I64 ;
     table, key : STR ;
     keyCol : I64 ;                  (* -1: it cannot be changed *)
@@ -144,6 +116,11 @@ TYPE
     state : State ;
     buffer : SLICE OF STR ;         (* the row being edited or made *)
     changed : SLICE OF BOOL ;
+    pending : Pending ;
+    after : After ;
+    atKey : STR ;                   (* where to stay when the rows come *)
+    atRow, thenRow : I64 ;          (* thenRow: where a move that wrote first goes *)
+    again : BOOL ;                  (* opened again while it was being read *)
   END ;
 
   Binding = (Text, Edit, Memo, Check, Grid, Button) ;
@@ -157,7 +134,6 @@ TYPE
 
 VAR
   pool : POOL ;
-  sqlite, postgres : Driver ;
   conns : ARRAY 16 OF Conn ;
   connCount : I64 ;
   queries : ARRAY 64 OF Q ;
@@ -168,18 +144,9 @@ VAR
 
 (* ---- small things ---- *)
 
-PROCEDURE Plug (engine: Engine ; RO d: Driver) =
+PROCEDURE DriverOf (q: I64) : DataCore.Driver =
 BEGIN
-  CASE engine OF
-  | SQLite : sqlite := d
-  | Postgres : postgres := d
-  END
-END Plug ;
-
-PROCEDURE DriverOf (q: I64) : Driver =
-BEGIN
-  IF conns[queries[q].conn].engine = Engine.Postgres THEN RETURN postgres END ;
-  RETURN sqlite
+  RETURN DataCore.DriverFor (conns[queries[q].conn].engine)
 END DriverOf ;
 
 PROCEDURE ConnOf (control: I64) : I64 =
@@ -224,114 +191,36 @@ END ColOf ;
 (* the cell of the current row as it is now: the buffer while editing *)
 PROCEDURE Current (q: I64 ; col: I64) : STR =
 BEGIN
-  IF col < 0 THEN RETURN Null END ;
+  IF col < 0 THEN RETURN DataCore.Null END ;
   IF queries[q].state # State.Browse THEN RETURN queries[q].buffer[col] END ;
-  IF queries[q].row < 0 THEN RETURN Null END ;
+  IF queries[q].row < 0 THEN RETURN DataCore.Null END ;
   RETURN queries[q].cells[queries[q].row * queries[q].cols + col]
 END Current ;
 
 PROCEDURE Plain (RO v: STR) : STR =
 BEGIN
-  IF Text.Eq (v, Null) THEN RETURN '' END ;
+  IF Text.Eq (v, DataCore.Null) THEN RETURN '' END ;
   RETURN v
 END Plain ;
 
-(* a letter of ASCII, or _: what begins a parameter's name *)
-PROCEDURE Begins (c: CHAR) : BOOL =
-BEGIN
-  RETURN ('a' <= c AND c <= 'z') OR ('A' <= c AND c <= 'Z') OR c = '_'
-END Begins ;
-
-(* `:name' becomes the driver's ?n or $n, outside quotes; names are the
-   distinct names in their order.  `::' is Postgres' cast, and no name. *)
-PROCEDURE Placeholders (RO sql: STR ; mark: CHAR ; VAR names: SLICE OF STR) : STR =
-VAR
-  cs : SLICE OF CHAR ;
-  out, name : STR ;
-  found : SLICE OF STR ;
-  i, j, n, k : I64 ;
-  quote : CHAR ;
-BEGIN
-  cs := Text.Chars (sql) ;
-  found := NEW (pool, STR, LEN (cs) + 1) ;
-  n := 0 ;
-  out := '' ;
-  quote := 0C ;
-  i := 0 ;
-  WHILE i < LEN (cs) DO
-    IF quote # 0C THEN
-      IF cs[i] = quote THEN quote := 0C END ;
-      out := out + cs[i] ;
-      i := i + 1
-    ELSIF cs[i] = "'" OR cs[i] = '"' THEN
-      quote := cs[i] ;
-      out := out + cs[i] ;
-      i := i + 1
-    ELSIF cs[i] = ':' AND i + 1 < LEN (cs) AND cs[i + 1] = ':' THEN
-      out := out + '::' ;
-      i := i + 2
-    ELSIF cs[i] = ':' AND i + 1 < LEN (cs) AND Begins (cs[i + 1]) THEN
-      j := i + 1 ;
-      name := '' ;
-      WHILE j < LEN (cs) AND (Begins (cs[j]) OR ('0' <= cs[j] AND cs[j] <= '9')) DO name := name + cs[j] ; j := j + 1 END ;
-      k := -1 ;
-      FOR j := 0 TO n - 1 DO IF Text.Eq (Text.Lower (found[j]), Text.Lower (name)) THEN k := j END END ;
-      IF k < 0 THEN found[n] := Text.Keep (pool, name) ; k := n ; n := n + 1 END ;
-      out := out + mark + Fmt.I64Str (k + 1) ;
-      i := i + 1 + Text.CpCount (name)
-    ELSE
-      out := out + cs[i] ;
-      i := i + 1
-    END
-  END ;
-  names := SLICE (found, 0, n) ;
-  RETURN Text.Keep (pool, out)
-END Placeholders ;
-
-(* the one table a query reads, or '' when it reads more, or joins, or
-   groups *)
-PROCEDURE TableOf (RO sql: STR) : STR =
-VAR
-  words : SLICE OF STR ;
-  i : I64 ;
-  low, t : STR ;
-BEGIN
-  low := Text.Lower (Text.Replace (Text.Replace (sql, '' + 0AC, ' '), '' + 9C, ' ')) ;
-  IF Text.Contains (low, ' join ') OR Text.Contains (low, ' group by ') OR Text.Contains (low, ' union ')
-     OR Text.Contains (low, 'distinct') THEN RETURN '' END ;
-  words := Text.Fields (Text.Replace (sql, '' + 0AC, ' '), ' ') ;
-  FOR i := 0 TO LEN (words) - 2 DO
-    IF Text.Eq (Text.Lower (words[i]), 'from') THEN
-      t := words[i + 1] ;
-      IF Text.Contains (t, ',') OR Text.Contains (t, '(') THEN RETURN '' END ;
-      IF i + 2 < LEN (words) THEN
-        IF Text.StartsWith (words[i + 2], ',') THEN RETURN '' END
-      END ;
-      RETURN Text.Keep (pool, t)
-    END
-  END ;
-  RETURN ''
-END TableOf ;
-
-(* "name", for a column in SQL that Data writes *)
-PROCEDURE Ident (RO name: STR) : STR =
-BEGIN
-  RETURN '"' + Text.Replace (name, '"', '""') + '"'
-END Ident ;
-
 (* ---- what the Ui module says ---- *)
 
-PROCEDURE Connection (control: I64 ; engine: Engine ; RO database: STR) =
+PROCEDURE Connection (control: I64 ; RO engine, database: STR) =
+VAR
+  e : DataCore.Engine ;
 BEGIN
   IF connCount = MostConns THEN Fail (-1, 'too many connections') ; RETURN END ;
-  conns[connCount] := Conn (control, engine, Text.Keep (pool, database), 0, FALSE) ;
+  IF NOT DataCore.EngineOf (engine, e) THEN Fail (-1, 'no driver called ' + engine) ; RETURN END ;
+  conns[connCount] := Conn (control, e, DataCore.Connect (e, database)) ;
   connCount := connCount + 1
+EXCEPT
+| DataCore.DataError (why) : Fail (-1, why)
 END Connection ;
 
 PROCEDURE Query (control, connection: I64 ; RO sql: STR ; master: I64) =
 VAR
   q : I64 ;
-  d : Driver ;
+  d : DataCore.Driver ;
   names : SLICE OF STR ;
 BEGIN
   IF queryCount = MostQueries THEN Fail (-1, 'too many queries') ; RETURN END ;
@@ -353,9 +242,15 @@ BEGIN
   queries[q].cells := NEW (pool, STR, 0) ;
   queries[q].buffer := NEW (pool, STR, 0) ;
   queries[q].changed := NEW (pool, BOOL, 0) ;
+  queries[q].pending := Pending.Idle ;
+  queries[q].after := After.Opening ;
+  queries[q].atKey := '' ;
+  queries[q].atRow := 0 ;
+  queries[q].thenRow := 0 ;
+  queries[q].again := FALSE ;
   IF queries[q].conn < 0 THEN queries[q].written := queries[q].sql ; queries[q].params := NEW (pool, STR, 0) ; RETURN END ;
   d := DriverOf (q) ;
-  queries[q].written := Placeholders (sql, d.mark, names) ;
+  queries[q].written := DataCore.Placeholders (sql, d.mark, names) ;
   queries[q].params := names
 END Query ;
 
@@ -461,22 +356,13 @@ BEGIN
   END
 END Follow ;
 
-(* ---- reading ---- *)
+(* ---- the database ---- *)
 
-PROCEDURE Handle (q: I64) : I64 RAISES DataError =
-VAR
-  c : I64 ;
-  d : Driver ;
+(* connection c, opened when it is not *)
+PROCEDURE Handle (c: I64) : I64 RAISES DataCore.DataError =
 BEGIN
-  c := queries[q].conn ;
-  IF c < 0 THEN RAISE DataError ('the query has no connection') END ;
-  IF NOT conns[c].open THEN
-    d := DriverOf (q) ;
-    IF d.open IS SOME open THEN conns[c].h := open (conns[c].database)
-    ELSE RAISE DataError ('no driver for ' + NAME (conns[c].engine) + ': the program does not import it') END ;
-    conns[c].open := TRUE
-  END ;
-  RETURN conns[c].h
+  IF c < 0 THEN RAISE DataCore.DataError ('the query has no connection') END ;
+  RETURN DataCore.Handle (conns[c].core)
 END Handle ;
 
 (* the values of q's parameters: the master's fields of their names *)
@@ -489,7 +375,7 @@ BEGIN
   ready := TRUE ;
   m := queries[q].master ;
   FOR i := 0 TO LEN (vs) - 1 DO
-    vs[i] := Null ;
+    vs[i] := DataCore.Null ;
     IF m >= 0 THEN
       IF queries[m].row < 0 AND queries[m].state = State.Browse THEN ready := FALSE
       ELSE vs[i] := Current (m, ColOf (m, queries[q].params[i])) END
@@ -498,50 +384,23 @@ BEGIN
   RETURN vs
 END Params ;
 
-(* q reads its rows again, and stays on the row whose key is `at', or
-   on row `row' *)
-PROCEDURE Read (q: I64 ; RO at: STR ; row: I64) RAISES DataError =
+(* q has these rows now, and stays on the row whose key is `at', or on
+   row `row' *)
+PROCEDURE Took (q: I64 ; RO names, cells: SLICE OF STR ; rows, cols: I64 ; RO at: STR ; row: I64) =
 VAR
-  d : Driver ;
-  h, r, rows, cols, i, j : I64 ;
-  vs : SLICE OF STR ;
-  ready : BOOL ;
+  i, j : I64 ;
 BEGIN
-  d := DriverOf (q) ;
-  h := Handle (q) ;
-  vs := Params (q, ready) ;
-  rows := 0 ;
-  cols := 0 ;
-  IF ready THEN
-    IF d.query IS SOME query THEN r := query (h, queries[q].written, vs) ELSE RAISE DataError ('the driver cannot read') END ;
-    IF d.size IS SOME size THEN size (r, rows, cols) END
-  END ;
   queries[q].rows := rows ;
   queries[q].cols := cols ;
   queries[q].names := NEW (pool, STR, cols + 1) ;
   queries[q].cells := NEW (pool, STR, rows * cols + 1) ;
-  IF ready THEN
-    IF d.cell IS SOME cell THEN
-      FOR j := 0 TO cols - 1 DO queries[q].names[j] := Text.Keep (pool, cell (r, -1, j)) END ;
-      FOR i := 0 TO rows - 1 DO
-        FOR j := 0 TO cols - 1 DO queries[q].cells[i * cols + j] := Text.Keep (pool, cell (r, i, j)) END
-      END
-    END
-  END ;
+  FOR j := 0 TO cols - 1 DO queries[q].names[j] := Text.Keep (pool, names[j]) END ;
+  FOR i := 0 TO rows * cols - 1 DO queries[q].cells[i] := Text.Keep (pool, cells[i]) END ;
   queries[q].buffer := NEW (pool, STR, cols + 1) ;
   queries[q].changed := NEW (pool, BOOL, cols + 1) ;
   queries[q].state := State.Browse ;
-  (* which table and key, once *)
-  IF NOT queries[q].looked AND ready THEN
-    queries[q].looked := TRUE ;
-    queries[q].table := TableOf (queries[q].sql) ;
-    IF NOT Text.Eq (queries[q].table, '') THEN
-      IF d.key IS SOME key THEN queries[q].key := Text.Keep (pool, key (h, queries[q].table)) END
-    END
-  END ;
   queries[q].keyCol := -1 ;
   IF NOT Text.Eq (queries[q].key, '') THEN queries[q].keyCol := ColOf (q, queries[q].key) END ;
-  (* where it stays *)
   queries[q].row := -1 ;
   IF rows > 0 THEN queries[q].row := Max (0, Min (row, rows - 1)) END ;
   IF NOT Text.Eq (at, '') AND queries[q].keyCol >= 0 THEN
@@ -549,19 +408,170 @@ BEGIN
       IF Text.Eq (queries[q].cells[i * cols + queries[q].keyCol], at) THEN queries[q].row := i END
     END
   END
+END Took ;
+
+(* q reads its rows again, here *)
+PROCEDURE Read (q: I64 ; RO at: STR ; row: I64) RAISES DataCore.DataError =
+VAR
+  scratch : POOL ;
+  d : DataCore.Driver ;
+  h, r, rows, cols, i, j : I64 ;
+  vs, names, cells : SLICE OF STR ;
+  ready : BOOL ;
+BEGIN
+  d := DriverOf (q) ;
+  h := Handle (queries[q].conn) ;
+  vs := Params (q, ready) ;
+  rows := 0 ;
+  cols := 0 ;
+  r := -1 ;
+  IF ready THEN
+    IF d.query IS SOME query THEN r := query (h, queries[q].written, vs) ELSE RAISE DataCore.DataError ('the driver cannot read') END ;
+    IF d.size IS SOME size THEN size (r, rows, cols) END
+  END ;
+  names := NEW (scratch, STR, cols + 1) ;
+  cells := NEW (scratch, STR, rows * cols + 1) ;
+  IF d.cell IS SOME cell THEN
+    FOR j := 0 TO cols - 1 DO names[j] := cell (r, -1, j) END ;
+    FOR i := 0 TO rows - 1 DO
+      FOR j := 0 TO cols - 1 DO cells[i * cols + j] := cell (r, i, j) END
+    END
+  END ;
+  (* which table and key, once *)
+  IF NOT queries[q].looked AND ready THEN
+    queries[q].looked := TRUE ;
+    queries[q].table := DataCore.TableOf (queries[q].sql) ;
+    IF NOT Text.Eq (queries[q].table, '') THEN
+      IF d.key IS SOME key THEN queries[q].key := Text.Keep (pool, key (h, queries[q].table)) END
+    END
+  END ;
+  Took (q, names, cells, rows, cols, at, row)
 END Read ;
 
 PROCEDURE Min (a, b: I64) : I64 = BEGIN IF a < b THEN RETURN a END ; RETURN b END Min ;
 
+(* ---- what comes after a read: the same here and in a page ---- *)
+
+PROCEDURE Done (q: I64 ; after: After) =
+BEGIN
+  Show (q, TRUE) ;
+  IF after = After.Wrote OR after = After.WroteMoving OR after = After.Gone THEN
+    Gui.Post (queries[q].control, Gui.Event.Posted)
+  END ;
+  IF after = After.WroteMoving THEN
+    Moved (q, queries[q].thenRow)
+  ELSE
+    Gui.Post (queries[q].control, Gui.Event.Scroll) ;     (* before those that follow it, as in Lazarus *)
+    Follow (q)
+  END
+END Done ;
+
+(* ---- in a page: the server reads and writes ---- *)
+
+PROCEDURE Remote (q: I64) : BOOL =
+BEGIN
+  IF queries[q].conn < 0 THEN RETURN FALSE END ;
+  RETURN DriverOf (q).remote
+END Remote ;
+
+(* the server is asked for q's rows; Answered goes on *)
+PROCEDURE Ask (q: I64 ; after: After ; RO at: STR ; row: I64) =
+VAR
+  scratch : POOL ;
+  vs : SLICE OF STR ;
+  ready : BOOL ;
+BEGIN
+  vs := Params (q, ready) ;
+  IF NOT ready THEN
+    Took (q, NEW (scratch, STR, 0), NEW (scratch, STR, 0), 0, 0, '', 0) ;
+    Done (q, after) ;
+    RETURN
+  END ;
+  queries[q].pending := Pending.Reading ;
+  queries[q].after := after ;
+  queries[q].atKey := Text.Keep (pool, at) ;
+  queries[q].atRow := row ;
+  Gui.Fetch (queries[q].control, '/data/query', '{"sql":' + Json.Quote (queries[q].sql) + ',"params":' + DataCore.JList (vs) + '}')
+EXCEPT
+| Gui.GuiError (why) : queries[q].pending := Pending.Idle ; Fail (q, why)
+END Ask ;
+
+PROCEDURE Answered (q: I64) =
+VAR
+  scratch : POOL ;
+  doc, rows : PTR Json.Node ;
+  names, cells, one : SLICE OF STR ;
+  i, j, n : I64 ;
+  was : Pending ;
+  at : STR ;
+BEGIN
+  was := queries[q].pending ;
+  queries[q].pending := Pending.Idle ;
+  doc := Json.Parse (Gui.Answer (queries[q].control)) ;
+  IF Json.Field (doc, 'error') IS SOME e THEN Fail (q, Json.Text (e)) ; RETURN END ;
+  IF was = Pending.Reading THEN
+    names := NEW (scratch, STR, 0) ;
+    IF Json.Field (doc, 'names') IS SOME ns THEN names := DataCore.Texts (scratch, ns) END ;
+    n := 0 ;
+    IF Json.Field (doc, 'rows') IS SOME rs THEN
+      n := Json.Count (rs) ;
+      cells := NEW (scratch, STR, n * LEN (names) + 1) ;
+      FOR i := 0 TO n - 1 DO
+        one := DataCore.Texts (scratch, Json.Item (rs, i)) ;
+        FOR j := 0 TO LEN (names) - 1 DO cells[i * LEN (names) + j] := one[j] END
+      END
+    ELSE cells := NEW (scratch, STR, 1) END ;
+    IF Json.Field (doc, 'key') IS SOME k THEN queries[q].key := Text.Keep (pool, Json.Text (k)) END ;
+    Took (q, names, cells, n, LEN (names), queries[q].atKey, queries[q].atRow) ;
+    IF queries[q].again THEN queries[q].again := FALSE ; Ask (q, After.Opening, '', 0) ; RETURN END ;
+    Done (q, queries[q].after)
+  ELSIF was = Pending.Writing THEN
+    at := queries[q].atKey ;
+    IF Text.Eq (at, '') THEN
+      IF Json.Field (doc, 'last') IS SOME l THEN at := Json.Text (l) END
+    END ;
+    queries[q].state := State.Browse ;
+    Ask (q, queries[q].after, at, queries[q].row)
+  END
+EXCEPT
+| Json.ParseError (a, b) : Fail (q, 'the server said what is no JSON')
+| Json.TypeMismatch : Fail (q, 'the server said what Data cannot read')
+| ValueRange : Fail (q, 'the server said what Data cannot read')
+| IndexError : Fail (q, 'the server sent a row of another length')
+| Gui.GuiError (why) : Fail (q, why)
+END Answered ;
+
+(* the server writes; Answered reads q again after it *)
+PROCEDURE Send (q: I64 ; op: DataCore.WriteOp ; RO cols, values: SLICE OF STR ; RO key: STR ; RO at: STR ; after: After) =
+VAR
+  ops : STR ;
+BEGIN
+  CASE op OF
+  | Update : ops := 'update'
+  | Insert : ops := 'insert'
+  | Delete : ops := 'delete'
+  END ;
+  queries[q].pending := Pending.Writing ;
+  queries[q].after := after ;
+  queries[q].atKey := Text.Keep (pool, at) ;
+  Gui.Fetch (queries[q].control, '/data/write', '{"sql":' + Json.Quote (queries[q].sql) + ',"op":"' + ops + '","cols":' + DataCore.JList (cols)
+                                                + ',"values":' + DataCore.JList (values) + ',"key":' + DataCore.JText (key) + '}')
+EXCEPT
+| Gui.GuiError (why) : queries[q].pending := Pending.Idle ; Fail (q, why)
+END Send ;
+
+(* ---- opening and moving ---- *)
+
 (* q opens, shows, and has those that follow it open *)
 PROCEDURE Opened (q: I64) =
 BEGIN
+  IF queries[q].pending = Pending.Reading THEN queries[q].again := TRUE ; RETURN END ;
+  IF queries[q].pending # Pending.Idle THEN RETURN END ;
+  IF Remote (q) THEN Ask (q, After.Opening, '', 0) ; RETURN END ;
   Read (q, '', 0) ;
-  Show (q, TRUE) ;
-  Gui.Post (queries[q].control, Gui.Event.Scroll) ;       (* before those that follow it, as in Lazarus *)
-  Follow (q)
+  Done (q, After.Opening)
 EXCEPT
-| DataError (why) : Fail (q, why) ; Show (q, TRUE)
+| DataCore.DataError (why) : Fail (q, why) ; Show (q, TRUE)
 END Opened ;
 
 PROCEDURE Open (query: I64) =
@@ -572,18 +582,18 @@ BEGIN
   IF q >= 0 THEN Opened (q) END
 END Open ;
 
-(* ---- moving ---- *)
-
 PROCEDURE Moved (q, row: I64) =
 BEGIN
-  IF queries[q].rows = 0 THEN RETURN END ;
+  IF queries[q].pending # Pending.Idle THEN RETURN END ;
+  IF queries[q].rows = 0 AND queries[q].state = State.Browse THEN RETURN END ;
   IF queries[q].state # State.Browse THEN
+    IF Remote (q) THEN queries[q].thenRow := row ; Write (q, FALSE) ; RETURN END ;
     Write (q, FALSE) ;
     IF queries[q].state # State.Browse THEN RETURN END ;     (* it was refused: the user's text stays *)
-    IF row = queries[q].row THEN Gui.Post (queries[q].control, Gui.Event.Scroll) ; Follow (q) ; RETURN END
+    Gui.Post (queries[q].control, Gui.Event.Posted)
   END ;
   row := Max (0, Min (row, queries[q].rows - 1)) ;
-  IF row = queries[q].row THEN RETURN END ;
+  IF row = queries[q].row THEN Show (q, FALSE) ; Gui.Post (queries[q].control, Gui.Event.Scroll) ; Follow (q) ; RETURN END ;
   queries[q].row := row ;
   Show (q, FALSE) ;
   Gui.Post (queries[q].control, Gui.Event.Scroll) ;
@@ -644,7 +654,7 @@ VAR
 BEGIN
   q := QueryOf (query) ;
   IF q < 0 THEN RETURN TRUE END ;
-  RETURN Text.Eq (Current (q, ColOf (q, field)), Null)
+  RETURN Text.Eq (Current (q, ColOf (q, field)), DataCore.Null)
 END IsNull ;
 
 PROCEDURE Editing (query: I64) : BOOL =
@@ -689,11 +699,12 @@ PROCEDURE Inserted (q: I64) =
 VAR
   j : I64 ;
 BEGIN
+  IF queries[q].pending # Pending.Idle THEN RETURN END ;
   IF queries[q].state # State.Browse THEN
     Write (q, TRUE) ;
-    IF queries[q].state # State.Browse THEN RETURN END
+    RETURN                                     (* a second Insert makes the new row *)
   END ;
-  FOR j := 0 TO queries[q].cols - 1 DO queries[q].buffer[j] := Null ; queries[q].changed[j] := FALSE END ;
+  FOR j := 0 TO queries[q].cols - 1 DO queries[q].buffer[j] := DataCore.Null ; queries[q].changed[j] := FALSE END ;
   queries[q].state := State.Inserting ;
   Show (q, FALSE)
 END Inserted ;
@@ -708,6 +719,7 @@ END Insert ;
 
 PROCEDURE Cancelled (q: I64) =
 BEGIN
+  IF queries[q].pending # Pending.Idle THEN RETURN END ;
   queries[q].state := State.Browse ;
   Show (q, FALSE)
 END Cancelled ;
@@ -720,80 +732,69 @@ BEGIN
   IF q >= 0 THEN Cancelled (q) END
 END Cancel ;
 
-(* ?n or $n *)
-PROCEDURE Mark (q, n: I64) : STR =
-BEGIN
-  RETURN DriverOf (q).mark + Fmt.I64Str (n)
-END Mark ;
-
-(* the statement that writes q's buffer, and its values *)
-PROCEDURE Statement (q: I64 ; VAR values: SLICE OF STR) : STR =
+(* the columns q's buffer changed, and their values *)
+PROCEDURE Columns (q: I64 ; VAR cols, values: SLICE OF STR) =
 VAR
-  cols, sets, marks : STR ;
   j, n : I64 ;
 BEGIN
+  cols := NEW (pool, STR, queries[q].cols + 1) ;
   values := NEW (pool, STR, queries[q].cols + 1) ;
   n := 0 ;
-  cols := '' ;
-  sets := '' ;
-  marks := '' ;
   FOR j := 0 TO queries[q].cols - 1 DO
-    IF queries[q].changed[j] THEN
-      values[n] := queries[q].buffer[j] ;
-      n := n + 1 ;
-      IF n > 1 THEN cols := cols + ', ' ; sets := sets + ', ' ; marks := marks + ', ' END ;
-      cols := cols + Ident (queries[q].names[j]) ;
-      sets := sets + Ident (queries[q].names[j]) + ' = ' + Mark (q, n) ;
-      marks := marks + Mark (q, n)
-    END
+    IF queries[q].changed[j] THEN cols[n] := queries[q].names[j] ; values[n] := queries[q].buffer[j] ; n := n + 1 END
   END ;
-  IF queries[q].state = State.Inserting THEN
-    values := SLICE (values, 0, n) ;
-    IF n = 0 THEN RETURN 'INSERT INTO ' + queries[q].table + ' DEFAULT VALUES' END ;
-    RETURN 'INSERT INTO ' + queries[q].table + ' (' + cols + ') VALUES (' + marks + ')'
-  END ;
-  values[n] := queries[q].cells[queries[q].row * queries[q].cols + queries[q].keyCol] ;
-  values := SLICE (values, 0, n + 1) ;
-  IF n = 0 THEN RETURN '' END ;
-  RETURN 'UPDATE ' + queries[q].table + ' SET ' + sets + ' WHERE ' + Ident (queries[q].key) + ' = ' + Mark (q, n + 1)
-END Statement ;
+  cols := SLICE (cols, 0, n) ;
+  values := SLICE (values, 0, n)
+END Columns ;
+
+(* the key of the current row *)
+PROCEDURE KeyValue (q: I64) : STR =
+BEGIN
+  IF queries[q].row < 0 OR queries[q].keyCol < 0 THEN RETURN DataCore.Null END ;
+  RETURN queries[q].cells[queries[q].row * queries[q].cols + queries[q].keyCol]
+END KeyValue ;
 
 (* the buffer is written, and q read again on the row it is; scroll: say
    so, which a move that writes first does itself *)
 PROCEDURE Write (q: I64 ; scroll: BOOL) =
 VAR
-  d : Driver ;
+  d : DataCore.Driver ;
   h, n : I64 ;
   sql, at : STR ;
-  values : SLICE OF STR ;
+  cols, values, all : SLICE OF STR ;
+  op : DataCore.WriteOp ;
+  after : After ;
 BEGIN
-  IF queries[q].state = State.Browse THEN RETURN END ;
+  IF queries[q].state = State.Browse OR queries[q].pending # Pending.Idle THEN RETURN END ;
   IF queries[q].keyCol < 0 THEN
     Fail (q, 'the query cannot be changed: it reads more than one table, or not its key') ;
     RETURN
   END ;
   d := DriverOf (q) ;
-  h := Handle (q) ;
-  sql := Statement (q, values) ;
-  IF Text.Eq (sql, '') THEN queries[q].state := State.Browse ; RETURN END ;
-  IF d.exec IS SOME exec THEN n := exec (h, sql, values) ELSE RAISE DataError ('the driver cannot write') END ;
-  IF queries[q].state = State.Inserting THEN
-    at := Plain (queries[q].buffer[queries[q].keyCol]) ;
-    IF Text.Eq (at, '') THEN
-      IF d.last IS SOME last THEN at := last (h) END
-    END
-  ELSE
-    at := queries[q].cells[queries[q].row * queries[q].cols + queries[q].keyCol]
+  Columns (q, cols, values) ;
+  op := DataCore.WriteOp.Update ;
+  at := KeyValue (q) ;
+  IF queries[q].state = State.Inserting THEN op := DataCore.WriteOp.Insert ; at := Plain (queries[q].buffer[queries[q].keyCol]) END ;
+  IF op = DataCore.WriteOp.Update AND LEN (cols) = 0 THEN queries[q].state := State.Browse ; RETURN END ;
+  after := After.Wrote ;
+  IF NOT scroll THEN after := After.WroteMoving END ;
+  IF Remote (q) THEN Send (q, op, cols, values, KeyValue (q), at, after) ; RETURN END ;
+  sql := DataCore.WriteSql (op, queries[q].table, queries[q].key, cols, d.mark) ;
+  all := values ;
+  IF op = DataCore.WriteOp.Update THEN
+    all := NEW (pool, STR, LEN (values) + 1) ;
+    FOR n := 0 TO LEN (values) - 1 DO all[n] := values[n] END ;
+    all[LEN (values)] := KeyValue (q)
+  END ;
+  h := Handle (queries[q].conn) ;
+  IF d.exec IS SOME exec THEN n := exec (h, sql, all) ELSE RAISE DataCore.DataError ('the driver cannot write') END ;
+  IF op = DataCore.WriteOp.Insert AND Text.Eq (at, '') THEN
+    IF d.last IS SOME last THEN at := last (h) END
   END ;
   Read (q, at, queries[q].row) ;
-  Show (q, TRUE) ;
-  Gui.Post (queries[q].control, Gui.Event.Posted) ;
-  IF scroll THEN
-    Gui.Post (queries[q].control, Gui.Event.Scroll) ;
-    Follow (q)
-  END
+  IF scroll THEN Done (q, After.Wrote) ELSE Show (q, TRUE) END
 EXCEPT
-| DataError (why) : Fail (q, why)
+| DataCore.DataError (why) : Fail (q, why)
 END Write ;
 
 PROCEDURE Post (query: I64) =
@@ -806,9 +807,11 @@ END Post ;
 
 PROCEDURE Deleted (q: I64) =
 VAR
-  d : Driver ;
+  scratch : POOL ;
+  d : DataCore.Driver ;
   h, n, row : I64 ;
 BEGIN
+  IF queries[q].pending # Pending.Idle THEN RETURN END ;
   IF queries[q].state = State.Inserting THEN Cancelled (q) ; RETURN END ;
   queries[q].state := State.Browse ;
   IF queries[q].row < 0 THEN RETURN END ;
@@ -816,20 +819,17 @@ BEGIN
     Fail (q, 'the query cannot be changed: it reads more than one table, or not its key') ;
     RETURN
   END ;
-  d := DriverOf (q) ;
-  h := Handle (q) ;
   row := queries[q].row ;
+  IF Remote (q) THEN Send (q, DataCore.WriteOp.Delete, NEW (scratch, STR, 0), NEW (scratch, STR, 0), KeyValue (q), '', After.Gone) ; RETURN END ;
+  d := DriverOf (q) ;
+  h := Handle (queries[q].conn) ;
   IF d.exec IS SOME exec THEN
-    n := exec (h, 'DELETE FROM ' + queries[q].table + ' WHERE ' + Ident (queries[q].key) + ' = ' + Mark (q, 1),
-               [queries[q].cells[row * queries[q].cols + queries[q].keyCol]])
+    n := exec (h, DataCore.WriteSql (DataCore.WriteOp.Delete, queries[q].table, queries[q].key, NEW (scratch, STR, 0), d.mark), [KeyValue (q)])
   END ;
   Read (q, '', row) ;
-  Show (q, TRUE) ;
-  Gui.Post (queries[q].control, Gui.Event.Posted) ;
-  Gui.Post (queries[q].control, Gui.Event.Scroll) ;
-  Follow (q)
+  Done (q, After.Gone)
 EXCEPT
-| DataError (why) : Fail (q, why)
+| DataCore.DataError (why) : Fail (q, why)
 END Deleted ;
 
 PROCEDURE Delete (query: I64) =
@@ -840,6 +840,8 @@ BEGIN
   IF q >= 0 THEN Deleted (q) END
 END Delete ;
 
+(* ---- the server's half ---- *)
+
 (* ---- what the controls say ---- *)
 
 PROCEDURE Heard (control: I64 ; event: Gui.Event) : BOOL =
@@ -847,6 +849,8 @@ VAR
   i, q : I64 ;
   b : Bind ;
 BEGIN
+  q := QueryOf (control) ;
+  IF q >= 0 AND event = Gui.Event.Answer THEN Answered (q) ; RETURN TRUE END ;
   FOR i := 0 TO bindCount - 1 DO
     IF binds[i].control = control AND binds[i].query >= 0 THEN
       b := binds[i] ;

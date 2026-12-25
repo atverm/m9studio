@@ -3,8 +3,24 @@ MODULE m9serve ;
 (* m9serve DIR [BROWSER] serves the files in DIR, which build-web.sh made,
    to this machine only, and starts BROWSER on them.  It takes the first
    port from 8910 on that is free, says which, and ends when it is
-   stopped. *)
+   stopped.
 
+   DATA.  A page has no database: its data controls ask here
+   (docs/data-plan.md).  build-web.sh wrote DIR.data beside the folder,
+   the statements of the program's forms; DataCore.Serve runs those and no
+   other, with the drivers of both databases.  A request for data must
+   carry the session's token, M9SERVE_TOKEN, in a header of its own: a
+   page from elsewhere does not know it, and a browser does not let it
+   send such a header here.  The token reaches the page in the address's
+   fragment, which a browser never sends; the address with it is the
+   second line m9serve writes.  The database's own password stays in
+   .pgpass or the environment of m9serve, never in the page.  SQLite's
+   files are found from where m9serve runs, as from where a program
+   runs on the desktop. *)
+
+IMPORT DataCore ;
+IMPORT DataPg ;
+IMPORT DataSqlite ;
 IMPORT Fmt ;
 IMPORT HttpServer ;
 IMPORT Io ;
@@ -21,7 +37,7 @@ VAR
   cfg : HttpServer.Config ;
   st : HttpServer.Stats ;
   why : I64 ;
-  url : STR ;
+  url, origin, token, list, dir : STR ;
 
 PROCEDURE Free (port: I64) : BOOL =
 VAR
@@ -35,21 +51,55 @@ EXCEPT
 | ValueRange : RETURN FALSE
 END Free ;
 
+PROCEDURE Forbidden () : HttpServer.Response =
+BEGIN
+  RETURN HttpServer.Reply (403, 'text/plain', 'this page has no part in this session')
+END Forbidden ;
+
+(* a request for data: the token, from this page, of a statement the
+   program has *)
+PROCEDURE Asked (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
+VAR
+  from, answer : STR ;
+  refused : BOOL ;
+BEGIN
+  from := HttpServer.Header (q, 'Origin') ;
+  IF NOT Text.Eq (from, '') AND NOT Text.Eq (from, origin) THEN RETURN Forbidden () END ;
+  IF Text.Eq (token, '') OR NOT Text.Eq (HttpServer.Header (q, 'X-M9-Token'), token) THEN RETURN Forbidden () END ;
+  answer := DataCore.Serve (list, q.path, Text.FromUtf8 (q.body), refused) ;
+  IF refused THEN
+    Io.ErrLine ('m9serve: refused ' + q.path + ': ' + answer) ;
+    RETURN HttpServer.Reply (403, 'application/json', answer)
+  END ;
+  RETURN HttpServer.WithHeader (HttpServer.Reply (200, 'application/json', answer), 'Cache-Control', 'no-store')
+END Asked ;
+
 BEGIN
   IF Io.ArgCount () < 2 THEN Io.ErrLine ('usage: m9serve DIR [BROWSER]') ; Io.Halt (2) END ;
+  dir := Io.Arg (pool, 1) ;
+  WHILE Text.EndsWith (dir, '/') AND Text.BLen (dir) > 1 DO dir := SLICE (dir, 0, Text.BLen (dir) - 1) END ;
+  list := '' ;
+  IF Io.Exists (dir + '.data') THEN list := Io.ReadFile (dir + '.data') END ;
+  token := Io.Env (pool, 'M9SERVE_TOKEN') ;
+  DataSqlite.Use () ;
+  DataPg.Use () ;
   cfg := HttpServer.Defaults () ;
   cfg.workers := 1 ;
   cfg.tasks := TRUE ;            (* a browser's idle connections hold nobody up *)
   cfg.port := First ;
   WHILE cfg.port < Last AND NOT Free (cfg.port) DO cfg.port := cfg.port + 1 END ;
   router := HttpServer.NewRouter (pool) ;
-  HttpServer.AddFiles (router, '/', Io.Arg (pool, 1), 'the page') ;
+  HttpServer.AddHandler (router, 'POST', '/data/query', Asked, 'application/json', 'rows of a statement of the program') ;
+  HttpServer.AddHandler (router, 'POST', '/data/write', Asked, 'application/json', 'a write the program makes') ;
+  HttpServer.AddFiles (router, '/', dir, 'the page') ;
   HttpServer.Freeze (router) ;
-  url := 'http://127.0.0.1:' + Fmt.I64Str (cfg.port) + '/' ;
+  origin := 'http://127.0.0.1:' + Fmt.I64Str (cfg.port) ;
+  url := origin + '/' ;
   Io.WriteLine (url) ;
+  IF NOT Text.Eq (token, '') THEN url := url + '#' + token ; Io.WriteLine (url) END ;
   Io.Flush () ;
   IF Io.ArgCount () > 2 THEN
-    why := Io.Run ("(sleep 0.5; '" + Text.Replace (Io.Arg (pool, 2), "'", '') + "' " + url + ') > /dev/null 2>&1 &')
+    why := Io.Run ("(sleep 0.5; '" + Text.Replace (Io.Arg (pool, 2), "'", '') + "' '" + url + "') > /dev/null 2>&1 &")
   END ;
   why := HttpServer.Run (cfg, router, st) ;
   IF why = HttpServer.ListenFail THEN Io.ErrLine ('m9serve: port ' + Fmt.I64Str (cfg.port) + ' is taken') ; Io.Halt (1) END
@@ -57,4 +107,5 @@ EXCEPT
 | ValueRange : Io.ErrLine ('m9serve: the folder has a name that is not UTF-8') ; Io.Halt (1)
 | IndexError : Io.ErrLine ('m9serve: the command line cannot be read') ; Io.Halt (1)
 | HttpServer.Frozen (p) : Io.Halt (1)
+| Io.IOError (p) : Io.ErrLine ('m9serve: ' + p + ' cannot be read') ; Io.Halt (1)
 END m9serve.

@@ -90,8 +90,17 @@ BEGIN
   Ours (dir + name + 'Ui.m9') ;
   Ours (dir + name + '.m9') ;
   Put (dir + name + 'Ui.m9', Forms.UiModule (f)) ;
-  Put (dir + name + '.m9', Forms.Program (f))
+  Put (dir + name + '.m9', Forms.Program (f)) ;
+  Listed (dir, f)
 END Generate ;
+
+(* NAME.data, the statements of a form with data, for m9serve *)
+PROCEDURE Listed (RO dir: STR ; RO f: Forms.Form) RAISES NotOurs, ValueRange, Io.IOError =
+BEGIN
+  IF NOT Forms.HasData (f) THEN RETURN END ;
+  Ours (dir + f.controls[0].name + '.data') ;
+  Put (dir + f.controls[0].name + '.data', Forms.DataList (f))
+END Listed ;
 
 (* ---- the project file ---- *)
 
@@ -331,6 +340,7 @@ BEGIN
   FOR i := 0 TO p.count - 1 DO
     Load (f, dir, p.forms[i]) ;
     Put (dir + p.forms[i] + 'Ui.m9', Forms.UiModule (f)) ;
+    Listed (dir, f) ;
     IF NOT Io.Exists (dir + p.forms[i] + 'Form.m9') THEN
       Put (dir + p.forms[i] + 'Form.m9', Forms.UserModule (f))
     END

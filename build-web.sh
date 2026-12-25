@@ -6,6 +6,8 @@
 # PROG.form is a form file, and PROG.project names several: m9form writes
 # their program first, beside it.
 # M9STUDIO_OUT names another folder than build/.
+# A program with data controls asks m9serve for its rows: build/web/PROG.data,
+# beside the folder, holds the statements of its forms (docs/data-plan.md).
 # It needs m9c with the runtime's WebAssembly branch (m9wasm.h), gcc,
 # clang, lld and wasi-libc.  On Debian and Ubuntu: clang lld wasi-libc
 # libclang-rt-dev-wasm32.  WASM_CC names another clang, and may carry a
@@ -22,8 +24,16 @@ NAME=$(basename "$SRC" .m9)
 TO=${M9STUDIO_OUT:-$HERE/build}; OUT=$TO/web/$NAME; W=$TO/web.d/$NAME
 rm -rf "$W"; mkdir -p "$OUT" "$W"; cd "$W"
 
-closure "$SRC"
+FIRST=$HERE/web/m9 closure "$SRC"
 cp "$M9RUNTIME/m9rt.c" "$HERE/web/gui_web.c" .
+# the statements of the forms with data, beside the folder, for m9serve
+: > "$TO/web/$NAME.data"
+for h in ./*Ui.h; do
+  [ -f "$h" ] || continue
+  d=$(dirname "$SRC")/$(basename "$h" Ui.h).data
+  [ ! -f "$d" ] || cat "$d" >> "$TO/web/$NAME.data"
+done
+[ -s "$TO/web/$NAME.data" ] || rm -f "$TO/web/$NAME.data"
 
 CC="${WASM_CC:-clang} --target=wasm32-wasi"
 export CC M9RUNTIME

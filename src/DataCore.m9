@@ -1,0 +1,480 @@
+STATEFUL DEFINITION MODULE DataCore ;
+
+(* DataCore is what Data and a server have in common, and needs no window:
+   the drivers of the databases, the connections open to them, the few
+   things Data reads in SQL (its `:name' parameters, the table it reads),
+   the one statement each write is, and the server's half of a page's
+   data, Serve.  m9serve imports it, and Data does; the drivers plug in
+   here (docs/data-plan.md).
+   A NULL is Null, one character that no text means. *)
+
+IMPORT Json ;
+
+EXCEPTION
+  DataError (RO why: STR) ;
+
+CONST
+  Null = '' + 1C ;
+
+TYPE
+  Engine = (SQLite, Postgres) ;
+
+  (* a driver: a connection and a result are numbers of its own *)
+  OpenProc = PROCEDURE (RO database: STR) : I64 RAISES DataError ;
+  QueryProc = PROCEDURE (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES DataError ;
+  SizeProc = PROCEDURE (r: I64 ; VAR rows: I64 ; VAR cols: I64) ;
+  CellProc = PROCEDURE (r: I64 ; row: I64 ; col: I64) : STR ;
+    (* a cell, Null for NULL; row -1 is the names of the columns *)
+  ExecProc = PROCEDURE (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES DataError ;
+  LastProc = PROCEDURE (h: I64) : STR ;
+    (* the key of the row the last INSERT made, when the database made it *)
+  KeyProc = PROCEDURE (h: I64 ; RO table: STR) : STR RAISES DataError ;
+    (* the one column that is the table's key, or '' *)
+
+  Driver = RECORD
+    open : OPT OpenProc ;
+    query : OPT QueryProc ;
+    size : OPT SizeProc ;
+    cell : OPT CellProc ;
+    exec : OPT ExecProc ;
+    last : OPT LastProc ;
+    key : OPT KeyProc ;
+    mark : CHAR ;                (* '?': parameters are ?1 ?2; '$': $1 $2 *)
+    remote : BOOL ;              (* in a page: Data asks the server the page
+                                    came from (Serve), and has no procedures *)
+  END ;
+
+  WriteOp = (Update, Insert, Delete) ;
+
+PROCEDURE Plug (engine: Engine ; RO d: Driver) ;
+PROCEDURE DriverFor (engine: Engine) : Driver ;
+PROCEDURE EngineOf (RO name: STR ; VAR e: Engine) : BOOL ;
+  (* EngineOf reads a Connection's Driver: SQLite or Postgres. *)
+
+PROCEDURE Connect (engine: Engine ; RO database: STR) : I64 RAISES DataError ;
+  (* Connect is the connection to this database: one for each, made at
+     the first Handle. *)
+PROCEDURE Handle (c: I64) : I64 RAISES DataError ;
+  (* Handle is the driver's number for connection c, which it opens when
+     it is not open. *)
+
+PROCEDURE Placeholders (RO sql: STR ; mark: CHAR ; VAR names: SLICE OF STR) : STR ;
+  (* Placeholders makes `:name' the driver's ?n or $n, outside quotes;
+     names are the distinct names, in their order.  `::' is Postgres'
+     cast, and no name. *)
+PROCEDURE TableOf (RO sql: STR) : STR ;
+  (* TableOf is the one table a query reads, or '' when it reads more,
+     or joins, or groups. *)
+
+PROCEDURE JText (RO v: STR) : STR ;
+PROCEDURE JList (RO vs: SLICE OF STR) : STR ;
+PROCEDURE Texts (VAR pool: POOL ; a: PTR Json.Node) : SLICE OF STR RAISES Json.TypeMismatch, ValueRange, IndexError ;
+  (* JText and JList write a value and a list as JSON, Null as null;
+     Texts reads them back. *)
+
+PROCEDURE WriteSql (op: WriteOp ; RO table, key: STR ; RO cols: SLICE OF STR ; mark: CHAR) : STR ;
+  (* WriteSql is the one statement a write is: an UPDATE of cols by the
+     key, its value after theirs; an INSERT of cols, or of the defaults;
+     a DELETE by the key.  Data writes with it, and so does Serve. *)
+
+(* ---- the server's half, for a page ---- *)
+
+PROCEDURE Serve (RO list, path, body: STR ; VAR refused: BOOL) : STR ;
+  (* Serve answers a page's request, as JSON: path is /data/query or
+     /data/write, and list is the program's own statements, one JSON
+     object a line ({"engine", "database", "sql"}), which the build
+     wrote beside the page.  Only a statement of the list is run, with
+     the page's parameters; a write is made here from that statement, of
+     columns it reads, by its table's key.  refused: the request is none
+     the program makes, and the answer says why.  m9serve calls it, with
+     the drivers plugged in. *)
+
+END DataCore.
+
+
+IMPLEMENTATION MODULE DataCore ;
+
+IMPORT Fmt ;
+IMPORT Text ;
+
+CONST
+  MostConns = 16 ;
+
+TYPE
+  Conn = RECORD
+    control : I64 ;              (* none here *)
+    engine : Engine ;
+    database : STR ;
+    h : I64 ;
+    open : BOOL ;
+  END ;
+
+VAR
+  pool : POOL ;
+  sqlite, postgres : Driver ;
+  conns : ARRAY 16 OF Conn ;
+  connCount : I64 ;
+
+PROCEDURE Plug (engine: Engine ; RO d: Driver) =
+BEGIN
+  CASE engine OF
+  | SQLite : sqlite := d
+  | Postgres : postgres := d
+  END
+END Plug ;
+
+PROCEDURE EngineDriver (e: Engine) : Driver =
+BEGIN
+  IF e = Engine.Postgres THEN RETURN postgres END ;
+  RETURN sqlite
+END EngineDriver ;
+
+(* a letter of ASCII, or _: what begins a parameter's name *)
+PROCEDURE Begins (c: CHAR) : BOOL =
+BEGIN
+  RETURN ('a' <= c AND c <= 'z') OR ('A' <= c AND c <= 'Z') OR c = '_'
+END Begins ;
+
+(* `:name' becomes the driver's ?n or $n, outside quotes; names are the
+   distinct names in their order.  `::' is Postgres' cast, and no name. *)
+PROCEDURE Placeholders (RO sql: STR ; mark: CHAR ; VAR names: SLICE OF STR) : STR =
+VAR
+  cs : SLICE OF CHAR ;
+  out, name : STR ;
+  found : SLICE OF STR ;
+  i, j, n, k : I64 ;
+  quote : CHAR ;
+BEGIN
+  cs := Text.Chars (sql) ;
+  found := NEW (pool, STR, LEN (cs) + 1) ;
+  n := 0 ;
+  out := '' ;
+  quote := 0C ;
+  i := 0 ;
+  WHILE i < LEN (cs) DO
+    IF quote # 0C THEN
+      IF cs[i] = quote THEN quote := 0C END ;
+      out := out + cs[i] ;
+      i := i + 1
+    ELSIF cs[i] = "'" OR cs[i] = '"' THEN
+      quote := cs[i] ;
+      out := out + cs[i] ;
+      i := i + 1
+    ELSIF cs[i] = ':' AND i + 1 < LEN (cs) AND cs[i + 1] = ':' THEN
+      out := out + '::' ;
+      i := i + 2
+    ELSIF cs[i] = ':' AND i + 1 < LEN (cs) AND Begins (cs[i + 1]) THEN
+      j := i + 1 ;
+      name := '' ;
+      WHILE j < LEN (cs) AND (Begins (cs[j]) OR ('0' <= cs[j] AND cs[j] <= '9')) DO name := name + cs[j] ; j := j + 1 END ;
+      k := -1 ;
+      FOR j := 0 TO n - 1 DO IF Text.Eq (Text.Lower (found[j]), Text.Lower (name)) THEN k := j END END ;
+      IF k < 0 THEN found[n] := Text.Keep (pool, name) ; k := n ; n := n + 1 END ;
+      out := out + mark + Fmt.I64Str (k + 1) ;
+      i := i + 1 + Text.CpCount (name)
+    ELSE
+      out := out + cs[i] ;
+      i := i + 1
+    END
+  END ;
+  names := SLICE (found, 0, n) ;
+  RETURN Text.Keep (pool, out)
+END Placeholders ;
+
+(* the one table a query reads, or '' when it reads more, or joins, or
+   groups *)
+PROCEDURE TableOf (RO sql: STR) : STR =
+VAR
+  words : SLICE OF STR ;
+  i : I64 ;
+  low, t : STR ;
+BEGIN
+  low := Text.Lower (Text.Replace (Text.Replace (sql, '' + 0AC, ' '), '' + 9C, ' ')) ;
+  IF Text.Contains (low, ' join ') OR Text.Contains (low, ' group by ') OR Text.Contains (low, ' union ')
+     OR Text.Contains (low, 'distinct') THEN RETURN '' END ;
+  words := Text.Fields (Text.Replace (sql, '' + 0AC, ' '), ' ') ;
+  FOR i := 0 TO LEN (words) - 2 DO
+    IF Text.Eq (Text.Lower (words[i]), 'from') THEN
+      t := words[i + 1] ;
+      IF Text.Contains (t, ',') OR Text.Contains (t, '(') THEN RETURN '' END ;
+      IF i + 2 < LEN (words) THEN
+        IF Text.StartsWith (words[i + 2], ',') THEN RETURN '' END
+      END ;
+      RETURN Text.Keep (pool, t)
+    END
+  END ;
+  RETURN ''
+END TableOf ;
+
+(* "name", for a column in SQL that Data writes *)
+PROCEDURE Ident (RO name: STR) : STR =
+BEGIN
+  RETURN '"' + Text.Replace (name, '"', '""') + '"'
+END Ident ;
+
+(* ?n or $n *)
+PROCEDURE MarkOf (mark: CHAR ; n: I64) : STR =
+BEGIN
+  RETURN mark + Fmt.I64Str (n)
+END MarkOf ;
+
+PROCEDURE WriteSql (op: WriteOp ; RO table, key: STR ; RO cols: SLICE OF STR ; mark: CHAR) : STR =
+VAR
+  names, sets, marks : STR ;
+  j : I64 ;
+BEGIN
+  names := '' ;
+  sets := '' ;
+  marks := '' ;
+  FOR j := 0 TO LEN (cols) - 1 DO
+    IF j > 0 THEN names := names + ', ' ; sets := sets + ', ' ; marks := marks + ', ' END ;
+    names := names + Ident (cols[j]) ;
+    sets := sets + Ident (cols[j]) + ' = ' + MarkOf (mark, j + 1) ;
+    marks := marks + MarkOf (mark, j + 1)
+  END ;
+  CASE op OF
+  | Update :
+      IF LEN (cols) = 0 THEN RETURN '' END ;
+      RETURN 'UPDATE ' + table + ' SET ' + sets + ' WHERE ' + Ident (key) + ' = ' + MarkOf (mark, LEN (cols) + 1)
+  | Insert :
+      IF LEN (cols) = 0 THEN RETURN 'INSERT INTO ' + table + ' DEFAULT VALUES' END ;
+      RETURN 'INSERT INTO ' + table + ' (' + names + ') VALUES (' + marks + ')'
+  | Delete :
+      RETURN 'DELETE FROM ' + table + ' WHERE ' + Ident (key) + ' = ' + MarkOf (mark, 1)
+  END
+END WriteSql ;
+
+PROCEDURE JText (RO v: STR) : STR =
+BEGIN
+  IF Text.Eq (v, Null) THEN RETURN 'null' END ;
+  RETURN Json.Quote (v)
+END JText ;
+
+PROCEDURE JList (RO vs: SLICE OF STR) : STR =
+VAR
+  s : STR ;
+  i : I64 ;
+BEGIN
+  s := '[' ;
+  FOR i := 0 TO LEN (vs) - 1 DO
+    IF i > 0 THEN s := s + ',' END ;
+    s := s + JText (vs[i])
+  END ;
+  RETURN s + ']'
+END JList ;
+
+(* the texts of a JSON array, null as Null *)
+PROCEDURE Texts (VAR pool: POOL ; a: PTR Json.Node) : SLICE OF STR RAISES Json.TypeMismatch, ValueRange, IndexError =
+VAR
+  out : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  out := NEW (pool, STR, Json.Count (a)) ;
+  FOR i := 0 TO LEN (out) - 1 DO
+    IF Json.IsNull (Json.Item (a, i)) THEN out[i] := Null ELSE out[i] := Text.Keep (pool, Json.Text (Json.Item (a, i))) END
+  END ;
+  RETURN out
+END Texts ;
+
+(* the connection to this database, made once *)
+PROCEDURE ConnTo (engine: Engine ; RO database: STR) : I64 RAISES DataError =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO connCount - 1 DO
+    IF conns[i].engine = engine AND Text.Eq (conns[i].database, database) THEN RETURN i END
+  END ;
+  IF connCount = MostConns THEN RAISE DataError ('too many connections') END ;
+  conns[connCount] := Conn (0, engine, Text.Keep (pool, database), 0, FALSE) ;
+  connCount := connCount + 1 ;
+  RETURN connCount - 1
+END ConnTo ;
+
+PROCEDURE EngineOf (RO name: STR ; VAR e: Engine) : BOOL =
+BEGIN
+  IF Text.Eq (name, 'SQLite') THEN e := Engine.SQLite ; RETURN TRUE END ;
+  IF Text.Eq (name, 'Postgres') THEN e := Engine.Postgres ; RETURN TRUE END ;
+  RETURN FALSE
+END EngineOf ;
+
+PROCEDURE Problem (RO why: STR) : STR =
+BEGIN
+  RETURN '{"error":' + Json.Quote (why) + '}'
+END Problem ;
+
+(* the rows of a statement, as the page's answer *)
+PROCEDURE Rows (d: Driver ; h: I64 ; RO sql, written: STR ; RO params: SLICE OF STR) : STR RAISES DataError =
+VAR
+  r, rows, cols, i, j : I64 ;
+  out, table, key : STR ;
+BEGIN
+  r := -1 ;
+  rows := 0 ;
+  cols := 0 ;
+  IF d.query IS SOME query THEN r := query (h, written, params) END ;
+  IF d.size IS SOME size THEN size (r, rows, cols) END ;
+  out := '{"names":[' ;
+  IF d.cell IS SOME cell THEN
+    FOR j := 0 TO cols - 1 DO
+      IF j > 0 THEN out := out + ',' END ;
+      out := out + Json.Quote (cell (r, -1, j))
+    END ;
+    out := out + '],"rows":[' ;
+    FOR i := 0 TO rows - 1 DO
+      IF i > 0 THEN out := out + ',' END ;
+      out := out + '[' ;
+      FOR j := 0 TO cols - 1 DO
+        IF j > 0 THEN out := out + ',' END ;
+        out := out + JText (cell (r, i, j))
+      END ;
+      out := out + ']'
+    END
+  ELSE out := out + '],"rows":[' END ;
+  key := '' ;
+  table := TableOf (sql) ;
+  IF NOT Text.Eq (table, '') THEN
+    IF d.key IS SOME k THEN key := k (h, table) END
+  END ;
+  RETURN out + '],"key":' + Json.Quote (key) + '}'
+END Rows ;
+
+(* the names of the columns a statement reads: run with no row *)
+PROCEDURE Heads (d: Driver ; h: I64 ; RO written: STR ; nparams: I64) : SLICE OF STR RAISES DataError =
+VAR
+  params, names : SLICE OF STR ;
+  r, rows, cols, j : I64 ;
+BEGIN
+  params := NEW (pool, STR, nparams) ;
+  FOR j := 0 TO nparams - 1 DO params[j] := Null END ;
+  r := -1 ;
+  rows := 0 ;
+  cols := 0 ;
+  IF d.query IS SOME query THEN r := query (h, 'SELECT * FROM (' + written + ') AS m9q WHERE 1 = 0', params) END ;
+  IF d.size IS SOME size THEN size (r, rows, cols) END ;
+  names := NEW (pool, STR, cols) ;
+  IF d.cell IS SOME cell THEN FOR j := 0 TO cols - 1 DO names[j] := Text.Keep (pool, cell (r, -1, j)) END END ;
+  RETURN names
+END Heads ;
+
+PROCEDURE Serve (RO list, path, body: STR ; VAR refused: BOOL) : STR =
+VAR
+  scratch : POOL ;
+  req, line : PTR Json.Node ;
+  lines, params, names, cols, values, all, heads : SLICE OF STR ;
+  sql, written, table, key, ops, last : STR ;
+  engine : Engine ;
+  d : Driver ;
+  i, j, c, h, n : I64 ;
+  found, known : BOOL ;
+  op : WriteOp ;
+BEGIN
+  refused := FALSE ;
+  req := Json.Parse (body) ;
+  sql := '' ;
+  IF Json.Field (req, 'sql') IS SOME s THEN sql := Json.Text (s) END ;
+  (* the statement must be one of the program's own *)
+  found := FALSE ;
+  engine := Engine.SQLite ;
+  lines := Text.Split (list, 0AC) ;
+  c := -1 ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    IF NOT found AND Text.StartsWith (lines[i], '{') THEN
+      line := Json.Parse (lines[i]) ;
+      IF Json.Field (line, 'sql') IS SOME ls THEN
+        IF Text.Eq (Json.Text (ls), sql) THEN
+          IF Json.Field (line, 'engine') IS SOME le THEN
+            IF Json.Field (line, 'database') IS SOME ld THEN
+              IF EngineOf (Json.Text (le), engine) THEN found := TRUE ; c := ConnTo (engine, Json.Text (ld)) END
+            END
+          END
+        END
+      END
+    END
+  END ;
+  IF NOT found THEN refused := TRUE ; RETURN Problem ('the program has no such statement') END ;
+  d := EngineDriver (engine) ;
+  h := Handle (c) ;
+  written := Placeholders (sql, d.mark, names) ;
+  params := NEW (scratch, STR, 0) ;
+  IF Json.Field (req, 'params') IS SOME ps THEN params := Texts (scratch, ps) END ;
+  IF LEN (params) # LEN (names) THEN refused := TRUE ; RETURN Problem ('the statement has another number of parameters') END ;
+  IF Text.EndsWith (path, '/data/query') THEN RETURN Rows (d, h, sql, written, params) END ;
+  IF NOT Text.EndsWith (path, '/data/write') THEN refused := TRUE ; RETURN Problem ('no such request') END ;
+  (* a write: of this statement's table, by its key, of columns it reads *)
+  ops := '' ;
+  IF Json.Field (req, 'op') IS SOME o THEN ops := Json.Text (o) END ;
+  IF Text.Eq (ops, 'update') THEN op := WriteOp.Update
+  ELSIF Text.Eq (ops, 'insert') THEN op := WriteOp.Insert
+  ELSIF Text.Eq (ops, 'delete') THEN op := WriteOp.Delete
+  ELSE refused := TRUE ; RETURN Problem ('no such write') END ;
+  table := TableOf (sql) ;
+  key := '' ;
+  IF NOT Text.Eq (table, '') THEN
+    IF d.key IS SOME k THEN key := k (h, table) END
+  END ;
+  IF Text.Eq (key, '') THEN refused := TRUE ; RETURN Problem ('the query cannot be changed: it reads more than one table, or not its key') END ;
+  cols := NEW (scratch, STR, 0) ;
+  values := NEW (scratch, STR, 0) ;
+  IF Json.Field (req, 'cols') IS SOME cs THEN cols := Texts (scratch, cs) END ;
+  IF Json.Field (req, 'values') IS SOME vs THEN values := Texts (scratch, vs) END ;
+  IF LEN (cols) # LEN (values) THEN refused := TRUE ; RETURN Problem ('as many values as columns') END ;
+  heads := Heads (d, h, written, LEN (names)) ;
+  FOR i := 0 TO LEN (cols) - 1 DO
+    known := FALSE ;
+    FOR j := 0 TO LEN (heads) - 1 DO
+      IF Text.Eq (Text.Lower (heads[j]), Text.Lower (cols[i])) THEN known := TRUE END
+    END ;
+    IF NOT known THEN refused := TRUE ; RETURN Problem ('the query does not read ' + cols[i]) END
+  END ;
+  all := values ;
+  IF op # WriteOp.Insert THEN
+    all := NEW (scratch, STR, LEN (values) + 1) ;
+    FOR i := 0 TO LEN (values) - 1 DO all[i] := values[i] END ;
+    all[LEN (values)] := Null ;
+    IF Json.Field (req, 'key') IS SOME kv THEN
+      IF NOT Json.IsNull (kv) THEN all[LEN (values)] := Json.Text (kv) END
+    END ;
+    IF op = WriteOp.Delete THEN all := SLICE (all, LEN (values), 1) END
+  END ;
+  n := 0 ;
+  IF d.exec IS SOME exec THEN n := exec (h, WriteSql (op, table, key, cols, d.mark), all) END ;
+  last := '' ;
+  IF op = WriteOp.Insert THEN
+    IF d.last IS SOME l THEN last := l (h) END
+  END ;
+  RETURN '{"changed":' + Fmt.I64Str (n) + ',"last":' + Json.Quote (last) + '}'
+EXCEPT
+| DataError (why) : RETURN Problem (why)
+| Json.ParseError (a, b) : refused := TRUE ; RETURN Problem ('the request is no JSON')
+| Json.TypeMismatch : refused := TRUE ; RETURN Problem ('the request is not as Data sends it')
+| ValueRange : refused := TRUE ; RETURN Problem ('the request is not as Data sends it')
+| IndexError : refused := TRUE ; RETURN Problem ('the request is not as Data sends it')
+END Serve ;
+
+PROCEDURE DriverFor (engine: Engine) : Driver =
+BEGIN
+  RETURN EngineDriver (engine)
+END DriverFor ;
+
+PROCEDURE Connect (engine: Engine ; RO database: STR) : I64 RAISES DataError =
+BEGIN
+  RETURN ConnTo (engine, database)
+END Connect ;
+
+PROCEDURE Handle (c: I64) : I64 RAISES DataError =
+VAR
+  d : Driver ;
+BEGIN
+  IF c < 0 OR c >= connCount THEN RAISE DataError ('the query has no connection') END ;
+  IF NOT conns[c].open THEN
+    d := EngineDriver (conns[c].engine) ;
+    IF d.open IS SOME open THEN conns[c].h := open (conns[c].database)
+    ELSE RAISE DataError ('no driver for ' + NAME (conns[c].engine) + ': the program does not import it') END ;
+    conns[c].open := TRUE
+  END ;
+  RETURN conns[c].h
+END Handle ;
+
+BEGIN
+  connCount := 0
+END DataCore.

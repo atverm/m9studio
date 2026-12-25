@@ -49,7 +49,7 @@ BEGIN
   ui.IdText := Gui.Add (Gui.Kind.DBText, ui.Notes, '', 430, 152, 60, 17) ;
   ui.TagGrid := Gui.Add (Gui.Kind.DBGrid, ui.Notes, '', 8, 190, 300, 110) ;
   DataSqlite.Use () ;
-  Data.Connection (ui.Db, Data.Engine.SQLite, 'notes.db') ;
+  Data.Connection (ui.Db, 'SQLite', 'notes.db') ;
   Data.Query (ui.NoteQuery, ui.Db, 'SELECT id, title, body, done FROM note ORDER BY id', 0) ;
   Data.Query (ui.TagQuery, ui.Db, 'SELECT tag FROM tag WHERE note = :id ORDER BY tag', ui.NoteQuery) ;
   Data.Navigator (ui.Nav, ui.NoteQuery) ;

@@ -1,0 +1,27 @@
+DEFINITION MODULE DataPg ;
+
+(* DataPg in a page: a page has no database, so its queries go to the
+   server the page came from (m9serve), which holds the program's
+   statements and runs them with src/DataPg.m9.  build-web.sh takes this
+   file in the place of that one: so a page carries no database library,
+   and the same Ui module serves both. *)
+
+PROCEDURE Use () ;
+
+END DataPg.
+
+
+IMPLEMENTATION MODULE DataPg ;
+
+IMPORT DataCore ;
+
+PROCEDURE Use () =
+VAR
+  d : DataCore.Driver ;
+BEGIN
+  d.mark := '$' ;
+  d.remote := TRUE ;
+  DataCore.Plug (DataCore.Engine.Postgres, d)
+END Use ;
+
+END DataPg.

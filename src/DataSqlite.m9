@@ -13,7 +13,7 @@ END DataSqlite.
 
 IMPLEMENTATION MODULE DataSqlite ;
 
-IMPORT Data ;
+IMPORT DataCore ;
 IMPORT Fmt ;
 IMPORT Sqlite ;
 IMPORT Text ;
@@ -25,7 +25,7 @@ CONST
 TYPE
   Answer = RECORD
     rows, cols : I64 ;
-    names, cells : SLICE OF STR ;      (* cells row by row, Data.Null for NULL *)
+    names, cells : SLICE OF STR ;      (* cells row by row, DataCore.Null for NULL *)
   END ;
 
 VAR
@@ -35,26 +35,26 @@ VAR
   answers : ARRAY 8 OF Answer ;
   next : I64 ;
 
-PROCEDURE Db (h: I64) : PTR Sqlite.Db IN pool RAISES Data.DataError =
+PROCEDURE Db (h: I64) : PTR Sqlite.Db IN pool RAISES DataCore.DataError =
 BEGIN
   IF h >= 0 AND h < dbCount THEN
     IF dbs[h] IS SOME d THEN RETURN d END
   END ;
-  RAISE Data.DataError ('no such SQLite connection')
+  RAISE DataCore.DataError ('no such SQLite connection')
 END Db ;
 
-PROCEDURE Open (RO database: STR) : I64 RAISES Data.DataError =
+PROCEDURE Open (RO database: STR) : I64 RAISES DataCore.DataError =
 BEGIN
-  IF dbCount = MostDbs THEN RAISE Data.DataError ('too many SQLite files open') END ;
+  IF dbCount = MostDbs THEN RAISE DataCore.DataError ('too many SQLite files open') END ;
   dbs[dbCount] := SOME (Sqlite.Open (pool, database, Sqlite.How.Make)) ;
   dbCount := dbCount + 1 ;
   RETURN dbCount - 1
 EXCEPT
-| Sqlite.SqliteError (code, msg) : RAISE Data.DataError (database + ': ' + msg)
-| ValueRange : RAISE Data.DataError (database + ': not a name SQLite can open')
+| Sqlite.SqliteError (code, msg) : RAISE DataCore.DataError (database + ': ' + msg)
+| ValueRange : RAISE DataCore.DataError (database + ': not a name SQLite can open')
 END Open ;
 
-PROCEDURE Query (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES Data.DataError =
+PROCEDURE Query (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES DataCore.DataError =
 VAR
   scratch : POOL ;
   r : PTR Sqlite.Result IN scratch ;
@@ -71,15 +71,15 @@ BEGIN
   FOR j := 0 TO answers[a].cols - 1 DO answers[a].names[j] := Text.Keep (pool, Sqlite.Name (r, j)) END ;
   FOR i := 0 TO answers[a].rows - 1 DO
     FOR j := 0 TO answers[a].cols - 1 DO
-      IF Sqlite.IsNull (r, i, j) THEN answers[a].cells[i * answers[a].cols + j] := Data.Null
+      IF Sqlite.IsNull (r, i, j) THEN answers[a].cells[i * answers[a].cols + j] := DataCore.Null
       ELSE answers[a].cells[i * answers[a].cols + j] := Text.Keep (pool, Sqlite.Cell (r, i, j)) END
     END
   END ;
   RETURN a
 EXCEPT
-| Sqlite.SqliteError (code, msg) : RAISE Data.DataError (msg)
-| ValueRange : RAISE Data.DataError ('a value SQLite cannot take')
-| IndexError : RAISE Data.DataError ('too many parameters')
+| Sqlite.SqliteError (code, msg) : RAISE DataCore.DataError (msg)
+| ValueRange : RAISE DataCore.DataError ('a value SQLite cannot take')
+| IndexError : RAISE DataCore.DataError ('too many parameters')
 END Query ;
 
 PROCEDURE Size (r: I64 ; VAR rows: I64 ; VAR cols: I64) =
@@ -93,30 +93,30 @@ END Size ;
 
 PROCEDURE Cell (r: I64 ; row: I64 ; col: I64) : STR =
 BEGIN
-  IF r < 0 OR r >= Kept OR col < 0 OR col >= answers[r].cols OR row >= answers[r].rows THEN RETURN Data.Null END ;
+  IF r < 0 OR r >= Kept OR col < 0 OR col >= answers[r].cols OR row >= answers[r].rows THEN RETURN DataCore.Null END ;
   IF row < 0 THEN RETURN answers[r].names[col] END ;
   RETURN answers[r].cells[row * answers[r].cols + col]
 END Cell ;
 
-PROCEDURE Exec (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES Data.DataError =
+PROCEDURE Exec (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES DataCore.DataError =
 BEGIN
   RETURN Sqlite.Exec (Db (h), sql, params)
 EXCEPT
-| Sqlite.SqliteError (code, msg) : RAISE Data.DataError (msg)
-| ValueRange : RAISE Data.DataError ('a value SQLite cannot take')
-| IndexError : RAISE Data.DataError ('too many parameters')
+| Sqlite.SqliteError (code, msg) : RAISE DataCore.DataError (msg)
+| ValueRange : RAISE DataCore.DataError ('a value SQLite cannot take')
+| IndexError : RAISE DataCore.DataError ('too many parameters')
 END Exec ;
 
 PROCEDURE Last (h: I64) : STR =
 BEGIN
   RETURN Fmt.I64Str (Sqlite.LastId (Db (h)))
 EXCEPT
-| Data.DataError (why) : RETURN ''
+| DataCore.DataError (why) : RETURN ''
 | ValueRange : RETURN ''
 END Last ;
 
 (* the column of the table's PRIMARY KEY, when it has one of one column *)
-PROCEDURE Key (h: I64 ; RO table: STR) : STR RAISES Data.DataError =
+PROCEDURE Key (h: I64 ; RO table: STR) : STR RAISES DataCore.DataError =
 VAR
   scratch : POOL ;
   r : PTR Sqlite.Result IN scratch ;
@@ -135,14 +135,14 @@ BEGIN
   IF n # 1 THEN RETURN '' END ;
   RETURN found
 EXCEPT
-| Sqlite.SqliteError (code, msg) : RAISE Data.DataError (msg)
-| ValueRange : RAISE Data.DataError ('a table name SQLite cannot take')
+| Sqlite.SqliteError (code, msg) : RAISE DataCore.DataError (msg)
+| ValueRange : RAISE DataCore.DataError ('a table name SQLite cannot take')
 | IndexError : RETURN ''
 END Key ;
 
 PROCEDURE Use () =
 VAR
-  d : Data.Driver ;
+  d : DataCore.Driver ;
 BEGIN
   d.open := SOME (Open) ;
   d.query := SOME (Query) ;
@@ -152,7 +152,7 @@ BEGIN
   d.last := SOME (Last) ;
   d.key := SOME (Key) ;
   d.mark := '?' ;
-  Data.Plug (Data.Engine.SQLite, d)
+  DataCore.Plug (DataCore.Engine.SQLite, d)
 END Use ;
 
 BEGIN

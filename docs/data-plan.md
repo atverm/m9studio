@@ -172,7 +172,16 @@ and the palette with a tab for data, before any of the data exists.
    Studio's own build of SQLite), the page (step 4), the IDE's field
    list and live rows (step 5), and the navigator drawn in the designer.
 4. The server for the page, and the same program and steps there, with
-   the same expected lines.
+   the same expected lines. *Done* (2026-12-25). The generator writes
+   `NAME.data`, the form's statements, and the page build puts them
+   beside the page, out of what is served. In a page `Data` asks
+   `m9serve` (`Gui.Fetch`, the answer an event `Answer`) and does what
+   follows when the answer comes. `DataCore.Serve` runs only a statement
+   of the list, and builds a write itself from it, of columns it reads,
+   by its table's key. A request needs the session's token, from the
+   address's fragment. The page takes `web/m9/DataSqlite.m9` and
+   `DataPg.m9`, which ask the server, in place of the drivers.
+   `DataCore` is what `Data` and the server share, and needs no window.
 5. The import of SQLdb forms, and the IDE's field list, SQL check and
    live rows.
 

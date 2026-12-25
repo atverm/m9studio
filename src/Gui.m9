@@ -43,7 +43,7 @@ TYPE
 
   Event = (Click, DblClick, Change, EditingDone, Selection, Enter, Exit, MouseDown, MouseMove,
            MouseUp, Paint, Timer, Accept, Resize, Closed, Show, Return,
-           CloseQuery, KeyDown, Output, Ended, Scroll, Posted, Failed) ;
+           CloseQuery, KeyDown, Output, Ended, Scroll, Posted, Failed, Answer) ;
   (* What the USER did; a program's own SetText or SetNumber sends
      nothing.
        Click        pressed, by mouse or keyboard; an Action executed
@@ -68,6 +68,7 @@ TYPE
        Scroll       a Query has opened, or another row is its current one
        Posted       a Query's row is written to the database
        Failed       a Query could not do what it was asked: Data.Error says why
+       Answer       the server answered what Fetch asked for this control
      Of a CodeEdit, Selection says that the cursor is elsewhere.
      Resize, Closed, Show, Return and CloseQuery are a Window's. *)
 
@@ -309,6 +310,14 @@ PROCEDURE Key () : STR ;
   (* Key is the key of a KeyDown event, written as in ShortCut: 'Ctrl+F9',
      'A', 'Shift+Tab'. *)
 
+PROCEDURE Fetch (control: I64 ; RO path, body: STR) RAISES GuiError ;
+PROCEDURE Answer (control: I64) : STR RAISES GuiError ;
+  (* In a page, Fetch posts body to path on the server the page came
+     from, with the page's token, and returns at once; Answer comes to
+     the control when the server has answered, and Answer is then what
+     it said.  It is Data's, for a page that has no database.  On the
+     desktop Fetch raises GuiError. *)
+
 PROCEDURE SetClipboard (RO text: STR) RAISES GuiError ;
 PROCEDURE Clipboard () : STR RAISES GuiError ;
   (* The system's clipboard, as text.  A page may write it but not read
@@ -418,6 +427,7 @@ CONST
   PFocus = 115 ; PRemove = 116 ; PKey = 117 ; PCommand = 118 ; PSelect = 119 ;
   PGrip = 120 ; PInsideX = 121 ; PInsideY = 122 ; PTab = 123 ;     (* of a Surface *)
   PClip = 124 ;                                                       (* the window's: the clipboard *)
+  PFetch = 125 ; PAnswer = 126 ;                                      (* the window's, for a control: Fetch *)
   NoValue = -2147483647 - 1 ;
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
@@ -1480,6 +1490,16 @@ BEGIN
 EXCEPT
 | GuiError (why) : RETURN ''
 END Key ;
+
+PROCEDURE Fetch (control: I64 ; RO path, body: STR) RAISES GuiError =
+BEGIN
+  IF NOT HandText (Window, PFetch, control, 0, path + 0AC + body) THEN RAISE GuiError ('only a page fetches from a server') END
+END Fetch ;
+
+PROCEDURE Answer (control: I64) : STR RAISES GuiError =
+BEGIN
+  RETURN TextAt (Window, PAnswer, control, 0, 'answer')
+END Answer ;
 
 PROCEDURE SetClipboard (RO text: STR) RAISES GuiError =
 BEGIN

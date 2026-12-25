@@ -20,14 +20,14 @@ const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint P
   'ShortCut Interval Title Filter DefaultExt ChartStyle BottomTitle LeftTitle ' +
   'ModalResult Modified SelText Executable Parameters CurrentDirectory Environment ExitCode').split (' ')
 const Events = ('Click DblClick Change EditingDone Selection Enter Exit MouseDown MouseMove ' +
-  'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed').split (' ')   // the last three are Data's
+  'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed Answer').split (' ')   // the last four are Data's
 // Gui's own
 Props[100] = 'Cell' ; Props[101] = 'Width' ; Props[102] = 'Content' ; Props[103] = 'Run'
 Props[104] = 'WantW' ; Props[105] = 'WantH' ; Props[106] = 'Moved'
 Props[107] = 'MouseX' ; Props[108] = 'MouseY' ; Props[109] = 'MouseButton'
 Props[110] = 'Colors' ; Props[111] = 'Marks' ; Props[115] = 'Focus' ; Props[116] = 'Remove'
 Props[117] = 'Key' ; Props[118] = 'Command' ; Props[119] = 'Select'
-Props[120] = 'Grip' ; Props[121] = 'InsideX' ; Props[122] = 'InsideY' ; Props[123] = 'Tab' ; Props[124] = 'Clip'
+Props[120] = 'Grip' ; Props[121] = 'InsideX' ; Props[122] = 'InsideY' ; Props[123] = 'Tab' ; Props[124] = 'Clip' ; Props[125] = 'Fetch' ; Props[126] = 'Answer'
 const Inks = ['', 'kw', 'num', 'str', 'com', 'err']          // Gui.Ink, as cell.js calls them
 const Resized = 100, Moved = 101
 const NoValue = -2147483648
@@ -603,6 +603,7 @@ export async function start (url, root) {
   const mouse = { x: 0, y: 0, button: 0, grip: 0 }, moved = { by: 0 }
   let pressed = ''                             // the key of a KeyDown
   let clip = ''                                // the clipboard, as far as a page knows it
+  const answers = new Map ()                   // what the server said to each control that asked
   let going = false, agreed = false            // the page is about to be left; the program lets it
   const asked = new Set ()                     // paint boxes that are to be drawn
 
@@ -1047,6 +1048,15 @@ export async function start (url, root) {
       win.prop.Key = [null, () => pressed]
       // a page may write the clipboard, not read it: it keeps what it wrote, or what was pasted
       win.prop.Clip = [(s) => { clip = s ; navigator.clipboard?.writeText (s).catch (() => {}) }, () => clip]
+      // Data's: a request to the server the page came from, with the token in the address's fragment;
+      // the answer comes to control i as Answer, and is kept for it until the next
+      win.prop.Fetch = [(s, i) => {
+        const at = s.indexOf ('\n'), token = location.hash.slice (1)
+        const done = (t) => { answers.set (i, t) ; tell (i, 'Answer') }
+        fetch (s.slice (0, at), { method: 'POST', headers: { 'X-M9-Token': token, 'Content-Type': 'application/json' }, body: s.slice (at + 1) })
+          .then ((r) => r.text ()).then (done, (e) => done (JSON.stringify ({ error: 'the server cannot be reached: ' + e.message })))
+      }, null]
+      win.prop.Answer = [null, (i) => answers.get (i) ?? '']
       document.addEventListener ('paste', (e) => { clip = e.clipboardData?.getData ('text') ?? clip })
       win.prop.MouseX = [null, () => mouse.x] ; win.prop.MouseY = [null, () => mouse.y]
       win.prop.Grip = [null, () => mouse.grip]
