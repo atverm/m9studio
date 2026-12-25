@@ -200,7 +200,7 @@ On Ubuntu 24.04 the rest is:
 |---|---|
 | `src/Gui.m9` | the module a program imports |
 | `src/Code.m9` | colours for a `CodeEdit` that shows M9 |
-| `ide.sh`, `ide/` | the IDE, a project of the Studio itself. What it does stands in `ide/Work.m9` |
+| `ide.sh`, `ide/` | the IDE, a project of the Studio itself. What it does stands in `ide/Work.m9`, its form designer in `ide/Design.m9` |
 | `m9serve.sh`, `tools/m9serve.m9` | shows a page that was built in your browser |
 | `src/Layout.m9` | Align, Anchors, BorderSpacing and Constraints, for both sides |
 | `src/Forms.m9`, `tools/m9form.m9` | the form file's reader and the generator |
@@ -232,10 +232,11 @@ is for the IDE, which it has change, check and rebuild a copy of itself.
 
 ## Not yet
 
-- In the IDE: drawing forms (the surface is there, the palette and the
-  inspector are not), completion, going to a declaration, and a
+- In the IDE: copy and paste in the designer, completion, going to a declaration, and a
   debugger. The [plan](docs/ide-plan.md) has them.
 - Data controls, PostgreSQL and SQLite: [a plan](docs/data-plan.md).
+- An assistant (Claude Code) in the IDE, and charts from `Plot` and
+  `Map`: [a plan](docs/final-plan.md).
 - Choosing several controls at once in the designer, and undo for the
   code and the form together: each has its own.
 - Importing a Lazarus project whole. Several forms have run on Linux, in

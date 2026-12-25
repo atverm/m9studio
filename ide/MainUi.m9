@@ -11,23 +11,26 @@ TYPE
   Control = (Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem,
              SaveAllItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
              RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem,
-             Line4, FindItem, NextItem, LineItem, RunMenu, RunItem,
-             BuildItem, PageItem, StopItem, HelpMenu, AboutItem, Tools,
-             OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool,
-             PageTool, StopTool, Status, Files, Split1, Below, ErrorsPage,
-             Errors, OutputPage, Output, Split2, Pages, Opening, Making,
-             CheckTimer, DiskTimer, Checker, Builder, Runner) ;
+             Line4, FindItem, NextItem, LineItem, ViewMenu, FlipItem,
+             TextItem, RunMenu, RunItem, BuildItem, PageItem, StopItem,
+             HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
+             Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status,
+             Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+             Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage,
+             Events, Pages, Opening, Making, CheckTimer, DiskTimer, Checker,
+             Builder, Runner) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
     Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    Tools, OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool,
-    PageTool, StopTool, Status, Files, Split1, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Pages, Opening, Making, CheckTimer,
-    DiskTimer, Checker, Builder, Runner : I64 ;
+    ViewMenu, FlipItem, TextItem, RunMenu, RunItem, BuildItem, PageItem,
+    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
+    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
+    Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
+    Parts, Sides, PropsPage, Props, EventsPage, Events, Pages, Opening,
+    Making, CheckTimer, DiskTimer, Checker, Builder, Runner : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -80,6 +83,11 @@ BEGIN
   Gui.SetString (ui.NextItem, Gui.Prop.ShortCut, 'F3') ;
   ui.LineItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Go to line...', 0, 0, 0, 0) ;
   Gui.SetString (ui.LineItem, Gui.Prop.ShortCut, 'Ctrl+G') ;
+  ui.ViewMenu := Gui.Add (Gui.Kind.MenuItem, ui.Menu, 'View', 0, 0, 0, 0) ;
+  ui.FlipItem := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, 'Form or code', 0, 0, 0, 0) ;
+  Gui.SetString (ui.FlipItem, Gui.Prop.ShortCut, 'F12') ;
+  ui.TextItem := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, 'Form as text', 0, 0, 0, 0) ;
+  Gui.SetString (ui.TextItem, Gui.Prop.ShortCut, 'Alt+F12') ;
   ui.RunMenu := Gui.Add (Gui.Kind.MenuItem, ui.Menu, 'Run', 0, 0, 0, 0) ;
   ui.RunItem := Gui.Add (Gui.Kind.MenuItem, ui.RunMenu, 'Run', 0, 0, 0, 0) ;
   Gui.SetString (ui.RunItem, Gui.Prop.ShortCut, 'F9') ;
@@ -108,13 +116,15 @@ BEGIN
   Gui.SetString (ui.PageTool, Gui.Prop.Hint, 'Save, build and run in the browser (Shift+F9)') ;
   ui.StopTool := Gui.Add (Gui.Kind.ToolButton, ui.Tools, 'Stop', 0, 0, 0, 0) ;
   Gui.SetString (ui.StopTool, Gui.Prop.Hint, 'Stop the build or the program (Ctrl+F2)') ;
+  ui.Palette := Gui.Panel (ui.Main, 0, 28, 170, 56) ;
+  Gui.Dock (ui.Palette, Layout.Align.Top) ;
   ui.Status := Gui.Add (Gui.Kind.StatusBar, ui.Main, '', 0, 617, 150, 23) ;
   Gui.Dock (ui.Status, Layout.Align.Bottom) ;
   ui.Files := Gui.Add (Gui.Kind.TreeView, ui.Main, '', 0, 0, 210, 97) ;
   Gui.Dock (ui.Files, Layout.Align.Left) ;
   ui.Split1 := Gui.Add (Gui.Kind.Splitter, ui.Main, '', 210, 0, 5, 50) ;
   Gui.Dock (ui.Split1, Layout.Align.Left) ;
-  ui.Below := Gui.Add (Gui.Kind.PageControl, ui.Main, '', 0, 460, 200, 150) ;
+  ui.Below := Gui.Add (Gui.Kind.PageControl, ui.Main, '', 0, 490, 200, 120) ;
   Gui.Dock (ui.Below, Layout.Align.Bottom) ;
   ui.ErrorsPage := Gui.Add (Gui.Kind.TabSheet, ui.Below, 'Errors', 0, 0, 0, 0) ;
   ui.Errors := Gui.Add (Gui.Kind.ListBox, ui.ErrorsPage, '', 0, 0, 100, 80) ;
@@ -123,8 +133,21 @@ BEGIN
   ui.Output := Gui.Add (Gui.Kind.CodeEdit, ui.OutputPage, '', 0, 0, 200, 150) ;
   Gui.SetOn (ui.Output, Gui.Prop.ReadOnly, TRUE) ;
   Gui.Dock (ui.Output, Layout.Align.Client) ;
-  ui.Split2 := Gui.Add (Gui.Kind.Splitter, ui.Main, '', 0, 455, 5, 5) ;
+  ui.Split2 := Gui.Add (Gui.Kind.Splitter, ui.Main, '', 0, 485, 5, 5) ;
   Gui.Dock (ui.Split2, Layout.Align.Bottom) ;
+  ui.Inspector := Gui.Panel (ui.Main, 0, 0, 260, 50) ;
+  Gui.SetOn (ui.Inspector, Gui.Prop.Visible, FALSE) ;
+  Gui.Dock (ui.Inspector, Layout.Align.Right) ;
+  ui.Parts := Gui.Add (Gui.Kind.ListBox, ui.Inspector, '', 0, 0, 100, 110) ;
+  Gui.Dock (ui.Parts, Layout.Align.Top) ;
+  ui.Sides := Gui.Add (Gui.Kind.PageControl, ui.Inspector, '', 0, 0, 200, 100) ;
+  Gui.Dock (ui.Sides, Layout.Align.Client) ;
+  ui.PropsPage := Gui.Add (Gui.Kind.TabSheet, ui.Sides, 'Properties', 0, 0, 0, 0) ;
+  ui.Props := Gui.Add (Gui.Kind.ScrollBox, ui.PropsPage, '', 0, 0, 185, 41) ;
+  Gui.Dock (ui.Props, Layout.Align.Client) ;
+  ui.EventsPage := Gui.Add (Gui.Kind.TabSheet, ui.Sides, 'Events', 0, 0, 0, 0) ;
+  ui.Events := Gui.Add (Gui.Kind.ScrollBox, ui.EventsPage, '', 0, 0, 185, 41) ;
+  Gui.Dock (ui.Events, Layout.Align.Client) ;
   ui.Pages := Gui.Add (Gui.Kind.PageControl, ui.Main, '', 0, 0, 200, 100) ;
   Gui.Dock (ui.Pages, Layout.Align.Client) ;
   ui.Opening := Gui.Add (Gui.Kind.OpenDialog, ui.Main, '', 0, 0, 0, 0) ;

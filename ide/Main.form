@@ -95,6 +95,19 @@ form Main
         OnClick = LineClick
       end
     end
+    MenuItem ViewMenu
+      Caption = 'View'
+      MenuItem FlipItem
+        Caption = 'Form or code'
+        ShortCut = 'F12'
+        OnClick = FlipClick
+      end
+      MenuItem TextItem
+        Caption = 'Form as text'
+        ShortCut = 'Alt+F12'
+        OnClick = TextClick
+      end
+    end
     MenuItem RunMenu
       Caption = 'Run'
       MenuItem RunItem
@@ -168,6 +181,13 @@ form Main
       OnClick = StopClick
     end
   end
+  (* the component palette, seen while a form is drawn; Design fills it *)
+  Panel Palette
+    Top = 28
+    Align = Top
+    Height = 56
+    BevelOuter = None
+  end
   StatusBar Status
     Top = 617
     Align = Bottom
@@ -183,8 +203,8 @@ form Main
     Align = Left
   end
   PageControl Below
-    Top = 460
-    Height = 150
+    Top = 490
+    Height = 120
     Align = Bottom
     TabSheet ErrorsPage
       Caption = 'Errors'
@@ -202,9 +222,35 @@ form Main
     end
   end
   Splitter Split2
-    Top = 455
+    Top = 485
     Height = 5
     Align = Bottom
+  end
+  (* the object inspector, seen while a form is drawn *)
+  Panel Inspector
+    Width = 260
+    Align = Right
+    Visible = FALSE
+    BevelOuter = None
+    ListBox Parts
+      Height = 110
+      Align = Top
+    end
+    PageControl Sides
+      Align = Client
+      TabSheet PropsPage
+        Caption = 'Properties'
+        ScrollBox Props
+          Align = Client
+        end
+      end
+      TabSheet EventsPage
+        Caption = 'Events'
+        ScrollBox Events
+          Align = Client
+        end
+      end
+    end
   end
   PageControl Pages
     Align = Client

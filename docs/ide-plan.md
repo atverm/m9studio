@@ -108,7 +108,7 @@ inspector, over `Designer.m9`. F12 between form and code.
 *Done when* it passes every step that the browser designer's gates
 hold now, and the IDE's own forms are drawn in it.
 
-*Done so far:* the surface.
+*Done so far:* the surface, and the designer in the IDE.
 
 - `Gui.Kind.Surface` is a control that shows other controls without
   letting them act. It tells the program where the mouse went, and draws
@@ -120,11 +120,25 @@ hold now, and the IDE's own forms are drawn in it.
   same 48 lines on Linux, in Chromium, under Wine, on Windows 11 and on a
   Mac. `test/stage5.sh` runs the first three.
 
-Still to do (with what data will need, from `docs/data-plan.md`): the
-palette, the object inspector, F12, a tray for what has
-no place on the form, and undo, copy and paste in the IDE. Small things
-left out of the surface: a cross for a cursor while placing, and the size
-shown while one drags.
+- A form opens drawn (`ide/Design.m9`). Above is the palette, in groups
+  as Lazarus' tabs; at the right the list of the form's controls and the
+  object inspector, with Properties and Events over `Designer.Rows`, the
+  same rows the browser designer shows. What has no place in the form
+  stands in a tray under it.
+- Double-click on a control, or `...` beside an event, makes the handler
+  in the form's module and goes to it. F12 goes from a form to its code
+  and back; Alt+F12 shows the form's text. Undo and redo are the
+  designer's own, as a list of texts.
+- The form's text stays in its editor, so saving, checking and changes
+  on the disk work as for any file.
+- `test/ide/design.steps` draws on the IDE's own `About.form` with all of
+  that, saves it, and builds the IDE from it.
+
+Still to do: copy and paste, choosing several controls, the data
+controls' choices (`docs/data-plan.md`), and the browser designer's other
+steps, before it goes. Small things: a cross for a cursor while placing,
+and the size shown while one drags. The IDE's designer has run on Linux
+only.
 
 **3. It knows the code.** Completion, hints with a procedure's
 documentation, go to declaration, find uses, rename, outline, layout,

@@ -56,6 +56,11 @@ PROCEDURE ReplaceAll (RO what, by: STR ; sameCase: BOOL) : I64 RAISES Gui.GuiErr
 PROCEDURE Check () RAISES Gui.GuiError ;
 PROCEDURE Checked () RAISES Gui.GuiError ;
 
+PROCEDURE Flip () RAISES Gui.GuiError ;
+  (* Flip goes from a form to its module and back, as F12 in Lazarus. *)
+PROCEDURE AsText () RAISES Gui.GuiError ;
+  (* AsText shows a form being drawn as its text, or the text drawn. *)
+
 TYPE
   Goal = (Build, Run, Page) ;
 
@@ -73,10 +78,12 @@ END Work.
 IMPLEMENTATION MODULE Work ;
 
 IMPORT Code ;
+IMPORT Design ;
 IMPORT Diag ;
 IMPORT DynStr ;
 IMPORT Fmt ;
 IMPORT Forms ;
+IMPORT Handlers ;
 IMPORT Io ;
 IMPORT Layout ;
 IMPORT Project ;
@@ -385,7 +392,10 @@ VAR
 BEGIN
   FOR k := 0 TO count - 1 DO
     IF files[k].edit = control THEN
-      IF event = Gui.Event.Change THEN Edited (k) ELSIF event = Gui.Event.Selection THEN Status () END
+      IF event = Gui.Event.Change THEN
+        Edited (k) ;
+        Design.Retext (control, Gui.GetText (control))
+      ELSIF event = Gui.Event.Selection THEN Status () END
     END
   END
 EXCEPT
@@ -403,7 +413,8 @@ END Edited ;
 PROCEDURE TurnTo (k: I64) RAISES Gui.GuiError =
 BEGIN
   Gui.SetNumber (ui.Pages, Gui.Prop.ActivePage, files[k].tab) ;
-  Gui.Focus (files[k].edit) ;
+  Design.Front (files[k].edit) ;
+  IF Design.Drawing (files[k].edit) THEN Design.Focus (files[k].edit) ELSE Gui.Focus (files[k].edit) END ;
   Status () ;
   Later ()
 END TurnTo ;
@@ -438,6 +449,7 @@ BEGIN
   Gui.Listen (files[k].edit, Typed) ;
   Paint (k) ;
   Mark (k) ;
+  IF Text.EndsWith (path, '.form') THEN Design.Open (files[k].tab, files[k].edit, files[k].path, text) END ;
   note := '' ;
   TurnTo (k) ;
   Say ('open ' + Name (path))
@@ -490,6 +502,7 @@ BEGIN
   Star (k) ;
   Gui.Select (files[k].edit, row, col, row, col) ;
   Mark (k) ;
+  Design.Retext (files[k].edit, text) ;
   Say ('read again ' + Name (files[k].path))
 END Reread ;
 
@@ -633,6 +646,7 @@ VAR
 BEGIN
   Say ('close ' + Name (files[k].path)) ;
   Forget (files[k].path) ;
+  Design.Close (files[k].edit) ;
   Gui.Remove (files[k].tab) ;
   FOR i := k TO count - 2 DO files[i] := files[i + 1] END ;
   count := count - 1 ;
@@ -696,11 +710,133 @@ BEGIN
 END Answered ;
 
 PROCEDURE Turned () RAISES Gui.GuiError =
+VAR
+  k : I64 ;
 BEGIN
+  k := Front () ;
+  IF k >= 0 THEN Design.Front (files[k].edit) ELSE Design.Front (0) END ;
   note := '' ;
   Status () ;
   Later ()
 END Turned ;
+
+(* ---- drawing forms ---- *)
+
+(* what Design asks: a new text for a form, and a handler to go to *)
+PROCEDURE Act (RO a: Design.Ask) RAISES Gui.GuiError =
+VAR
+  k, i : I64 ;
+BEGIN
+  IF a.want = Design.Want.Nothing THEN RETURN END ;
+  k := -1 ;
+  FOR i := 0 TO count - 1 DO IF files[i].edit = a.edit THEN k := i END END ;
+  IF k < 0 THEN RETURN END ;
+  IF NOT Text.Eq (Gui.GetText (files[k].edit), a.text) THEN
+    Gui.SetText (files[k].edit, a.text) ;
+    Gui.SetOn (files[k].edit, Gui.Prop.Modified, Print (a.text) # files[k].print) ;
+    Paint (k) ;
+    Star (k) ;
+    Status () ;
+    Later ()
+  END ;
+  IF a.want = Design.Want.Handler THEN GoToHandler (k, a.handler) END
+END Act ;
+
+(* the controls Design makes are heard here *)
+PROCEDURE Designing (control: I64 ; event: Gui.Event) =
+VAR
+  a : Design.Ask ;
+BEGIN
+  Design.Hear (control, event, a) ;
+  Act (a)
+EXCEPT
+| Gui.GuiError (why) : Io.ErrLine ('Ide: ' + why)
+END Designing ;
+
+PROCEDURE Undo (k: I64 ; back: BOOL) RAISES Gui.GuiError =
+VAR
+  a : Design.Ask ;
+BEGIN
+  Design.Undo (files[k].edit, back, a) ;
+  Act (a)
+END Undo ;
+
+(* FORMForm.m9 beside FORM.form *)
+PROCEDURE ModuleOf (RO form: STR) : STR =
+BEGIN
+  RETURN SLICE (form, 0, Text.BLen (form) - 5) + 'Form.m9'
+END ModuleOf ;
+
+(* the handler called name in the module of form k, made when it is not there *)
+PROCEDURE GoToHandler (k: I64 ; RO name: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  module, form, src, made : STR ;
+  list : SLICE OF Handlers.Handler ;
+  j, i, line : I64 ;
+BEGIN
+  form := files[k].path ;
+  module := ModuleOf (form) ;
+  IF NOT Io.Exists (module) THEN
+    (* a form that was never saved has no module yet: saving writes it *)
+    IF NOT SaveOne (k) OR NOT Io.Exists (module) THEN Tell (Name (module) + ' is not there: save the form') ; RETURN END
+  END ;
+  Open (module) ;
+  j := Opened (module) ;
+  IF j < 0 THEN RETURN END ;
+  src := Gui.GetText (files[j].edit) ;
+  made := Handlers.Add (src, Stem (form), name) ;
+  IF NOT Text.Eq (made, src) THEN
+    Gui.SetText (files[j].edit, made) ;
+    Gui.SetOn (files[j].edit, Gui.Prop.Modified, TRUE) ;
+    Edited (j) ;
+    Say ('made ' + name + ' in ' + Name (module))
+  END ;
+  list := Handlers.List (scratch, made, Stem (form)) ;
+  line := 0 ;
+  FOR i := 0 TO LEN (list) - 1 DO IF Text.Eq (list[i].name, name) THEN line := list[i].line END END ;
+  IF line = 0 THEN Tell (name + ' is a procedure with other parameters than a handler has') ; RETURN END ;
+  GoTo (line, 3) ;
+  Say ('at ' + Name (module) + ':' + Fmt.I64Str (line))
+EXCEPT
+| Handlers.Unreadable (line, why) : Tell (Name (ModuleOf (files[k].path)) + ':' + Fmt.I64Str (line) + ' cannot be read: ' + why)
+| ValueRange : Tell ('a file name is not UTF-8')
+END GoToHandler ;
+
+PROCEDURE Flip () RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+  path, other : STR ;
+BEGIN
+  k := Front () ;
+  IF k < 0 THEN RETURN END ;
+  path := files[k].path ;
+  IF Text.EndsWith (path, '.form') THEN
+    other := ModuleOf (path) ;
+    IF NOT Io.Exists (other) THEN
+      IF NOT SaveOne (k) OR NOT Io.Exists (other) THEN Tell (Name (other) + ' is not there: save the form') ; RETURN END
+    END
+  ELSIF Text.EndsWith (path, 'Form.m9') THEN
+    other := SLICE (path, 0, Text.BLen (path) - 7) + '.form'
+  ELSIF Text.EndsWith (path, '.m9') THEN
+    other := SLICE (path, 0, Text.BLen (path) - 3) + '.form'
+  ELSE
+    other := ''
+  END ;
+  IF Text.Eq (other, '') OR NOT Io.Exists (other) THEN Tell ('no form goes with ' + Name (path)) ; RETURN END ;
+  Say ('turn to ' + Name (other)) ;
+  Open (other)
+EXCEPT
+| ValueRange : Tell ('a file name is not UTF-8')
+END Flip ;
+
+PROCEDURE AsText () RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  IF k >= 0 THEN Design.AsText (files[k].edit) END
+END AsText ;
 
 (* ---- the project ---- *)
 
@@ -806,7 +942,13 @@ VAR
   k : I64 ;
 BEGIN
   k := Front () ;
-  IF k >= 0 THEN Gui.Focus (files[k].edit) ; Gui.Perform (files[k].edit, command) END
+  IF k < 0 THEN RETURN END ;
+  IF Design.Drawing (files[k].edit) THEN
+    IF command = Gui.Command.Undo THEN Undo (k, TRUE) ELSIF command = Gui.Command.Redo THEN Undo (k, FALSE) END ;
+    RETURN
+  END ;
+  Gui.Focus (files[k].edit) ;
+  Gui.Perform (files[k].edit, command)
 END Perform ;
 
 PROCEDURE Lines () : I64 RAISES Gui.GuiError =
@@ -1202,6 +1344,7 @@ BEGIN
   IF Text.Eq (compiler, '') THEN compiler := 'm9c' END ;
   FindHome () ;
   FindShadow () ;
+  Design.Begin (ui, Designing, talks) ;
   args := System.Positional (scratch) ;
   FOR i := 0 TO LEN (args) - 1 DO Open (args[i]) END
 EXCEPT

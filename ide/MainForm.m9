@@ -24,6 +24,8 @@ PROCEDURE EditClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE FindClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE NextClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE LineClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE FlipClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE TextClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE RunClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE BuildClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE PageClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
@@ -124,6 +126,16 @@ BEGIN
   ELSE
   END
 END EditClick ;
+
+PROCEDURE FlipClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Flip ()
+END FlipClick ;
+
+PROCEDURE TextClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.AsText ()
+END TextClick ;
 
 PROCEDURE FindClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN

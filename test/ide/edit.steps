@@ -1,7 +1,7 @@
 offset 0 27
 resize 780 560
 until checked Ide.project
-dblclick 60 201
+dblclick 60 257
 until checked LineForm.m9
 key Control+g
 window Go to line
@@ -11,7 +11,7 @@ gone
 type Gui.Focsu (1) ; 
 until error LineForm.m9:24:11  LineForm.LineShow: unknown procedure: Gui.Focsu
 until checked LineForm.m9
-click 200 401
+click 200 431
 until at LineForm.m9:24:11
 shot
 key Control+f
@@ -32,7 +32,7 @@ key Escape
 gone
 key Control+s
 until saved LineForm.m9
-dblclick 60 261
+dblclick 60 337
 until checked Work.m9
 key Control+g
 window Go to line
@@ -40,9 +40,9 @@ type 44
 key Enter
 gone
 type PROCEDURE Extra () ; 
-until error Work.m9:73:1  Work.Extra: declared in the definition but not implemented fix: implement it, or remove it from the definition; the signature is the contract (par 3)
+until error Work.m9:78:1  Work.Extra: declared in the definition but not implemented fix: implement it, or remove it from the definition; the signature is the contract (par 3)
 until checked Work.m9
-dblclick 60 201
+dblclick 60 257
 until checked LineForm.m9
 key Control+g
 window Go to line
@@ -62,7 +62,7 @@ window M9 Studio
 click 264 112
 gone
 until close Work.m9
-dblclick 60 61
+dblclick 60 117
 until checked About.form
 key Control+f
 window Find and replace
@@ -90,7 +90,7 @@ shell echo oops >> AskForm.m9
 key Control+F9
 until not built
 shell sed -i -e '$d' -e 's/$/\r/' AskForm.m9
-dblclick 60 121
+dblclick 60 177
 until checked AskForm.m9
 type (* here *)
 until checked AskForm.m9

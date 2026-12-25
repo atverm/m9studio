@@ -16,6 +16,8 @@
 #              and undo, the copy is built anew and run, what others change
 #              on the disk is taken in and never written over unasked
 #   page       a new project, run in a page and stopped; a new module
+#   design     a form of the IDE's own drawn in it: palette, inspector, tray,
+#              a handler made, F12, undo, the text; saved, and the IDE built
 #
 # SHOTS=DIR keeps pictures.
 set -e
@@ -62,8 +64,10 @@ if [ -n "$WINE" ]; then wait $X || fail "Tools or Draw under Wine" "$W/xd"; wher
 
 sh test/ide.sh test/ide/edit.steps $(shot ide-edit) > "$W/ie" 2>&1 & A=$!
 sh test/ide.sh test/ide/page.steps $(shot ide-page) > "$W/ip" 2>&1 & B=$!
+sh test/ide.sh test/ide/design.steps $(shot ide-design) > "$W/id" 2>&1 & C=$!
 wait $A || fail "the IDE on its own source" "$W/ie"
 wait $B || fail "the IDE and a new project" "$W/ip"
+wait $C || fail "a form of the IDE drawn in it" "$W/id"
 # LineForm used what only Work's unsaved text had
 ! grep '^error LineForm.*Extra' "$W/ie" || fail "a text that was not saved is not seen by another"
-echo "stage5: $(wc -l < test/Tools.expect) lines of new controls and $(wc -l < test/Draw.expect) of drawing on the desktop, in the browser$where; the editor in web/$same; the IDE edited, checked, built and ran itself, and made a new page"
+echo "stage5: $(wc -l < test/Tools.expect) lines of new controls and $(wc -l < test/Draw.expect) of drawing on the desktop, in the browser$where; the editor in web/$same; the IDE edited, checked, built and ran itself, drew one of its forms, and made a new page"

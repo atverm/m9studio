@@ -1,0 +1,755 @@
+STATEFUL DEFINITION MODULE Design ;
+
+(* Design is the IDE's form designer: the palette, the form drawn on a
+   Surface, the tray of what has no place in it, the tree of its controls
+   and the object inspector.  A form's text stays in its editor, which
+   Work keeps, saves and checks: Design asks Work to put a new text
+   there, and is told when the text changed otherwise.
+
+   What the user does to the form is Sketch's and Designer's; this module
+   only puts the IDE's controls round them. *)
+
+IMPORT Gui ;
+IMPORT MainUi ;
+
+TYPE
+  Want = (Nothing, Text, Handler) ;
+
+  Ask = RECORD
+    want : Want ;
+    edit : I64 ;          (* the editor of the form *)
+    text : STR ;          (* Text, Handler: the form's new text *)
+    handler : STR ;       (* Handler: the procedure to go to, or to make *)
+  END ;
+
+PROCEDURE Begin (RO ui: MainUi.Ui ; h: Gui.Handler ; talks: BOOL) RAISES Gui.GuiError ;
+  (* Begin fills the palette.  Every control Design makes is heard by h,
+     which hands the event to Hear.  talks: say what happens, for the
+     tests. *)
+
+PROCEDURE Open (tab, edit: I64 ; RO path, text: STR) RAISES Gui.GuiError ;
+  (* Open draws the form of this editor in its tab, over the text. *)
+PROCEDURE Close (edit: I64) RAISES Gui.GuiError ;
+PROCEDURE Front (edit: I64) RAISES Gui.GuiError ;
+  (* Front is told which editor is in front, 0 for none.  The palette and
+     the inspector are seen while a form is drawn there. *)
+PROCEDURE Drawing (edit: I64) : BOOL ;
+  (* Drawing: the editor is a form's, shown as a drawing and not as text. *)
+PROCEDURE AsText (edit: I64) RAISES Gui.GuiError ;
+  (* AsText turns between the drawing and the text. *)
+PROCEDURE Focus (edit: I64) RAISES Gui.GuiError ;
+  (* Focus gives the keyboard to the drawing. *)
+PROCEDURE Retext (edit: I64 ; RO text: STR) RAISES Gui.GuiError ;
+  (* Retext: the form's text is another now, typed or read from the disk. *)
+
+PROCEDURE Hear (control: I64 ; event: Gui.Event ; VAR a: Ask) RAISES Gui.GuiError ;
+PROCEDURE Undo (edit: I64 ; back: BOOL ; VAR a: Ask) RAISES Gui.GuiError ;
+  (* Undo goes one edit back, or with back FALSE forward again. *)
+
+END Design.
+
+
+IMPLEMENTATION MODULE Design ;
+
+IMPORT Catalog ;
+IMPORT Designer ;
+IMPORT Forms ;
+IMPORT Io ;
+IMPORT Layout ;
+IMPORT Sketch ;
+IMPORT Text ;
+
+CONST
+  Most = 20 ;             (* forms drawn at once *)
+  MostUndo = 100 ;
+  MostRows = 80 ;
+  MostTray = 40 ;
+  MostParts = 400 ;
+  RowH = 24 ;             (* a line of the inspector *)
+  LabelW = 112 ;
+  Groups = ['Standard', 'Containers', 'Larger', 'Not visible'] ;
+  (* each group's classes, by name; Data comes with docs/data-plan.md *)
+  Standard = ['Label', 'Edit', 'Button', 'Memo', 'CheckBox', 'RadioButton', 'RadioGroup', 'ComboBox', 'ListBox',
+              'SpinEdit', 'DateEdit', 'ProgressBar', 'TrackBar', 'Image'] ;
+  Containers = ['Panel', 'GroupBox', 'PageControl', 'TabSheet', 'ScrollBox', 'Splitter', 'ToolBar', 'ToolButton', 'StatusBar'] ;
+  Larger = ['StringGrid', 'TreeView', 'PaintBox', 'Chart', 'CodeEdit', 'Surface'] ;
+  Unseen = ['MainMenu', 'PopupMenu', 'MenuItem', 'ActionList', 'Action', 'Timer', 'OpenDialog', 'SaveDialog',
+            'SelectDirectoryDialog', 'Process'] ;
+
+TYPE
+  Sheet = RECORD
+    edit, tab : I64 ;
+    path, name : STR ;            (* name: the form's, as its file is called *)
+    view : Sketch.View ;
+    panel, box, surface, tray : I64 ;
+    text : STR ;                  (* what was last shown *)
+    good : BOOL ;                 (* the text reads as a form *)
+    asText : BOOL ;
+    undo : ARRAY 100 OF STR ;
+    undoCount, undoAt : I64 ;     (* undo[undoAt - 1] is the text now *)
+    trayNames : ARRAY 40 OF STR ;
+    trayButtons : ARRAY 40 OF I64 ;
+    trayCount : I64 ;
+  END ;
+
+  Line = RECORD
+    caption, editor, button : I64 ;   (* button: an event's, to its handler *)
+    name : STR ;
+    kind : Designer.RowKind ;
+    choices : STR ;                   (* of a Choice, joined, to see whether they changed *)
+  END ;
+
+  PaletteTool = RECORD
+    button : I64 ;
+    class : STR ;
+    group : I64 ;
+  END ;
+
+VAR
+  pool : POOL ;
+  main : MainUi.Ui ;
+  heard : OPT Gui.Handler ;
+  talking : BOOL ;
+  sheets : ARRAY 20 OF Sheet ;
+  count : I64 ;
+  front : I64 ;                       (* the sheet in front, or -1 *)
+  tools : ARRAY 60 OF PaletteTool ;
+  groupBar, toolBar : I64 ;          (* the palette's two rows *)
+  groupButtons : ARRAY 4 OF I64 ;
+  toolCount : I64 ;
+  props : ARRAY 80 OF Line ;          (* the inspector's lines, properties then events *)
+  propCount : I64 ;
+  events : ARRAY 80 OF Line ;
+  eventCount : I64 ;
+  shownFor : STR ;                    (* the control the inspector shows *)
+  parts : ARRAY 400 OF STR ;          (* the name on each line of the tree *)
+  partCount : I64 ;
+  partsText : STR ;
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  IF talking THEN Io.WriteLine (line) ; Io.Flush () END
+END Say ;
+
+PROCEDURE Tell (RO why: STR) RAISES Gui.GuiError =
+BEGIN
+  Say ('design: ' + why) ;
+  Gui.SetText (main.Status, why)
+END Tell ;
+
+PROCEDURE Of (edit: I64) : I64 =
+VAR
+  k : I64 ;
+BEGIN
+  FOR k := 0 TO count - 1 DO IF sheets[k].edit = edit THEN RETURN k END END ;
+  RETURN -1
+END Of ;
+
+PROCEDURE ClassOf (RO name: STR) : Catalog.Class =
+VAR
+  class : Catalog.Class ;
+BEGIN
+  class := Catalog.Class.Window ;
+  IF Catalog.Find (name, class) THEN RETURN class END ;
+  RETURN Catalog.Class.Window
+END ClassOf ;
+
+(* the control is heard by the handler Begin was given *)
+PROCEDURE Hears (control: I64) RAISES Gui.GuiError =
+BEGIN
+  IF heard IS SOME h THEN Gui.Listen (control, h) END
+END Hears ;
+
+(* ---- the palette ---- *)
+
+(* the group's button on the upper bar, and its tools on the lower *)
+PROCEDURE Group (g: I64 ; RO classes: SLICE OF STR) RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  groupButtons[g] := Gui.Add (Gui.Kind.ToolButton, groupBar, Groups[g], 0, 0, 0, 0) ;
+  Hears (groupButtons[g]) ;
+  FOR i := 0 TO LEN (classes) - 1 DO
+    tools[toolCount].button := Gui.Add (Gui.Kind.ToolButton, toolBar, classes[i], 0, 0, 0, 0) ;
+    tools[toolCount].class := Text.Keep (pool, classes[i]) ;
+    tools[toolCount].group := g ;
+    Gui.SetString (tools[toolCount].button, Gui.Prop.Hint, 'Then click in the form, or drag out its size') ;
+    Hears (tools[toolCount].button) ;
+    toolCount := toolCount + 1
+  END
+END Group ;
+
+(* the palette shows the tools of one group, as Lazarus' does on its tabs *)
+PROCEDURE Turn (g: I64) RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO LEN (Groups) - 1 DO Gui.SetOn (groupButtons[i], Gui.Prop.Checked, i = g) END ;
+  FOR i := 0 TO toolCount - 1 DO Gui.SetOn (tools[i].button, Gui.Prop.Visible, tools[i].group = g) END
+END Turn ;
+
+PROCEDURE Begin (RO ui: MainUi.Ui ; h: Gui.Handler ; talks: BOOL) RAISES Gui.GuiError =
+BEGIN
+  main := ui ;
+  heard := SOME (h) ;
+  talking := talks ;
+  count := 0 ;
+  front := -1 ;
+  toolCount := 0 ;
+  groupBar := Gui.Add (Gui.Kind.ToolBar, main.Palette, '', 0, 0, 100, 28) ;
+  Gui.Dock (groupBar, Layout.Align.Top) ;
+  toolBar := Gui.Add (Gui.Kind.ToolBar, main.Palette, '', 0, 28, 100, 28) ;
+  Gui.Dock (toolBar, Layout.Align.Top) ;
+  Group (0, Standard) ;
+  Group (1, Containers) ;
+  Group (2, Larger) ;
+  Group (3, Unseen) ;
+  Turn (0) ;
+  Hears (main.Parts)
+END Begin ;
+
+(* ---- showing a form ---- *)
+
+(* the lines of the tree: each control under the one it stands in *)
+PROCEDURE Tree (RO f: Forms.Form) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  lines : SLICE OF STR ;
+  depth, i, j : I64 ;
+  pad : STR ;
+BEGIN
+  lines := NEW (scratch, STR, f.count) ;
+  partCount := 0 ;
+  FOR i := 0 TO f.count - 1 DO
+    IF partCount < MostParts THEN
+      depth := 0 ;
+      j := i ;
+      WHILE j > 0 DO j := f.controls[j].parent ; depth := depth + 1 END ;
+      pad := '' ;
+      FOR j := 1 TO depth DO pad := pad + '  ' END ;
+      lines[partCount] := pad + f.controls[i].name ;
+      parts[partCount] := Text.Keep (pool, f.controls[i].name) ;
+      partCount := partCount + 1
+    END
+  END ;
+  pad := Text.Join (SLICE (lines, 0, partCount), '' + 0AC) ;
+  IF NOT Text.Eq (pad, partsText) THEN
+    partsText := Text.Keep (pool, pad) ;
+    Gui.SetString (main.Parts, Gui.Prop.Items, pad)
+  END
+END Tree ;
+
+(* what has no place in the form, at the foot of the drawing *)
+PROCEDURE Tray (k: I64 ; RO f: Forms.Form) RAISES Gui.GuiError =
+VAR
+  i, n, x, w : I64 ;
+  same : BOOL ;
+BEGIN
+  n := 0 ;
+  same := TRUE ;
+  FOR i := 1 TO f.count - 1 DO
+    IF NOT Catalog.Of (f.controls[i].class).visible AND f.controls[i].parent = 0 AND n < MostTray THEN
+      IF n >= sheets[k].trayCount OR NOT Text.Eq (sheets[k].trayNames[n], f.controls[i].name) THEN same := FALSE END ;
+      n := n + 1
+    END
+  END ;
+  IF same AND n = sheets[k].trayCount THEN RETURN END ;
+  FOR i := 0 TO sheets[k].trayCount - 1 DO Gui.Remove (sheets[k].trayButtons[i]) END ;
+  n := 0 ;
+  x := 4 ;
+  FOR i := 1 TO f.count - 1 DO
+    IF NOT Catalog.Of (f.controls[i].class).visible AND f.controls[i].parent = 0 AND n < MostTray THEN
+      sheets[k].trayNames[n] := Text.Keep (pool, f.controls[i].name) ;
+      w := 8 * Text.CpCount (f.controls[i].name) + 20 ;
+      sheets[k].trayButtons[n] := Gui.Button (sheets[k].tray, f.controls[i].name, x, 2, w, 26) ;
+      x := x + w + 4 ;
+      Hears (sheets[k].trayButtons[n]) ;
+      n := n + 1
+    END
+  END ;
+  sheets[k].trayCount := n
+END Tray ;
+
+PROCEDURE Joined (RO words: SLICE OF STR) : STR =
+BEGIN
+  RETURN Text.Join (words, '' + 0AC)
+END Joined ;
+
+(* the editor a line of this kind has *)
+PROCEDURE MakeEditor (box: I64 ; VAR l: Line ; RO row: Designer.Row ; y: I64) RAISES Gui.GuiError =
+VAR
+  h : I64 ;
+BEGIN
+  h := RowH - 2 ;
+  CASE row.kind OF
+  | Choice :
+      l.editor := Gui.Add (Gui.Kind.ComboBox, box, '', LabelW, y, 120, h) ;
+      Gui.SetNumber (l.editor, Gui.Prop.ComboStyle, 1)
+  | Lines :
+      l.editor := Gui.Add (Gui.Kind.Memo, box, '', LabelW, y, 120, 3 * RowH - 2)
+  | Name, Text, Number, Color, Style, Anchors, Event :
+      l.editor := Gui.Add (Gui.Kind.Edit, box, '', LabelW, y, 120, h)
+  END ;
+  Gui.Anchor (l.editor, TRUE, TRUE, TRUE, FALSE) ;
+  Hears (l.editor) ;
+  IF row.kind = Designer.RowKind.Event THEN
+    Gui.Space (l.editor, 0, 0, 28, 0) ;
+    l.button := Gui.Add (Gui.Kind.Button, box, '...', 0, y, 26, h) ;
+    Gui.Anchor (l.button, FALSE, TRUE, TRUE, FALSE) ;
+    Gui.SetString (l.button, Gui.Prop.Hint, 'Go to the handler, and make it when there is none') ;
+    Hears (l.button)
+  END
+END MakeEditor ;
+
+PROCEDURE Drop (VAR l: Line) RAISES Gui.GuiError =
+BEGIN
+  Gui.Remove (l.caption) ;
+  Gui.Remove (l.editor) ;
+  IF l.button > 0 THEN Gui.Remove (l.button) END ;
+  l.caption := 0 ;
+  l.editor := 0 ;
+  l.button := 0
+END Drop ;
+
+(* puts row into line l, making its controls anew when they are of another kind *)
+PROCEDURE Put (box: I64 ; VAR l: Line ; RO row: Designer.Row ; y: I64) RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+  choices : STR ;
+BEGIN
+  choices := Joined (row.choices) ;
+  IF l.editor > 0 AND (l.kind # row.kind OR NOT Text.Eq (l.choices, choices)) THEN Drop (l) END ;
+  IF l.editor = 0 THEN
+    l.caption := Gui.Add (Gui.Kind.Label, box, row.name, 4, y + 3, LabelW - 8, RowH - 6) ;
+    l.button := 0 ;
+    MakeEditor (box, l, row, y) ;
+    l.kind := row.kind ;
+    l.choices := Text.Keep (pool, choices) ;
+    IF row.kind = Designer.RowKind.Choice THEN Gui.SetString (l.editor, Gui.Prop.Items, choices) END
+  ELSIF NOT Text.Eq (l.name, row.name) THEN
+    Gui.SetText (l.caption, row.name)
+  END ;
+  l.name := Text.Keep (pool, row.name) ;
+  IF row.kind = Designer.RowKind.Choice THEN
+    FOR i := 0 TO LEN (row.choices) - 1 DO
+      IF Text.Eq (row.choices[i], row.value) THEN Gui.SetNumber (l.editor, Gui.Prop.ItemIndex, i) END
+    END
+  ELSIF NOT Text.Eq (Gui.GetText (l.editor), row.value) THEN
+    Gui.SetText (l.editor, row.value)
+  END
+END Put ;
+
+(* the inspector, for the control called name *)
+PROCEDURE Inspect (RO f: Forms.Form ; RO name: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  rows : SLICE OF Designer.Row ;
+  k, i, np, ne, yp, ye : I64 ;
+BEGIN
+  k := Forms.Find (f, name) ;
+  IF k < 0 THEN k := 0 END ;
+  rows := Designer.Rows (scratch, f, k) ;
+  np := 0 ;
+  ne := 0 ;
+  yp := 0 ;
+  ye := 0 ;
+  FOR i := 0 TO LEN (rows) - 1 DO
+    IF rows[i].kind = Designer.RowKind.Event THEN
+      IF ne < MostRows THEN
+        IF ne >= eventCount THEN events[ne].editor := 0 END ;
+        Put (main.Events, events[ne], rows[i], ye) ;
+        ye := ye + RowH ;
+        ne := ne + 1
+      END
+    ELSIF np < MostRows THEN
+      IF np >= propCount THEN props[np].editor := 0 END ;
+      Put (main.Props, props[np], rows[i], yp) ;
+      IF rows[i].kind = Designer.RowKind.Lines THEN yp := yp + 3 * RowH ELSE yp := yp + RowH END ;
+      np := np + 1
+    END
+  END ;
+  FOR i := np TO propCount - 1 DO Drop (props[i]) END ;
+  FOR i := ne TO eventCount - 1 DO Drop (events[i]) END ;
+  propCount := np ;
+  eventCount := ne ;
+  (* a line that moved down, after a list *)
+  yp := 0 ;
+  FOR i := 0 TO propCount - 1 DO
+    Gui.Move (props[i].caption, 4, yp + 3, LabelW - 8, RowH - 6) ;
+    IF props[i].kind = Designer.RowKind.Lines THEN yp := yp + 3 * RowH ELSE yp := yp + RowH END
+  END ;
+  shownFor := Text.Keep (pool, f.controls[k].name)
+END Inspect ;
+
+(* Show brings sheet k's drawing, tree, tray and inspector to its text *)
+PROCEDURE Show (k: I64) RAISES Gui.GuiError =
+VAR
+  f : Forms.Form ;
+BEGIN
+  Forms.Read (f, sheets[k].text) ;
+  sheets[k].good := TRUE ;
+  Sketch.Show (sheets[k].view, f) ;
+  Sketch.Pick (sheets[k].view, sheets[k].view.picked) ;
+  Tray (k, f) ;
+  IF k = front THEN Tree (f) ; Inspect (f, sheets[k].view.picked) END
+EXCEPT
+| Forms.FormError (line, col, why) :
+    sheets[k].good := FALSE ;
+    Tell (sheets[k].name + '.form cannot be drawn: ' + why)
+END Show ;
+
+(* what is seen: the drawing or the text, the palette and the inspector *)
+PROCEDURE Seen () RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+  drawing : BOOL ;
+BEGIN
+  FOR k := 0 TO count - 1 DO
+    Gui.SetOn (sheets[k].panel, Gui.Prop.Visible, NOT sheets[k].asText) ;
+    Gui.SetOn (sheets[k].edit, Gui.Prop.Visible, sheets[k].asText)
+  END ;
+  drawing := front >= 0 ;
+  IF drawing THEN drawing := NOT sheets[front].asText END ;
+  Gui.SetOn (main.Inspector, Gui.Prop.Visible, drawing)
+END Seen ;
+
+PROCEDURE Open (tab, edit: I64 ; RO path, text: STR) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+  folder, name : STR ;
+BEGIN
+  IF count = Most THEN Tell ('too many forms are drawn: ' + path + ' is shown as text') ; RETURN END ;
+  k := count ;
+  count := count + 1 ;
+  folder := '' ;
+  IF Text.LastChar (path, '/') >= 0 THEN folder := SLICE (path, 0, Text.LastChar (path, '/') + 1) END ;
+  name := SLICE (path, Text.BLen (folder), Text.BLen (path) - Text.BLen (folder) - 5) ;
+  sheets[k].edit := edit ;
+  sheets[k].tab := tab ;
+  sheets[k].path := Text.Keep (pool, path) ;
+  sheets[k].name := Text.Keep (pool, name) ;
+  sheets[k].panel := Gui.Add (Gui.Kind.Panel, tab, '', 0, 0, 100, 100) ;
+  Gui.SetNumber (sheets[k].panel, Gui.Prop.BevelOuter, 0) ;
+  Gui.Dock (sheets[k].panel, Layout.Align.Client) ;
+  sheets[k].tray := Gui.Panel (sheets[k].panel, 0, 0, 100, 30) ;
+  Gui.SetNumber (sheets[k].tray, Gui.Prop.BevelOuter, 0) ;
+  Gui.Dock (sheets[k].tray, Layout.Align.Bottom) ;
+  sheets[k].box := Gui.Add (Gui.Kind.ScrollBox, sheets[k].panel, '', 0, 0, 100, 100) ;
+  Gui.Dock (sheets[k].box, Layout.Align.Client) ;
+  sheets[k].surface := Gui.Add (Gui.Kind.Surface, sheets[k].box, '', 0, 0, 100, 100) ;
+  Hears (sheets[k].surface) ;
+  sheets[k].trayCount := 0 ;
+  sheets[k].asText := FALSE ;
+  Sketch.Open (sheets[k].view, sheets[k].surface, folder) ;
+  sheets[k].text := Text.Keep (pool, text) ;
+  sheets[k].undo[0] := sheets[k].text ;
+  sheets[k].undoCount := 1 ;
+  sheets[k].undoAt := 1 ;
+  Show (k) ;
+  IF NOT sheets[k].good THEN sheets[k].asText := TRUE END ;
+  Seen ()
+END Open ;
+
+PROCEDURE Close (edit: I64) RAISES Gui.GuiError =
+VAR
+  k, i : I64 ;
+BEGIN
+  k := Of (edit) ;
+  IF k < 0 THEN RETURN END ;
+  FOR i := k TO count - 2 DO sheets[i] := sheets[i + 1] END ;
+  count := count - 1 ;
+  front := -1 ;
+  Seen ()
+END Close ;
+
+PROCEDURE Front (edit: I64) RAISES Gui.GuiError =
+BEGIN
+  front := Of (edit) ;
+  shownFor := '' ;
+  partsText := '' ;
+  Seen () ;                     (* a tree that is not seen does not open its lines *)
+  IF front >= 0 THEN Show (front) END
+END Front ;
+
+PROCEDURE Drawing (edit: I64) : BOOL =
+VAR
+  k : I64 ;
+BEGIN
+  k := Of (edit) ;
+  IF k < 0 THEN RETURN FALSE END ;
+  RETURN NOT sheets[k].asText
+END Drawing ;
+
+PROCEDURE AsText (edit: I64) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Of (edit) ;
+  IF k < 0 THEN Tell ('only a form can be drawn') ; RETURN END ;
+  IF sheets[k].asText THEN
+    Show (k) ;
+    IF NOT sheets[k].good THEN RETURN END
+  END ;
+  sheets[k].asText := NOT sheets[k].asText ;
+  Seen () ;
+  IF sheets[k].asText THEN Gui.Focus (edit) ; Say ('design: as text') ELSE Focus (edit) ; Say ('design: drawn') END
+END AsText ;
+
+PROCEDURE Focus (edit: I64) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Of (edit) ;
+  IF k >= 0 THEN Gui.Focus (sheets[k].surface) END
+END Focus ;
+
+(* the text now, after those that can be undone; the oldest half goes when they are too many *)
+PROCEDURE Push (k: I64 ; RO text: STR) =
+VAR
+  i : I64 ;
+BEGIN
+  sheets[k].text := Text.Keep (pool, text) ;
+  IF sheets[k].undoAt = MostUndo THEN
+    FOR i := 0 TO MostUndo DIV 2 - 1 DO sheets[k].undo[i] := sheets[k].undo[i + MostUndo DIV 2] END ;
+    sheets[k].undoAt := MostUndo DIV 2
+  END ;
+  sheets[k].undo[sheets[k].undoAt] := sheets[k].text ;
+  sheets[k].undoAt := sheets[k].undoAt + 1 ;
+  sheets[k].undoCount := sheets[k].undoAt
+END Push ;
+
+PROCEDURE Retext (edit: I64 ; RO text: STR) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Of (edit) ;
+  IF k < 0 OR Text.Eq (text, sheets[k].text) THEN RETURN END ;
+  Push (k, text) ;
+  Show (k)
+END Retext ;
+
+(* ---- what the user does ---- *)
+
+(* the new text, after an edit, for Work to take *)
+PROCEDURE Changed (k: I64 ; RO text: STR ; VAR a: Ask) RAISES Gui.GuiError =
+BEGIN
+  IF Text.Eq (text, sheets[k].text) THEN Show (k) ; RETURN END ;      (* nothing to undo *)
+  Push (k, text) ;
+  a.want := Want.Text ;
+  a.edit := sheets[k].edit ;
+  a.text := sheets[k].text ;
+  Show (k)
+END Changed ;
+
+PROCEDURE Apply (k: I64 ; RO e: Designer.Edit ; VAR a: Ask) RAISES Gui.GuiError =
+VAR
+  f : Forms.Form ;
+  name, text : STR ;
+BEGIN
+  IF NOT sheets[k].good THEN Tell ('the form cannot be read: mend its text first') ; RETURN END ;
+  name := Designer.Apply (f, sheets[k].text, e) ;
+  text := Forms.Write (f) ;
+  Say ('design: ' + NAME (e.op) + ' ' + e.name + ' ' + e.prop + ' ' + e.value + ' -> ' + name) ;
+  sheets[k].view.picked := Text.Keep (sheets[k].view.pool, name) ;
+  Changed (k, text, a)
+EXCEPT
+| Forms.FormError (line, col, why) : Tell ('refused: ' + why) ; Show (k)
+END Apply ;
+
+PROCEDURE Blank () : Designer.Edit =
+BEGIN
+  RETURN Designer.Edit (Designer.Op.Open, '', '', '', '', 0, 0, 0, 0, 0)
+END Blank ;
+
+(* the handler of an event of the chosen control: the one it names, or a new name *)
+PROCEDURE Handle (k: I64 ; RO event, named: STR ; VAR a: Ask) RAISES Gui.GuiError =
+VAR
+  e : Designer.Edit ;
+  name, who : STR ;
+BEGIN
+  IF Text.Eq (event, '') THEN RETURN END ;
+  name := Text.Trim (named) ;
+  IF Text.Eq (name, '') THEN
+    who := sheets[k].view.picked ;
+    IF Text.Eq (who, '') THEN who := sheets[k].name END ;
+    name := who + SLICE (event, 2, Text.BLen (event) - 2) ;
+    e := Blank () ;
+    e.op := Designer.Op.SetProp ;
+    e.name := who ;
+    e.prop := event ;
+    e.value := name ;
+    Apply (k, e, a) ;
+    IF a.want # Want.Text THEN RETURN END
+  ELSE
+    a.edit := sheets[k].edit ;
+    a.text := sheets[k].text
+  END ;
+  a.want := Want.Handler ;
+  a.handler := Text.Keep (pool, name) ;
+  Say ('design: handler ' + name)
+END Handle ;
+
+(* the event a double-click means for the chosen control *)
+PROCEDURE Activate (k: I64 ; VAR a: Ask) RAISES Gui.GuiError =
+VAR
+  f : Forms.Form ;
+  c : I64 ;
+  event : STR ;
+BEGIN
+  Forms.Read (f, sheets[k].text) ;
+  c := Forms.Find (f, sheets[k].view.picked) ;
+  IF c < 0 THEN c := 0 END ;
+  event := Catalog.Of (f.controls[c].class).event ;
+  IF Text.Eq (event, '') THEN Tell (f.controls[c].name + ' has no event of its own') ; RETURN END ;
+  Handle (k, event, Forms.ValueOf (f, c, event), a)
+EXCEPT
+| Forms.FormError (line, col, why) : Tell ('the form cannot be read: ' + why)
+END Activate ;
+
+PROCEDURE Pick (k: I64 ; RO name: STR) RAISES Gui.GuiError =
+BEGIN
+  Sketch.Pick (sheets[k].view, name) ;
+  Say ('design: picked ' + sheets[k].view.picked) ;
+  Show (k)
+END Pick ;
+
+(* a click on the palette *)
+PROCEDURE Tool (k, t: I64 ; VAR a: Ask) RAISES Gui.GuiError =
+VAR
+  e : Designer.Edit ;
+  class : Catalog.Class ;
+BEGIN
+  class := ClassOf (tools[t].class) ;
+  IF Catalog.Of (class).visible AND class # Catalog.Class.TabSheet THEN
+    Sketch.Place (sheets[k].view, tools[t].class) ;
+    Tell ('a ' + tools[t].class + ' is next: click in the form, or drag out its size') ;
+    Gui.Focus (sheets[k].surface)
+  ELSE
+    e := Blank () ;
+    e.op := Designer.Op.AddNew ;
+    e.name := sheets[k].view.picked ;
+    IF Text.Eq (e.name, '') THEN e.name := sheets[k].name END ;
+    e.class := tools[t].class ;
+    Apply (k, e, a)
+  END
+END Tool ;
+
+(* a value typed or chosen in the inspector *)
+PROCEDURE Value (k: I64 ; RO l: Line ; VAR a: Ask) RAISES Gui.GuiError =
+VAR
+  e : Designer.Edit ;
+  i : I64 ;
+  value : STR ;
+  scratch : POOL ;
+  choices : SLICE OF STR ;
+BEGIN
+  IF l.kind = Designer.RowKind.Choice THEN
+    i := Gui.GetNumber (l.editor, Gui.Prop.ItemIndex) ;
+    choices := Text.Split (l.choices, 0AC) ;
+    IF i < 0 OR i >= LEN (choices) THEN RETURN END ;
+    value := choices[i]
+  ELSE
+    value := Gui.GetText (l.editor)
+  END ;
+  e := Blank () ;
+  e.name := shownFor ;
+  e.value := value ;
+  IF l.kind = Designer.RowKind.Name THEN
+    IF Text.Eq (value, shownFor) THEN RETURN END ;
+    e.op := Designer.Op.Rename
+  ELSE
+    e.op := Designer.Op.SetProp ;
+    e.prop := l.name
+  END ;
+  Apply (k, e, a)
+END Value ;
+
+(* the sheet whose control this is, by what it is *)
+PROCEDURE Heard (k, control: I64 ; event: Gui.Event ; VAR a: Ask) RAISES Gui.GuiError =
+VAR
+  e : Designer.Edit ;
+  i : I64 ;
+  key : STR ;
+BEGIN
+  IF control = sheets[k].surface THEN
+    IF event = Gui.Event.KeyDown THEN
+      key := Gui.Key () ;
+      IF Text.Eq (key, 'Ctrl+Z') THEN Undo (sheets[k].edit, TRUE, a) ; RETURN END ;
+      IF Text.Eq (key, 'Shift+Ctrl+Z') OR Text.Eq (key, 'Ctrl+Y') THEN Undo (sheets[k].edit, FALSE, a) ; RETURN END
+    END ;
+    CASE Sketch.Hear (sheets[k].view, event, e) OF
+    | Nothing :
+    | Picked : Say ('design: picked ' + sheets[k].view.picked) ; Show (k)
+    | Change : Apply (k, e, a)
+    | Activate : Activate (k, a)
+    END ;
+    RETURN
+  END ;
+  FOR i := 0 TO toolCount - 1 DO
+    IF control = tools[i].button AND event = Gui.Event.Click THEN Tool (k, i, a) ; RETURN END
+  END ;
+  FOR i := 0 TO LEN (Groups) - 1 DO
+    IF control = groupButtons[i] AND event = Gui.Event.Click THEN Turn (i) ; RETURN END
+  END ;
+  FOR i := 0 TO sheets[k].trayCount - 1 DO
+    IF control = sheets[k].trayButtons[i] AND event = Gui.Event.Click THEN Pick (k, sheets[k].trayNames[i]) ; RETURN END
+  END ;
+  IF control = main.Parts AND (event = Gui.Event.Selection OR event = Gui.Event.Click) THEN
+    i := Gui.GetNumber (main.Parts, Gui.Prop.ItemIndex) ;
+    IF i >= 0 AND i < partCount AND NOT Text.Eq (parts[i], sheets[k].view.picked) THEN Pick (k, parts[i]) END ;
+    RETURN
+  END ;
+  FOR i := 0 TO propCount - 1 DO
+    IF control = props[i].editor THEN
+      IF event = Gui.Event.EditingDone AND props[i].kind # Designer.RowKind.Choice
+         OR event = Gui.Event.Change AND props[i].kind = Designer.RowKind.Choice THEN
+        Value (k, props[i], a)
+      END ;
+      RETURN
+    END
+  END ;
+  FOR i := 0 TO eventCount - 1 DO
+    IF control = events[i].editor AND event = Gui.Event.EditingDone THEN Value (k, events[i], a) ; RETURN END ;
+    IF control = events[i].editor AND event = Gui.Event.DblClick
+       OR control = events[i].button AND event = Gui.Event.Click THEN
+      Handle (k, events[i].name, Gui.GetText (events[i].editor), a) ;
+      RETURN
+    END
+  END
+END Heard ;
+
+PROCEDURE Hear (control: I64 ; event: Gui.Event ; VAR a: Ask) RAISES Gui.GuiError =
+BEGIN
+  a.want := Want.Nothing ;
+  IF front < 0 THEN RETURN END ;
+  Heard (front, control, event, a)
+END Hear ;
+
+PROCEDURE Undo (edit: I64 ; back: BOOL ; VAR a: Ask) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  a.want := Want.Nothing ;
+  k := Of (edit) ;
+  IF k < 0 THEN RETURN END ;
+  IF back THEN
+    IF sheets[k].undoAt <= 1 THEN Tell ('nothing to undo') ; RETURN END ;
+    sheets[k].undoAt := sheets[k].undoAt - 1
+  ELSE
+    IF sheets[k].undoAt >= sheets[k].undoCount THEN Tell ('nothing to redo') ; RETURN END ;
+    sheets[k].undoAt := sheets[k].undoAt + 1
+  END ;
+  sheets[k].text := sheets[k].undo[sheets[k].undoAt - 1] ;
+  IF back THEN Say ('design: undone') ELSE Say ('design: redone') END ;
+  a.want := Want.Text ;
+  a.edit := edit ;
+  a.text := sheets[k].text ;
+  Show (k)
+END Undo ;
+
+BEGIN
+  count := 0 ;
+  front := -1 ;
+  shownFor := '' ;
+  partsText := ''
+END Design.

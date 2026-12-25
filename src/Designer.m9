@@ -32,6 +32,20 @@ PROCEDURE Apply (VAR f: Forms.Form ; RO text: STR ; RO e: Edit) : STR RAISES For
   (* Apply reads text into f, which is new, makes the edit, and answers
      the name of the control to select. *)
 
+TYPE
+  RowKind = (Name, Text, Number, Choice, Lines, Color, Style, Anchors, Event) ;
+
+  Row = RECORD
+    name, value : STR ;      (* the value as Apply takes it *)
+    kind : RowKind ;
+    choices : SLICE OF STR ; (* of a Choice *)
+  END ;
+
+PROCEDURE Rows (VAR pool: POOL ; RO f: Forms.Form ; k: I64) : SLICE OF Row ;
+  (* Rows is what the object inspector shows of control k, in its order:
+     Name first, as in Lazarus, then its text, its place and the rest.
+     Model gives the page the same. *)
+
 PROCEDURE Model (RO f: Forms.Form) : STR ;
   (* Model is a form as JSON for the page: for each control its name,
      class, parent, rectangle, the event a double-click means, how it
@@ -369,27 +383,40 @@ END Apply ;
 
 (* ---- the form for the page ---- *)
 
-PROCEDURE Prop (VAR d: PTR DynStr.DString ; RO name, value, kind: STR) =
+TYPE
+  Builder = RECORD
+    rows : SLICE OF Row ;
+    n : I64 ;
+    none : SLICE OF STR ;    (* the choices of what has none *)
+  END ;
+
+PROCEDURE Prop (VAR pool: POOL ; VAR b: Builder ; RO name, value: STR ; kind: RowKind) =
 BEGIN
-  DynStr.Append (d, ',[' + Json.Quote (name) + ',' + Json.Quote (value) + ',' + Json.Quote (kind) + ']')
+  b.rows[b.n] := Row (Text.Keep (pool, name), Text.Keep (pool, value), kind, b.none) ;
+  b.n := b.n + 1
 END Prop ;
 
-(* one whose value is picked from a list *)
-PROCEDURE Pick (VAR d: PTR DynStr.DString ; RO name, value: STR ; RO choices: SLICE OF STR) =
+(* a list of words that stays as long as the rows *)
+PROCEDURE Words (VAR pool: POOL ; RO words: SLICE OF STR) : SLICE OF STR =
 VAR
+  w : SLICE OF STR ;
   i : I64 ;
 BEGIN
-  DynStr.Append (d, ',[' + Json.Quote (name) + ',' + Json.Quote (value) + ',"choice",[') ;
-  FOR i := 0 TO LEN (choices) - 1 DO
-    IF i > 0 THEN DynStr.Append (d, ',') END ;
-    DynStr.Append (d, Json.Quote (choices[i]))
-  END ;
-  DynStr.Append (d, ']]')
+  w := NEW (pool, STR, LEN (words)) ;
+  FOR i := 0 TO LEN (words) - 1 DO w[i] := Text.Keep (pool, words[i]) END ;
+  RETURN w
+END Words ;
+
+(* one whose value is picked from a list *)
+PROCEDURE Pick (VAR pool: POOL ; VAR b: Builder ; RO name, value: STR ; RO choices: SLICE OF STR) =
+BEGIN
+  b.rows[b.n] := Row (Text.Keep (pool, name), Text.Keep (pool, value), RowKind.Choice, Words (pool, choices)) ;
+  b.n := b.n + 1
 END Pick ;
 
-PROCEDURE Number (VAR d: PTR DynStr.DString ; RO name: STR ; v: I64) =
+PROCEDURE Number (VAR pool: POOL ; VAR b: Builder ; RO name: STR ; v: I64) =
 BEGIN
-  Prop (d, name, Fmt.I64Str (v), 'number')
+  Prop (pool, b, name, Fmt.I64Str (v), RowKind.Number)
 END Number ;
 
 (* the controls that a Ref may name, none first *)
@@ -426,87 +453,128 @@ BEGIN
   RETURN SLICE (names, 0, n)
 END Ties ;
 
-PROCEDURE TieProps (VAR d: PTR DynStr.DString ; RO f: Forms.Form ; k: I64 ; anchored: BOOL ; RO edge, to: STR ;
+PROCEDURE TieProps (VAR pool: POOL ; VAR b: Builder ; RO f: Forms.Form ; k: I64 ; anchored: BOOL ; RO edge, to: STR ;
                     side: Layout.Side ; across: BOOL) =
 VAR
   scratch : POOL ;
 BEGIN
   IF NOT anchored THEN RETURN END ;
-  Pick (d, 'AnchorSide' + edge + '.Control', to, Ties (scratch, f, k)) ;
+  Pick (pool, b, 'AnchorSide' + edge + '.Control', to, Ties (scratch, f, k)) ;
   IF Text.Eq (to, '') THEN RETURN END ;
-  IF across THEN Pick (d, 'AnchorSide' + edge + '.Side', Forms.SideName (side, across), ['Left', 'Right', 'Center'])
-  ELSE Pick (d, 'AnchorSide' + edge + '.Side', Forms.SideName (side, across), ['Top', 'Bottom', 'Center']) END
+  IF across THEN Pick (pool, b, 'AnchorSide' + edge + '.Side', Forms.SideName (side, across), ['Left', 'Right', 'Center'])
+  ELSE Pick (pool, b, 'AnchorSide' + edge + '.Side', Forms.SideName (side, across), ['Top', 'Bottom', 'Center']) END
 END TieProps ;
 
-PROCEDURE PlaceProps (VAR d: PTR DynStr.DString ; RO f: Forms.Form ; k: I64) =
+PROCEDURE PlaceProps (VAR pool: POOL ; VAR b: Builder ; RO f: Forms.Form ; k: I64) =
 VAR
   c : Forms.Control ;
 BEGIN
   c := f.controls[k] ;
   IF k = 0 THEN
-    Number (d, 'ClientWidth', c.place.drawn.w) ;
-    Number (d, 'ClientHeight', c.place.drawn.h) ;
+    Number (pool, b, 'ClientWidth', c.place.drawn.w) ;
+    Number (pool, b, 'ClientHeight', c.place.drawn.h) ;
     RETURN
   END ;
   IF NOT Forms.Placed (c) THEN RETURN END ;
-  Number (d, 'Left', c.place.drawn.x) ;
-  Number (d, 'Top', c.place.drawn.y) ;
-  Number (d, 'Width', c.place.drawn.w) ;
-  Number (d, 'Height', c.place.drawn.h) ;
-  Pick (d, 'Align', NAME (c.place.align), ['None', 'Top', 'Bottom', 'Left', 'Right', 'Client']) ;
+  Number (pool, b, 'Left', c.place.drawn.x) ;
+  Number (pool, b, 'Top', c.place.drawn.y) ;
+  Number (pool, b, 'Width', c.place.drawn.w) ;
+  Number (pool, b, 'Height', c.place.drawn.h) ;
+  Pick (pool, b, 'Align', NAME (c.place.align), ['None', 'Top', 'Bottom', 'Left', 'Right', 'Client']) ;
   IF c.place.align = Layout.Align.None THEN
-    Prop (d, 'Anchors', Forms.AnchorList (c.place), 'anchors') ;
-    TieProps (d, f, k, c.place.toLeft, 'Left', c.left, c.place.left.side, TRUE) ;
-    TieProps (d, f, k, c.place.toTop, 'Top', c.top, c.place.top.side, FALSE) ;
-    TieProps (d, f, k, c.place.toRight, 'Right', c.right, c.place.right.side, TRUE) ;
-    TieProps (d, f, k, c.place.toBottom, 'Bottom', c.bottom, c.place.bottom.side, FALSE)
+    Prop (pool, b, 'Anchors', Forms.AnchorList (c.place), RowKind.Anchors) ;
+    TieProps (pool, b, f, k, c.place.toLeft, 'Left', c.left, c.place.left.side, TRUE) ;
+    TieProps (pool, b, f, k, c.place.toTop, 'Top', c.top, c.place.top.side, FALSE) ;
+    TieProps (pool, b, f, k, c.place.toRight, 'Right', c.right, c.place.right.side, TRUE) ;
+    TieProps (pool, b, f, k, c.place.toBottom, 'Bottom', c.bottom, c.place.bottom.side, FALSE)
   END ;
-  Number (d, 'BorderSpacing.Around', c.around) ;
-  Number (d, 'BorderSpacing.Left', c.place.space.left) ;
-  Number (d, 'BorderSpacing.Top', c.place.space.top) ;
-  Number (d, 'BorderSpacing.Right', c.place.space.right) ;
-  Number (d, 'BorderSpacing.Bottom', c.place.space.bottom) ;
-  Number (d, 'Constraints.MinWidth', c.place.minW) ;
-  Number (d, 'Constraints.MinHeight', c.place.minH) ;
-  Number (d, 'Constraints.MaxWidth', c.place.maxW) ;
-  Number (d, 'Constraints.MaxHeight', c.place.maxH)
+  Number (pool, b, 'BorderSpacing.Around', c.around) ;
+  Number (pool, b, 'BorderSpacing.Left', c.place.space.left) ;
+  Number (pool, b, 'BorderSpacing.Top', c.place.space.top) ;
+  Number (pool, b, 'BorderSpacing.Right', c.place.space.right) ;
+  Number (pool, b, 'BorderSpacing.Bottom', c.place.space.bottom) ;
+  Number (pool, b, 'Constraints.MinWidth', c.place.minW) ;
+  Number (pool, b, 'Constraints.MinHeight', c.place.minH) ;
+  Number (pool, b, 'Constraints.MaxWidth', c.place.maxW) ;
+  Number (pool, b, 'Constraints.MaxHeight', c.place.maxH)
 END PlaceProps ;
 
-PROCEDURE OwnProp (VAR d: PTR DynStr.DString ; RO f: Forms.Form ; k: I64 ; RO p: Catalog.Property) =
+PROCEDURE OwnProp (VAR pool: POOL ; VAR b: Builder ; RO f: Forms.Form ; k: I64 ; RO p: Catalog.Property) =
 VAR
   scratch : POOL ;
   v : STR ;
 BEGIN
   v := Forms.ValueOf (f, k, p.name) ;
   CASE p.kind OF
-  | Plain : Prop (d, p.name, Forms.Plain (v), 'text')
-  | Color : Prop (d, p.name, Forms.Plain (v), 'color')
-  | File : Prop (d, p.name, Forms.Plain (v), 'text')
-  | Lines : Prop (d, p.name, Forms.Unlist (v), 'lines')
-  | Truth : Pick (d, p.name, v, ['FALSE', 'TRUE'])
-  | Choice : Pick (d, p.name, v, p.choices)
-  | Number : Prop (d, p.name, v, 'number')
-  | Numbers : Prop (d, p.name, v, 'text')
-  | Style : Prop (d, p.name, v, 'style')
-  | Ref : Pick (d, p.name, v, Meant (scratch, f, p.choices))
-  | Event : Prop (d, p.name, v, 'event')
+  | Plain, File : Prop (pool, b, p.name, Forms.Plain (v), RowKind.Text)
+  | Color : Prop (pool, b, p.name, Forms.Plain (v), RowKind.Color)
+  | Lines : Prop (pool, b, p.name, Forms.Unlist (v), RowKind.Lines)
+  | Truth : Pick (pool, b, p.name, v, ['FALSE', 'TRUE'])
+  | Choice : Pick (pool, b, p.name, v, p.choices)
+  | Number : Prop (pool, b, p.name, v, RowKind.Number)
+  | Numbers : Prop (pool, b, p.name, v, RowKind.Text)
+  | Style : Prop (pool, b, p.name, v, RowKind.Style)
+  | Ref : Pick (pool, b, p.name, v, Meant (scratch, f, p.choices))
+  | Event : Prop (pool, b, p.name, v, RowKind.Event)
   END
 END OwnProp ;
 
-PROCEDURE Properties (VAR d: PTR DynStr.DString ; RO f: Forms.Form ; k: I64) =
+PROCEDURE Rows (VAR pool: POOL ; RO f: Forms.Form ; k: I64) : SLICE OF Row =
 VAR
   e : Catalog.Entry ;
+  b : Builder ;
   i : I64 ;
 BEGIN
-  (* Name first, as in Lazarus' Object Inspector, then its text and place *)
-  DynStr.Append (d, '["Name",' + Json.Quote (f.controls[k].name) + ',"name"]') ;
   e := Catalog.Of (f.controls[k].class) ;
+  b.rows := NEW (pool, Row, LEN (e.props) + 24) ;
+  b.n := 0 ;
+  b.none := NEW (pool, STR, 0) ;
+  Prop (pool, b, 'Name', f.controls[k].name, RowKind.Name) ;
   FOR i := 0 TO LEN (e.props) - 1 DO
-    IF Text.Eq (e.props[i].name, e.main) THEN OwnProp (d, f, k, e.props[i]) END
+    IF Text.Eq (e.props[i].name, e.main) THEN OwnProp (pool, b, f, k, e.props[i]) END
   END ;
-  PlaceProps (d, f, k) ;
+  PlaceProps (pool, b, f, k) ;
   FOR i := 0 TO LEN (e.props) - 1 DO
-    IF NOT Text.Eq (e.props[i].name, e.main) THEN OwnProp (d, f, k, e.props[i]) END
+    IF NOT Text.Eq (e.props[i].name, e.main) THEN OwnProp (pool, b, f, k, e.props[i]) END
+  END ;
+  RETURN SLICE (b.rows, 0, b.n)
+END Rows ;
+
+PROCEDURE KindWord (kind: RowKind) : STR =
+BEGIN
+  CASE kind OF
+  | Name : RETURN 'name'
+  | Text : RETURN 'text'
+  | Number : RETURN 'number'
+  | Choice : RETURN 'choice'
+  | Lines : RETURN 'lines'
+  | Color : RETURN 'color'
+  | Style : RETURN 'style'
+  | Anchors : RETURN 'anchors'
+  | Event : RETURN 'event'
+  END
+END KindWord ;
+
+(* each as [name, value, kind], or [name, value, "choice", [choices]] *)
+PROCEDURE Properties (VAR d: PTR DynStr.DString ; RO f: Forms.Form ; k: I64) =
+VAR
+  scratch : POOL ;
+  rows : SLICE OF Row ;
+  i, j : I64 ;
+BEGIN
+  rows := Rows (scratch, f, k) ;
+  FOR i := 0 TO LEN (rows) - 1 DO
+    IF i > 0 THEN DynStr.Append (d, ',') END ;
+    DynStr.Append (d, '[' + Json.Quote (rows[i].name) + ',' + Json.Quote (rows[i].value) + ',' + Json.Quote (KindWord (rows[i].kind))) ;
+    IF rows[i].kind = RowKind.Choice THEN
+      DynStr.Append (d, ',[') ;
+      FOR j := 0 TO LEN (rows[i].choices) - 1 DO
+        IF j > 0 THEN DynStr.Append (d, ',') END ;
+        DynStr.Append (d, Json.Quote (rows[i].choices[j]))
+      END ;
+      DynStr.Append (d, ']')
+    END ;
+    DynStr.Append (d, ']')
   END
 END Properties ;
 

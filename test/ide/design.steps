@@ -1,0 +1,39 @@
+offset 0 27
+resize 780 560
+until checked Ide.project
+dblclick 60 115
+until checked About.form
+click 110 68
+click 260 263
+until design: AddNew About   -> Button1
+click 695 260
+key Control+a
+type Hello
+key Enter
+until design: SetProp Button1 Caption Hello -> Button1
+click 252 40
+click 404 68
+until design: AddNew Button1   -> Timer1
+dblclick 270 270
+until design: handler Button1Click
+until made Button1Click in AboutForm.m9
+until at AboutForm.m9:22
+key F12
+until turn to About.form
+key Control+z
+until design: undone
+key Control+Shift+z
+until design: redone
+key Alt+F12
+until design: as text
+key Alt+F12
+until design: drawn
+key Control+Shift+s
+until saved AboutForm.m9
+shell grep -q "Caption = 'Hello'" About.form
+shell grep -q 'Timer Timer1' About.form
+shell grep -q 'OnClick = Button1Click' About.form
+shell grep -q 'PROCEDURE Button1Click' AboutForm.m9
+key Control+F9
+until built Ide
+shot
