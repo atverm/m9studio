@@ -310,6 +310,11 @@ PROCEDURE Key () : STR ;
   (* Key is the key of a KeyDown event, written as in ShortCut: 'Ctrl+F9',
      'A', 'Shift+Tab'. *)
 
+PROCEDURE Dark () : BOOL ;
+  (* Dark: the window is light on dark, as the desktop or the browser
+     shows itself (M9_THEME=dark or light says otherwise on the desktop).
+     A program that draws chooses its colours by it. *)
+
 PROCEDURE Fetch (control: I64 ; RO path, body: STR) RAISES GuiError ;
 PROCEDURE Answer (control: I64) : STR RAISES GuiError ;
   (* In a page, Fetch posts body to path on the server the page came
@@ -427,7 +432,7 @@ CONST
   PFocus = 115 ; PRemove = 116 ; PKey = 117 ; PCommand = 118 ; PSelect = 119 ;
   PGrip = 120 ; PInsideX = 121 ; PInsideY = 122 ; PTab = 123 ;     (* of a Surface *)
   PClip = 124 ;                                                       (* the window's: the clipboard *)
-  PFetch = 125 ; PAnswer = 126 ;                                      (* the window's, for a control: Fetch *)
+  PFetch = 125 ; PAnswer = 126 ; PDark = 127 ;                                      (* the window's, for a control: Fetch *)
   NoValue = -2147483647 - 1 ;
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
@@ -1490,6 +1495,11 @@ BEGIN
 EXCEPT
 | GuiError (why) : RETURN ''
 END Key ;
+
+PROCEDURE Dark () : BOOL =
+BEGIN
+  RETURN Now (PDark) = 1
+END Dark ;
 
 PROCEDURE Fetch (control: I64 ; RO path, body: STR) RAISES GuiError =
 BEGIN

@@ -21,7 +21,9 @@ library {$IFDEF CODEEDIT} m9code {$ELSE} m9gui {$ENDIF};
 
 uses
   {$IFDEF LCLcocoa} CocoaAll, {$ENDIF}
-  {$IFDEF LCLgtk2} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, gtk2, Gtk2Int, {$ELSE} Interfaces, {$ENDIF}
+  {$IF DEFINED(LCLgtk2)} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, gtk2, Gtk2Int,
+  {$ELSEIF DEFINED(LCLgtk3)} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, Gtk3Int,
+  {$ELSE} Interfaces, {$ENDIF}
   {$IFDEF UNIX} BaseUnix, {$ENDIF}
   {$IFDEF CODEEDIT} SynEdit, SynEditTypes, SynEditHighlighter, SynEditMiscClasses, SynEditKeyCmds, SynGutter, {$ENDIF}
   Process, LazUTF8,
@@ -78,6 +80,7 @@ const
   PInsideY = 122;
   PTab = 123;
   PClip = 124;
+  PDark = 127;
   NoValue = Low(LongInt);
   DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
   DClear = 7; DShow = 8; DFrame = 9; DMarks = 10;
@@ -494,6 +497,52 @@ begin
   Action := caHide;
   EndModal(Self);
   Push(Id, Ord(eClosed));
+end;
+
+{ dark: what M9_THEME says, dark or light, or else what the desktop does }
+function DarkWanted(out Said: Boolean): Boolean;
+var
+  S, Got: string;
+begin
+  S := LowerCase(GetEnvironmentVariable('M9_THEME'));
+  Said := (S = 'dark') or (S = 'light');
+  Result := S = 'dark';
+  if Said then Exit;
+  {$IFDEF LCLgtk3}
+  { GNOME's own setting; GTK 3 takes GTK_THEME by itself }
+  if (GetEnvironmentVariable('GTK_THEME') = '') and
+     RunCommand('gsettings', ['get', 'org.gnome.desktop.interface', 'color-scheme'], Got, [poNoConsole]) then
+  begin
+    Said := True;
+    Result := Pos('dark', Got) > 0;
+  end;
+  {$ENDIF}
+end;
+
+{ The window and its controls in the light or the dark, as the desktop
+  shows its own: GTK 3 is told, and Cocoa follows the system by itself
+  unless M9_THEME says otherwise.  Windows' controls have no dark of their
+  own, and stay light. }
+{$IFDEF LCLgtk3}
+function setenv(Name, Value: PChar; Overwrite: LongInt): LongInt; cdecl; external 'c';
+{$ENDIF}
+
+procedure Theme;
+var
+  Said, D: Boolean;
+begin
+  D := DarkWanted(Said);
+  if not Said then Exit;
+  {$IFDEF LCLgtk3}
+  { GTK reads GTK_THEME as it starts, and the LCL the colours then; one the
+    user set is kept }
+  if GetEnvironmentVariable('GTK_THEME') = '' then
+    if D then setenv('GTK_THEME', 'Adwaita:dark', 1) else setenv('GTK_THEME', 'Adwaita', 1);
+  {$ENDIF}
+  {$IFDEF LCLcocoa}
+  if D then NSApp.setAppearance(NSAppearance.appearanceNamed(NSAppearanceNameDarkAqua))
+  else NSApp.setAppearance(NSAppearance.appearanceNamed(NSAppearanceNameAqua));
+  {$ENDIF}
 end;
 
 { whether the desktop writes light on dark }
@@ -1347,16 +1396,20 @@ begin
 end;
 {$ENDIF}
 
-{ GTK 2 ends the whole process when there is no display.  So the display
+{ GTK ends the whole process when there is no display.  So the display
   is asked for first, and its absence is an answer the program hears.
   The unit Interfaces makes the widget set, and so opens the display, as
-  the library loads: before the program's first statement.  So for GTK 2
-  it is not used, and m9gui_open does what it does. }
+  the library loads: before the program's first statement.  So for GTK
+  it is not used, and m9gui_open does what it does.  GTK 3 may have
+  Wayland instead of X. }
 function HaveDisplay: Boolean;
-{$IFDEF LCLgtk2}
+{$IF DEFINED(LCLgtk2) OR DEFINED(LCLgtk3)}
 var
   D: PDisplay;
 begin
+  {$IFDEF LCLgtk3}
+  if GetEnvironmentVariable('WAYLAND_DISPLAY') <> '' then Exit(True);
+  {$ENDIF}
   D := XOpenDisplay(nil);
   Result := D <> nil;
   if Result then XCloseDisplay(D);
@@ -1610,6 +1663,11 @@ begin
     {$IFDEF LCLgtk2}
     FreeAndNil(WidgetSet);        { m9first's }
     CreateWidgetset(TGtk2WidgetSet);
+    {$ENDIF}
+    Theme;                        { before the widget set: GTK reads it as it starts }
+    {$IFDEF LCLgtk3}
+    FreeAndNil(WidgetSet);        { m9first's }
+    CreateWidgetset(TGtk3WidgetSet);
     {$ENDIF}
     Application.Initialize;
     { a date reads as Gui writes it, whatever the country }
@@ -2467,6 +2525,7 @@ begin
     PMouseY: Exit(Current.Y);
     PMouseButton: Exit(Current.Button);
     PGrip: Exit(Current.Grip);
+    PDark: Exit(Ord(Dark));
     PInsideX: Exit(InsideOf(T).X);
     PInsideY: Exit(InsideOf(T).Y);
     PTab: Exit(PageAt(T, I and $7FFF, I shr 15));

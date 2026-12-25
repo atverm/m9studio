@@ -27,7 +27,7 @@ Props[104] = 'WantW' ; Props[105] = 'WantH' ; Props[106] = 'Moved'
 Props[107] = 'MouseX' ; Props[108] = 'MouseY' ; Props[109] = 'MouseButton'
 Props[110] = 'Colors' ; Props[111] = 'Marks' ; Props[115] = 'Focus' ; Props[116] = 'Remove'
 Props[117] = 'Key' ; Props[118] = 'Command' ; Props[119] = 'Select'
-Props[120] = 'Grip' ; Props[121] = 'InsideX' ; Props[122] = 'InsideY' ; Props[123] = 'Tab' ; Props[124] = 'Clip' ; Props[125] = 'Fetch' ; Props[126] = 'Answer'
+Props[120] = 'Grip' ; Props[121] = 'InsideX' ; Props[122] = 'InsideY' ; Props[123] = 'Tab' ; Props[124] = 'Clip' ; Props[125] = 'Fetch' ; Props[126] = 'Answer' ; Props[127] = 'Dark'
 const Inks = ['', 'kw', 'num', 'str', 'com', 'err']          // Gui.Ink, as cell.js calls them
 const Resized = 100, Moved = 101
 const NoValue = -2147483648
@@ -1057,6 +1057,7 @@ export async function start (url, root) {
           .then ((r) => r.text ()).then (done, (e) => done (JSON.stringify ({ error: 'the server cannot be reached: ' + e.message })))
       }, null]
       win.prop.Answer = [null, (i) => answers.get (i) ?? '']
+      win.prop.Dark = [null, () => matchMedia ('(prefers-color-scheme: dark)').matches ? 1 : 0]
       document.addEventListener ('paste', (e) => { clip = e.clipboardData?.getData ('text') ?? clip })
       win.prop.MouseX = [null, () => mouse.x] ; win.prop.MouseY = [null, () => mouse.y]
       win.prop.Grip = [null, () => mouse.grip]

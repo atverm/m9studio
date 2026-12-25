@@ -6,10 +6,12 @@
 # PROG.form is a form file, and PROG.project names several: m9form writes
 # their program first, beside it.
 # M9STUDIO_OUT names another folder than build/.
-# It needs m9c, gcc, Free Pascal and the LCL's units.  On Debian and
-# Ubuntu: fp-compiler lcl-units lcl-gtk2 fp-units-misc.  LAZARUS names
-# Lazarus' directory when it is not /usr/lib/lazarus/VERSION, and
-# WIDGETSET another widget set than gtk2.
+# It needs m9c, gcc, Free Pascal and the LCL for GTK 3, which no
+# distribution has: tools/lcl.sh builds it in build/lazarus, from Lazarus
+# 4.8 (Debian and Ubuntu: fp-compiler fp-units-misc libgtk-3-dev git).
+# LAZARUS names another Lazarus, and WIDGETSET another widget set than
+# gtk3 (gtk2: Ubuntu's lcl-gtk2, /usr/lib/lazarus/VERSION).  A release's
+# lib/PLATFORM/ makes all of this unneeded.
 # For Windows there is build-windows.sh.  On macOS, LAZARUS names a
 # Lazarus with the LCL compiled for cocoa, and CC Homebrew's gcc;
 # .github/workflows/macos.yml makes both, on Apple silicon.
@@ -21,7 +23,7 @@ cd "$(dirname "$0")"; HERE=$(pwd)
 case $SRC in *.form|*.project) sh m9form.sh "$SRC"; SRC=${SRC%.*}.m9 ;; esac
 NAME=$(basename "$SRC" .m9)
 
-SO=so; WIDGETS=gtk2; RPATH='-Wl,-rpath,$ORIGIN'; NAMED=
+SO=so; WIDGETS=gtk3; RPATH='-Wl,-rpath,$ORIGIN'; NAMED=
 if [ "$(uname)" = Darwin ]; then
   SO=dylib; WIDGETS=cocoa; RPATH=-Wl,-rpath,@executable_path; NAMED="-k-install_name -k@rpath/lib@GUI@.dylib -k-framework -kUserNotifications -XR$(xcrun --show-sdk-path)"
   LAZARUS=${LAZARUS:-$(ls -d /Applications/Lazarus /Library/Lazarus 2>/dev/null | tail -1)}
@@ -40,11 +42,14 @@ PRE=$HERE/lib/$(platform)/lib$GUI.$SO
 if [ -z "${M9STUDIO_FROM_SOURCE:-}" ] && [ -f "$PRE" ]; then
   mkdir -p "$LIB"; cmp -s "$PRE" "$LIB/lib$GUI.$SO" || cp "$PRE" "$LIB/lib$GUI.$SO"
 elif [ ! -f "$LIB/lib$GUI.$SO" ] || [ native/m9gui.lpr -nt "$LIB/lib$GUI.$SO" ]; then
-  LAZARUS=${LAZARUS:-$(ls -d /usr/lib/lazarus/[0-9]* 2>/dev/null | tail -1)}
   WIDGETSET=${WIDGETSET:-$WIDGETS}
+  if [ -z "${LAZARUS:-}" ]; then
+    if [ -d "$HERE/build/lazarus/lcl" ] || [ "$WIDGETSET" != gtk2 ]; then LAZARUS=$HERE/build/lazarus
+    else LAZARUS=$(ls -d /usr/lib/lazarus/[0-9]* 2>/dev/null | tail -1); fi
+  fi
   CPU=$($FPC -iTP)-$($FPC -iTO)
   [ -d "$LAZARUS/lcl/units/$CPU/$WIDGETSET" ] ||
-    { echo "build-native.sh: no LCL units for $WIDGETSET in '$LAZARUS': set LAZARUS"; exit 1; }
+    { echo "build-native.sh: no LCL units for $WIDGETSET in '$LAZARUS': sh tools/lcl.sh makes them, or set LAZARUS"; exit 1; }
   mkdir -p "$LIB/$GUI.d"
   set --
   # what Free Pascal 3.2.2 writes for Cocoa, Apple's linker of 2026 refuses
@@ -53,6 +58,7 @@ elif [ ! -f "$LIB/lib$GUI.$SO" ] || [ native/m9gui.lpr -nt "$LIB/lib$GUI.$SO" ];
     [ -d "$LAZARUS/components/synedit/units/$CPU/$WIDGETSET" ] ||
       { echo "build-native.sh: no SynEdit units for $WIDGETSET in '$LAZARUS'"; exit 1; }
     set -- "$@" -dCODEEDIT "-Fu$LAZARUS/components/synedit/units/$CPU/$WIDGETSET"
+    [ ! -d "$LAZARUS/components/lazedit/lib/$CPU" ] || set -- "$@" "-Fu$LAZARUS/components/lazedit/lib/$CPU"    # Lazarus 4
   fi
   $FPC -l- -v0we $(echo "$NAMED" | sed "s/@GUI@/$GUI/") "$@" -Cg -O2 -XX -Xs -dLCL "-dLCL$WIDGETSET" \
       "-Fu$LAZARUS/lcl/units/$CPU" "-Fu$LAZARUS/lcl/units/$CPU/$WIDGETSET" \
