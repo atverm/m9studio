@@ -25,10 +25,12 @@ IMPORT Gui ;
 IMPORT Layout ;
 
 TYPE
-  Answer = (Nothing, Picked, Change, Activate) ;
+  Answer = (Nothing, Picked, Change, Changes, Activate) ;
   (* What the user did:
        Picked     another control is chosen: view.picked
        Change     the edit is to be made
+       Changes    the edits view.edits[0 .. view.editCount) are to be made,
+                  one after the other: to all that are chosen
        Activate   a double-click, or Enter: go to the handler of view.picked *)
 
   Shown = RECORD
@@ -40,7 +42,7 @@ TYPE
     seen : BOOL ;                (* it has a place that can be pointed at *)
   END ;
 
-  Doing = (Idle, Placing, Moving, Sizing) ;
+  Doing = (Idle, Placing, Moving, Sizing, Banding) ;
 
   View = RECORD
     pool : POOL ;
@@ -49,6 +51,11 @@ TYPE
     items : SLICE OF Shown ;
     count : I64 ;
     picked : STR ;               (* the control that is chosen *)
+    others : SLICE OF STR ;      (* and those chosen with it, with Shift or
+                                    a band drawn round them *)
+    otherCount : I64 ;
+    edits : SLICE OF Designer.Edit ;   (* of Changes *)
+    editCount : I64 ;
     placing : STR ;              (* the class of the one that is next, or '' *)
     turned : SLICE OF STR ;      (* the pages that were turned to, the last first *)
     (* what the button that is down does *)
@@ -62,6 +69,7 @@ TYPE
 
 CONST
   Grid = 8 ;
+  MostChosen = 200 ;
 
 PROCEDURE Open (VAR v: View ; surface: I64 ; RO folder: STR) ;
   (* Open starts a view, which is new.  folder is where the form's pictures
@@ -73,7 +81,12 @@ PROCEDURE Show (VAR v: View ; RO f: Forms.Form) RAISES Gui.GuiError ;
 
 PROCEDURE Pick (VAR v: View ; RO name: STR) RAISES Gui.GuiError ;
   (* Pick chooses a control, turns to the page it stands on, and puts the
-     frame round it.  A name that is not there chooses the form. *)
+     frame round it.  A name that is not there chooses the form.  When the
+     name is one of those chosen together, they stay chosen and it is the
+     first of them; otherwise it is chosen alone. *)
+
+PROCEDURE Together (RO v: View ; VAR pool: POOL) : SLICE OF STR ;
+  (* Together is the names of what is chosen, view.picked first. *)
 
 PROCEDURE Place (VAR v: View ; RO class: STR) RAISES Gui.GuiError ;
   (* Place has the next click, or drag, put a control of this class there.
@@ -83,7 +96,10 @@ PROCEDURE Hear (VAR v: View ; event: Gui.Event ; VAR e: Designer.Edit) : Answer 
   (* Hear is given each event of the Surface.  With the arrows and Ctrl the
      chosen control moves by one pixel, and with Shift it gets another
      size; Del takes it away; Escape stops what is going on, or chooses
-     what the control stands in. *)
+     what the control stands in.  Shift and a click choose a control
+     with the others, or take it out; a drag on the form itself draws a
+     band, and chooses what stands in the form within it.  Moving, the
+     arrows and Del are then for all that are chosen. *)
 
 END Sketch.
 
@@ -111,6 +127,10 @@ BEGIN
   v.items := NEW (v.pool, Shown, 0) ;
   v.count := 0 ;
   v.picked := '' ;
+  v.others := NEW (v.pool, STR, MostChosen) ;
+  v.otherCount := 0 ;
+  v.edits := NEW (v.pool, Designer.Edit, MostChosen + 1) ;
+  v.editCount := 0 ;
   v.placing := '' ;
   v.turned := NEW (v.pool, STR, Turns) ;
   FOR i := 0 TO Turns - 1 DO v.turned[i] := '' END ;
@@ -378,6 +398,7 @@ BEGIN
   FOR i := 0 TO f.count - 1 DO
     IF i = 0 OR old[i] > 0 THEN Update (v, f, i) ELSE Make (v, i) END
   END ;
+  Prune (v) ;
   Turn (v) ;
   Mark (v)
 END Show ;
@@ -508,11 +529,100 @@ END Tab ;
 (* ---- the frame ---- *)
 
 (* the frame round what is chosen, with its handles *)
+(* ---- what is chosen together ---- *)
+
+PROCEDURE Among (RO v: View ; RO name: STR) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO v.otherCount - 1 DO IF Text.Eq (v.others[i], name) THEN RETURN i END END ;
+  RETURN -1
+END Among ;
+
+PROCEDURE Drop (VAR v: View ; i: I64) =
+VAR
+  j : I64 ;
+BEGIN
+  FOR j := i TO v.otherCount - 2 DO v.others[j] := v.others[j + 1] END ;
+  v.otherCount := v.otherCount - 1
+END Drop ;
+
+(* those that are gone, the form, and the one that is picked are not among the others *)
+PROCEDURE Prune (VAR v: View) =
+VAR
+  i, k : I64 ;
+BEGIN
+  i := 0 ;
+  WHILE i < v.otherCount DO
+    k := At (v, v.others[i]) ;
+    IF k <= 0 OR Text.Eq (v.others[i], v.picked) THEN Drop (v, i) ELSE i := i + 1 END
+  END
+END Prune ;
+
+(* the places in the list of what is chosen, the picked one first *)
+PROCEDURE Places (RO v: View ; VAR pool: POOL) : SLICE OF I64 =
+VAR
+  ks : SLICE OF I64 ;
+  i, k, n : I64 ;
+BEGIN
+  ks := NEW (pool, I64, v.otherCount + 1) ;
+  ks[0] := Chosen (v) ;
+  n := 1 ;
+  FOR i := 0 TO v.otherCount - 1 DO
+    k := At (v, v.others[i]) ;
+    IF k > 0 THEN ks[n] := k ; n := n + 1 END
+  END ;
+  RETURN SLICE (ks, 0, n)
+END Places ;
+
+PROCEDURE Together (RO v: View ; VAR pool: POOL) : SLICE OF STR =
+VAR
+  scratch : POOL ;
+  ks : SLICE OF I64 ;
+  names : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  ks := Places (v, scratch) ;
+  names := NEW (pool, STR, LEN (ks)) ;
+  FOR i := 0 TO LEN (ks) - 1 DO
+    IF v.count = 0 THEN names[i] := Text.Keep (pool, v.picked) ELSE names[i] := Text.Keep (pool, v.items[ks[i]].name) END
+  END ;
+  RETURN names
+END Together ;
+
+(* the marks of all that are chosen, each moved by dx, dy *)
+PROCEDURE Corners (RO v: View ; dx, dy: I64) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  ks : SLICE OF I64 ;
+  places : SLICE OF Layout.Rect ;
+  i, n, x, y : I64 ;
+BEGIN
+  ks := Places (v, scratch) ;
+  places := NEW (scratch, Layout.Rect, LEN (ks)) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (ks) - 1 DO
+    IF ks[i] > 0 AND v.items[ks[i]].seen THEN
+      Corner (v, ks[i], x, y) ;
+      places[n] := Layout.Rect (x + dx, y + dy, v.items[ks[i]].at.w, v.items[ks[i]].at.h) ;
+      n := n + 1
+    END
+  END ;
+  Gui.Marks (v.surface, SLICE (places, 0, n))
+END Corners ;
+
 PROCEDURE Mark (RO v: View) RAISES Gui.GuiError =
 VAR
+  scratch : POOL ;
   k, x, y : I64 ;
   grips : Gui.Grips ;
 BEGIN
+  IF v.otherCount > 0 THEN
+    Gui.Frame (v.surface, 0, 0, 0, 0, Gui.Grips.None) ;
+    Corners (v, 0, 0) ;
+    RETURN
+  END ;
+  Gui.Marks (v.surface, NEW (scratch, Layout.Rect, 0)) ;
   k := Chosen (v) ;
   IF v.count = 0 OR (k > 0 AND NOT v.items[k].seen) THEN Gui.Frame (v.surface, 0, 0, 0, 0, Gui.Grips.None) ; RETURN END ;
   grips := Gui.Grips.All ;
@@ -524,8 +634,11 @@ END Mark ;
 
 PROCEDURE Pick (VAR v: View ; RO name: STR) RAISES Gui.GuiError =
 VAR
-  k : I64 ;
+  k, i : I64 ;
 BEGIN
+  i := Among (v, name) ;
+  IF i >= 0 THEN v.others[i] := v.picked                  (* it comes first, the other stays *)
+  ELSIF NOT Text.Eq (name, v.picked) THEN v.otherCount := 0 END ;
   v.picked := Text.Keep (v.pool, name) ;
   k := Chosen (v) ;
   IF v.count > 0 THEN v.picked := v.items[k].name END ;
@@ -582,12 +695,70 @@ BEGIN
   k := Tab (v, x, y) ;
   IF k < 0 THEN
     k := Under (v, x, y, FALSE) ;
-    IF k > 0 AND NOT Is (v, k, Catalog.Class.TabSheet) THEN v.doing := Doing.Moving ; v.what := k END
+    IF Text.Contains (Gui.Key (), 'Shift') THEN
+      IF k = 0 OR Is (v, k, Catalog.Class.TabSheet) THEN RETURN Answer.Nothing END ;
+      Toggle (v, k) ;
+      RETURN Answer.Picked
+    END ;
+    IF k = 0 THEN
+      (* a band, or a click on the form: which, the button's coming up says *)
+      v.doing := Doing.Banding ;
+      v.what := 0 ;
+      RETURN Answer.Nothing
+    END ;
+    IF NOT Is (v, k, Catalog.Class.TabSheet) THEN v.doing := Doing.Moving ; v.what := k END ;
+    IF Among (v, v.items[k].name) >= 0 THEN RETURN Answer.Nothing END       (* all that are chosen move *)
   END ;
   IF Text.Eq (v.items[k].name, v.picked) THEN RETURN Answer.Nothing END ;
   Pick (v, v.items[k].name) ;
   RETURN Answer.Picked
 END Down ;
+
+(* k is chosen with the others, or no longer *)
+PROCEDURE Toggle (VAR v: View ; k: I64) RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+  name : STR ;
+BEGIN
+  name := v.items[k].name ;
+  i := Among (v, name) ;
+  IF Text.Eq (name, v.picked) THEN
+    IF v.otherCount = 0 THEN RETURN END ;
+    v.picked := v.others[v.otherCount - 1] ;
+    v.otherCount := v.otherCount - 1
+  ELSIF i >= 0 THEN
+    Drop (v, i)
+  ELSE
+    IF Chosen (v) > 0 AND v.otherCount < MostChosen THEN
+      v.others[v.otherCount] := v.picked ;
+      v.otherCount := v.otherCount + 1
+    END ;
+    v.picked := Text.Keep (v.pool, name)
+  END ;
+  Mark (v)
+END Toggle ;
+
+(* what stands in the form and touches the band from x1, y1 to x2, y2 is chosen *)
+PROCEDURE Band (VAR v: View ; x1, y1, x2, y2: I64) RAISES Gui.GuiError =
+VAR
+  k, x, y, n : I64 ;
+BEGIN
+  n := 0 ;
+  v.otherCount := 0 ;
+  FOR k := 1 TO v.count - 1 DO
+    IF v.items[k].parent = 0 AND v.items[k].seen THEN
+      Corner (v, k, x, y) ;
+      IF x < Max (x1, x2) AND x + v.items[k].at.w > Min (x1, x2) AND y < Max (y1, y2) AND y + v.items[k].at.h > Min (y1, y2) THEN
+        IF n = 0 THEN v.picked := v.items[k].name
+        ELSIF v.otherCount < MostChosen THEN v.others[v.otherCount] := v.items[k].name ; v.otherCount := v.otherCount + 1 END ;
+        n := n + 1
+      END
+    END
+  END ;
+  IF n = 0 THEN v.picked := v.items[0].name END ;
+  Turn (v) ;
+  Mark (v)
+END Band ;
 
 (* Drag has v.to follow the mouse. *)
 PROCEDURE Drag (VAR v: View ; x, y: I64) RAISES Gui.GuiError =
@@ -621,9 +792,16 @@ BEGIN
       IF col = 2 THEN r.w := Max (Snap (r.x + r.w + dx) - r.x, 1) END ;
       IF row = 0 THEN n := Min (Snap (r.y + dy), r.y + r.h - 1) ; r.h := r.y + r.h - n ; r.y := n END ;
       IF row = 2 THEN r.h := Max (Snap (r.y + r.h + dy) - r.y, 1) END
+  | Banding :
+      Gui.Frame (v.surface, Min (x, v.fromX), Min (y, v.fromY), Max (Abs (dx), 1), Max (Abs (dy), 1), Gui.Grips.None) ;
+      RETURN
   | Idle : RETURN
   END ;
   v.to := r ;
+  IF v.doing = Doing.Moving AND v.otherCount > 0 THEN
+    Corners (v, r.x - v.items[v.what].at.x, r.y - v.items[v.what].at.y) ;
+    RETURN
+  END ;
   Gui.Frame (v.surface, ox + r.x, oy + r.y, r.w, r.h, Gui.Grips.None)
 END Drag ;
 
@@ -670,11 +848,61 @@ BEGIN
     v.placing := '' ;
     RETURN Answer.Change
   END ;
+  IF was = Doing.Banding THEN
+    IF v.begun THEN Band (v, v.fromX, v.fromY, x, y) ; RETURN Answer.Picked END ;
+    IF Text.Eq (v.picked, v.items[0].name) AND v.otherCount = 0 THEN Mark (v) ; RETURN Answer.Nothing END ;
+    Pick (v, v.items[0].name) ;
+    RETURN Answer.Picked
+  END ;
   Mark (v) ;
   IF NOT v.begun THEN RETURN Answer.Nothing END ;
+  IF was = Doing.Moving AND v.otherCount > 0 THEN
+    All (v, v.to.x - v.items[v.what].at.x, v.to.y - v.items[v.what].at.y, 0, 0) ;
+    RETURN Answer.Changes
+  END ;
   Bounds (e, v.items[v.what].name, v.to) ;
   RETURN Answer.Change
 END Release ;
+
+(* v.edits: all that are chosen moved by dx, dy and made larger by dw, dh *)
+PROCEDURE All (VAR v: View ; dx, dy, dw, dh: I64) =
+VAR
+  scratch : POOL ;
+  ks : SLICE OF I64 ;
+  i : I64 ;
+  r : Layout.Rect ;
+BEGIN
+  ks := Places (v, scratch) ;
+  v.editCount := 0 ;
+  FOR i := 0 TO LEN (ks) - 1 DO
+    IF ks[i] > 0 THEN
+      r := v.items[ks[i]].at ;
+      r.x := r.x + dx ;
+      r.y := r.y + dy ;
+      r.w := Max (r.w + dw, 1) ;
+      r.h := Max (r.h + dh, 1) ;
+      Bounds (v.edits[v.editCount], v.items[ks[i]].name, r) ;
+      v.editCount := v.editCount + 1
+    END
+  END
+END All ;
+
+(* v.edits: all that are chosen taken away *)
+PROCEDURE RemoveAll (VAR v: View) =
+VAR
+  scratch : POOL ;
+  ks : SLICE OF I64 ;
+  i : I64 ;
+BEGIN
+  ks := Places (v, scratch) ;
+  v.editCount := 0 ;
+  FOR i := 0 TO LEN (ks) - 1 DO
+    IF ks[i] > 0 THEN
+      Blank (v.edits[v.editCount], Designer.Op.Remove, v.items[ks[i]].name) ;
+      v.editCount := v.editCount + 1
+    END
+  END
+END RemoveAll ;
 
 PROCEDURE KeyDown (VAR v: View ; RO key: STR ; VAR e: Designer.Edit) : Answer RAISES Gui.GuiError =
 VAR
@@ -688,6 +916,7 @@ BEGIN
       Place (v, '') ;
       RETURN Answer.Nothing
     END ;
+    IF v.otherCount > 0 THEN v.otherCount := 0 ; Mark (v) ; RETURN Answer.Picked END ;
     IF k = 0 THEN RETURN Answer.Nothing END ;
     Pick (v, v.items[v.items[k].parent].name) ;
     RETURN Answer.Picked
@@ -695,6 +924,7 @@ BEGIN
   IF Text.Eq (key, 'Enter') THEN RETURN Answer.Activate END ;
   IF Text.Eq (key, 'Del') OR Text.Eq (key, 'BkSp') THEN
     IF k = 0 THEN RETURN Answer.Nothing END ;
+    IF v.otherCount > 0 THEN RemoveAll (v) ; RETURN Answer.Changes END ;
     Blank (e, Designer.Op.Remove, v.items[k].name) ;
     RETURN Answer.Change
   END ;
@@ -707,6 +937,11 @@ BEGIN
   ELSIF Text.Eq (parts[1], 'Up') THEN dy := -1
   ELSIF Text.Eq (parts[1], 'Down') THEN dy := 1
   ELSE RETURN Answer.Nothing END ;
+  IF v.otherCount > 0 THEN
+    IF Text.Eq (parts[0], 'Shift') THEN All (v, 0, 0, dx, dy) ; RETURN Answer.Changes END ;
+    IF Text.Eq (parts[0], 'Ctrl') OR Text.Eq (parts[0], 'Meta') THEN All (v, dx, dy, 0, 0) ; RETURN Answer.Changes END ;
+    RETURN Answer.Nothing
+  END ;
   r := v.items[k].at ;
   IF Text.Eq (parts[0], 'Shift') THEN
     r.w := Max (r.w + dx, 1) ;

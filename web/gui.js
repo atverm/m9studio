@@ -656,6 +656,7 @@ export async function start (url, root) {
         const r = glass.getBoundingClientRect ()
         mouse.x = Math.round (e.clientX - r.left) ; mouse.y = Math.round (e.clientY - r.top) ; mouse.button = [0, 2, 1][e.button] ?? 0
         mouse.grip = +(e.target.dataset?.grip ?? 0)
+        pressed = [e.shiftKey && 'Shift', e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.metaKey && 'Meta'].filter (Boolean).join ('+')
         if (name === 'MouseDown') { glass.focus ({ preventScroll: true }) ; glass.setPointerCapture (e.pointerId) ; e.preventDefault () }
         tell (id, name)
       }
@@ -991,7 +992,23 @@ export async function start (url, root) {
         g.style.cursor = dx === 1 ? 'ns-resize' : dy === 1 ? 'ew-resize' : dx === dy ? 'nwse-resize' : 'nesw-resize'
       }
     }
-    c.focus.replaceChildren (...parts)
+    c.frameParts = parts
+    c.focus.replaceChildren (...parts, ...(c.markParts ?? []))
+    return 0
+  }
+
+  // the corners of each place on a line of s, x y w h: what is chosen with others
+  function marks (c, s) {
+    const W = c.inside.clientWidth, H = c.inside.clientHeight, within = (v, most) => Math.min (Math.max (v, 0), Math.max (most, 0))
+    const parts = []
+    for (const line of s.split ('\n')) {
+      const [x, y, w, h] = line.split (' ').map (Number) ; if (line.split (' ').length !== 4) continue
+      for (let k = 0 ; k < 4 ; k++) {
+        const el = make ('div', 'm9-mark') ; place (el, within (x + (k % 2) * w - 2, W - 5), within (y + (k >> 1) * h - 2, H - 5), 5, 5) ; parts.push (el)
+      }
+    }
+    c.markParts = parts
+    c.focus.replaceChildren (...(c.frameParts ?? []), ...parts)
     return 0
   }
 
@@ -1104,6 +1121,7 @@ export async function start (url, root) {
     },
     draw (c, what, x1, y1, x2, y2, p, n) {
       if (what === 9 && items[c]?.kind === 'Surface') return frame (items[c], x1, y1, x2, y2, n)
+      if (what === 10 && items[c]?.kind === 'Surface') return marks (items[c], str (p, n))
       const it = items[c] ; if (it?.el?.tagName !== 'CANVAS') return -1
       if (what === 0) { if (asked.size === 0) requestAnimationFrame (repaint) ; asked.add (c) ; return 0 }
       return draw (it, what, x1, y1, x2, y2, str (p, n))

@@ -109,13 +109,16 @@ END States ;
 
 PROCEDURE Heard (control: I64 ; event: Gui.Event) =
 VAR
+  scratch : POOL ;
   e : Designer.Edit ;
+  i : I64 ;
 BEGIN
   IF control = surface THEN
     CASE Sketch.Hear (view, event, e) OF
     | Nothing :
-    | Picked : Say ('picked ' + view.picked)
+    | Picked : Say ('picked ' + Text.Join (Sketch.Together (view, scratch), ' '))
     | Change : Make (e)
+    | Changes : FOR i := 0 TO view.editCount - 1 DO Make (view.edits[i]) END
     | Activate : Say ('go to ' + view.picked)
     END ;
     IF event = Gui.Event.KeyDown AND Text.Eq (Gui.Key (), 'Ctrl+Z') THEN

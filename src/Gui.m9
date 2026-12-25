@@ -275,6 +275,7 @@ PROCEDURE Output (process: I64) : STR RAISES GuiError ;
      A page can start no program: Start raises GuiError. *)
 
 PROCEDURE Frame (surface, x, y, width, height: I64 ; grips: Grips) RAISES GuiError ;
+PROCEDURE Marks (surface: I64 ; RO places: SLICE OF Layout.Rect) RAISES GuiError ;
 PROCEDURE Grip () : I64 ;
 PROCEDURE Inside (control: I64 ; VAR x, y: I64) RAISES GuiError ;
 PROCEDURE TabAt (pages, x, y: I64) : I64 RAISES GuiError ;
@@ -288,7 +289,13 @@ PROCEDURE TabAt (pages, x, y: I64) : I64 RAISES GuiError ;
      it away.  Its handles are none, some, as a window has (right, bottom
      and the corner), or all eight.  Call it again after an Add, or the new
      control lies over it.  Grip is, in a mouse event, the handle under
-     the mouse, 1 to 8 along the rows from the left top, or 0.
+     the mouse, 1 to 8 along the rows from the left top, or 0.  In a mouse
+     event of a Surface, Key is the keys held: 'Shift', 'Ctrl', 'Alt',
+     'Meta' joined by '+', or ''.
+
+     Marks puts small squares at the corners of each place, as Lazarus
+     shows controls that are chosen together; an empty list takes them
+     away.  The mouse goes through them to the Surface.
 
      Inside says where what stands in a control begins, on its Surface: a
      GroupBox has a border, of another width on each system.  TabAt is the
@@ -404,7 +411,7 @@ CONST
   NoValue = -2147483647 - 1 ;
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
-  DClear = 7 ; DShow = 8 ; DFrame = 9 ;
+  DClear = 7 ; DShow = 8 ; DFrame = 9 ; DMarks = 10 ;
   (* what m9gui_window does with a window *)
   WShow = 1 ; WModal = 2 ; WClose = 3 ; WForce = 4 ;     (* WClose asks first *)
   Nowhere = -1 ;                 (* the parent of a window *)
@@ -1357,6 +1364,25 @@ BEGIN
   k := Only (process, Kind.Process) ;
   RETURN TextAt (k + 1, POutput, 0, 0, 'output')
 END Output ;
+
+PROCEDURE Marks (surface: I64 ; RO places: SLICE OF Layout.Rect) RAISES GuiError =
+VAR
+  b : SLICE OF BYTE ;
+  s : STR ;
+  k, i : I64 ;
+BEGIN
+  k := Only (surface, Kind.Surface) + 1 ;
+  s := '' ;
+  FOR i := 0 TO LEN (places) - 1 DO
+    s := s + $'${places[i].x} ${places[i].y} ${places[i].w} ${places[i].h}' + 0AC
+  END ;
+  b := OCTETS (s) ;
+  IF I64 (CDraw (C.Int (k), C.Int (DMarks), C.Int (0), C.Int (0), C.Int (0), C.Int (0), ADR (b), C.Int (LEN (b)))) < 0 THEN
+    NoProp (surface, 'marks')
+  END
+EXCEPT
+| ValueRange : RAISE GuiError ('marks out of range')
+END Marks ;
 
 PROCEDURE Frame (surface, x, y, width, height: I64 ; grips: Grips) RAISES GuiError =
 VAR

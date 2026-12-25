@@ -35,17 +35,25 @@ shell printf 'object Lazy: TButton\n  Left = 16\n  Top = 112\n  Width = 96\n  He
 clip lazarus.txt
 key Control+v
 until design: Paste About -> Lazy
+sclick 290 272
+until design: picked Button1 Lazy
+key Control+ArrowRight
+until design: Bounds 2 together
+click 695 236
+key Control+a
+type Same
+key Enter
+until design: SetProp 2 together
 key Alt+F12
 until design: as text
 key Alt+F12
 until design: drawn
 key Control+Shift+s
 until saved AboutForm.m9
-shell grep -q "Caption = 'Hello'" About.form
 shell grep -q 'Timer Timer1' About.form
 shell grep -q 'OnClick = Button1Click' About.form
 shell grep -q 'PROCEDURE Button1Click' AboutForm.m9
-shell grep -q "Caption = 'From Lazarus'" About.form
+shell test $(grep -c "Caption = 'Same'" About.form) = 2
 shell ! grep -q 'Button2' About.form
 key Control+F9
 until built Ide

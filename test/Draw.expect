@@ -45,4 +45,11 @@ Bounds E1: E1 in Many 112 32 112 32
 Bounds E1: E1 in Many 96 32 128 32
 picked Many
 Bounds Many: Many in Many 0 0 496 352
+picked L1
+picked B1 L1
+Bounds B1: B1 in Many 201 8 80 26
+Bounds L1: L1 in Many 9 8 80 20
+picked L1
+picked P1 N1 Button1
+picked P1
 they say: E1=edit C1=0 R1=1 M1=memo I1=-1 O1=one S1=5 T1=3 C2=0 E2=tab V1=-1

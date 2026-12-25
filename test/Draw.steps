@@ -46,5 +46,11 @@ click 470 330
 drag 486 383 502 399
 key Tab
 type x
+click 50 68
+sclick 250 71
+key Control+ArrowRight
+key Escape
+drag 470 330 300 250
+key Escape
 click 142 21
 shot

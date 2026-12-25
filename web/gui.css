@@ -113,3 +113,4 @@ dialog.m9-window::backdrop { background: #0003; }
 .m9-client .m9-glass { touch-action: none; user-select: none; outline: none; }
 .m9-frame { position: absolute; box-sizing: border-box; border: 1px solid var(--accent); pointer-events: none; }
 .m9-grip { position: absolute; box-sizing: border-box; border: 1px solid var(--accent); background: var(--field); }
+.m9-mark { position: absolute; background: #808080; pointer-events: none; }

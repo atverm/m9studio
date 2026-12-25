@@ -79,7 +79,7 @@ const
   PClip = 124;
   NoValue = Low(LongInt);
   DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
-  DClear = 7; DShow = 8; DFrame = 9;
+  DClear = 7; DShow = 8; DFrame = 9; DMarks = 10;
   WShow = 1; WModal = 2; WClose = 3; WForce = 4;
   Enough = 1 shl 20;    { what a program wrote and nobody took: then it waits }
 
@@ -215,6 +215,7 @@ type
   public
     Item: TItem;
     At: Integer;                 { 1 to 8 a handle, 0 a side }
+    Corner: Boolean;             { a mark of what is chosen with others }
     procedure Paint; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
@@ -231,18 +232,20 @@ type
     Item: TItem;
     Keys, Glass: TGrip;
     Grips: array[0..11] of TGrip;      { the four sides, then the handles }
+    Corners: TList;                    { the marks, four for each place }
     Held, Twice: Boolean;              { a button is down; for the second time }
     Last: TPoint;                      { where it went down before, and when }
     When: QWord;
     Pressed: Integer;                  { the handle it went down on, or 0 }
     procedure Design;
     procedure Making(Yes: Boolean);
-    procedure Press(const Screen: TPoint; Button, Grip: LongInt);
-    procedure Tell(E: TNews; const Screen: TPoint; Button, Grip: LongInt);
+    procedure Press(const Screen: TPoint; Button, Grip: LongInt; Shift: TShiftState);
+    procedure Tell(E: TNews; const Screen: TPoint; Button, Grip: LongInt; const Mods: string = '');
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure Frame(X, Y, W, H, How: Integer);
+    procedure Marks(const S: string);
   end;
 
   TDesigner = class(TIDesigner)
@@ -536,6 +539,12 @@ end;
 procedure TGrip.Paint;
 begin
   if (Self = TSheet(Item.C).Keys) or (Self = TSheet(Item.C).Glass) then Exit;
+  if Corner then
+  begin
+    Canvas.Brush.Color := clGrayText;
+    Canvas.FillRect(ClientRect);
+    Exit;
+  end;
   Canvas.Brush.Color := clHighlight;
   Canvas.FillRect(ClientRect);
   if At = 0 then Exit;
@@ -545,7 +554,7 @@ end;
 
 procedure TGrip.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
-  TSheet(Item.C).Press(ClientToScreen(Point(X, Y)), Ord(Button), At);
+  TSheet(Item.C).Press(ClientToScreen(Point(X, Y)), Ord(Button), At, Shift);
 end;
 
 procedure TGrip.MouseMove(Shift: TShiftState; X, Y: Integer);
@@ -608,7 +617,18 @@ end;
 { GTK tells a control of the button and then the form behind it, which is
   once too much, and its LCL takes that for a double click.  So what is one
   is found out here, for all three. }
-procedure TSheet.Press(const Screen: TPoint; Button, Grip: LongInt);
+{ the keys held, as Gui.Key says them in a mouse event }
+function HeldKeys(Shift: TShiftState): string;
+begin
+  Result := '';
+  if ssShift in Shift then Result := Result + '+Shift';
+  if ssCtrl in Shift then Result := Result + '+Ctrl';
+  if ssAlt in Shift then Result := Result + '+Alt';
+  if ssMeta in Shift then Result := Result + '+Meta';
+  Delete(Result, 1, 1);
+end;
+
+procedure TSheet.Press(const Screen: TPoint; Button, Grip: LongInt; Shift: TShiftState);
 begin
   if Held then Exit;
   Held := True;
@@ -618,12 +638,12 @@ begin
            and (Abs(Screen.X - Last.X) < 8) and (Abs(Screen.Y - Last.Y) < 8);
   Last := Screen;
   When := GetTickCount64;
-  Tell(eMouseDown, Screen, Button, Grip);
+  Tell(eMouseDown, Screen, Button, Grip, HeldKeys(Shift));
 end;
 
 procedure TSheet.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
-  Press(ClientToScreen(Point(X, Y)), Ord(Button), 0);
+  Press(ClientToScreen(Point(X, Y)), Ord(Button), 0, Shift);
 end;
 
 procedure TSheet.MouseMove(Shift: TShiftState; X, Y: Integer);
@@ -637,7 +657,7 @@ begin
 end;
 
 { A click that is the second is told after the button is up, as a page does. }
-procedure TSheet.Tell(E: TNews; const Screen: TPoint; Button, Grip: LongInt);
+procedure TSheet.Tell(E: TNews; const Screen: TPoint; Button, Grip: LongInt; const Mods: string);
 var
   P: TPoint;
 begin
@@ -647,7 +667,7 @@ begin
     Held := False;
   end;
   P := ScreenToClient(Screen);
-  Push(Item.Id, Ord(E), P.X, P.Y, Button, '', Grip);
+  Push(Item.Id, Ord(E), P.X, P.Y, Button, Mods, Grip);
   if (E = eMouseUp) and Twice then
   begin
     Push(Item.Id, Ord(eDblClick), P.X, P.Y, Button, '', Grip);
@@ -699,6 +719,47 @@ begin
   end;
 end;
 
+{ S has a place on each line, as X Y W H.  The marks of before go. }
+procedure TSheet.Marks(const S: string);
+const
+  Size = 5;
+var
+  L, Words: TStringList;
+  I, C, X, Y, W, H: Integer;
+  G: TGrip;
+begin
+  if Corners = nil then Corners := TList.Create;
+  for I := 0 to Corners.Count - 1 do TGrip(Corners[I]).Free;
+  Corners.Clear;
+  L := TStringList.Create;
+  Words := TStringList.Create;
+  try
+    L.Text := S;
+    Words.Delimiter := ' ';
+    for I := 0 to L.Count - 1 do
+    begin
+      Words.DelimitedText := L[I];
+      if Words.Count <> 4 then Continue;
+      X := StrToInt(Words[0]); Y := StrToInt(Words[1]); W := StrToInt(Words[2]); H := StrToInt(Words[3]);
+      for C := 0 to 3 do
+      begin
+        G := TGrip.Create(Item.Win.C);
+        G.Item := Item;
+        G.At := 0;
+        G.Corner := True;
+        G.Parent := Self;
+        G.SetBounds(EnsureRange(X + (C mod 2) * W - Size div 2, 0, Max(Width - Size, 0)),
+                    EnsureRange(Y + (C div 2) * H - Size div 2, 0, Max(Height - Size, 0)), Size, Size);
+        G.BringToFront;
+        Corners.Add(G);
+      end;
+    end;
+  finally
+    Words.Free;
+    L.Free;
+  end;
+end;
+
 { Each message to what stands on the sheet comes here first; True is that
   it goes no further.  A label has no window, so its parent is told: the
   place says what was meant, and not Sender. }
@@ -733,7 +794,7 @@ begin
     LM_MOUSEMOVE: Sheet.Tell(eMouseMove, P, 0, 0);
     LM_LBUTTONUP, LM_RBUTTONUP, LM_MBUTTONUP: Sheet.Tell(eMouseUp, P, Button, 0);
   else
-    Sheet.Press(P, Button, 0);
+    Sheet.Press(P, Button, 0, KeysToShiftState(TLMMouse(Message).Keys));
   end;
 end;
 
@@ -2516,6 +2577,7 @@ begin
             Keys.Free;
             Glass.Free;
             for K := 0 to 11 do Grips[K].Free;
+            if Corners <> nil then begin for K := 0 to Corners.Count - 1 do TGrip(Corners[K]).Free; FreeAndNil(Corners) end;
           end;
           Old := TSheet(T.C).Designer;
           TSheet(T.C).Designer := nil;
@@ -2563,6 +2625,11 @@ begin
   if (What = DFrame) and (T.Kind = kSurface) then
   begin
     TSheet(T.C).Frame(X1, Y1, X2, Y2, N);
+    Exit(0);
+  end;
+  if (What = DMarks) and (T.Kind = kSurface) then
+  begin
+    TSheet(T.C).Marks(TextOf(Text, N));
     Exit(0);
   end;
   if not (T.C is TPaintBox) then Exit;

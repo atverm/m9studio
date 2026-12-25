@@ -52,6 +52,9 @@ try {
     else if (step === 'click' || step === 'rclick') {
       const [x, y] = arg.split (' ').map (Number)
       await page.mouse.click (inside.x + x, inside.y + y, { button: step === 'click' ? 'left' : 'right' })
+    } else if (step === 'sclick') {
+      const [x, y] = arg.split (' ').map (Number)
+      await page.keyboard.down ('Shift') ; await page.mouse.click (inside.x + x, inside.y + y) ; await page.keyboard.up ('Shift')
     } else if (step === 'dblclick') {
       const [x, y] = arg.split (' ').map (Number)
       await page.mouse.dblclick (inside.x + x, inside.y + y, { delay: 40 })

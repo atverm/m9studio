@@ -135,11 +135,17 @@ hold now, and the IDE's own forms are drawn in it.
   lines in a form file (`Gui.SetClipboard`, `Gui.Clipboard`). What
   Lazarus copies, `object Button1: TButton ... end`, is imported on the
   way in, so controls come over from a Lazarus form by copy and paste.
+- Several controls are chosen with Shift and a click, or with a band
+  drawn on the form, and are marked at their corners as in Lazarus.
+  Moving them, the arrows, Delete, copy and cut are then for all of
+  them, as one step to undo. The inspector shows what they have in
+  common, and a value set there goes to each.
 - `test/ide/design.steps` draws on the IDE's own `About.form` with all of
   that, a paste from Lazarus' clipboard text among it, saves it, and
-  builds the IDE from it.
+  builds the IDE from it. `test/Draw.m9` chooses with Shift and a band on
+  Linux, in Chromium, under Wine and on Windows 11.
 
-Still to do: choosing several controls, the data
+Still to do: the data
 controls' choices (`docs/data-plan.md`), and the browser designer's other
 steps, before it goes. Small things: a cross for a cursor while placing,
 and the size shown while one drags. The IDE's designer has run on Linux

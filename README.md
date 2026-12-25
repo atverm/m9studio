@@ -237,8 +237,7 @@ is for the IDE, which it has change, check and rebuild a copy of itself.
 - Data controls, PostgreSQL and SQLite: [a plan](docs/data-plan.md).
 - An assistant (Claude Code) in the IDE, and charts from `Plot` and
   `Map`: [a plan](docs/final-plan.md).
-- Choosing several controls at once in the designer, and undo for the
-  code and the form together: each has its own.
+- Undo for the code and the form together: each has its own.
 - Importing a Lazarus project whole. Several forms have run on Linux, in
   Chromium and under Wine, but not yet on Windows itself or on a Mac.
 - `AutoSize` of a container and `ChildSizing` in the layout, and

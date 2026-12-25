@@ -59,6 +59,7 @@ IMPLEMENTATION MODULE Design ;
 
 IMPORT Catalog ;
 IMPORT Designer ;
+IMPORT Fmt ;
 IMPORT Forms ;
 IMPORT FromLfm ;
 IMPORT Io ;
@@ -130,6 +131,7 @@ VAR
   events : ARRAY 80 OF Line ;
   eventCount : I64 ;
   shownFor : STR ;                    (* the control the inspector shows *)
+  shownAll : SLICE OF STR ;           (* and those it shows with it: their common properties *)
   parts : ARRAY 400 OF STR ;          (* the name on each line of the tree *)
   partCount : I64 ;
   partsText : STR ;
@@ -348,15 +350,72 @@ BEGIN
 END Put ;
 
 (* the inspector, for the control called name *)
-PROCEDURE Inspect (RO f: Forms.Form ; RO name: STR) RAISES Gui.GuiError =
+TYPE
+  RowList = SLICE OF Designer.Row ;
+
+(* the place of a control, the form when it is gone *)
+PROCEDURE Place (RO f: Forms.Form ; RO name: STR) : I64 =
 VAR
-  scratch : POOL ;
-  rows : SLICE OF Designer.Row ;
-  k, i, np, ne, yp, ye : I64 ;
+  k : I64 ;
 BEGIN
   k := Forms.Find (f, name) ;
-  IF k < 0 THEN k := 0 END ;
-  rows := Designer.Rows (scratch, f, k) ;
+  IF k < 0 THEN RETURN 0 END ;
+  RETURN k
+END Place ;
+
+(* the row of others called as row is, of its kind, or -1 *)
+PROCEDURE Like (RO others: RowList ; RO row: Designer.Row) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO LEN (others) - 1 DO
+    IF Text.Eq (others[i].name, row.name) AND others[i].kind = row.kind
+       AND Text.Eq (Joined (others[i].choices), Joined (row.choices)) THEN RETURN i END
+  END ;
+  RETURN -1
+END Like ;
+
+(* what all the controls called names have, but the name, with the value
+   of the first, or none where they differ; as Lazarus' inspector shows
+   controls chosen together *)
+PROCEDURE Common (VAR pool: POOL ; RO f: Forms.Form ; RO names: SLICE OF STR) : RowList =
+VAR
+  scratch : POOL ;
+  first, keep : RowList ;
+  others : SLICE OF RowList ;
+  i, m, n, j : I64 ;
+  all : BOOL ;
+BEGIN
+  first := Designer.Rows (pool, f, Place (f, names[0])) ;
+  others := NEW (scratch, RowList, LEN (names)) ;
+  FOR m := 1 TO LEN (names) - 1 DO others[m] := Designer.Rows (scratch, f, Place (f, names[m])) END ;
+  keep := NEW (pool, Designer.Row, LEN (first)) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (first) - 1 DO
+    IF first[i].kind # Designer.RowKind.Name THEN
+      all := TRUE ;
+      keep[n] := first[i] ;
+      FOR m := 1 TO LEN (names) - 1 DO
+        j := Like (others[m], first[i]) ;
+        IF j < 0 THEN all := FALSE
+        ELSIF NOT Text.Eq (others[m][j].value, first[i].value) THEN keep[n].value := '' END
+      END ;
+      IF all THEN n := n + 1 END
+    END
+  END ;
+  RETURN SLICE (keep, 0, n)
+END Common ;
+
+PROCEDURE Inspect (k: I64 ; RO f: Forms.Form) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  rows : RowList ;
+  names : SLICE OF STR ;
+  i, np, ne, yp, ye : I64 ;
+BEGIN
+  names := Sketch.Together (sheets[k].view, pool) ;
+  IF LEN (names) > 1 THEN rows := Common (scratch, f, names)
+  ELSE rows := Designer.Rows (scratch, f, Place (f, names[0])) END ;
   np := 0 ;
   ne := 0 ;
   yp := 0 ;
@@ -386,7 +445,8 @@ BEGIN
     Gui.Move (props[i].caption, 4, yp + 3, LabelW - 8, RowH - 6) ;
     IF props[i].kind = Designer.RowKind.Lines THEN yp := yp + 3 * RowH ELSE yp := yp + RowH END
   END ;
-  shownFor := Text.Keep (pool, f.controls[k].name)
+  shownFor := Text.Keep (pool, f.controls[Place (f, names[0])].name) ;
+  shownAll := names
 END Inspect ;
 
 (* Show brings sheet k's drawing, tree, tray and inspector to its text *)
@@ -399,7 +459,7 @@ BEGIN
   Sketch.Show (sheets[k].view, f) ;
   Sketch.Pick (sheets[k].view, sheets[k].view.picked) ;
   Tray (k, f) ;
-  IF k = front THEN Tree (f) ; Inspect (f, sheets[k].view.picked) END
+  IF k = front THEN Tree (f) ; Inspect (k, f) END
 EXCEPT
 | Forms.FormError (line, col, why) :
     sheets[k].good := FALSE ;
@@ -565,6 +625,46 @@ EXCEPT
 | Forms.FormError (line, col, why) : Tell ('refused: ' + why) ; Show (k)
 END Apply ;
 
+(* one of several edits: FALSE when it is refused, as one is for a control
+   that went with what it stood in *)
+PROCEDURE One (VAR f: Forms.Form ; VAR text, name: STR ; RO e: Designer.Edit) : BOOL =
+VAR
+  was : STR ;
+BEGIN
+  was := Designer.Apply (f, text, e) ;
+  text := Text.Keep (pool, Forms.Write (f)) ;
+  name := Text.Keep (pool, was) ;
+  RETURN TRUE
+EXCEPT
+| Forms.FormError (line, col, why) : RETURN FALSE
+END One ;
+
+(* the edits for all that are chosen, as one to undo *)
+PROCEDURE ApplyAll (k: I64 ; RO edits: SLICE OF Designer.Edit ; n: I64 ; VAR a: Ask) RAISES Gui.GuiError =
+VAR
+  f : Forms.Form ;
+  text, name, primary : STR ;
+  i, done : I64 ;
+BEGIN
+  IF NOT sheets[k].good THEN Tell ('the form cannot be read: mend its text first') ; RETURN END ;
+  IF n = 1 THEN Apply (k, edits[0], a) ; RETURN END ;
+  text := sheets[k].text ;
+  primary := Text.Keep (pool, sheets[k].view.picked) ;
+  name := primary ;
+  done := 0 ;
+  FOR i := 0 TO n - 1 DO
+    IF One (f, text, name, edits[i]) THEN done := done + 1 END
+  END ;
+  IF done = 0 THEN Tell ('refused, for each of them') ; Show (k) ; RETURN END ;
+  Say ('design: ' + NAME (edits[0].op) + ' ' + Fmt.I64Str (done) + ' together') ;
+  Forms.Read (f, text) ;
+  IF Forms.Find (f, primary) >= 0 THEN name := primary END ;
+  sheets[k].view.picked := Text.Keep (sheets[k].view.pool, name) ;
+  Changed (k, text, a)
+EXCEPT
+| Forms.FormError (line, col, why) : Tell ('refused: ' + why) ; Show (k)
+END ApplyAll ;
+
 PROCEDURE Blank () : Designer.Edit =
 BEGIN
   RETURN Designer.Edit (Designer.Op.Open, '', '', '', '', 0, 0, 0, 0, 0)
@@ -615,10 +715,18 @@ EXCEPT
 | Forms.FormError (line, col, why) : Tell ('the form cannot be read: ' + why)
 END Activate ;
 
+(* says what is chosen, for the tests *)
+PROCEDURE Picked (k: I64) =
+VAR
+  scratch : POOL ;
+BEGIN
+  Say ('design: picked ' + Text.Join (Sketch.Together (sheets[k].view, scratch), ' '))
+END Picked ;
+
 PROCEDURE Pick (k: I64 ; RO name: STR) RAISES Gui.GuiError =
 BEGIN
   Sketch.Pick (sheets[k].view, name) ;
-  Say ('design: picked ' + sheets[k].view.picked) ;
+  Picked (k) ;
   Show (k)
 END Pick ;
 
@@ -647,6 +755,7 @@ END Tool ;
 PROCEDURE Value (k: I64 ; RO l: Line ; VAR a: Ask) RAISES Gui.GuiError =
 VAR
   e : Designer.Edit ;
+  edits : SLICE OF Designer.Edit ;
   i : I64 ;
   value : STR ;
   scratch : POOL ;
@@ -665,12 +774,20 @@ BEGIN
   e.value := value ;
   IF l.kind = Designer.RowKind.Name THEN
     IF Text.Eq (value, shownFor) THEN RETURN END ;
-    e.op := Designer.Op.Rename
-  ELSE
-    e.op := Designer.Op.SetProp ;
-    e.prop := l.name
+    e.op := Designer.Op.Rename ;
+    Apply (k, e, a) ;
+    RETURN
   END ;
-  Apply (k, e, a)
+  (* to each that is shown *)
+  edits := NEW (scratch, Designer.Edit, LEN (shownAll)) ;
+  FOR i := 0 TO LEN (shownAll) - 1 DO
+    edits[i] := Blank () ;
+    edits[i].op := Designer.Op.SetProp ;
+    edits[i].name := shownAll[i] ;
+    edits[i].prop := l.name ;
+    edits[i].value := value
+  END ;
+  ApplyAll (k, edits, LEN (edits), a)
 END Value ;
 
 (* the sheet whose control this is, by what it is *)
@@ -691,8 +808,9 @@ BEGIN
     END ;
     CASE Sketch.Hear (sheets[k].view, event, e) OF
     | Nothing :
-    | Picked : Say ('design: picked ' + sheets[k].view.picked) ; Show (k)
+    | Picked : Picked (k) ; Show (k)
     | Change : Apply (k, e, a)
+    | Changes : ApplyAll (k, sheets[k].view.edits, sheets[k].view.editCount, a)
     | Activate : Activate (k, a)
     END ;
     RETURN
@@ -781,12 +899,28 @@ EXCEPT
 | Lfm.LfmError (line, why) : RAISE Forms.FormError (line - 1, 1, 'the clipboard holds no form: ' + why)      (* a line was put before it *)
 END Fragments ;
 
+(* c stands, at some depth, in one of names *)
+PROCEDURE Within (RO f: Forms.Form ; c: I64 ; RO names: SLICE OF STR) : BOOL =
+VAR
+  p : I64 ;
+BEGIN
+  p := f.controls[c].parent ;
+  WHILE p > 0 DO
+    IF Text.OneOf (f.controls[p].name, names) THEN RETURN TRUE END ;
+    p := f.controls[p].parent
+  END ;
+  RETURN FALSE
+END Within ;
+
 PROCEDURE Clip (edit: I64 ; command: Gui.Command ; VAR a: Ask) RAISES Gui.GuiError =
 VAR
+  scratch : POOL ;
   f : Forms.Form ;
   e : Designer.Edit ;
-  k, c : I64 ;
-  clip : STR ;
+  edits : SLICE OF Designer.Edit ;
+  names : SLICE OF STR ;
+  k, c, i, n : I64 ;
+  clip, said : STR ;
 BEGIN
   a.want := Want.Nothing ;
   k := Of (edit) ;
@@ -808,14 +942,27 @@ BEGIN
     Apply (k, e, a) ;
     RETURN
   END ;
-  IF c = 0 THEN Tell ('choose a control to copy; the form itself is not one') ; RETURN END ;
-  Gui.SetClipboard (Forms.Fragment (f, c)) ;
-  Say ('design: copied ' + f.controls[c].name) ;
-  IF command = Gui.Command.Cut THEN
-    e.op := Designer.Op.Remove ;
-    e.name := f.controls[c].name ;
-    Apply (k, e, a)
-  END
+  (* each that is chosen, but not one that stands in another that is *)
+  names := Sketch.Together (sheets[k].view, scratch) ;
+  edits := NEW (scratch, Designer.Edit, LEN (names)) ;
+  n := 0 ;
+  clip := '' ;
+  said := '' ;
+  FOR i := 0 TO LEN (names) - 1 DO
+    c := Forms.Find (f, names[i]) ;
+    IF c > 0 AND NOT Within (f, c, names) THEN
+      clip := clip + Forms.Fragment (f, c) ;
+      said := said + ' ' + names[i] ;
+      edits[n] := Blank () ;
+      edits[n].op := Designer.Op.Remove ;
+      edits[n].name := names[i] ;
+      n := n + 1
+    END
+  END ;
+  IF n = 0 THEN Tell ('choose a control to copy; the form itself is not one') ; RETURN END ;
+  Gui.SetClipboard (clip) ;
+  Say ('design: copied' + said) ;
+  IF command = Gui.Command.Cut THEN ApplyAll (k, edits, n, a) END
 EXCEPT
 | Forms.FormError (line, col, why) : Tell ('refused: ' + why)
 END Clip ;
