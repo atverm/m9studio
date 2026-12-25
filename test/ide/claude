@@ -1,0 +1,3 @@
+#!/bin/sh
+# claude: test/ide/claude.py, standing for Claude Code in the tests
+exec python3 -I "$(dirname "$0")/claude.py" "$@"

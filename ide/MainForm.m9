@@ -44,12 +44,17 @@ PROCEDURE BuilderReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiE
 PROCEDURE BuilderTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE RunnerReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE RunnerTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE SendButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE QuestionEditingDone (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ClaudeReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ClaudeTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 
 END MainForm.
 
 
 IMPLEMENTATION MODULE MainForm ;
 
+IMPORT Assist ;
 IMPORT Work ;
 IMPORT AboutUi ;
 IMPORT AskUi ;
@@ -232,6 +237,26 @@ PROCEDURE BuilderTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.Gui
 BEGIN
   Work.Built ()
 END BuilderTerminate ;
+
+PROCEDURE SendButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Assist.Ask (Work.ProjectFolder ())
+END SendButtonClick ;
+
+PROCEDURE QuestionEditingDone (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Assist.Ask (Work.ProjectFolder ())
+END QuestionEditingDone ;
+
+PROCEDURE ClaudeReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Assist.Heard ()
+END ClaudeReadData ;
+
+PROCEDURE ClaudeTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Assist.Ended ()
+END ClaudeTerminate ;
 
 PROCEDURE RunnerReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN

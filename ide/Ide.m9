@@ -34,8 +34,9 @@ BEGIN
     PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
     SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
     Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
-    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
-    Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
+    AssistPage, AskBar, SendButton, Question, Talk, Split2, Inspector, Parts,
+    Sides, PropsPage, Props, EventsPage, Events, Pages, Opening, Making,
+    CheckTimer, DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnClosed ;
 
@@ -50,8 +51,9 @@ BEGIN
     PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
     SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
     Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
-    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
-    Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
+    AssistPage, AskBar, SendButton, Question, Talk, Split2, Inspector, Parts,
+    Sides, PropsPage, Props, EventsPage, Events, Pages, Opening, Making,
+    CheckTimer, DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnReturn ;
 
@@ -66,8 +68,9 @@ BEGIN
     PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
     SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
     Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
-    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
-    Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
+    AssistPage, AskBar, SendButton, Question, Talk, Split2, Inspector, Parts,
+    Sides, PropsPage, Props, EventsPage, Events, Pages, Opening, Making,
+    CheckTimer, DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnCloseQuery ;
 
@@ -105,11 +108,13 @@ BEGIN
   | PageTool : MainForm.PageClick (theMain, c)
   | StopTool : MainForm.StopClick (theMain, c)
   | Errors : MainForm.ErrorsClick (theMain, c)
+  | SendButton : MainForm.SendButtonClick (theMain, c)
   | Main, Menu, FileMenu, Line1, Line2, EditMenu, Line3, Line4, ViewMenu,
     RunMenu, HelpMenu, Tools, Gap1, Palette, Status, Files, Split1, Below,
-    ErrorsPage, OutputPage, Output, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
-    DiskTimer, Checker, Builder, Runner :
+    ErrorsPage, OutputPage, Output, AssistPage, AskBar, Question, Talk,
+    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+    Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner,
+    Claude :
   END
 END MainOnClick ;
 
@@ -123,11 +128,29 @@ BEGIN
     ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
     PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
     SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Split1, Below, ErrorsPage, Errors, OutputPage, Output, Split2,
-    Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events, Pages,
-    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
+    Status, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+    AssistPage, AskBar, SendButton, Question, Talk, Split2, Inspector, Parts,
+    Sides, PropsPage, Props, EventsPage, Events, Pages, Opening, Making,
+    CheckTimer, DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnDblClick ;
+
+PROCEDURE MainOnEditingDone (c: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE c OF
+  | Question : MainForm.QuestionEditingDone (theMain, c)
+  | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
+    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
+    CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
+    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
+    AssistPage, AskBar, SendButton, Talk, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, Claude :
+  END
+END MainOnEditingDone ;
 
 PROCEDURE MainOnChange (c: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
@@ -140,8 +163,9 @@ BEGIN
     PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
     SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
     Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
-    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
-    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner :
+    AssistPage, AskBar, SendButton, Question, Talk, Split2, Inspector, Parts,
+    Sides, PropsPage, Props, EventsPage, Events, Opening, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnChange ;
 
@@ -157,8 +181,9 @@ BEGIN
     PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
     SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
     Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
-    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
-    Pages, CheckTimer, DiskTimer, Checker, Builder, Runner :
+    AssistPage, AskBar, SendButton, Question, Talk, Split2, Inspector, Parts,
+    Sides, PropsPage, Props, EventsPage, Events, Pages, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnAccept ;
 
@@ -174,8 +199,9 @@ BEGIN
     PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
     SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
     Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
-    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
-    Pages, Opening, Making, Checker, Builder, Runner :
+    AssistPage, AskBar, SendButton, Question, Talk, Split2, Inspector, Parts,
+    Sides, PropsPage, Props, EventsPage, Events, Pages, Opening, Making,
+    Checker, Builder, Runner, Claude :
   END
 END MainOnTimer ;
 
@@ -185,6 +211,7 @@ BEGIN
   | Checker : MainForm.CheckerTerminate (theMain, c)
   | Builder : MainForm.BuilderTerminate (theMain, c)
   | Runner : MainForm.RunnerTerminate (theMain, c)
+  | Claude : MainForm.ClaudeTerminate (theMain, c)
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
@@ -192,8 +219,9 @@ BEGIN
     PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
     SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
     Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
-    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
-    Pages, Opening, Making, CheckTimer, DiskTimer :
+    AssistPage, AskBar, SendButton, Question, Talk, Split2, Inspector, Parts,
+    Sides, PropsPage, Props, EventsPage, Events, Pages, Opening, Making,
+    CheckTimer, DiskTimer :
   END
 END MainOnEnded ;
 
@@ -202,6 +230,7 @@ BEGIN
   CASE c OF
   | Builder : MainForm.BuilderReadData (theMain, c)
   | Runner : MainForm.RunnerReadData (theMain, c)
+  | Claude : MainForm.ClaudeReadData (theMain, c)
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
@@ -209,8 +238,9 @@ BEGIN
     PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
     SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
     Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
-    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
-    Pages, Opening, Making, CheckTimer, DiskTimer, Checker :
+    AssistPage, AskBar, SendButton, Question, Talk, Split2, Inspector, Parts,
+    Sides, PropsPage, Props, EventsPage, Events, Pages, Opening, Making,
+    CheckTimer, DiskTimer, Checker :
   END
 END MainOnOutput ;
 
@@ -225,6 +255,7 @@ BEGIN
   | CloseQuery : MainOnCloseQuery (c)
   | Click : MainOnClick (c)
   | DblClick : MainOnDblClick (c)
+  | EditingDone : MainOnEditingDone (c)
   | Change : MainOnChange (c)
   | Accept : MainOnAccept (c)
   | Timer : MainOnTimer (c)

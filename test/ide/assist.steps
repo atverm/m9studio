@@ -1,0 +1,18 @@
+offset 0 27
+resize 780 560
+until checked Ide.project
+dblclick 60 257
+until checked LineForm.m9
+click 146 404
+click 300 493
+type Please mark LineForm.m9 as seen by Claude.
+key Return
+until assist: you: Please mark LineForm.m9 as seen by Claude.
+until assist: claude: I will add a line to LineForm.m9.
+until assist:   [Edit LineForm.m9]
+until assist: claude: Done: you asked "Please mark LineForm.m9 as seen by Claude.".
+until assist: (done)
+until read again LineForm.m9
+shell grep -q 'Claude was here' LineForm.m9
+wait 0.3
+shot

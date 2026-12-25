@@ -1,0 +1,178 @@
+STATEFUL DEFINITION MODULE Assist ;
+
+(* Assist is the IDE's pane for Claude Code (docs/final-plan.md, A).  The
+   IDE talks to no model itself: it starts the user's own `claude' beside
+   it, in the project's folder, with stream-json both ways, writes each
+   question as a line, and shows what comes back -- the text, and each
+   tool Claude uses with the file it is about.  A file Claude changes is
+   taken in by the IDE as one any other program changes (Work.Look).
+
+   The login, the account and the model are those of the user's Claude
+   Code.  What is asked, and what Claude reads, goes to Anthropic; the
+   pane says so before the first question.  M9IDE_CLAUDE names another
+   program than claude: the tests' recorded session.  STATEFUL: the one
+   conversation, and what has come of a line so far. *)
+
+IMPORT Gui ;
+
+PROCEDURE Ask (RO folder: STR) RAISES Gui.GuiError ;
+  (* Ask sends the Question's text, starting claude in folder first. *)
+PROCEDURE Heard () RAISES Gui.GuiError ;
+  (* Heard reads what claude wrote. *)
+PROCEDURE Ended () RAISES Gui.GuiError ;
+  (* Ended: claude has ended; the next question starts it again, in the
+     same conversation. *)
+
+END Assist.
+
+
+IMPLEMENTATION MODULE Assist ;
+
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Json ;
+IMPORT Text ;
+IMPORT MainUi ;
+
+VAR
+  pool : POOL ;
+  running, told, heard, talks : BOOL ;
+  partial : STR ;                (* a line not yet ended *)
+  session : STR ;                (* claude's, to go on with it *)
+
+PROCEDURE Show (RO text: STR) RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  lines : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  ui := MainUi.Get () ;
+  Gui.SetText (ui.Talk, Gui.GetText (ui.Talk) + text + 0AC) ;
+  IF talks THEN
+    lines := Text.Split (text, 0AC) ;
+    FOR i := 0 TO LEN (lines) - 1 DO Io.WriteLine ('assist: ' + lines[i]) END ;
+    Io.Flush ()
+  END
+END Show ;
+
+PROCEDURE Ask (RO folder: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  ui : MainUi.Ui ;
+  q, exe, params : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  talks := NOT Text.Eq (Io.Env (scratch, 'M9IDE_TALK'), '') ;
+  q := Text.Trim (Gui.GetText (ui.Question)) ;
+  IF Text.Eq (q, '') THEN RETURN END ;
+  IF NOT told THEN
+    Show ('What you ask here, and what Claude reads of your files, goes to Anthropic, as all Claude Code does.') ;
+    told := TRUE
+  END ;
+  Show ('you: ' + q) ;
+  Gui.SetText (ui.Question, '') ;
+  IF NOT running THEN
+    exe := Io.Env (scratch, 'M9IDE_CLAUDE') ;
+    IF Text.Eq (exe, '') THEN exe := 'claude' END ;
+    params := Text.Join (['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], '' + 0AC) ;
+    IF NOT Text.Eq (session, '') THEN params := params + 0AC + '--resume' + 0AC + session END ;
+    Gui.SetString (ui.Claude, Gui.Prop.Executable, exe) ;
+    Gui.SetString (ui.Claude, Gui.Prop.Parameters, params) ;
+    IF NOT Text.Eq (folder, '') THEN Gui.SetString (ui.Claude, Gui.Prop.CurrentDirectory, folder) END ;
+    heard := FALSE ;
+    partial := '' ;
+    Gui.Start (ui.Claude) ;
+    running := TRUE
+  END ;
+  Gui.Feed (ui.Claude, '{"type":"user","message":{"role":"user","content":[{"type":"text","text":' + Json.Quote (q) + '}]}}' + 0AC)
+EXCEPT
+| ValueRange : Show ('the environment has a name that is not UTF-8')
+END Ask ;
+
+(* what a tool is about: its file, or its command *)
+PROCEDURE About (b: PTR Json.Node) : STR RAISES Json.ParseError =
+VAR
+  s : STR ;
+BEGIN
+  s := Json.PathStr (b, '$.input.file_path', '') ;
+  IF Text.Eq (s, '') THEN s := Json.PathStr (b, '$.input.command', '') END ;
+  IF Text.Eq (s, '') THEN s := Json.PathStr (b, '$.input.pattern', '') END ;
+  IF Text.LastChar (s, '/') >= 0 THEN s := SLICE (s, Text.LastChar (s, '/') + 1, Text.BLen (s) - Text.LastChar (s, '/') - 1) END ;
+  RETURN s
+END About ;
+
+(* one line claude wrote: an event of its stream *)
+PROCEDURE Line (RO line: STR) RAISES Gui.GuiError =
+VAR
+  doc, b : PTR Json.Node ;
+  kind, s : STR ;
+  i : I64 ;
+BEGIN
+  doc := Json.Parse (line) ;
+  kind := Json.PathStr (doc, '$.type', '') ;
+  heard := TRUE ;
+  IF Text.Eq (kind, 'system') THEN
+    s := Json.PathStr (doc, '$.session_id', '') ;
+    IF NOT Text.Eq (s, '') THEN session := Text.Keep (pool, s) END
+  ELSIF Text.Eq (kind, 'assistant') THEN
+    IF Json.Path (doc, '$.message.content') IS SOME blocks THEN
+      FOR i := 0 TO Json.Count (blocks) - 1 DO
+        b := Json.Item (blocks, i) ;
+        s := Json.PathStr (b, '$.type', '') ;
+        IF Text.Eq (s, 'text') THEN Show ('claude: ' + Json.PathStr (b, '$.text', ''))
+        ELSIF Text.Eq (s, 'tool_use') THEN Show ('  [' + Json.PathStr (b, '$.name', '') + ' ' + About (b) + ']') END
+      END
+    END
+  ELSIF Text.Eq (kind, 'result') THEN
+    s := Json.PathStr (doc, '$.session_id', '') ;
+    IF NOT Text.Eq (s, '') THEN session := Text.Keep (pool, s) END ;
+    IF Text.Eq (Json.PathStr (doc, '$.subtype', ''), 'success') THEN Show ('(done)')
+    ELSE Show ('(it ended with an error: ' + Json.PathStr (doc, '$.subtype', '') + ')') END
+  END
+EXCEPT
+| Json.ParseError (a, b2) : Show ('  ' + line)
+| Json.TypeMismatch : Show ('  ' + line)
+| ValueRange : Show ('  ' + line)
+| IndexError : Show ('  ' + line)
+END Line ;
+
+PROCEDURE Heard () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  lines : SLICE OF STR ;
+  i : I64 ;
+  out : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  out := partial + Gui.Output (ui.Claude) ;
+  lines := Text.Split (out, 0AC) ;
+  FOR i := 0 TO LEN (lines) - 2 DO
+    IF Text.StartsWith (lines[i], '{') THEN Line (lines[i])
+    ELSIF NOT Text.Eq (Text.Trim (lines[i]), '') THEN Show ('  ' + lines[i]) END
+  END ;
+  partial := Text.Keep (pool, lines[LEN (lines) - 1])
+END Heard ;
+
+PROCEDURE Ended () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  code : I64 ;
+BEGIN
+  ui := MainUi.Get () ;
+  Heard () ;
+  IF NOT Text.Eq (partial, '') THEN Line (partial) ; partial := '' END ;
+  running := FALSE ;
+  code := Gui.GetNumber (ui.Claude, Gui.Prop.ExitCode) ;
+  IF NOT heard THEN
+    Show ('claude did not answer (' + Fmt.I64Str (code) + '). Claude Code must be installed and logged in:'
+          + ' https://claude.com/claude-code')
+  END
+END Ended ;
+
+BEGIN
+  running := FALSE ;
+  told := FALSE ;
+  heard := FALSE ;
+  partial := '' ;
+  session := ''
+END Assist.

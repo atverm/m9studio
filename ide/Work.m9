@@ -62,6 +62,8 @@ PROCEDURE AsText () RAISES Gui.GuiError ;
   (* AsText shows a form being drawn as its text, or the text drawn. *)
 PROCEDURE Live () RAISES Gui.GuiError ;
   (* Live shows the data of a form being drawn, or no longer. *)
+PROCEDURE ProjectFolder () : STR ;
+  (* ProjectFolder is the project's folder, with no / at its end, or ''. *)
 
 TYPE
   Goal = (Build, Run, Page) ;
@@ -832,6 +834,15 @@ BEGIN
 EXCEPT
 | ValueRange : Tell ('a file name is not UTF-8')
 END Flip ;
+
+PROCEDURE ProjectFolder () : STR =
+VAR
+  at : I64 ;
+BEGIN
+  at := Text.LastChar (project, '/') ;
+  IF at <= 0 THEN RETURN '' END ;
+  RETURN SLICE (project, 0, at)
+END ProjectFolder ;
 
 PROCEDURE Live () RAISES Gui.GuiError =
 BEGIN

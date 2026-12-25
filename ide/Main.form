@@ -225,6 +225,34 @@ form Main
         ReadOnly = TRUE
       end
     end
+    (* Claude Code, the user's own, beside the IDE: docs/final-plan.md *)
+    TabSheet AssistPage
+      Caption = 'Assistant'
+      Panel AskBar
+        Height = 30
+        Align = Bottom
+        BevelOuter = None
+        Button SendButton
+          Left = 600
+          Width = 80
+          Height = 26
+          Caption = 'Ask'
+          Align = Right
+          OnClick = SendButtonClick
+        end
+        Edit Question
+          Width = 500
+          Height = 26
+          Align = Client
+          TextHint = 'Ask Claude about this project'
+          OnEditingDone = QuestionEditingDone
+        end
+      end
+      Memo Talk
+        Align = Client
+        ReadOnly = TRUE
+      end
+    end
   end
   Splitter Split2
     Top = 485
@@ -294,5 +322,10 @@ form Main
   Process Runner
     OnReadData = RunnerReadData
     OnTerminate = RunnerTerminate
+  end
+  (* claude, in stream-json both ways: Assist *)
+  Process Claude
+    OnReadData = ClaudeReadData
+    OnTerminate = ClaudeTerminate
   end
 end

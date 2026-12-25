@@ -57,6 +57,15 @@ this*, which starts the question with that place filled in.
 
 1. A trial: the IDE runs `claude` in stream-json, shows the answer, and
    takes in a file it changed. Done on all three systems before more.
+   *Begun* (2026-12-25): the Assistant pane (`ide/Assist.m9`) starts
+   `claude -p --input-format stream-json --output-format stream-json
+   --verbose` in the project's folder at the first question, writes each
+   question as a line, shows the text and each tool with its file, goes
+   on with `--resume`, and says first that what is asked goes to
+   Anthropic. The IDE takes in what Claude changed as it does any
+   program's change. `test/ide/assist.steps`, in stage5, with a recorded
+   session (`test/ide/claude.py`) that refuses other arguments. Not yet
+   run against the real `claude`, and only on Linux.
 2. The pane, the conversation kept, *Ask about this*.
 3. The MCP server: errors, the form model, `Designer` edits, a picture.
 4. Approvals in the IDE.

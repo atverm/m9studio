@@ -16,9 +16,10 @@ TYPE
              StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
              SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool,
              Palette, Status, Files, Split1, Below, ErrorsPage, Errors,
-             OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage,
-             Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
-             DiskTimer, Checker, Builder, Runner) ;
+             OutputPage, Output, AssistPage, AskBar, SendButton, Question,
+             Talk, Split2, Inspector, Parts, Sides, PropsPage, Props,
+             EventsPage, Events, Pages, Opening, Making, CheckTimer,
+             DiskTimer, Checker, Builder, Runner, Claude) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
@@ -29,8 +30,9 @@ TYPE
     PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
     SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
     Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
-    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
-    Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner : I64 ;
+    AssistPage, AskBar, SendButton, Question, Talk, Split2, Inspector, Parts,
+    Sides, PropsPage, Props, EventsPage, Events, Pages, Opening, Making,
+    CheckTimer, DiskTimer, Checker, Builder, Runner, Claude : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -135,6 +137,17 @@ BEGIN
   ui.Output := Gui.Add (Gui.Kind.CodeEdit, ui.OutputPage, '', 0, 0, 200, 150) ;
   Gui.SetOn (ui.Output, Gui.Prop.ReadOnly, TRUE) ;
   Gui.Dock (ui.Output, Layout.Align.Client) ;
+  ui.AssistPage := Gui.Add (Gui.Kind.TabSheet, ui.Below, 'Assistant', 0, 0, 0, 0) ;
+  ui.AskBar := Gui.Panel (ui.AssistPage, 0, 0, 170, 30) ;
+  Gui.Dock (ui.AskBar, Layout.Align.Bottom) ;
+  ui.SendButton := Gui.Button (ui.AskBar, 'Ask', 600, 0, 80, 26) ;
+  Gui.Dock (ui.SendButton, Layout.Align.Right) ;
+  ui.Question := Gui.Edit (ui.AskBar, '', 0, 0, 500, 26) ;
+  Gui.SetString (ui.Question, Gui.Prop.TextHint, 'Ask Claude about this project') ;
+  Gui.Dock (ui.Question, Layout.Align.Client) ;
+  ui.Talk := Gui.Add (Gui.Kind.Memo, ui.AssistPage, '', 0, 0, 185, 90) ;
+  Gui.SetOn (ui.Talk, Gui.Prop.ReadOnly, TRUE) ;
+  Gui.Dock (ui.Talk, Layout.Align.Client) ;
   ui.Split2 := Gui.Add (Gui.Kind.Splitter, ui.Main, '', 0, 485, 5, 5) ;
   Gui.Dock (ui.Split2, Layout.Align.Bottom) ;
   ui.Inspector := Gui.Panel (ui.Main, 0, 0, 260, 50) ;
@@ -167,6 +180,7 @@ BEGIN
   ui.Checker := Gui.Add (Gui.Kind.Process, ui.Main, '', 0, 0, 0, 0) ;
   ui.Builder := Gui.Add (Gui.Kind.Process, ui.Main, '', 0, 0, 0, 0) ;
   ui.Runner := Gui.Add (Gui.Kind.Process, ui.Main, '', 0, 0, 0, 0) ;
+  ui.Claude := Gui.Add (Gui.Kind.Process, ui.Main, '', 0, 0, 0, 0) ;
   made := ui
 END Build ;
 
