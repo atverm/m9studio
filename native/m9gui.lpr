@@ -26,7 +26,7 @@ uses
   {$IFDEF CODEEDIT} SynEdit, SynEditTypes, SynEditHighlighter, SynEditMiscClasses, SynEditKeyCmds, SynGutter, {$ENDIF}
   Process, LazUTF8,
   InterfaceBase, WSForms, Classes, SysUtils, Math, LCLType, LCLPlatformDef, LCLProc, LazFileUtils, Graphics, Forms, Controls, StdCtrls,
-  ExtCtrls, ComCtrls, Spin, EditBtn, Grids, Menus, ActnList, Dialogs, LMessages, LCLIntf;
+  ExtCtrls, ComCtrls, Spin, EditBtn, Grids, Menus, ActnList, Dialogs, LMessages, LCLIntf, Clipbrd;
 
 type
   { Gui.Kind, Gui.Prop and Gui.Event, in their order: test/names.sh holds
@@ -76,6 +76,7 @@ const
   PInsideX = 121;
   PInsideY = 122;
   PTab = 123;
+  PClip = 124;
   NoValue = Low(LongInt);
   DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
   DClear = 7; DShow = 8; DFrame = 9;
@@ -1909,6 +1910,11 @@ var
   {$IFDEF CODEEDIT} Row: Integer; {$ENDIF}
 begin
   Result := True;
+  if Prop = PClip then
+  begin
+    Clipboard.AsText := S;
+    Exit;
+  end;
   if (Prop = PCell) and (T.Kind = kStringGrid) then
   begin
     TStringGrid(T.C).Cells[I, J] := S;
@@ -2040,6 +2046,7 @@ begin
     end;
   end
   else if Prop = PKey then S := Current.Key
+  else if Prop = PClip then S := StringReplace(Clipboard.AsText, #13#10, #10, [rfReplaceAll])
   else if (Prop = POutput) and (T.Kind = kProcess) then S := TRunner(T.C).Given
   {$IFDEF CODEEDIT}
   else if (Prop = Ord(pSelText)) and (T.Kind = kCodeEdit) then S := StringReplace(TSynEdit(T.C).SelText, LineEnding, #10, [rfReplaceAll])

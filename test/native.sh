@@ -21,14 +21,17 @@
 #   gone         wait until that window is not seen, and go to the main one
 #   close        close it as a user does
 #   shot         a picture, when SHOT names one
+#   clip FILE    the text of FILE, beside the steps, on the clipboard, as if copied (Linux)
+#                in another program
 set -e
 PROG=$(realpath "$1"); STEPS=$(realpath "$2"); SHOT=${3:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
-W=$(mktemp -d); XP=; PP=
-trap '[ -z "$PP" ] || kill $PP 2>/dev/null || :; [ -z "$XP" ] || kill $XP 2>/dev/null || :; rm -rf "$W"' EXIT
+W=$(mktemp -d); XP=; PP=; CP=
+trap '[ -z "$PP" ] || kill $PP 2>/dev/null || :; [ -z "$CP" ] || kill $CP 2>/dev/null || :; [ -z "$XP" ] || kill $XP 2>/dev/null || :; rm -rf "$W"' EXIT
 fail () { echo "native: FAIL: $1" >&2; cat "$W/out" "$W/err" >&2; exit 1; }
 
 gcc "$HERE/closewin.c" -lX11 -o "$W/closewin"
+gcc "$HERE/setclip.c" -lX11 -o "$W/setclip"
 # Two servers that start together can both take the same display, so they
 # start one after another, and one has started when it answers.
 exec 9> "${TMPDIR:-/tmp}/m9studio-xvfb.lock"; flock 9
@@ -129,6 +132,8 @@ while read -r step arg; do
          done
          SEEN=$((SEEN+at)) ;;
   shell) (cd "$(dirname "$STEPS")" && sh -c "$arg") || fail "$arg" ;;
+  clip)  [ -z "$CP" ] || kill $CP 2>/dev/null || :
+         "$W/setclip" "$(dirname "$STEPS")/$arg" & CP=$!; sleep 0.3 ;;
   shot)  [ -z "$SHOT" ] || { sleep 0.3; import -window "$WIN" "$SHOT"; SHOT=${SHOT%.png}2.png; } ;;
   *)     fail "no such step: $step" ;;
   esac

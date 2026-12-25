@@ -298,6 +298,12 @@ PROCEDURE Key () : STR ;
   (* Key is the key of a KeyDown event, written as in ShortCut: 'Ctrl+F9',
      'A', 'Shift+Tab'. *)
 
+PROCEDURE SetClipboard (RO text: STR) RAISES GuiError ;
+PROCEDURE Clipboard () : STR RAISES GuiError ;
+  (* The system's clipboard, as text.  A page may write it but not read
+     it: there Clipboard is what the page itself put there, or what the
+     user last pasted into it. *)
+
 PROCEDURE MouseX () : I64 ;
 PROCEDURE MouseY () : I64 ;
 PROCEDURE MouseButton () : I64 ;
@@ -394,6 +400,7 @@ CONST
   PColors = 110 ; PMarks = 111 ; PInput = 112 ; POutput = 113 ; PStop = 114 ;
   PFocus = 115 ; PRemove = 116 ; PKey = 117 ; PCommand = 118 ; PSelect = 119 ;
   PGrip = 120 ; PInsideX = 121 ; PInsideY = 122 ; PTab = 123 ;     (* of a Surface *)
+  PClip = 124 ;                                                       (* the window's: the clipboard *)
   NoValue = -2147483647 - 1 ;
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
@@ -1413,6 +1420,16 @@ BEGIN
 EXCEPT
 | GuiError (why) : RETURN ''
 END Key ;
+
+PROCEDURE SetClipboard (RO text: STR) RAISES GuiError =
+BEGIN
+  IF NOT HandText (Window, PClip, 0, 0, text) THEN RAISE GuiError ('the clipboard cannot be written') END
+END SetClipboard ;
+
+PROCEDURE Clipboard () : STR RAISES GuiError =
+BEGIN
+  RETURN TextAt (Window, PClip, 0, 0, 'clipboard')
+END Clipboard ;
 
 (* one of the event's own numbers *)
 PROCEDURE Now (prop: I64) : I64 =

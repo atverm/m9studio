@@ -45,6 +45,12 @@ PROCEDURE Retext (edit: I64 ; RO text: STR) RAISES Gui.GuiError ;
 PROCEDURE Hear (control: I64 ; event: Gui.Event ; VAR a: Ask) RAISES Gui.GuiError ;
 PROCEDURE Undo (edit: I64 ; back: BOOL ; VAR a: Ask) RAISES Gui.GuiError ;
   (* Undo goes one edit back, or with back FALSE forward again. *)
+PROCEDURE Clip (edit: I64 ; command: Gui.Command ; VAR a: Ask) RAISES Gui.GuiError ;
+  (* Clip does what the Edit menu says to the drawing: Copy puts the
+     chosen control on the clipboard as it stands in a form file, with
+     what is in it; Paste puts what is there into the chosen control, or
+     the first round it that can hold it.  What Lazarus copies (object
+     ... end) is imported on the way in. *)
 
 END Design.
 
@@ -54,8 +60,10 @@ IMPLEMENTATION MODULE Design ;
 IMPORT Catalog ;
 IMPORT Designer ;
 IMPORT Forms ;
+IMPORT FromLfm ;
 IMPORT Io ;
 IMPORT Layout ;
+IMPORT Lfm ;
 IMPORT Sketch ;
 IMPORT Text ;
 
@@ -549,7 +557,8 @@ BEGIN
   IF NOT sheets[k].good THEN Tell ('the form cannot be read: mend its text first') ; RETURN END ;
   name := Designer.Apply (f, sheets[k].text, e) ;
   text := Forms.Write (f) ;
-  Say ('design: ' + NAME (e.op) + ' ' + e.name + ' ' + e.prop + ' ' + e.value + ' -> ' + name) ;
+  IF e.op = Designer.Op.Paste THEN Say ('design: Paste ' + e.name + ' -> ' + name)      (* not the whole text *)
+  ELSE Say ('design: ' + NAME (e.op) + ' ' + e.name + ' ' + e.prop + ' ' + e.value + ' -> ' + name) END ;
   sheets[k].view.picked := Text.Keep (sheets[k].view.pool, name) ;
   Changed (k, text, a)
 EXCEPT
@@ -675,7 +684,10 @@ BEGIN
     IF event = Gui.Event.KeyDown THEN
       key := Gui.Key () ;
       IF Text.Eq (key, 'Ctrl+Z') THEN Undo (sheets[k].edit, TRUE, a) ; RETURN END ;
-      IF Text.Eq (key, 'Shift+Ctrl+Z') OR Text.Eq (key, 'Ctrl+Y') THEN Undo (sheets[k].edit, FALSE, a) ; RETURN END
+      IF Text.Eq (key, 'Shift+Ctrl+Z') OR Text.Eq (key, 'Ctrl+Y') THEN Undo (sheets[k].edit, FALSE, a) ; RETURN END ;
+      IF Text.Eq (key, 'Ctrl+C') THEN Clip (sheets[k].edit, Gui.Command.Copy, a) ; RETURN END ;
+      IF Text.Eq (key, 'Ctrl+X') THEN Clip (sheets[k].edit, Gui.Command.Cut, a) ; RETURN END ;
+      IF Text.Eq (key, 'Ctrl+V') THEN Clip (sheets[k].edit, Gui.Command.Paste, a) ; RETURN END
     END ;
     CASE Sketch.Hear (sheets[k].view, event, e) OF
     | Nothing :
@@ -746,6 +758,67 @@ BEGIN
   a.text := sheets[k].text ;
   Show (k)
 END Undo ;
+
+(* the clipboard as fragments of a form file *)
+PROCEDURE Fragments (RO clip: STR) : STR RAISES Forms.FormError =
+VAR
+  f : Forms.Form ;
+  t : Lfm.Tree ;
+  c : I64 ;
+  s, plain : STR ;
+BEGIN
+  plain := Text.Trim (clip) ;
+  IF NOT Text.StartsWith (plain, 'object ') AND NOT Text.StartsWith (plain, 'inherited ') THEN RETURN clip END ;
+  Lfm.Read (t, 'object Clip: TForm' + 0AC + plain + 0AC + 'end' + 0AC) ;
+  FromLfm.Make (f, t) ;
+  s := '' ;
+  FOR c := 1 TO f.count - 1 DO
+    IF f.controls[c].parent = 0 THEN s := s + Forms.Fragment (f, c) END
+  END ;
+  IF Text.Eq (s, '') THEN RAISE Forms.FormError (1, 1, 'nothing on the clipboard has a control here') END ;
+  RETURN s
+EXCEPT
+| Lfm.LfmError (line, why) : RAISE Forms.FormError (line - 1, 1, 'the clipboard holds no form: ' + why)      (* a line was put before it *)
+END Fragments ;
+
+PROCEDURE Clip (edit: I64 ; command: Gui.Command ; VAR a: Ask) RAISES Gui.GuiError =
+VAR
+  f : Forms.Form ;
+  e : Designer.Edit ;
+  k, c : I64 ;
+  clip : STR ;
+BEGIN
+  a.want := Want.Nothing ;
+  k := Of (edit) ;
+  IF k < 0 THEN RETURN END ;
+  IF command = Gui.Command.Undo THEN Undo (edit, TRUE, a) ; RETURN END ;
+  IF command = Gui.Command.Redo THEN Undo (edit, FALSE, a) ; RETURN END ;
+  IF command = Gui.Command.SelectAll OR NOT sheets[k].good THEN RETURN END ;
+  Forms.Read (f, sheets[k].text) ;
+  c := Forms.Find (f, sheets[k].view.picked) ;
+  IF c < 0 THEN c := 0 END ;
+  e := Blank () ;
+  IF command = Gui.Command.Paste THEN
+    clip := Gui.Clipboard () ;
+    IF Text.Eq (Text.Trim (clip), '') THEN Tell ('the clipboard is empty') ; RETURN END ;
+    WHILE c > 0 AND LEN (Catalog.Of (f.controls[c].class).holds) = 0 DO c := f.controls[c].parent END ;
+    e.op := Designer.Op.Paste ;
+    e.name := f.controls[c].name ;
+    e.value := Fragments (clip) ;
+    Apply (k, e, a) ;
+    RETURN
+  END ;
+  IF c = 0 THEN Tell ('choose a control to copy; the form itself is not one') ; RETURN END ;
+  Gui.SetClipboard (Forms.Fragment (f, c)) ;
+  Say ('design: copied ' + f.controls[c].name) ;
+  IF command = Gui.Command.Cut THEN
+    e.op := Designer.Op.Remove ;
+    e.name := f.controls[c].name ;
+    Apply (k, e, a)
+  END
+EXCEPT
+| Forms.FormError (line, col, why) : Tell ('refused: ' + why)
+END Clip ;
 
 BEGIN
   count := 0 ;

@@ -24,6 +24,17 @@ key Control+z
 until design: undone
 key Control+Shift+z
 until design: redone
+key Control+c
+until design: copied Button1
+key Control+v
+until design: Paste About -> Button2
+key Control+x
+until design: copied Button2
+until design: Remove Button2   -> About
+shell printf 'object Lazy: TButton\n  Left = 16\n  Top = 112\n  Width = 96\n  Height = 25\n  Caption = %sFrom Lazarus%s\n  TabOrder = 1\nend\n' "'" "'" > lazarus.txt
+clip lazarus.txt
+key Control+v
+until design: Paste About -> Lazy
 key Alt+F12
 until design: as text
 key Alt+F12
@@ -34,6 +45,8 @@ shell grep -q "Caption = 'Hello'" About.form
 shell grep -q 'Timer Timer1' About.form
 shell grep -q 'OnClick = Button1Click' About.form
 shell grep -q 'PROCEDURE Button1Click' AboutForm.m9
+shell grep -q "Caption = 'From Lazarus'" About.form
+shell ! grep -q 'Button2' About.form
 key Control+F9
 until built Ide
 shot

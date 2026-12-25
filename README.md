@@ -232,7 +232,7 @@ is for the IDE, which it has change, check and rebuild a copy of itself.
 
 ## Not yet
 
-- In the IDE: copy and paste in the designer, completion, going to a declaration, and a
+- In the IDE: completion, going to a declaration, and a
   debugger. The [plan](docs/ide-plan.md) has them.
 - Data controls, PostgreSQL and SQLite: [a plan](docs/data-plan.md).
 - An assistant (Claude Code) in the IDE, and charts from `Plot` and

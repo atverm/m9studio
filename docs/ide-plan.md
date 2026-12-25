@@ -131,10 +131,15 @@ hold now, and the IDE's own forms are drawn in it.
   designer's own, as a list of texts.
 - The form's text stays in its editor, so saving, checking and changes
   on the disk work as for any file.
+- Copy, cut and paste go through the system's clipboard, as a control's
+  lines in a form file (`Gui.SetClipboard`, `Gui.Clipboard`). What
+  Lazarus copies, `object Button1: TButton ... end`, is imported on the
+  way in, so controls come over from a Lazarus form by copy and paste.
 - `test/ide/design.steps` draws on the IDE's own `About.form` with all of
-  that, saves it, and builds the IDE from it.
+  that, a paste from Lazarus' clipboard text among it, saves it, and
+  builds the IDE from it.
 
-Still to do: copy and paste, choosing several controls, the data
+Still to do: choosing several controls, the data
 controls' choices (`docs/data-plan.md`), and the browser designer's other
 steps, before it goes. Small things: a cross for a cursor while placing,
 and the size shown while one drags. The IDE's designer has run on Linux

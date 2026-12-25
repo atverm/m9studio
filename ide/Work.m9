@@ -753,13 +753,14 @@ EXCEPT
 | Gui.GuiError (why) : Io.ErrLine ('Ide: ' + why)
 END Designing ;
 
-PROCEDURE Undo (k: I64 ; back: BOOL) RAISES Gui.GuiError =
+(* the Edit menu, for a form that is drawn *)
+PROCEDURE Clip (k: I64 ; command: Gui.Command) RAISES Gui.GuiError =
 VAR
   a : Design.Ask ;
 BEGIN
-  Design.Undo (files[k].edit, back, a) ;
+  Design.Clip (files[k].edit, command, a) ;
   Act (a)
-END Undo ;
+END Clip ;
 
 (* FORMForm.m9 beside FORM.form *)
 PROCEDURE ModuleOf (RO form: STR) : STR =
@@ -943,10 +944,7 @@ VAR
 BEGIN
   k := Front () ;
   IF k < 0 THEN RETURN END ;
-  IF Design.Drawing (files[k].edit) THEN
-    IF command = Gui.Command.Undo THEN Undo (k, TRUE) ELSIF command = Gui.Command.Redo THEN Undo (k, FALSE) END ;
-    RETURN
-  END ;
+  IF Design.Drawing (files[k].edit) THEN Clip (k, command) ; RETURN END ;
   Gui.Focus (files[k].edit) ;
   Gui.Perform (files[k].edit, command)
 END Perform ;

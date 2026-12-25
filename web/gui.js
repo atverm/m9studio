@@ -26,7 +26,7 @@ Props[104] = 'WantW' ; Props[105] = 'WantH' ; Props[106] = 'Moved'
 Props[107] = 'MouseX' ; Props[108] = 'MouseY' ; Props[109] = 'MouseButton'
 Props[110] = 'Colors' ; Props[111] = 'Marks' ; Props[115] = 'Focus' ; Props[116] = 'Remove'
 Props[117] = 'Key' ; Props[118] = 'Command' ; Props[119] = 'Select'
-Props[120] = 'Grip' ; Props[121] = 'InsideX' ; Props[122] = 'InsideY' ; Props[123] = 'Tab'
+Props[120] = 'Grip' ; Props[121] = 'InsideX' ; Props[122] = 'InsideY' ; Props[123] = 'Tab' ; Props[124] = 'Clip'
 const Inks = ['', 'kw', 'num', 'str', 'com', 'err']          // Gui.Ink, as cell.js calls them
 const Resized = 100, Moved = 101
 const NoValue = -2147483648
@@ -601,6 +601,7 @@ export async function start (url, root) {
   let setting = false                          // the program is at work: the change is not the user's
   const mouse = { x: 0, y: 0, button: 0, grip: 0 }, moved = { by: 0 }
   let pressed = ''                             // the key of a KeyDown
+  let clip = ''                                // the clipboard, as far as a page knows it
   let going = false, agreed = false            // the page is about to be left; the program lets it
   const asked = new Set ()                     // paint boxes that are to be drawn
 
@@ -1026,6 +1027,9 @@ export async function start (url, root) {
       if (items.length > 0) return -1
       const win = newWindow (str (p, n), w, h)
       win.prop.Key = [null, () => pressed]
+      // a page may write the clipboard, not read it: it keeps what it wrote, or what was pasted
+      win.prop.Clip = [(s) => { clip = s ; navigator.clipboard?.writeText (s).catch (() => {}) }, () => clip]
+      document.addEventListener ('paste', (e) => { clip = e.clipboardData?.getData ('text') ?? clip })
       win.prop.MouseX = [null, () => mouse.x] ; win.prop.MouseY = [null, () => mouse.y]
       win.prop.Grip = [null, () => mouse.grip]
       win.prop.MouseButton = [null, () => mouse.button] ; win.prop.Moved = [null, () => moved.by]
