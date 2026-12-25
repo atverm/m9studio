@@ -1,0 +1,161 @@
+STATEFUL DEFINITION MODULE DataSqlite ;
+
+(* DataSqlite is Data's driver for SQLite, over m9c's Sqlite.  A form with
+   a Connection whose Driver is SQLite imports it, and its Ui module calls
+   Use.  The Database is the file's name, beside the program when it is
+   not a whole path.  STATEFUL: it holds the open files and the last
+   results. *)
+
+PROCEDURE Use () ;
+
+END DataSqlite.
+
+
+IMPLEMENTATION MODULE DataSqlite ;
+
+IMPORT Data ;
+IMPORT Fmt ;
+IMPORT Sqlite ;
+IMPORT Text ;
+
+CONST
+  MostDbs = 16 ;
+  Kept = 8 ;                     (* results kept at once; Data copies one at once *)
+
+TYPE
+  Answer = RECORD
+    rows, cols : I64 ;
+    names, cells : SLICE OF STR ;      (* cells row by row, Data.Null for NULL *)
+  END ;
+
+VAR
+  pool : POOL ;
+  dbs : ARRAY 16 OF OPT PTR Sqlite.Db IN pool ;
+  dbCount : I64 ;
+  answers : ARRAY 8 OF Answer ;
+  next : I64 ;
+
+PROCEDURE Db (h: I64) : PTR Sqlite.Db IN pool RAISES Data.DataError =
+BEGIN
+  IF h >= 0 AND h < dbCount THEN
+    IF dbs[h] IS SOME d THEN RETURN d END
+  END ;
+  RAISE Data.DataError ('no such SQLite connection')
+END Db ;
+
+PROCEDURE Open (RO database: STR) : I64 RAISES Data.DataError =
+BEGIN
+  IF dbCount = MostDbs THEN RAISE Data.DataError ('too many SQLite files open') END ;
+  dbs[dbCount] := SOME (Sqlite.Open (pool, database, Sqlite.How.Make)) ;
+  dbCount := dbCount + 1 ;
+  RETURN dbCount - 1
+EXCEPT
+| Sqlite.SqliteError (code, msg) : RAISE Data.DataError (database + ': ' + msg)
+| ValueRange : RAISE Data.DataError (database + ': not a name SQLite can open')
+END Open ;
+
+PROCEDURE Query (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES Data.DataError =
+VAR
+  scratch : POOL ;
+  r : PTR Sqlite.Result IN scratch ;
+  a : I64 ;
+  i, j : I64 ;
+BEGIN
+  r := Sqlite.Query (scratch, Db (h), sql, params) ;
+  a := next ;
+  next := (next + 1) MOD Kept ;
+  answers[a].rows := Sqlite.Rows (r) ;
+  answers[a].cols := Sqlite.Cols (r) ;
+  answers[a].names := NEW (pool, STR, answers[a].cols + 1) ;
+  answers[a].cells := NEW (pool, STR, answers[a].rows * answers[a].cols + 1) ;
+  FOR j := 0 TO answers[a].cols - 1 DO answers[a].names[j] := Text.Keep (pool, Sqlite.Name (r, j)) END ;
+  FOR i := 0 TO answers[a].rows - 1 DO
+    FOR j := 0 TO answers[a].cols - 1 DO
+      IF Sqlite.IsNull (r, i, j) THEN answers[a].cells[i * answers[a].cols + j] := Data.Null
+      ELSE answers[a].cells[i * answers[a].cols + j] := Text.Keep (pool, Sqlite.Cell (r, i, j)) END
+    END
+  END ;
+  RETURN a
+EXCEPT
+| Sqlite.SqliteError (code, msg) : RAISE Data.DataError (msg)
+| ValueRange : RAISE Data.DataError ('a value SQLite cannot take')
+| IndexError : RAISE Data.DataError ('too many parameters')
+END Query ;
+
+PROCEDURE Size (r: I64 ; VAR rows: I64 ; VAR cols: I64) =
+BEGIN
+  rows := 0 ;
+  cols := 0 ;
+  IF r < 0 OR r >= Kept THEN RETURN END ;
+  rows := answers[r].rows ;
+  cols := answers[r].cols
+END Size ;
+
+PROCEDURE Cell (r: I64 ; row: I64 ; col: I64) : STR =
+BEGIN
+  IF r < 0 OR r >= Kept OR col < 0 OR col >= answers[r].cols OR row >= answers[r].rows THEN RETURN Data.Null END ;
+  IF row < 0 THEN RETURN answers[r].names[col] END ;
+  RETURN answers[r].cells[row * answers[r].cols + col]
+END Cell ;
+
+PROCEDURE Exec (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES Data.DataError =
+BEGIN
+  RETURN Sqlite.Exec (Db (h), sql, params)
+EXCEPT
+| Sqlite.SqliteError (code, msg) : RAISE Data.DataError (msg)
+| ValueRange : RAISE Data.DataError ('a value SQLite cannot take')
+| IndexError : RAISE Data.DataError ('too many parameters')
+END Exec ;
+
+PROCEDURE Last (h: I64) : STR =
+BEGIN
+  RETURN Fmt.I64Str (Sqlite.LastId (Db (h)))
+EXCEPT
+| Data.DataError (why) : RETURN ''
+| ValueRange : RETURN ''
+END Last ;
+
+(* the column of the table's PRIMARY KEY, when it has one of one column *)
+PROCEDURE Key (h: I64 ; RO table: STR) : STR RAISES Data.DataError =
+VAR
+  scratch : POOL ;
+  r : PTR Sqlite.Result IN scratch ;
+  i, pk, name, n : I64 ;
+  found : STR ;
+BEGIN
+  r := Sqlite.Query (scratch, Db (h), 'PRAGMA table_info (' + table + ')', NEW (scratch, STR, 0)) ;
+  pk := Sqlite.Column (r, 'pk') ;
+  name := Sqlite.Column (r, 'name') ;
+  IF pk < 0 OR name < 0 THEN RETURN '' END ;
+  n := 0 ;
+  found := '' ;
+  FOR i := 0 TO Sqlite.Rows (r) - 1 DO
+    IF NOT Text.Eq (Sqlite.Cell (r, i, pk), '0') THEN found := Text.Keep (pool, Sqlite.Cell (r, i, name)) ; n := n + 1 END
+  END ;
+  IF n # 1 THEN RETURN '' END ;
+  RETURN found
+EXCEPT
+| Sqlite.SqliteError (code, msg) : RAISE Data.DataError (msg)
+| ValueRange : RAISE Data.DataError ('a table name SQLite cannot take')
+| IndexError : RETURN ''
+END Key ;
+
+PROCEDURE Use () =
+VAR
+  d : Data.Driver ;
+BEGIN
+  d.open := SOME (Open) ;
+  d.query := SOME (Query) ;
+  d.size := SOME (Size) ;
+  d.cell := SOME (Cell) ;
+  d.exec := SOME (Exec) ;
+  d.last := SOME (Last) ;
+  d.key := SOME (Key) ;
+  d.mark := '?' ;
+  Data.Plug (Data.Engine.SQLite, d)
+END Use ;
+
+BEGIN
+  dbCount := 0 ;
+  next := 0
+END DataSqlite.

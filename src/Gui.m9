@@ -36,13 +36,14 @@ TYPE
           ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox,
           ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox,
           MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
-          SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface) ;
+          SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface,
+          Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator) ;
   (* A Kind is a kind of control, as in Lazarus without the T.  Catalog
      has the properties and events of each. *)
 
   Event = (Click, DblClick, Change, EditingDone, Selection, Enter, Exit, MouseDown, MouseMove,
            MouseUp, Paint, Timer, Accept, Resize, Closed, Show, Return,
-           CloseQuery, KeyDown, Output, Ended) ;
+           CloseQuery, KeyDown, Output, Ended, Scroll, Posted, Failed) ;
   (* What the USER did; a program's own SetText or SetNumber sends
      nothing.
        Click        pressed, by mouse or keyboard; an Action executed
@@ -64,6 +65,9 @@ TYPE
                     all the same: this is no way to keep one out
        Output       a Process has written something
        Ended        a Process has ended, and all it wrote was told
+       Scroll       a Query has opened, or another row is its current one
+       Posted       a Query's row is written to the database
+       Failed       a Query could not do what it was asked: Data.Error says why
      Of a CodeEdit, Selection says that the cursor is elsewhere.
      Resize, Closed, Show, Return and CloseQuery are a Window's. *)
 
@@ -340,6 +344,12 @@ PROCEDURE Deliver (control: I64 ; event: I64) ;
   (* Deliver is for the web page, which has the event and wants the
      program to see it.  Programs do not call it. *)
 
+PROCEDURE Post (control: I64 ; event: Event) ;
+  (* Post has the event come to the control after the one that is being
+     handled, as if the system had sent it; before Run, after the first
+     Show.  It is for a module whose answer comes later, as Data's does
+     in a page: so it comes later on the desktop too. *)
+
 END Gui.
 
 
@@ -433,6 +443,10 @@ TYPE
     gone : BOOL ;
   END ;
 
+  Waiting = RECORD                    (* an event Post has queued *)
+    control, event : I64 ;
+  END ;
+
   Data = RECORD
     series : SLICE OF Chart.Series ;
     count : I64 ;
@@ -450,6 +464,9 @@ VAR
   chartCount : I64 ;
   drawnW, drawnH : I64 ;
   opened, running, up : BOOL ;   (* a main window is there; Run runs; it is shown *)
+  posted : ARRAY 256 OF Waiting ;
+  postCount : I64 ;
+  posting : BOOL ;               (* Posted is delivering them *)
   showing : BOOL ;               (* a window's Show event is being heard *)
   here : I64 ;                   (* the window whose event it is *)
   back : I64 ;                   (* the one that Return is about *)
@@ -561,25 +578,42 @@ BEGIN
   END
 END Fits ;
 
+(* A data control is drawn as the control it is like, and a connection
+   and a query are nothing to see; Data gives them their data. *)
+PROCEDURE Base (kind: Kind) : Kind =
+BEGIN
+  CASE kind OF
+  | DBGrid : RETURN Kind.StringGrid
+  | DBEdit : RETURN Kind.Edit
+  | DBMemo : RETURN Kind.Memo
+  | DBCheckBox : RETURN Kind.CheckBox
+  | DBText : RETURN Kind.Label
+  | DBNavigator : RETURN Kind.Panel
+  | Connection, Query : RETURN Kind.ActionList
+  ELSE RETURN kind
+  END
+END Base ;
+
 PROCEDURE Add (kind: Kind ; parent: I64 ; RO text: STR ; x, y, width, height: I64) : I64 RAISES GuiError =
 VAR
   b : SLICE OF BYTE ;
   c : I64 ;
-  in : Kind ;
+  in, k : Kind ;
 BEGIN
+  k := Base (kind) ;
   in := Kind.Window ;
   IF parent # Window THEN in := owns[At (parent)].kind END ;
-  IF NOT Fits (in, kind) THEN
-    RAISE GuiError ('a ' + NAME (kind) + ' cannot stand in a ' + NAME (in))
+  IF NOT Fits (in, k) THEN
+    RAISE GuiError ('a ' + NAME (k) + ' cannot stand in a ' + NAME (in))
   END ;
   b := OCTETS (text) ;
-  c := I64 (CAdd (C.Int (ORD (kind)), C.Int (parent), ADR (b), C.Int (LEN (b)),
+  c := I64 (CAdd (C.Int (ORD (k)), C.Int (parent), ADR (b), C.Int (LEN (b)),
                   C.Int (x), C.Int (y), C.Int (width), C.Int (height))) ;
   IF c < 0 THEN RAISE GuiError ('a control needs an open window') END ;
-  Keep (kind, parent, x, y, width, height) ;
+  Keep (k, parent, x, y, width, height) ;
   owns[count - 1].own := NOT Text.Eq (text, '') ;
-  IF kind = Kind.Chart THEN charts[chartCount - 1].title := Text.Keep (pool, text) END ;
-  IF running AND (kind = Kind.Chart OR kind = Kind.PaintBox) THEN Ask (c) END ;
+  IF k = Kind.Chart THEN charts[chartCount - 1].title := Text.Keep (pool, text) END ;
+  IF running AND (k = Kind.Chart OR k = Kind.PaintBox) THEN Ask (c) END ;
   RETURN c
 EXCEPT
 | ValueRange : RAISE GuiError ('a control size, place or text out of range')
@@ -1650,8 +1684,35 @@ BEGIN
   here := WindowOf (control) ;
   Pass (control, event) ;
   After (control, event) ;
-  here := was
+  here := was ;
+  Posted ()
 END Deliver ;
+
+PROCEDURE Post (control: I64 ; event: Event) =
+BEGIN
+  IF postCount = LEN (posted) THEN Io.ErrLine ('gui: too many events posted') ; RETURN END ;
+  posted[postCount] := Waiting (control, ORD (event)) ;
+  postCount := postCount + 1
+END Post ;
+
+(* what was posted, in its order, once the event before it is done *)
+PROCEDURE Posted () =
+VAR
+  w : Waiting ;
+  i : I64 ;
+BEGIN
+  IF posting OR NOT running THEN RETURN END ;
+  posting := TRUE ;
+  WHILE postCount > 0 DO
+    w := posted[0] ;
+    FOR i := 1 TO postCount - 1 DO posted[i - 1] := posted[i] END ;
+    postCount := postCount - 1 ;
+    posting := FALSE ;
+    Deliver (w.control, w.event) ;
+    posting := TRUE
+  END ;
+  posting := FALSE
+END Posted ;
 
 PROCEDURE Pass (control: I64 ; event: I64) =
 BEGIN

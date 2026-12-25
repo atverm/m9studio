@@ -274,10 +274,10 @@ PROCEDURE Program (RO dir: STR ; RO p: Plan) : STR RAISES BadForm, ValueRange, I
 VAR
   scratch : POOL ;
   f : Forms.Form ;
-  imports, vars, sending, builds, creates, pick, name, var : STR ;
+  imports, vars, sending, builds, creates, pick, name, var, heard : STR ;
   i : I64 ;
 BEGIN
-  imports := '' ; vars := '' ; sending := '' ; builds := '' ; creates := '' ; pick := '' ;
+  imports := '' ; vars := '' ; sending := '' ; builds := '' ; creates := '' ; pick := '' ; heard := '' ;
   FOR i := 0 TO p.count - 1 DO
     name := p.forms[i] ;
     var := 'the' + name ;
@@ -287,6 +287,10 @@ BEGIN
     sending := sending + Forms.Sending (f, name, var) ;
     builds := builds + '  ' + name + 'Ui.Build (' + var + '.ui) ;' + 0AC ;
     creates := creates + Forms.Creating (f, var) ;
+    IF Forms.HasData (f) AND Text.Eq (heard, '') THEN
+      imports := 'IMPORT Data ;' + 0AC + imports ;
+      heard := '  IF Data.Heard (control, event) THEN RETURN END ;' + 0AC
+    END ;
     IF i = 0 THEN pick := '  ' + name + 'OnEvent (control, event)' + 0AC
     ELSE
       pick := '  IF control >= ' + var + '.ui.' + name + ' THEN ' + name + 'OnEvent (control - ' + var + '.ui.' + name
@@ -300,7 +304,7 @@ BEGIN
          + 'VAR' + 0AC + vars + 0AC
          + sending
          + "(* the controls of a form are numbered one after the other *)" + 0AC
-         + 'PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =' + 0AC + 'BEGIN' + 0AC + pick
+         + 'PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =' + 0AC + 'BEGIN' + 0AC + heard + pick
          + 'END OnEvent ;' + 0AC + 0AC
          + 'BEGIN' + 0AC + builds + creates + '  Gui.Run (OnEvent)' + 0AC
          + 'EXCEPT' + 0AC

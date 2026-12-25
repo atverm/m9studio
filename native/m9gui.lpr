@@ -35,7 +35,8 @@ type
     kComboBox, kListBox, kSpinEdit, kDateEdit, kProgressBar, kTrackBar, kImage, kGroupBox,
     kScrollBox, kPageControl, kTabSheet, kSplitter, kStringGrid, kTreeView, kPaintBox,
     kMainMenu, kPopupMenu, kMenuItem, kActionList, kAction, kTimer, kOpenDialog, kSaveDialog, kChart,
-    kSelectDirectoryDialog, kCodeEdit, kToolBar, kToolButton, kStatusBar, kProcess, kSurface);
+    kSelectDirectoryDialog, kCodeEdit, kToolBar, kToolButton, kStatusBar, kProcess, kSurface,
+    kConnection, kQuery, kDBGrid, kDBEdit, kDBMemo, kDBCheckBox, kDBText, kDBNavigator);   { the last are Gui's alone: it makes them as others }
 
   TProp = (pText, pColor, pFontColor, pFontHeight, pFontStyle, pEnabled, pVisible, pHint, pPopupMenu,
     pAlignment, pVerticalAlign, pWordWrap, pAutoSize, pReadOnly, pMaxLength, pTextHint, pEchoMode,
@@ -47,7 +48,7 @@ type
 
   TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
     eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn,
-    eCloseQuery, eKeyDown, eOutput, eEnded);
+    eCloseQuery, eKeyDown, eOutput, eEnded, eScroll, ePosted, eFailed);   { the last three are Data's }
 
 const
   EvResized = 100;      { Gui's own }

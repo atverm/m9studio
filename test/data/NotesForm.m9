@@ -1,0 +1,59 @@
+STATEFUL DEFINITION MODULE NotesForm ;
+
+IMPORT Gui ;
+IMPORT NotesUi ;
+
+TYPE
+  Form = RECORD
+    ui : NotesUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE NoteQueryAfterScroll (VAR f: Form ; sender: NotesUi.Control) RAISES Gui.GuiError ;
+PROCEDURE NoteQueryAfterPost (VAR f: Form ; sender: NotesUi.Control) RAISES Gui.GuiError ;
+PROCEDURE NoteQueryPostError (VAR f: Form ; sender: NotesUi.Control) RAISES Gui.GuiError ;
+PROCEDURE TagQueryAfterScroll (VAR f: Form ; sender: NotesUi.Control) RAISES Gui.GuiError ;
+
+END NotesForm.
+
+
+IMPLEMENTATION MODULE NotesForm ;
+
+(* Each handler prints what the user sees, for test/data.sh. *)
+
+IMPORT Data ;
+IMPORT Fmt ;
+IMPORT Io ;
+
+PROCEDURE NoteQueryAfterScroll (VAR f: Form ; sender: NotesUi.Control) RAISES Gui.GuiError =
+VAR
+  q : I64 ;
+BEGIN
+  q := f.ui.NoteQuery ;
+  Io.WriteLine ($'note ${Data.Row (q)} of ${Data.Count (q)}: ' + Data.Value (q, 'id') + ' ' + Data.Value (q, 'title')
+                + ' done=' + Data.Value (q, 'done') + ' shown=' + Gui.GetText (f.ui.TitleEdit) + '|' + Gui.GetText (f.ui.IdText)) ;
+  Io.Flush ()
+END NoteQueryAfterScroll ;
+
+PROCEDURE NoteQueryAfterPost (VAR f: Form ; sender: NotesUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Io.WriteLine ('posted') ;
+  Io.Flush ()
+END NoteQueryAfterPost ;
+
+PROCEDURE NoteQueryPostError (VAR f: Form ; sender: NotesUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Io.WriteLine ('refused: ' + Data.Error ()) ;
+  Io.Flush ()
+END NoteQueryPostError ;
+
+PROCEDURE TagQueryAfterScroll (VAR f: Form ; sender: NotesUi.Control) RAISES Gui.GuiError =
+VAR
+  q : I64 ;
+BEGIN
+  q := f.ui.TagQuery ;
+  IF Data.Count (q) = 0 THEN Io.WriteLine ('tags none') ; Io.Flush () ; RETURN END ;
+  Io.WriteLine ($'tags ${Data.Count (q)}, the first ' + Data.Value (q, 'tag') + ', grid ' + Gui.GetCell (f.ui.TagGrid, 0, 1)) ;
+  Io.Flush ()
+END TagQueryAfterScroll ;
+
+END NotesForm.

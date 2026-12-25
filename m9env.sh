@@ -59,3 +59,13 @@ closure () {
     "$M9C" -I "$HERE/src" --out-dir . "$f"
   done
 }
+
+# links sets LINKS to what the modules of the closure link beside the
+# runtime, as their foreign units' LINK clauses name it: the database
+# drivers.  The current folder has a NAME.h for each module.  (m9c's own
+# link would read the clauses; the builds here link by hand.)
+links () {
+  LINKS=
+  [ ! -f ./Sqlite.h ] || LINKS="$LINKS $M9RUNTIME/sqliteshim.c -lsqlite3"
+  [ ! -f ./Pg.h ] || LINKS="$LINKS $M9RUNTIME/pgshim.c -lpq"
+}

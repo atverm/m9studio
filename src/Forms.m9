@@ -144,6 +144,9 @@ PROCEDURE AnchorList (RO it: Layout.Item) : STR ;
   (* AnchorList is an item's Anchors as a form file has them. *)
 
 PROCEDURE UiModule (RO f: Form) : STR ;
+PROCEDURE HasData (RO f: Form) : BOOL ;
+  (* HasData: the form has a Connection, a Query or a data control, so
+     its program imports Data and gives it every event first. *)
 PROCEDURE Program (RO f: Form) : STR ;
 PROCEDURE Sending (RO f: Form ; RO before, var: STR) : STR ;
 PROCEDURE Creating (RO f: Form ; RO var: STR) : STR ;
@@ -1307,7 +1310,7 @@ BEGIN
     p := e.props[i] ;
     v := f.controls[k].values[i] ;
     at := ' (' + me + ', Gui.Prop.' + p.prop + ', ' ;
-    IF Text.Eq (v, '') OR Text.Eq (v, p.default) OR Text.Eq (p.name, e.main) THEN
+    IF Text.Eq (v, '') OR Text.Eq (v, p.default) OR Text.Eq (p.name, e.main) OR Text.Eq (p.prop, '-') THEN
     ELSE
       CASE p.kind OF
       | Plain, Color, File : Line (o, '  Gui.SetString' + at + v + ') ;')
@@ -1338,7 +1341,7 @@ BEGIN
   c := f.controls[k] ;
   e := Catalog.Of (c.class) ;
   FOR i := 0 TO LEN (e.props) - 1 DO
-    IF e.props[i].kind = Catalog.Kind.Ref AND NOT Text.Eq (c.values[i], '') THEN
+    IF e.props[i].kind = Catalog.Kind.Ref AND NOT Text.Eq (c.values[i], '') AND NOT Text.Eq (e.props[i].prop, '-') THEN
       Line (o, '  Gui.SetNumber (ui.' + c.name + ', Gui.Prop.' + e.props[i].prop + ', ui.' + c.values[i] + ') ;')
     END
   END ;
@@ -1347,6 +1350,103 @@ BEGIN
   TieCall (o, 'ui.' + c.name, 'Right', c.right, c.place.right.side) ;
   TieCall (o, 'ui.' + c.name, 'Bottom', c.bottom, c.place.bottom.side)
 END References ;
+
+(* ---- data, for Data ---- *)
+
+PROCEDURE IsData (class: Catalog.Class) : BOOL =
+BEGIN
+  (* ORD on both sides: m9c 0.32 accepts >= of two enumeration values and
+     writes C that compares two structs *)
+  RETURN ORD (class) >= ORD (Catalog.Class.Connection)
+END IsData ;
+
+PROCEDURE HasData (RO f: Form) : BOOL =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 1 TO f.count - 1 DO IF IsData (f.controls[i].class) THEN RETURN TRUE END END ;
+  RETURN FALSE
+END HasData ;
+
+(* a Connection of this Driver is in the form *)
+PROCEDURE Drives (RO f: Form ; RO engine: STR) : BOOL =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 1 TO f.count - 1 DO
+    IF f.controls[i].class = Catalog.Class.Connection AND Text.Eq (ValueOf (f, i, 'Driver'), engine) THEN RETURN TRUE END
+  END ;
+  RETURN FALSE
+END Drives ;
+
+(* a control another names, or 0 *)
+PROCEDURE Named (RO f: Form ; k: I64 ; RO prop: STR) : STR =
+VAR
+  v : STR ;
+BEGIN
+  v := ValueOf (f, k, prop) ;
+  IF Text.Eq (v, '') OR Find (f, v) < 0 THEN RETURN '0' END ;
+  RETURN 'ui.' + v
+END Named ;
+
+PROCEDURE Shown (class: Catalog.Class) : STR =
+BEGIN
+  CASE class OF
+  | DBEdit : RETURN 'Edit'
+  | DBMemo : RETURN 'Memo'
+  | DBCheckBox : RETURN 'Check'
+  ELSE RETURN 'Text'
+  END
+END Shown ;
+
+(* what the form's data controls are, for Data; a master before what follows it *)
+PROCEDURE DataLines (VAR o: Out ; RO f: Form) =
+VAR
+  scratch : POOL ;
+  done : SLICE OF BOOL ;
+  c : Control ;
+  i, m : I64 ;
+  more : BOOL ;
+BEGIN
+  IF Drives (f, 'SQLite') THEN Line (o, '  DataSqlite.Use () ;') END ;
+  IF Drives (f, 'Postgres') THEN Line (o, '  DataPg.Use () ;') END ;
+  FOR i := 1 TO f.count - 1 DO
+    IF f.controls[i].class = Catalog.Class.Connection THEN
+      Line (o, '  Data.Connection (ui.' + f.controls[i].name + ', Data.Engine.' + ValueOf (f, i, 'Driver') + ', '
+               + ValueOf (f, i, 'Database') + ') ;')
+    END
+  END ;
+  done := NEW (scratch, BOOL, f.count) ;
+  more := TRUE ;
+  WHILE more DO
+    more := FALSE ;
+    FOR i := 1 TO f.count - 1 DO
+      IF f.controls[i].class = Catalog.Class.Query AND NOT done[i] THEN
+        m := Find (f, ValueOf (f, i, 'Master')) ;
+        IF m < 0 OR m = i OR done[Max (m, 0)] THEN
+          Line (o, '  Data.Query (ui.' + f.controls[i].name + ', ' + Named (f, i, 'Connection') + ', '
+                   + Joined (ValueOf (f, i, 'SQL')) + ', ' + Named (f, i, 'Master') + ') ;') ;
+          done[i] := TRUE ;
+          more := TRUE
+        END
+      END
+    END
+  END ;
+  FOR i := 1 TO f.count - 1 DO
+    c := f.controls[i] ;
+    CASE c.class OF
+    | DBEdit, DBMemo, DBCheckBox, DBText :
+        Line (o, '  Data.Field (ui.' + c.name + ', ' + Named (f, i, 'Query') + ', ' + ValueOf (f, i, 'Field')
+                 + ', Data.Shown.' + Shown (c.class) + ') ;')
+    | DBGrid : Line (o, '  Data.Grid (ui.' + c.name + ', ' + Named (f, i, 'Query') + ') ;')
+    | DBNavigator : Line (o, '  Data.Navigator (ui.' + c.name + ', ' + Named (f, i, 'Query') + ') ;')
+    ELSE
+    END
+  END ;
+  Line (o, '  Data.Start () ;')
+END DataLines ;
+
+PROCEDURE Max (a, b: I64) : I64 = BEGIN IF a > b THEN RETURN a END ; RETURN b END Max ;
 
 PROCEDURE UiModule (RO f: Form) : STR =
 VAR
@@ -1385,6 +1485,9 @@ BEGIN
   Line (o, '') ;
   Line (o, 'IMPLEMENTATION MODULE ' + name + 'Ui ;') ;
   Line (o, '') ;
+  IF HasData (f) THEN Line (o, 'IMPORT Data ;') END ;
+  IF Drives (f, 'Postgres') THEN Line (o, 'IMPORT DataPg ;') END ;
+  IF Drives (f, 'SQLite') THEN Line (o, 'IMPORT DataSqlite ;') END ;
   Line (o, 'IMPORT Layout ;') ;
   Line (o, '') ;
   Line (o, 'VAR') ;
@@ -1433,6 +1536,7 @@ BEGIN
   END ;
   (* what names another control, when all of them are there *)
   FOR i := 1 TO f.count - 1 DO References (o, f, i) END ;
+  IF HasData (f) THEN DataLines (o, f) END ;
   Line (o, '  made := ui') ;
   Line (o, 'END Build ;') ;
   Line (o, '') ;
@@ -1524,6 +1628,7 @@ BEGIN
   Head (o, name) ;
   Line (o, 'MODULE ' + name + ' ;') ;
   Line (o, '') ;
+  IF HasData (f) THEN Line (o, 'IMPORT Data ;') END ;
   Line (o, 'IMPORT Io ;') ;
   Line (o, 'IMPORT Gui ;') ;
   Line (o, 'IMPORT ' + name + 'Ui ;') ;
@@ -1533,10 +1638,18 @@ BEGIN
   Line (o, '  form : ' + name + 'Form.Form ;') ;
   Line (o, '') ;
   DynStr.Append (o, Sending (f, '', 'form')) ;
+  IF HasData (f) THEN
+    Line (o, '(* Data hears what its controls do first, and then the form does *)') ;
+    Line (o, 'PROCEDURE Heard (control: I64 ; event: Gui.Event) =') ;
+    Line (o, 'BEGIN') ;
+    Line (o, '  IF NOT Data.Heard (control, event) THEN OnEvent (control, event) END') ;
+    Line (o, 'END Heard ;') ;
+    Line (o, '')
+  END ;
   Line (o, 'BEGIN') ;
   Line (o, '  ' + name + 'Ui.Build (form.ui) ;') ;
   DynStr.Append (o, Creating (f, 'form')) ;
-  Line (o, '  Gui.Run (OnEvent)') ;
+  IF HasData (f) THEN Line (o, '  Gui.Run (Heard)') ELSE Line (o, '  Gui.Run (OnEvent)') END ;
   Line (o, 'EXCEPT') ;
   Line (o, "| Gui.GuiError (why) : Io.ErrLine ('" + name + ": ' + why) ; Io.Halt (1)") ;
   Line (o, 'END ' + name + '.') ;

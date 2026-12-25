@@ -15,7 +15,8 @@ TYPE
            ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox,
            ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox,
            MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
-           SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface) ;
+           SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface,
+           Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator) ;
   (* The order is Gui.Kind's, and the backends'. *)
 
   Kind = (Plain, Truth, Number, Choice, Lines, Numbers, Color, Style, File, Ref, Event) ;
@@ -67,7 +68,7 @@ IMPORT Layout ;
 IMPORT Text ;
 
 CONST
-  Classes = 40 ;
+  Classes = 48 ;
   (* what several controls have *)
   Look = ' Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain Color:Color Font.Color:Color'
          + ' Font.Height:Number=0 Font.Style:Style=[] PopupMenu:Ref(PopupMenu)' ;
@@ -76,7 +77,7 @@ CONST
   Focus = ' OnEnter:Event=Enter OnExit:Event=Exit OnKeyDown:Event=KeyDown' ;
   Inside = 'Label,Edit,Button,Panel,Memo,CheckBox,RadioButton,RadioGroup,ComboBox,ListBox,SpinEdit,DateEdit,'
            + 'ProgressBar,TrackBar,Image,GroupBox,ScrollBox,PageControl,Splitter,StringGrid,TreeView,PaintBox,Chart,'
-           + 'CodeEdit,ToolBar,StatusBar,Surface' ;
+           + 'CodeEdit,ToolBar,StatusBar,Surface,DBGrid,DBEdit,DBMemo,DBCheckBox,DBText,DBNavigator' ;
 
 VAR
   pool : POOL ;
@@ -247,7 +248,7 @@ BEGIN
   names := NEW (pool, STR, Classes) ;
   FOR i := 0 TO Classes - 1 DO names[i] := Text.Keep (pool, NAME (Class (i))) END ;
   Enter (Class.Window, 320, 240, TRUE,
-         Inside + ',MainMenu,PopupMenu,ActionList,Timer,OpenDialog,SaveDialog,SelectDirectoryDialog,Process', 'Caption',
+         Inside + ',MainMenu,PopupMenu,ActionList,Timer,OpenDialog,SaveDialog,SelectDirectoryDialog,Process,Connection,Query', 'Caption',
          'Caption:Plain>Text Color:Color Font.Color:Color Font.Height:Number=0 Font.Style:Style=[]'
          + ' OnCreate:Event=Create OnShow:Event=Show OnClose:Event=Closed OnResize:Event=Resize'
          + ' OnReturn:Event=Return OnCloseQuery:Event=CloseQuery OnKeyDown:Event=KeyDown') ;
@@ -335,7 +336,24 @@ BEGIN
          + ' OnReadData:Event=Output OnTerminate:Event=Ended') ;
   Enter (Class.Surface, 320, 240, TRUE, '', '',
          'Visible:Truth=TRUE Color:Color Font.Color:Color Font.Height:Number=0 Font.Style:Style=[]'
-         + ' OnMouseDown:Event=MouseDown OnMouseMove:Event=MouseMove OnMouseUp:Event=MouseUp OnDblClick:Event=DblClick' + Focus)
+         + ' OnMouseDown:Event=MouseDown OnMouseMove:Event=MouseMove OnMouseUp:Event=MouseUp OnDblClick:Event=DblClick' + Focus) ;
+  (* data, docs/data-plan.md: what is marked >- is Data's, and no property of Gui *)
+  Enter (Class.Connection, 0, 0, FALSE, '', '', 'Driver:Choice(SQLite,Postgres)>- Database:Plain>-') ;
+  Enter (Class.Query, 0, 0, FALSE, '', '',
+         'Connection:Ref(Connection)>- SQL:Lines>- Master:Ref(Query)>-'
+         + ' AfterScroll:Event=Scroll AfterPost:Event=Posted OnPostError:Event=Failed') ;
+  Enter (Class.DBGrid, 320, 120, TRUE, '', '',
+         'Query:Ref(Query)>- DefaultColWidth:Number=64 ColWidths:Numbers' + Look
+         + ' OnDblClick:Event=DblClick' + Focus) ;
+  Enter (Class.DBEdit, 80, 23, TRUE, '', '',
+         'Query:Ref(Query)>- Field:Plain>- ReadOnly:Truth MaxLength:Number=0' + Look + ' OnChange:Event=Change' + Focus) ;
+  Enter (Class.DBMemo, 185, 90, TRUE, '', '',
+         'Query:Ref(Query)>- Field:Plain>- ReadOnly:Truth WordWrap:Truth=TRUE' + Look + ' OnChange:Event=Change' + Focus) ;
+  Enter (Class.DBCheckBox, 100, 19, TRUE, '', 'Caption',
+         'Caption:Plain>Text Query:Ref(Query)>- Field:Plain>-' + Look + ' OnChange:Event=Change' + Focus) ;
+  Enter (Class.DBText, 60, 17, TRUE, '', '',
+         'Query:Ref(Query)>- Field:Plain>- Alignment:Choice(Left,Center,Right)' + Look + Mouse) ;
+  Enter (Class.DBNavigator, 241, 25, TRUE, '', '', 'Query:Ref(Query)>-' + Look)
 END Fill ;
 
 BEGIN

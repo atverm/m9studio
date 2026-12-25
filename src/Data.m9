@@ -1,0 +1,892 @@
+STATEFUL DEFINITION MODULE Data ;
+
+(* Data gives a form's data controls their data, as Lazarus' SQLdb does:
+   connections, queries with their rows and the current one, and the
+   controls that show a field of it.  docs/data-plan.md has the why.
+
+   A form's Ui module tells Data what the form holds (Connection, Query,
+   Field, Grid, Navigator) and calls Start; the program's dispatcher
+   gives Data every event first (Heard).  Then:
+   - a query opens, and the controls that name it show its current row;
+     a query with a Master opens again whenever the master's row moves,
+     its `:name' parameters taken from the master's fields of that name;
+   - typing in a control changes the row, which is written when Post is
+     called, by the navigator or the program, or when another row is
+     chosen; a new row is made by Insert, and Delete takes one away;
+   - each write is one statement, in a transaction of its own, made by
+     Data from the query: it can change a query that reads one table and
+     has that table's key among its columns, and no other;
+   - what Data has done comes later, as events of the query's control:
+     Scroll (opened, or another row), Posted (written), Failed (Error
+     says why).  In a page the answer comes from the network, later; so
+     it comes later on the desktop too, through Gui.Post.
+
+   The databases are drivers, plugged in by the Ui module (DataSqlite,
+   and DataPg), so a program carries only the libraries it uses.
+   A NULL is Null, one character that no text means. *)
+
+IMPORT Gui ;
+
+EXCEPTION
+  DataError (RO why: STR) ;
+
+CONST
+  Null = '' + 1C ;
+
+TYPE
+  Engine = (SQLite, Postgres) ;
+
+  (* a driver: a connection and a result are numbers of its own *)
+  OpenProc = PROCEDURE (RO database: STR) : I64 RAISES DataError ;
+  QueryProc = PROCEDURE (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES DataError ;
+  SizeProc = PROCEDURE (r: I64 ; VAR rows: I64 ; VAR cols: I64) ;
+  CellProc = PROCEDURE (r: I64 ; row: I64 ; col: I64) : STR ;
+    (* a cell, Null for NULL; row -1 is the names of the columns *)
+  ExecProc = PROCEDURE (h: I64 ; RO sql: STR ; RO params: SLICE OF STR) : I64 RAISES DataError ;
+  LastProc = PROCEDURE (h: I64) : STR ;
+    (* the key of the row the last INSERT made, when the database made it *)
+  KeyProc = PROCEDURE (h: I64 ; RO table: STR) : STR RAISES DataError ;
+    (* the one column that is the table's key, or '' *)
+
+  Driver = RECORD
+    open : OPT OpenProc ;
+    query : OPT QueryProc ;
+    size : OPT SizeProc ;
+    cell : OPT CellProc ;
+    exec : OPT ExecProc ;
+    last : OPT LastProc ;
+    key : OPT KeyProc ;
+    mark : CHAR ;                (* '?': parameters are ?1 ?2; '$': $1 $2 *)
+  END ;
+
+  Shown = (Text, Edit, Memo, Check) ;
+    (* how a control shows a field: a DBText, DBEdit, DBMemo, DBCheckBox *)
+
+PROCEDURE Plug (engine: Engine ; RO d: Driver) ;
+
+(* ---- what the Ui module says ---- *)
+
+PROCEDURE Connection (control: I64 ; engine: Engine ; RO database: STR) ;
+PROCEDURE Query (control, connection: I64 ; RO sql: STR ; master: I64) ;
+  (* master: the Query control it follows, or 0 *)
+PROCEDURE Field (control, query: I64 ; RO field: STR ; as: Shown) ;
+PROCEDURE Grid (control, query: I64) ;
+PROCEDURE Navigator (control, query: I64) RAISES Gui.GuiError ;
+  (* Navigator puts its buttons in the panel: first, prior, next, last,
+     insert, delete, post, cancel. *)
+PROCEDURE Start () ;
+  (* Start opens every query that follows no other. *)
+PROCEDURE Heard (control: I64 ; event: Gui.Event) : BOOL ;
+  (* Heard is TRUE for a control Data made itself, a navigator's button:
+     the form has no name for it, and is not to hear it. *)
+
+(* ---- what a program may do ---- *)
+
+PROCEDURE Open (query: I64) ;
+PROCEDURE MoveTo (query, row: I64) ;
+PROCEDURE First (query: I64) ;
+PROCEDURE Prior (query: I64) ;
+PROCEDURE Next (query: I64) ;
+PROCEDURE Last (query: I64) ;
+PROCEDURE Row (query: I64) : I64 ;
+  (* the current row, from 0; -1 when there is none *)
+PROCEDURE Count (query: I64) : I64 ;
+PROCEDURE Value (query: I64 ; RO field: STR) : STR ;
+  (* of the current row, as it is being edited; '' for NULL *)
+PROCEDURE IsNull (query: I64 ; RO field: STR) : BOOL ;
+PROCEDURE SetValue (query: I64 ; RO field, value: STR) ;
+PROCEDURE Insert (query: I64) ;
+PROCEDURE Post (query: I64) ;
+PROCEDURE Cancel (query: I64) ;
+PROCEDURE Delete (query: I64) ;
+PROCEDURE Editing (query: I64) : BOOL ;
+PROCEDURE Error () : STR ;
+  (* why the last Failed came *)
+
+END Data.
+
+
+IMPLEMENTATION MODULE Data ;
+
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Text ;
+
+CONST
+  MostConns = 16 ;
+  MostQueries = 64 ;
+  MostBinds = 256 ;
+  NavWidth = 30 ;
+  NavCaptions = ['|<', '<', '>', '>|', '+', '-', 'OK', 'X'] ;
+  NavHints = ['First', 'Prior', 'Next', 'Last', 'Insert', 'Delete', 'Post', 'Cancel'] ;
+
+TYPE
+  State = (Browse, Editing, Inserting) ;
+
+  Conn = RECORD
+    control : I64 ;
+    engine : Engine ;
+    database : STR ;
+    h : I64 ;
+    open : BOOL ;
+  END ;
+
+  Q = RECORD
+    control, conn, master : I64 ;   (* conn and master: places in conns and queries, or -1 *)
+    sql, written : STR ;            (* written: with the driver's parameters *)
+    params : SLICE OF STR ;         (* the names of `:name' in it, in order *)
+    rows, cols : I64 ;
+    names, cells : SLICE OF STR ;   (* cells row by row; Null is NULL *)
+    row : I64 ;
+    table, key : STR ;
+    keyCol : I64 ;                  (* -1: it cannot be changed *)
+    looked : BOOL ;                 (* table and key were looked for *)
+    state : State ;
+    buffer : SLICE OF STR ;         (* the row being edited or made *)
+    changed : SLICE OF BOOL ;
+  END ;
+
+  Binding = (Text, Edit, Memo, Check, Grid, Button) ;
+
+  Bind = RECORD
+    control, query : I64 ;          (* query: its place *)
+    field : STR ;
+    kind : Binding ;
+    action : I64 ;                  (* of a navigator's button: 0 .. 7 *)
+  END ;
+
+VAR
+  pool : POOL ;
+  sqlite, postgres : Driver ;
+  conns : ARRAY 16 OF Conn ;
+  connCount : I64 ;
+  queries : ARRAY 64 OF Q ;
+  queryCount : I64 ;
+  binds : ARRAY 256 OF Bind ;
+  bindCount : I64 ;
+  error : STR ;
+
+(* ---- small things ---- *)
+
+PROCEDURE Plug (engine: Engine ; RO d: Driver) =
+BEGIN
+  CASE engine OF
+  | SQLite : sqlite := d
+  | Postgres : postgres := d
+  END
+END Plug ;
+
+PROCEDURE DriverOf (q: I64) : Driver =
+BEGIN
+  IF conns[queries[q].conn].engine = Engine.Postgres THEN RETURN postgres END ;
+  RETURN sqlite
+END DriverOf ;
+
+PROCEDURE ConnOf (control: I64) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO connCount - 1 DO IF conns[i].control = control THEN RETURN i END END ;
+  RETURN -1
+END ConnOf ;
+
+PROCEDURE QueryOf (control: I64) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO queryCount - 1 DO IF queries[i].control = control THEN RETURN i END END ;
+  RETURN -1
+END QueryOf ;
+
+PROCEDURE Fail (q: I64 ; RO why: STR) =
+BEGIN
+  error := Text.Keep (pool, why) ;
+  IF q >= 0 THEN Gui.Post (queries[q].control, Gui.Event.Failed) END
+END Fail ;
+
+PROCEDURE Error () : STR =
+BEGIN
+  RETURN error
+END Error ;
+
+(* the place of a field among q's columns, or -1; the case of its letters
+   does not count, as in SQL *)
+PROCEDURE ColOf (q: I64 ; RO field: STR) : I64 =
+VAR
+  j : I64 ;
+BEGIN
+  FOR j := 0 TO queries[q].cols - 1 DO
+    IF Text.Eq (Text.Lower (queries[q].names[j]), Text.Lower (field)) THEN RETURN j END
+  END ;
+  RETURN -1
+END ColOf ;
+
+(* the cell of the current row as it is now: the buffer while editing *)
+PROCEDURE Current (q: I64 ; col: I64) : STR =
+BEGIN
+  IF col < 0 THEN RETURN Null END ;
+  IF queries[q].state # State.Browse THEN RETURN queries[q].buffer[col] END ;
+  IF queries[q].row < 0 THEN RETURN Null END ;
+  RETURN queries[q].cells[queries[q].row * queries[q].cols + col]
+END Current ;
+
+PROCEDURE Plain (RO v: STR) : STR =
+BEGIN
+  IF Text.Eq (v, Null) THEN RETURN '' END ;
+  RETURN v
+END Plain ;
+
+(* a letter of ASCII, or _: what begins a parameter's name *)
+PROCEDURE Begins (c: CHAR) : BOOL =
+BEGIN
+  RETURN ('a' <= c AND c <= 'z') OR ('A' <= c AND c <= 'Z') OR c = '_'
+END Begins ;
+
+(* `:name' becomes the driver's ?n or $n, outside quotes; names are the
+   distinct names in their order.  `::' is Postgres' cast, and no name. *)
+PROCEDURE Placeholders (RO sql: STR ; mark: CHAR ; VAR names: SLICE OF STR) : STR =
+VAR
+  cs : SLICE OF CHAR ;
+  out, name : STR ;
+  found : SLICE OF STR ;
+  i, j, n, k : I64 ;
+  quote : CHAR ;
+BEGIN
+  cs := Text.Chars (sql) ;
+  found := NEW (pool, STR, LEN (cs) + 1) ;
+  n := 0 ;
+  out := '' ;
+  quote := 0C ;
+  i := 0 ;
+  WHILE i < LEN (cs) DO
+    IF quote # 0C THEN
+      IF cs[i] = quote THEN quote := 0C END ;
+      out := out + cs[i] ;
+      i := i + 1
+    ELSIF cs[i] = "'" OR cs[i] = '"' THEN
+      quote := cs[i] ;
+      out := out + cs[i] ;
+      i := i + 1
+    ELSIF cs[i] = ':' AND i + 1 < LEN (cs) AND cs[i + 1] = ':' THEN
+      out := out + '::' ;
+      i := i + 2
+    ELSIF cs[i] = ':' AND i + 1 < LEN (cs) AND Begins (cs[i + 1]) THEN
+      j := i + 1 ;
+      name := '' ;
+      WHILE j < LEN (cs) AND (Begins (cs[j]) OR ('0' <= cs[j] AND cs[j] <= '9')) DO name := name + cs[j] ; j := j + 1 END ;
+      k := -1 ;
+      FOR j := 0 TO n - 1 DO IF Text.Eq (Text.Lower (found[j]), Text.Lower (name)) THEN k := j END END ;
+      IF k < 0 THEN found[n] := Text.Keep (pool, name) ; k := n ; n := n + 1 END ;
+      out := out + mark + Fmt.I64Str (k + 1) ;
+      i := i + 1 + Text.CpCount (name)
+    ELSE
+      out := out + cs[i] ;
+      i := i + 1
+    END
+  END ;
+  names := SLICE (found, 0, n) ;
+  RETURN Text.Keep (pool, out)
+END Placeholders ;
+
+(* the one table a query reads, or '' when it reads more, or joins, or
+   groups *)
+PROCEDURE TableOf (RO sql: STR) : STR =
+VAR
+  words : SLICE OF STR ;
+  i : I64 ;
+  low, t : STR ;
+BEGIN
+  low := Text.Lower (Text.Replace (Text.Replace (sql, '' + 0AC, ' '), '' + 9C, ' ')) ;
+  IF Text.Contains (low, ' join ') OR Text.Contains (low, ' group by ') OR Text.Contains (low, ' union ')
+     OR Text.Contains (low, 'distinct') THEN RETURN '' END ;
+  words := Text.Fields (Text.Replace (sql, '' + 0AC, ' '), ' ') ;
+  FOR i := 0 TO LEN (words) - 2 DO
+    IF Text.Eq (Text.Lower (words[i]), 'from') THEN
+      t := words[i + 1] ;
+      IF Text.Contains (t, ',') OR Text.Contains (t, '(') THEN RETURN '' END ;
+      IF i + 2 < LEN (words) THEN
+        IF Text.StartsWith (words[i + 2], ',') THEN RETURN '' END
+      END ;
+      RETURN Text.Keep (pool, t)
+    END
+  END ;
+  RETURN ''
+END TableOf ;
+
+(* "name", for a column in SQL that Data writes *)
+PROCEDURE Ident (RO name: STR) : STR =
+BEGIN
+  RETURN '"' + Text.Replace (name, '"', '""') + '"'
+END Ident ;
+
+(* ---- what the Ui module says ---- *)
+
+PROCEDURE Connection (control: I64 ; engine: Engine ; RO database: STR) =
+BEGIN
+  IF connCount = MostConns THEN Fail (-1, 'too many connections') ; RETURN END ;
+  conns[connCount] := Conn (control, engine, Text.Keep (pool, database), 0, FALSE) ;
+  connCount := connCount + 1
+END Connection ;
+
+PROCEDURE Query (control, connection: I64 ; RO sql: STR ; master: I64) =
+VAR
+  q : I64 ;
+  d : Driver ;
+  names : SLICE OF STR ;
+BEGIN
+  IF queryCount = MostQueries THEN Fail (-1, 'too many queries') ; RETURN END ;
+  q := queryCount ;
+  queryCount := queryCount + 1 ;
+  queries[q].control := control ;
+  queries[q].conn := ConnOf (connection) ;
+  queries[q].master := QueryOf (master) ;
+  queries[q].sql := Text.Keep (pool, sql) ;
+  queries[q].rows := 0 ;
+  queries[q].cols := 0 ;
+  queries[q].row := -1 ;
+  queries[q].keyCol := -1 ;
+  queries[q].looked := FALSE ;
+  queries[q].state := State.Browse ;
+  queries[q].table := '' ;
+  queries[q].key := '' ;
+  queries[q].names := NEW (pool, STR, 0) ;
+  queries[q].cells := NEW (pool, STR, 0) ;
+  queries[q].buffer := NEW (pool, STR, 0) ;
+  queries[q].changed := NEW (pool, BOOL, 0) ;
+  IF queries[q].conn < 0 THEN queries[q].written := queries[q].sql ; queries[q].params := NEW (pool, STR, 0) ; RETURN END ;
+  d := DriverOf (q) ;
+  queries[q].written := Placeholders (sql, d.mark, names) ;
+  queries[q].params := names
+END Query ;
+
+PROCEDURE Bound (control, query: I64 ; RO field: STR ; kind: Binding ; action: I64) =
+BEGIN
+  IF bindCount = MostBinds THEN Fail (-1, 'too many data controls') ; RETURN END ;
+  binds[bindCount] := Bind (control, QueryOf (query), Text.Keep (pool, field), kind, action) ;
+  bindCount := bindCount + 1
+END Bound ;
+
+PROCEDURE Field (control, query: I64 ; RO field: STR ; as: Shown) =
+BEGIN
+  CASE as OF
+  | Text : Bound (control, query, field, Binding.Text, 0)
+  | Edit : Bound (control, query, field, Binding.Edit, 0)
+  | Memo : Bound (control, query, field, Binding.Memo, 0)
+  | Check : Bound (control, query, field, Binding.Check, 0)
+  END
+END Field ;
+
+PROCEDURE Grid (control, query: I64) =
+BEGIN
+  Bound (control, query, '', Binding.Grid, 0)
+END Grid ;
+
+PROCEDURE Navigator (control, query: I64) RAISES Gui.GuiError =
+VAR
+  i, b : I64 ;
+BEGIN
+  FOR i := 0 TO LEN (NavCaptions) - 1 DO
+    b := Gui.Button (control, NavCaptions[i], i * NavWidth, 0, NavWidth, 25) ;
+    Gui.SetString (b, Gui.Prop.Hint, NavHints[i]) ;
+    Bound (b, query, '', Binding.Button, i)
+  END
+END Navigator ;
+
+PROCEDURE Start () =
+VAR
+  q : I64 ;
+BEGIN
+  FOR q := 0 TO queryCount - 1 DO
+    IF queries[q].master < 0 THEN Opened (q) END
+  END
+END Start ;
+
+(* ---- showing ---- *)
+
+PROCEDURE Truthy (RO v: STR) : BOOL =
+BEGIN
+  RETURN Text.OneOf (Text.Lower (v), ['1', 't', 'true', 'y', 'yes'])
+END Truthy ;
+
+(* the grid of a query, all of it, its current row chosen *)
+PROCEDURE FillGrid (control, q: I64) RAISES Gui.GuiError =
+VAR
+  i, j : I64 ;
+BEGIN
+  Gui.SetNumber (control, Gui.Prop.FixedCols, 0) ;
+  Gui.SetNumber (control, Gui.Prop.ColCount, Max (queries[q].cols, 1)) ;
+  Gui.SetNumber (control, Gui.Prop.RowCount, queries[q].rows + 1) ;
+  Gui.SetNumber (control, Gui.Prop.FixedRows, 1) ;
+  FOR j := 0 TO queries[q].cols - 1 DO
+    Gui.SetCell (control, j, 0, queries[q].names[j]) ;
+    FOR i := 0 TO queries[q].rows - 1 DO
+      Gui.SetCell (control, j, i + 1, Plain (queries[q].cells[i * queries[q].cols + j]))
+    END
+  END
+END FillGrid ;
+
+PROCEDURE Max (a, b: I64) : I64 = BEGIN IF a > b THEN RETURN a END ; RETURN b END Max ;
+
+(* the controls of q show its current row; all: the grids are filled anew *)
+PROCEDURE Show (q: I64 ; all: BOOL) =
+VAR
+  i : I64 ;
+  v : STR ;
+BEGIN
+  FOR i := 0 TO bindCount - 1 DO
+    IF binds[i].query = q THEN
+      v := Current (q, ColOf (q, binds[i].field)) ;
+      CASE binds[i].kind OF
+      | Text, Edit, Memo :
+          IF NOT Text.Eq (Gui.GetText (binds[i].control), Plain (v)) THEN Gui.SetText (binds[i].control, Plain (v)) END
+      | Check : Gui.SetOn (binds[i].control, Gui.Prop.Checked, Truthy (v))
+      | Grid :
+          IF all THEN FillGrid (binds[i].control, q) END ;
+          IF queries[q].row >= 0 THEN Gui.SetNumber (binds[i].control, Gui.Prop.Row, queries[q].row + 1) END
+      | Button :
+      END
+    END
+  END
+EXCEPT
+| Gui.GuiError (why) : Fail (q, why)
+END Show ;
+
+(* the queries that follow q open again *)
+PROCEDURE Follow (q: I64) =
+VAR
+  d : I64 ;
+BEGIN
+  FOR d := 0 TO queryCount - 1 DO
+    IF queries[d].master = q THEN Opened (d) END
+  END
+END Follow ;
+
+(* ---- reading ---- *)
+
+PROCEDURE Handle (q: I64) : I64 RAISES DataError =
+VAR
+  c : I64 ;
+  d : Driver ;
+BEGIN
+  c := queries[q].conn ;
+  IF c < 0 THEN RAISE DataError ('the query has no connection') END ;
+  IF NOT conns[c].open THEN
+    d := DriverOf (q) ;
+    IF d.open IS SOME open THEN conns[c].h := open (conns[c].database)
+    ELSE RAISE DataError ('no driver for ' + NAME (conns[c].engine) + ': the program does not import it') END ;
+    conns[c].open := TRUE
+  END ;
+  RETURN conns[c].h
+END Handle ;
+
+(* the values of q's parameters: the master's fields of their names *)
+PROCEDURE Params (q: I64 ; VAR ready: BOOL) : SLICE OF STR =
+VAR
+  vs : SLICE OF STR ;
+  m, i : I64 ;
+BEGIN
+  vs := NEW (pool, STR, LEN (queries[q].params)) ;
+  ready := TRUE ;
+  m := queries[q].master ;
+  FOR i := 0 TO LEN (vs) - 1 DO
+    vs[i] := Null ;
+    IF m >= 0 THEN
+      IF queries[m].row < 0 AND queries[m].state = State.Browse THEN ready := FALSE
+      ELSE vs[i] := Current (m, ColOf (m, queries[q].params[i])) END
+    END
+  END ;
+  RETURN vs
+END Params ;
+
+(* q reads its rows again, and stays on the row whose key is `at', or
+   on row `row' *)
+PROCEDURE Read (q: I64 ; RO at: STR ; row: I64) RAISES DataError =
+VAR
+  d : Driver ;
+  h, r, rows, cols, i, j : I64 ;
+  vs : SLICE OF STR ;
+  ready : BOOL ;
+BEGIN
+  d := DriverOf (q) ;
+  h := Handle (q) ;
+  vs := Params (q, ready) ;
+  rows := 0 ;
+  cols := 0 ;
+  IF ready THEN
+    IF d.query IS SOME query THEN r := query (h, queries[q].written, vs) ELSE RAISE DataError ('the driver cannot read') END ;
+    IF d.size IS SOME size THEN size (r, rows, cols) END
+  END ;
+  queries[q].rows := rows ;
+  queries[q].cols := cols ;
+  queries[q].names := NEW (pool, STR, cols + 1) ;
+  queries[q].cells := NEW (pool, STR, rows * cols + 1) ;
+  IF ready THEN
+    IF d.cell IS SOME cell THEN
+      FOR j := 0 TO cols - 1 DO queries[q].names[j] := Text.Keep (pool, cell (r, -1, j)) END ;
+      FOR i := 0 TO rows - 1 DO
+        FOR j := 0 TO cols - 1 DO queries[q].cells[i * cols + j] := Text.Keep (pool, cell (r, i, j)) END
+      END
+    END
+  END ;
+  queries[q].buffer := NEW (pool, STR, cols + 1) ;
+  queries[q].changed := NEW (pool, BOOL, cols + 1) ;
+  queries[q].state := State.Browse ;
+  (* which table and key, once *)
+  IF NOT queries[q].looked AND ready THEN
+    queries[q].looked := TRUE ;
+    queries[q].table := TableOf (queries[q].sql) ;
+    IF NOT Text.Eq (queries[q].table, '') THEN
+      IF d.key IS SOME key THEN queries[q].key := Text.Keep (pool, key (h, queries[q].table)) END
+    END
+  END ;
+  queries[q].keyCol := -1 ;
+  IF NOT Text.Eq (queries[q].key, '') THEN queries[q].keyCol := ColOf (q, queries[q].key) END ;
+  (* where it stays *)
+  queries[q].row := -1 ;
+  IF rows > 0 THEN queries[q].row := Max (0, Min (row, rows - 1)) END ;
+  IF NOT Text.Eq (at, '') AND queries[q].keyCol >= 0 THEN
+    FOR i := 0 TO rows - 1 DO
+      IF Text.Eq (queries[q].cells[i * cols + queries[q].keyCol], at) THEN queries[q].row := i END
+    END
+  END
+END Read ;
+
+PROCEDURE Min (a, b: I64) : I64 = BEGIN IF a < b THEN RETURN a END ; RETURN b END Min ;
+
+(* q opens, shows, and has those that follow it open *)
+PROCEDURE Opened (q: I64) =
+BEGIN
+  Read (q, '', 0) ;
+  Show (q, TRUE) ;
+  Gui.Post (queries[q].control, Gui.Event.Scroll) ;       (* before those that follow it, as in Lazarus *)
+  Follow (q)
+EXCEPT
+| DataError (why) : Fail (q, why) ; Show (q, TRUE)
+END Opened ;
+
+PROCEDURE Open (query: I64) =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q >= 0 THEN Opened (q) END
+END Open ;
+
+(* ---- moving ---- *)
+
+PROCEDURE Moved (q, row: I64) =
+BEGIN
+  IF queries[q].rows = 0 THEN RETURN END ;
+  IF queries[q].state # State.Browse THEN
+    Write (q, FALSE) ;
+    IF queries[q].state # State.Browse THEN RETURN END ;     (* it was refused: the user's text stays *)
+    IF row = queries[q].row THEN Gui.Post (queries[q].control, Gui.Event.Scroll) ; Follow (q) ; RETURN END
+  END ;
+  row := Max (0, Min (row, queries[q].rows - 1)) ;
+  IF row = queries[q].row THEN RETURN END ;
+  queries[q].row := row ;
+  Show (q, FALSE) ;
+  Gui.Post (queries[q].control, Gui.Event.Scroll) ;
+  Follow (q)
+END Moved ;
+
+PROCEDURE MoveTo (query, row: I64) =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q >= 0 THEN Moved (q, row) END
+END MoveTo ;
+
+PROCEDURE First (query: I64) = BEGIN MoveTo (query, 0) END First ;
+PROCEDURE Last (query: I64) = BEGIN MoveTo (query, Count (query) - 1) END Last ;
+
+PROCEDURE Prior (query: I64) =
+BEGIN
+  MoveTo (query, Row (query) - 1)
+END Prior ;
+
+PROCEDURE Next (query: I64) =
+BEGIN
+  MoveTo (query, Row (query) + 1)
+END Next ;
+
+PROCEDURE Row (query: I64) : I64 =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q < 0 THEN RETURN -1 END ;
+  RETURN queries[q].row
+END Row ;
+
+PROCEDURE Count (query: I64) : I64 =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q < 0 THEN RETURN 0 END ;
+  RETURN queries[q].rows
+END Count ;
+
+PROCEDURE Value (query: I64 ; RO field: STR) : STR =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q < 0 THEN RETURN '' END ;
+  RETURN Plain (Current (q, ColOf (q, field)))
+END Value ;
+
+PROCEDURE IsNull (query: I64 ; RO field: STR) : BOOL =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q < 0 THEN RETURN TRUE END ;
+  RETURN Text.Eq (Current (q, ColOf (q, field)), Null)
+END IsNull ;
+
+PROCEDURE Editing (query: I64) : BOOL =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q < 0 THEN RETURN FALSE END ;
+  RETURN queries[q].state # State.Browse
+END Editing ;
+
+(* ---- changing ---- *)
+
+PROCEDURE Changed (q: I64 ; col: I64 ; RO value: STR) =
+VAR
+  j : I64 ;
+BEGIN
+  IF col < 0 THEN Fail (q, 'the query has no such field') ; RETURN END ;
+  IF queries[q].state = State.Browse THEN
+    IF queries[q].row < 0 THEN RETURN END ;                (* nothing to change *)
+    FOR j := 0 TO queries[q].cols - 1 DO
+      queries[q].buffer[j] := queries[q].cells[queries[q].row * queries[q].cols + j] ;
+      queries[q].changed[j] := FALSE
+    END ;
+    queries[q].state := State.Editing
+  END ;
+  queries[q].buffer[col] := Text.Keep (pool, value) ;
+  queries[q].changed[col] := TRUE
+END Changed ;
+
+PROCEDURE SetValue (query: I64 ; RO field, value: STR) =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q < 0 THEN RETURN END ;
+  Changed (q, ColOf (q, field), value) ;
+  Show (q, FALSE)
+END SetValue ;
+
+PROCEDURE Inserted (q: I64) =
+VAR
+  j : I64 ;
+BEGIN
+  IF queries[q].state # State.Browse THEN
+    Write (q, TRUE) ;
+    IF queries[q].state # State.Browse THEN RETURN END
+  END ;
+  FOR j := 0 TO queries[q].cols - 1 DO queries[q].buffer[j] := Null ; queries[q].changed[j] := FALSE END ;
+  queries[q].state := State.Inserting ;
+  Show (q, FALSE)
+END Inserted ;
+
+PROCEDURE Insert (query: I64) =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q >= 0 THEN Inserted (q) END
+END Insert ;
+
+PROCEDURE Cancelled (q: I64) =
+BEGIN
+  queries[q].state := State.Browse ;
+  Show (q, FALSE)
+END Cancelled ;
+
+PROCEDURE Cancel (query: I64) =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q >= 0 THEN Cancelled (q) END
+END Cancel ;
+
+(* ?n or $n *)
+PROCEDURE Mark (q, n: I64) : STR =
+BEGIN
+  RETURN DriverOf (q).mark + Fmt.I64Str (n)
+END Mark ;
+
+(* the statement that writes q's buffer, and its values *)
+PROCEDURE Statement (q: I64 ; VAR values: SLICE OF STR) : STR =
+VAR
+  cols, sets, marks : STR ;
+  j, n : I64 ;
+BEGIN
+  values := NEW (pool, STR, queries[q].cols + 1) ;
+  n := 0 ;
+  cols := '' ;
+  sets := '' ;
+  marks := '' ;
+  FOR j := 0 TO queries[q].cols - 1 DO
+    IF queries[q].changed[j] THEN
+      values[n] := queries[q].buffer[j] ;
+      n := n + 1 ;
+      IF n > 1 THEN cols := cols + ', ' ; sets := sets + ', ' ; marks := marks + ', ' END ;
+      cols := cols + Ident (queries[q].names[j]) ;
+      sets := sets + Ident (queries[q].names[j]) + ' = ' + Mark (q, n) ;
+      marks := marks + Mark (q, n)
+    END
+  END ;
+  IF queries[q].state = State.Inserting THEN
+    values := SLICE (values, 0, n) ;
+    IF n = 0 THEN RETURN 'INSERT INTO ' + queries[q].table + ' DEFAULT VALUES' END ;
+    RETURN 'INSERT INTO ' + queries[q].table + ' (' + cols + ') VALUES (' + marks + ')'
+  END ;
+  values[n] := queries[q].cells[queries[q].row * queries[q].cols + queries[q].keyCol] ;
+  values := SLICE (values, 0, n + 1) ;
+  IF n = 0 THEN RETURN '' END ;
+  RETURN 'UPDATE ' + queries[q].table + ' SET ' + sets + ' WHERE ' + Ident (queries[q].key) + ' = ' + Mark (q, n + 1)
+END Statement ;
+
+(* the buffer is written, and q read again on the row it is; scroll: say
+   so, which a move that writes first does itself *)
+PROCEDURE Write (q: I64 ; scroll: BOOL) =
+VAR
+  d : Driver ;
+  h, n : I64 ;
+  sql, at : STR ;
+  values : SLICE OF STR ;
+BEGIN
+  IF queries[q].state = State.Browse THEN RETURN END ;
+  IF queries[q].keyCol < 0 THEN
+    Fail (q, 'the query cannot be changed: it reads more than one table, or not its key') ;
+    RETURN
+  END ;
+  d := DriverOf (q) ;
+  h := Handle (q) ;
+  sql := Statement (q, values) ;
+  IF Text.Eq (sql, '') THEN queries[q].state := State.Browse ; RETURN END ;
+  IF d.exec IS SOME exec THEN n := exec (h, sql, values) ELSE RAISE DataError ('the driver cannot write') END ;
+  IF queries[q].state = State.Inserting THEN
+    at := Plain (queries[q].buffer[queries[q].keyCol]) ;
+    IF Text.Eq (at, '') THEN
+      IF d.last IS SOME last THEN at := last (h) END
+    END
+  ELSE
+    at := queries[q].cells[queries[q].row * queries[q].cols + queries[q].keyCol]
+  END ;
+  Read (q, at, queries[q].row) ;
+  Show (q, TRUE) ;
+  Gui.Post (queries[q].control, Gui.Event.Posted) ;
+  IF scroll THEN
+    Gui.Post (queries[q].control, Gui.Event.Scroll) ;
+    Follow (q)
+  END
+EXCEPT
+| DataError (why) : Fail (q, why)
+END Write ;
+
+PROCEDURE Post (query: I64) =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q >= 0 THEN Write (q, TRUE) END
+END Post ;
+
+PROCEDURE Deleted (q: I64) =
+VAR
+  d : Driver ;
+  h, n, row : I64 ;
+BEGIN
+  IF queries[q].state = State.Inserting THEN Cancelled (q) ; RETURN END ;
+  queries[q].state := State.Browse ;
+  IF queries[q].row < 0 THEN RETURN END ;
+  IF queries[q].keyCol < 0 THEN
+    Fail (q, 'the query cannot be changed: it reads more than one table, or not its key') ;
+    RETURN
+  END ;
+  d := DriverOf (q) ;
+  h := Handle (q) ;
+  row := queries[q].row ;
+  IF d.exec IS SOME exec THEN
+    n := exec (h, 'DELETE FROM ' + queries[q].table + ' WHERE ' + Ident (queries[q].key) + ' = ' + Mark (q, 1),
+               [queries[q].cells[row * queries[q].cols + queries[q].keyCol]])
+  END ;
+  Read (q, '', row) ;
+  Show (q, TRUE) ;
+  Gui.Post (queries[q].control, Gui.Event.Posted) ;
+  Gui.Post (queries[q].control, Gui.Event.Scroll) ;
+  Follow (q)
+EXCEPT
+| DataError (why) : Fail (q, why)
+END Deleted ;
+
+PROCEDURE Delete (query: I64) =
+VAR
+  q : I64 ;
+BEGIN
+  q := QueryOf (query) ;
+  IF q >= 0 THEN Deleted (q) END
+END Delete ;
+
+(* ---- what the controls say ---- *)
+
+PROCEDURE Heard (control: I64 ; event: Gui.Event) : BOOL =
+VAR
+  i, q : I64 ;
+  b : Bind ;
+BEGIN
+  FOR i := 0 TO bindCount - 1 DO
+    IF binds[i].control = control AND binds[i].query >= 0 THEN
+      b := binds[i] ;
+      q := b.query ;
+      CASE b.kind OF
+      | Edit, Memo :
+          IF event = Gui.Event.Change AND NOT Text.Eq (Gui.GetText (control), Plain (Current (q, ColOf (q, b.field)))) THEN
+            Changed (q, ColOf (q, b.field), Gui.GetText (control))
+          END
+      | Check :
+          IF event = Gui.Event.Change OR event = Gui.Event.Click THEN
+            IF Gui.GetOn (control, Gui.Prop.Checked) THEN Changed (q, ColOf (q, b.field), '1')
+            ELSE Changed (q, ColOf (q, b.field), '0') END
+          END
+      | Grid :
+          IF event = Gui.Event.Selection OR event = Gui.Event.Click THEN Moved (q, Gui.GetNumber (control, Gui.Prop.Row) - 1) END
+      | Button :
+          IF event = Gui.Event.Click THEN
+            CASE b.action OF
+            | 0 : Moved (q, 0)
+            | 1 : Moved (q, queries[q].row - 1)
+            | 2 : Moved (q, queries[q].row + 1)
+            | 3 : Moved (q, queries[q].rows - 1)
+            | 4 : Inserted (q)
+            | 5 : Deleted (q)
+            | 6 : Write (q, TRUE)
+            ELSE Cancelled (q)
+            END
+          END ;
+          RETURN TRUE
+      | Text :
+      END ;
+      RETURN FALSE
+    END
+  END ;
+  RETURN FALSE
+EXCEPT
+| Gui.GuiError (why) : Io.ErrLine ('Data: ' + why) ; RETURN FALSE
+END Heard ;
+
+BEGIN
+  error := ''
+END Data.

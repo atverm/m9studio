@@ -76,14 +76,15 @@ CONST
   MostParts = 400 ;
   RowH = 24 ;             (* a line of the inspector *)
   LabelW = 112 ;
-  Groups = ['Standard', 'Containers', 'Larger', 'Not visible'] ;
-  (* each group's classes, by name; Data comes with docs/data-plan.md *)
+  Groups = ['Standard', 'Containers', 'Larger', 'Not visible', 'Data'] ;
+  (* each group's classes, by name *)
   Standard = ['Label', 'Edit', 'Button', 'Memo', 'CheckBox', 'RadioButton', 'RadioGroup', 'ComboBox', 'ListBox',
               'SpinEdit', 'DateEdit', 'ProgressBar', 'TrackBar', 'Image'] ;
   Containers = ['Panel', 'GroupBox', 'PageControl', 'TabSheet', 'ScrollBox', 'Splitter', 'ToolBar', 'ToolButton', 'StatusBar'] ;
   Larger = ['StringGrid', 'TreeView', 'PaintBox', 'Chart', 'CodeEdit', 'Surface'] ;
   Unseen = ['MainMenu', 'PopupMenu', 'MenuItem', 'ActionList', 'Action', 'Timer', 'OpenDialog', 'SaveDialog',
             'SelectDirectoryDialog', 'Process'] ;
+  DataClasses = ['Connection', 'Query', 'DBGrid', 'DBEdit', 'DBMemo', 'DBCheckBox', 'DBText', 'DBNavigator'] ;
 
 TYPE
   Sheet = RECORD
@@ -124,7 +125,7 @@ VAR
   front : I64 ;                       (* the sheet in front, or -1 *)
   tools : ARRAY 60 OF PaletteTool ;
   groupBar, toolBar : I64 ;          (* the palette's two rows *)
-  groupButtons : ARRAY 4 OF I64 ;
+  groupButtons : ARRAY 5 OF I64 ;
   toolCount : I64 ;
   props : ARRAY 80 OF Line ;          (* the inspector's lines, properties then events *)
   propCount : I64 ;
@@ -214,6 +215,7 @@ BEGIN
   Group (1, Containers) ;
   Group (2, Larger) ;
   Group (3, Unseen) ;
+  Group (4, DataClasses) ;
   Turn (0) ;
   Hears (main.Parts)
 END Begin ;

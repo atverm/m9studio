@@ -32,6 +32,7 @@ LIB=$HERE/build/native; OUT=${M9STUDIO_OUT:-$HERE/build}/native; mkdir -p "$LIB"
 cd "$OUT/$NAME.d"
 "$M9C" -I "$HERE/src" --make --dev -c "$SRC"
 library "$SRC"
+links
 cd "$HERE"
 
 # the library, when it is older than its source
@@ -63,6 +64,7 @@ cmp -s "$LIB/lib$GUI.$SO" "$OUT/lib$GUI.$SO" ||
 
 cd "$OUT/$NAME.d"
 [ m9rt.o -nt "$M9RUNTIME/m9rt.c" ] || "$CC" -O2 -w -c "$M9RUNTIME/m9rt.c" -iquote "$M9RUNTIME" -o m9rt.o
-"$CC" ./*.o -L"$OUT" -l$GUI -lpthread -lm "$RPATH" -o "$OUT/$NAME"
+# shellcheck disable=SC2086
+"$CC" ./*.o $LINKS -iquote "$M9RUNTIME" -L"$OUT" -l$GUI -lpthread -lm "$RPATH" -o "$OUT/$NAME"
 pictures "$SRC" "$OUT"
 echo "build-native.sh: built $OUT/$NAME"

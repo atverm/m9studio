@@ -1,0 +1,26 @@
+lines 2
+click 83 20
+lines 4
+click 430 51
+all
+type Ideas, changed
+click 203 20
+lines 7
+click 330 160
+click 83 20
+lines 10
+click 143 20
+click 430 51
+type New note
+click 203 20
+lines 13
+click 173 20
+lines 16
+click 143 20
+click 203 20
+lines 17
+click 233 20
+click 40 77
+lines 19
+wait 0.3
+shot

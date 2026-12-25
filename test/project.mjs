@@ -103,6 +103,8 @@ try {
   await page.click ('#tab-events')
   await page.getByLabel ('OnShow: go to the handler').click ()
   await until (async () => (await code ()).includes ('END ExtraShow ;'), 'its first handler')
+  // as a hand does: the keys wait for the cursor, which comes once the form has the handler's name too
+  await until (() => page.evaluate (() => document.activeElement?.id === 'code'), 'the cursor in the code')
   await page.keyboard.type ("Gui.SetText (f.ui.Extra, 'Something else') ;")
   await turn ('Main')
   await page.click ('#tab-code')

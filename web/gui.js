@@ -10,7 +10,8 @@ export const Kinds = ('Window Label Edit Button Panel Memo CheckBox RadioButton 
   'ComboBox ListBox SpinEdit DateEdit ProgressBar TrackBar Image GroupBox ' +
   'ScrollBox PageControl TabSheet Splitter StringGrid TreeView PaintBox ' +
   'MainMenu PopupMenu MenuItem ActionList Action Timer OpenDialog SaveDialog Chart ' +
-  'SelectDirectoryDialog CodeEdit ToolBar ToolButton StatusBar Process Surface').split (' ')
+  'SelectDirectoryDialog CodeEdit ToolBar ToolButton StatusBar Process Surface ' +
+  'Connection Query DBGrid DBEdit DBMemo DBCheckBox DBText DBNavigator').split (' ')   // the last are Gui's alone: it makes them as others
 const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint PopupMenu ' +
   'Alignment VerticalAlign WordWrap AutoSize ReadOnly MaxLength TextHint EchoMode ' +
   'Default Cancel Action BevelOuter Checked Items ItemIndex Columns ComboStyle ' +
@@ -19,7 +20,7 @@ const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint P
   'ShortCut Interval Title Filter DefaultExt ChartStyle BottomTitle LeftTitle ' +
   'ModalResult Modified SelText Executable Parameters CurrentDirectory Environment ExitCode').split (' ')
 const Events = ('Click DblClick Change EditingDone Selection Enter Exit MouseDown MouseMove ' +
-  'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended').split (' ')
+  'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed').split (' ')   // the last three are Data's
 // Gui's own
 Props[100] = 'Cell' ; Props[101] = 'Width' ; Props[102] = 'Content' ; Props[103] = 'Run'
 Props[104] = 'WantW' ; Props[105] = 'WantH' ; Props[106] = 'Moved'
