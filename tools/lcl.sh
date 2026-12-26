@@ -25,7 +25,11 @@ if [ -f "$D" ]; then
   else echo "lcl: FAIL: $W.diff fits neither way in $L"; exit 1; fi
 fi
 log=$L/build-$W.log; : > "$log"
-step () { echo "lcl: $*"; make "$@" PP="$PP" >> "$log" 2>&1 || { tail -30 "$log"; echo "lcl: FAIL: $log"; exit 1; }; }
+# For Cocoa, Free Pascal assembles through native/macos/clang, which names
+# the Objective-C method lists so that Apple's linker of 2026 takes them, as
+# build-native.sh does for the library: units built without it do not link.
+OPT=; [ "$W" != cocoa ] || OPT="-FD$HERE/native/macos"
+step () { echo "lcl: $*"; make "$@" PP="$PP" OPT="$OPT" >> "$log" 2>&1 || { tail -30 "$log"; echo "lcl: FAIL: $log"; exit 1; }; }
 for d in packager/registration components/lazutils components/freetype components/lazedit; do step -C "$L/$d"; done
 step -C "$L/lcl" lclbase intf LCL_PLATFORM="$W"
 step -C "$L/components/synedit" LCL_PLATFORM="$W"

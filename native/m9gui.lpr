@@ -597,8 +597,10 @@ begin
     if D then setenv('GTK_THEME', 'Adwaita:dark', 1) else setenv('GTK_THEME', 'Adwaita', 1);
   {$ENDIF}
   {$IFDEF LCLcocoa}
-  if D then NSApp.setAppearance(NSAppearance.appearanceNamed(NSAppearanceNameDarkAqua))
-  else NSApp.setAppearance(NSAppearance.appearanceNamed(NSAppearanceNameAqua));
+  { by their names: Free Pascal 3.2.2's headers have no NSAppearanceNameDarkAqua
+    (macOS 10.14), and the LCL names it so too (cocoaconst.pas) }
+  if D then NSApp.setAppearance(NSAppearance.appearanceNamed(NSString.stringWithUTF8String('NSAppearanceNameDarkAqua')))
+  else NSApp.setAppearance(NSAppearance.appearanceNamed(NSString.stringWithUTF8String('NSAppearanceNameAqua')));
   {$ENDIF}
 end;
 

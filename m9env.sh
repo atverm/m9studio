@@ -131,7 +131,7 @@ links () {
   [ ! -f "$M9RUNTIME/fmtshim.c" ] || [ ! -f ./Fmt.h ] || _word fmtshim.c
   if [ "$(uname)" = Darwin ] && [ -n "$LINKS" ] && command -v brew > /dev/null; then
     for _b in openssl@3 c-blosc zstd libpq; do
-      _p=$(brew --prefix "$_b" 2>/dev/null) && [ -d "$_p/lib" ] && LINKS="-L$_p/lib $LINKS"
+      _p=$(brew --prefix "$_b" 2>/dev/null) && [ -d "$_p/lib" ] && LINKS="-L$_p/lib -I$_p/include $LINKS"   # the shims are compiled here too
     done
   fi
   return 0

@@ -16,8 +16,13 @@ case $WHAT in
 native|web)
   sh "$0" stop "$DIR" "$FILE"
   mkdir -p "$B"; : > "$B/run.log"; say building
-  # a group of its own, so that stop reaches all of it
-  setsid sh "$0" "go-$WHAT" "$DIR" "$FILE" > /dev/null 2>&1 < /dev/null &
+  # a group of its own, so that stop reaches all of it; macOS has no
+  # setsid, and Perl's POSIX::setsid does the same there
+  if command -v setsid > /dev/null; then
+    setsid sh "$0" "go-$WHAT" "$DIR" "$FILE" > /dev/null 2>&1 < /dev/null &
+  else
+    perl -MPOSIX -e 'POSIX::setsid (); exec @ARGV' sh "$0" "go-$WHAT" "$DIR" "$FILE" > /dev/null 2>&1 < /dev/null &
+  fi
   echo $! > "$B/run.pid" ;;
 stop)
   [ -f "$B/run.pid" ] || exit 0
