@@ -24,6 +24,8 @@
 #              modules; the server refuses a request without the
 #              session's token and one from another page, and answers
 #              what Load.Answer answers in CurveLines
+#   edge       the page in Microsoft Edge on that Windows prints the same
+#              lines, from CurveServer.exe running there (test/winpage.sh)
 #
 # m9curve's files come from examples/Curve/fetch.sh, at curve.pin's
 # commit; without a checkout of m9curve the gate exits 77 (skipped).
@@ -151,4 +153,13 @@ echo "data $TODAY web" > "$B/args.txt"
 sh test/winrun.sh Curve "$W/Curve.steps" > "$W/windows.out" 2> "$W/windows.err" || fail "driving Curve on $M9_WINVM" "$W/windows.err"
 diff test/curve/Curve.expect "$W/windows.out" > "$W/windows.diff" || fail "Curve on Windows did not print test/curve/Curve.expect" "$W/windows.diff"
 echo "curve: Windows printed Curve.expect, $(wc -l < "$W/windows.out") lines, on $M9_WINVM"
+# the page in Edge there, from CurveServer built for Windows (test/winpage.sh)
+M9PATH=$D/src sh build-windows.sh examples/Curve/CurveServer.m9 > "$W/winserver.log" 2>&1 || fail "building CurveServer for Windows" "$W/winserver.log"
+E=build/winvm/CurvePage; mkdir -p "$E/page" "$E/data" "$E/web"
+cp build/windows/CurveServer/CurveServer.exe "$E/"; cp -R build/web/Curve/. "$E/page/"
+cp -R "$FIX/." "$E/data/"; cp "$D/web/index.html" "$E/web/"
+sh test/winpage.sh "$E" CurveServer.exe "$W/Curve.steps" CURVE_DATA=data CURVE_WEB=web CURVE_TODAY=$TODAY \
+  > "$W/edge.out" 2> "$W/edge.err" || fail "driving the page in Edge on $M9_WINVM" "$W/edge.err"
+diff test/curve/Curve.expect "$W/edge.out" > "$W/edge.diff" || fail "the page in Edge did not print test/curve/Curve.expect" "$W/edge.diff"
+echo "curve: the page in Edge $(sed -n 's/.*, Edge //p' "$W/edge.err") on $M9_WINVM printed Curve.expect, $(wc -l < "$W/edge.out") lines, from CurveServer.exe"
 echo "curve: ok"

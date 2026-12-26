@@ -3,6 +3,7 @@
 // feeds it STEPS (native.sh says what they are; select X Y N picks the
 // N-th choice, from 0, of the combo or list at X Y, here only), and prints
 // what the program printed.  Everything else goes to stderr.
+// M9_CDP=http://127.0.0.1:PORT drives a browser already running instead.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,7 +20,9 @@ const server = http.createServer ((q, r) => {
 })
 if (!dir.startsWith ('http')) await new Promise ((ok) => server.listen (0, '127.0.0.1', ok))
 
-const browser = await chromium.launch ()
+// M9_CDP names a browser that runs already (an address of its DevTools
+// protocol: Edge on Windows, test/winpage.sh), in place of Playwright's own
+const browser = process.env.M9_CDP ? await chromium.connectOverCDP (process.env.M9_CDP) : await chromium.launch ()
 let bad = 0
 const saved = []
 const need = (ok, what) => { if (!ok) { console.error ('browser: FAIL: ' + what) ; bad = 1 } }

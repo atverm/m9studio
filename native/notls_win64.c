@@ -17,3 +17,5 @@ int64_t tls_read_to (int h, void *buf, size_t n) { (void) h ; (void) buf ; (void
 int64_t tls_write (int h, const void *buf, size_t n) { (void) h ; (void) buf ; (void) n ; return -1 ; }
 int tls_rcvtimeo (int h, int64_t ms) { (void) h ; (void) ms ; return -1 ; }
 int tls_close (int h) { (void) h ; return -1 ; }
+int tls_server_init (const char *cert, const char *key) { (void) cert ; (void) key ; return -1 ; }
+int tls_accept (int fd, int64_t ms) { (void) fd ; (void) ms ; return -1 ; }

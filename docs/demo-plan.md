@@ -16,7 +16,7 @@ ways:
 | native, Cocoa | the Mac | the Mac |
 | native, Windows | arm64vm, by cross build | the win11 VM |
 | web page | the Mac | Safari and Chrome on the Mac, `m9serve` beside it |
-| web page | the Mac | Edge on the win11 VM, `m9serve.exe` beside it |
+| web page | the Mac | Edge on the win11 VM, `CurveServer.exe` beside it |
 
 (The first plan, of 2026-12-25, named the CO₂ viewer demo atverm/m9demo
 by mistake; its step 1 was rebuilt on m9curve on 2026-12-26.)
@@ -136,8 +136,11 @@ fourth tab (Animation), the globe and the finer pictures. See Limits.
    the mouse unasked.  *The Mac's page too*: build-web.sh takes
    Homebrew's clang, lld and WASI sysroot (wasi-libc, wasi-runtimes,
    lld); the designer's page Run starts CurveServer and opens it, and
-   the page shows m9curve's real data there.  Not yet: the page in
-   Edge.
+   the page shows m9curve's real data there.  *The page in Edge too*
+   (2026-12-26): CurveServer built for Windows as a console program
+   serves it on win11, and Edge 159, headless, prints `Curve.expect`
+   for the same steps, driven over its DevTools port through an ssh
+   tunnel (test/winpage.sh; part `edge` of test/curve.sh).
 5. Mauna Loa; the map's globe and finer pictures; Bootstrap style and
    `PlotChart` as they land; gate 3.
 6. A short screen recording of the five, and a README section.

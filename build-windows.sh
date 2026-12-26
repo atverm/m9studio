@@ -2,6 +2,8 @@
 # build-windows.sh PROG.m9 | PROG.form | PROG.project builds a program for 64-bit Windows,
 # on Linux: build/windows/PROG/PROG.exe, with m9gui.dll and its pictures
 # beside it, or m9code.dll for a program with a CodeEdit.  The folder is all there is to give to somebody.
+# A program without Gui (a server: examples/Curve/CurveServer.m9) is built
+# for the console, with no library beside it.
 #
 # M9STUDIO_OUT names another folder than build/.
 # It needs m9c, MinGW's gcc, Free Pascal, and the sources of Free Pascal
@@ -23,9 +25,11 @@ TO=${M9STUDIO_OUT:-$HERE/build}; OUT=$TO/windows/$NAME; W=$TO/windows.d/$NAME
 rm -rf "$W"; mkdir -p "$OUT" "$W"; cd "$W"
 closure "$SRC"
 library "$SRC"
+CONSOLE=; [ -f ./Gui.h ] || CONSOLE=yes
 cd "$HERE"
 
 LIB=$HERE/build/windows.d/lib
+if [ -z "$CONSOLE" ]; then                   # a window: its library
 PRE=$HERE/lib/windows-x86_64/$GUI.dll       # what a release brought
 if [ -z "${M9STUDIO_FROM_SOURCE:-}" ] && [ -f "$PRE" ]; then
   mkdir -p "$LIB"; cmp -s "$PRE" "$LIB/$GUI.dll" || cp "$PRE" "$LIB/$GUI.dll"
@@ -67,8 +71,10 @@ elif [ ! -f "$LIB/$GUI.dll" ] || [ native/m9gui.lpr -nt "$LIB/$GUI.dll" ]; then
   pascal "$@" -Mobjfpc -Schgi -Cg -XX -Xs -dLCL -dLCLwin32 "-FU$LIB/lcl" "-o$LIB/$GUI.dll" native/m9gui.lpr
 fi
 
+fi
 cd "$W"
-cp "$M9RUNTIME/m9rt.c" "$HERE/native/m9gui_win64.c" .
+cp "$M9RUNTIME/m9rt.c" .
+[ -n "$CONSOLE" ] || cp "$HERE/native/m9gui_win64.c" .
 # the runtime's number formatting, as m9env.sh's links adds it: Fmt and Plot
 # (which Map, under Gui's MapChart, imports) call it
 [ ! -f "$M9RUNTIME/fmtshim.c" ] || { [ ! -f ./Fmt.h ] && [ ! -f ./Plot.h ]; } || cp "$M9RUNTIME/fmtshim.c" .
@@ -81,10 +87,14 @@ if [ -f ./Tcp.h ] || [ -f ./Http.h ]; then cp "$M9RUNTIME/tcpshim.c" "$HERE/nati
 [ ! -f ./Hash.h ] || cp "$M9RUNTIME/sha256shim.c" .
 export M9RUNTIME W64
 ls ./*.c | xargs -P "$J" -I{} sh -c '$W64-gcc -std=gnu11 -O2 -w -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
-echo "1 24 \"$HERE/native/m9gui.manifest\"" > manifest.rc
-$W64-windres manifest.rc -o manifest.o
-$W64-gcc ./*.o "$LIB/$GUI.dll" -static -lpthread -lbcrypt -lws2_32 -lpsapi -s -mwindows -o "$OUT/$NAME.exe"
-cp "$LIB/$GUI.dll" "$OUT/"
+if [ -n "$CONSOLE" ]; then
+  $W64-gcc ./*.o -static -lpthread -lbcrypt -lws2_32 -lpsapi -s -o "$OUT/$NAME.exe"
+else
+  echo "1 24 \"$HERE/native/m9gui.manifest\"" > manifest.rc
+  $W64-windres manifest.rc -o manifest.o
+  $W64-gcc ./*.o "$LIB/$GUI.dll" -static -lpthread -lbcrypt -lws2_32 -lpsapi -s -mwindows -o "$OUT/$NAME.exe"
+  cp "$LIB/$GUI.dll" "$OUT/"
+fi
 pictures "$SRC" "$OUT"
 mapfiles "$SRC" "$OUT"
 echo "build-windows.sh: built $OUT/$NAME.exe"
