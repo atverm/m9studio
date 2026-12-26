@@ -38,7 +38,8 @@ type
     kScrollBox, kPageControl, kTabSheet, kSplitter, kStringGrid, kTreeView, kPaintBox,
     kMainMenu, kPopupMenu, kMenuItem, kActionList, kAction, kTimer, kOpenDialog, kSaveDialog, kChart,
     kSelectDirectoryDialog, kCodeEdit, kToolBar, kToolButton, kStatusBar, kProcess, kSurface,
-    kConnection, kQuery, kDBGrid, kDBEdit, kDBMemo, kDBCheckBox, kDBText, kDBNavigator);   { the last are Gui's alone: it makes them as others }
+    kConnection, kQuery, kDBGrid, kDBEdit, kDBMemo, kDBCheckBox, kDBText, kDBNavigator,
+    kMapChart);   { Connection to DBNavigator are Gui's alone: it makes them as others }
 
   TProp = (pText, pColor, pFontColor, pFontHeight, pFontStyle, pEnabled, pVisible, pHint, pPopupMenu,
     pAlignment, pVerticalAlign, pWordWrap, pAutoSize, pReadOnly, pMaxLength, pTextHint, pEchoMode,
@@ -46,7 +47,8 @@ type
     pMinValue, pMaxValue, pValue, pIncrement, pPicture, pStretch, pProportional, pCenter, pActivePage,
     pColCount, pRowCount, pFixedCols, pFixedRows, pDefaultColWidth, pTitles, pEditing, pRow, pCol,
     pShortCut, pInterval, pTitle, pFilter, pDefaultExt, pChartStyle, pBottomTitle, pLeftTitle,
-    pModalResult, pModified, pSelText, pExecutable, pParameters, pCurrentDirectory, pEnvironment, pExitCode);
+    pModalResult, pModified, pSelText, pExecutable, pParameters, pCurrentDirectory, pEnvironment, pExitCode,
+    pProjection, pWest, pEast, pSouth, pNorth, pGraticule);   { the last are Gui's alone, of a MapChart }
 
   TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
     eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn,
@@ -83,7 +85,7 @@ const
   PDark = 127;
   NoValue = Low(LongInt);
   DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
-  DClear = 7; DShow = 8; DFrame = 9; DMarks = 10; DPolygon = 11;
+  DClear = 7; DShow = 8; DFrame = 9; DMarks = 10; DPolygon = 11; DPolyline = 12;
   WShow = 1; WModal = 2; WClose = 3; WForce = 4;
   Enough = 1 shl 20;    { what a program wrote and nobody took: then it waits }
 
@@ -426,6 +428,12 @@ end;
 
 procedure TItem.Down(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
+  { GTK tells of a second press twice: as a press, and then as a double
+    one.  A page tells once, and so does Windows, whose double press
+    comes in the place of the press: there it is kept. }
+  {$IF DEFINED(LCLgtk2) or DEFINED(LCLgtk3)}
+  if (ssDouble in Shift) or (ssTriple in Shift) or (ssQuad in Shift) then Exit;
+  {$ENDIF}
   Push(Id, Ord(eMouseDown), X, Y, Ord(Button));
 end;
 
@@ -1884,9 +1892,9 @@ begin
         TTreeView(T.C).OnDblClick := @T.DblClick;
         Focuses(T);
       end;
-    kPaintBox, kChart:
+    kPaintBox, kChart, kMapChart:
       begin
-        if T.Kind = kChart then
+        if T.Kind in [kChart, kMapChart] then
         begin
           T.C := TPlot.Create(F);
           TPlot(T.C).Item := T;
@@ -2846,6 +2854,7 @@ begin
           else Rectangle(X1, Y1, X2, Y2);
         DEllipse: Ellipse(X1, Y1, X2, Y2);
         DPolygon: Polygon(PointsOf(S));
+        DPolyline: Polyline(PointsOf(S));
         DText:
           begin
             Old := Brush.Style;

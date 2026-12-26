@@ -36,13 +36,16 @@ One window, `Curve`:
     in m9curve's six colours) and the list of the stations measuring
     the gas, where a click adds a station or takes it away (a tick
     marks the chosen).
-  - *Station map*: room for the map, which comes with `MapChart`.
+  - *Station map*: a `MapChart` of the ICOS network's box (25 W to 45 E,
+    30 to 80 N, m9curve's), every station measuring the gas in cyan,
+    the chosen in pink, larger and named, as m9curve's map has them; a
+    click on a station adds it or takes it away, as in the list.
   - *About*: m9curve's own explanatory text, read from its page
     (`web/index.html` at the pinned commit), never copied.
 - A **status bar** for what was read and for errors.
 
 Left out, for now: Mauna Loa, the hourly view, the line width, m9curve's
-fourth tab (Animation), the map itself. See Limits.
+fourth tab (Animation), the map's backdrop, zoom and globe. See Limits.
 
 ## How
 
@@ -116,14 +119,16 @@ fourth tab (Animation), the map itself. See Limits.
    part; gate 2 in Chromium, the same 117 lines as the window.
 4. The Mac: native and page; then Windows: the cross build run on
    win11, the page in Edge.
-5. Mauna Loa, the map; Bootstrap style and
+5. Mauna Loa; the map's backdrop and zoom; Bootstrap style and
    `PlotChart` as they land; gate 3.
 6. A short screen recording of the five, and a README section.
 
 ## Honest limits
 
-- **No map.** m9curve's map needs `MapChart` (final-plan B step 3) and
-  the kit's tiles. The station list stands in for it.
+- **A plain map.** `MapChart` draws Natural Earth's 1:110m coastlines,
+  lines and no land, a graticule and the markers, and does not zoom or
+  move. m9curve's has the Blue Marble or the tile service underneath,
+  the 1:10m shores and borders, zoom, panning and the globe.
 - **No dashes, no transparency** in the Studio's chart yet: NOAA's line
   is solid, and a band's colour is its wash over m9curve's page, worked
   out once (outer 20 %, inner 26 % on the outer).
@@ -149,7 +154,7 @@ Agreed 2026-12-25, and still standing for m9curve:
 
 1. The app's modules are used from a pinned commit, not copied.
 2. The page's data goes through `m9serve`, like the database.
-3. A station list now, the map when `MapChart` exists.
+3. A station list, and the map beside it (`MapChart`, 2026-12-26).
 4. Order: GTK 3, then the five targets with the native style, then
    style and chart.
 

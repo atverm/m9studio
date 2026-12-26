@@ -2,7 +2,7 @@
 1:6: BEGIN is a word of M9, so it cannot be the form's name|form BEGIN end
 2:1: expected a property, a control or the end of F, not the end of the file|form F
 1:12: the form has ended, and here is "end"|form F end end
-1:8: no control is called Buton: there are Label, Edit, Button, Panel, Memo, CheckBox, RadioButton, RadioGroup, ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox, ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox, MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart, SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface, Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator|form F Buton B end end
+1:8: no control is called Buton: there are Label, Edit, Button, Panel, Memo, CheckBox, RadioButton, RadioGroup, ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox, ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox, MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart, SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface, Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart|form F Buton B end end
 1:15: there is a F already|form F Button F end end
 1:28: there is a B already|form F Button B end Button B end end
 1:17: B is a Button, and a Label cannot stand in it|form F Button B Label L end end end

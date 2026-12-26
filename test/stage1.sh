@@ -2,7 +2,9 @@
 # stage1 holds the claims for forms as files.
 #
 #   layout     Layout puts every control where the LCL put it
-#              (test/lcl/layout.txt, recorded by test/lcl/record.sh)
+#              (test/lcl/layout.txt, recorded by test/lcl/record.sh), and
+#              MapDraw fits its window and finds its markers as worked
+#              out by hand (test/MapDrawTest.m9)
 #   bytes      m9form writes the committed bytes, touches nothing the
 #              second time, never changes the user's module, and never
 #              overwrites a file it did not write
@@ -24,6 +26,9 @@ layout () {
   mkdir -p "$W/lay"; cd "$W/lay"
   "$M9C" -I "$HERE/src" --make --dev -o t "$HERE/test/LayoutTest.m9" > log 2>&1 || { cat log; return 1; }
   ./t "$HERE/test/lcl/layout.txt"
+  # the map's fit and hit test, against numbers worked out by hand
+  "$M9C" -I "$HERE/src" --make --dev -o m "$HERE/test/MapDrawTest.m9" > log 2>&1 || { cat log; return 1; }
+  ./m
 }
 ( layout ) > "$W/layout" 2>&1 & L=$!
 sh m9form.sh examples/Mean.form > "$W/gen" 2>&1 || fail "m9form on Mean.form" "$W/gen"

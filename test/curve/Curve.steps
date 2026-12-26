@@ -12,6 +12,21 @@ desktop click 620 234
 page click 620 217
 until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
 shot
+desktop click 127 124
+page click 97 119
+wait 0.5
+desktop click 374 386
+page click 377 376
+until map SSL12
+until query gas=co2&stations=CBW207,HPB131,SSL12&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
+desktop click 374 386
+page click 377 376
+until map SSL12
+until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
+shot
+desktop click 38 124
+page click 18 119
+wait 0.5
 desktop click 636 26
 desktop wait 0.5
 desktop click 636 85

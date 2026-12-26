@@ -1362,8 +1362,17 @@ PROCEDURE IsData (class: Catalog.Class) : BOOL =
 BEGIN
   (* ORD on both sides: m9c 0.32 accepts >= of two enumeration values and
      writes C that compares two structs *)
-  RETURN ORD (class) >= ORD (Catalog.Class.Connection)
+  RETURN ORD (class) >= ORD (Catalog.Class.Connection) AND ORD (class) <= ORD (Catalog.Class.DBNavigator)
 END IsData ;
+
+(* the form has a control of the class *)
+PROCEDURE Holds (RO f: Form ; class: Catalog.Class) : BOOL =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 1 TO f.count - 1 DO IF f.controls[i].class = class THEN RETURN TRUE END END ;
+  RETURN FALSE
+END Holds ;
 
 PROCEDURE HasData (RO f: Form) : BOOL =
 VAR
@@ -1514,6 +1523,8 @@ BEGIN
   IF Drives (f, 'Postgres') THEN Line (o, 'IMPORT DataPg ;') END ;
   IF Drives (f, 'SQLite') THEN Line (o, 'IMPORT DataSqlite ;') END ;
   Line (o, 'IMPORT Layout ;') ;
+  (* the map draws itself: its module's body tells Gui so *)
+  IF Holds (f, Catalog.Class.MapChart) THEN Line (o, 'IMPORT MapChart ;') END ;
   Line (o, '') ;
   Line (o, 'VAR') ;
   Line (o, '  made : Ui ;') ;

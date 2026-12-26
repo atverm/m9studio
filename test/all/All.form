@@ -44,7 +44,8 @@ form All
   Image Picture1 Left = 340 Top = 32 Width = 40 Height = 40 Picture = 'check.png' Stretch = TRUE OnClick = Clicked end
   PaintBox Paint1 Left = 12 Top = 264 Width = 120 Height = 90 OnPaint = Painted OnMouseDown = Mouse end
   StringGrid Grid Left = 140 Top = 264 Width = 240 Height = 90 ColCount = 3 RowCount = 4 Columns = ['Station', 'ppm'] ColWidths = [30, 90, 60] Editing = TRUE OnSelection = Selected OnEditingDone = Done end
-  Chart Curve Left = 12 Top = 362 Width = 368 Height = 108 Title = 'CO₂' LeftTitle = 'ppm' end
+  Chart Curve Left = 12 Top = 362 Width = 180 Height = 108 Title = 'CO₂' LeftTitle = 'ppm' end
+  MapChart Globe Left = 200 Top = 362 Width = 180 Height = 108 OnSelection = Selected end
 
   Panel Right1
     Left = 390 Width = 230 Align = Right BevelOuter = Raised

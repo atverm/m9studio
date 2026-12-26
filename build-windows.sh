@@ -69,6 +69,9 @@ fi
 
 cd "$W"
 cp "$M9RUNTIME/m9rt.c" "$HERE/native/m9gui_win64.c" .
+# the runtime's number formatting, as m9env.sh's links adds it: Fmt and Plot
+# (which Map, under Gui's MapChart, imports) call it
+[ ! -f "$M9RUNTIME/fmtshim.c" ] || { [ ! -f ./Fmt.h ] && [ ! -f ./Plot.h ]; } || cp "$M9RUNTIME/fmtshim.c" .
 export M9RUNTIME W64
 ls ./*.c | xargs -P "$J" -I{} sh -c '$W64-gcc -std=gnu11 -O2 -w -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
 echo "1 24 \"$HERE/native/m9gui.manifest\"" > manifest.rc

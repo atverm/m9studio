@@ -80,5 +80,6 @@ click QuietItem
 click OpenAction
 opened in.txt: one/two/
 saved
+select Globe 0
 closed
 file out.txt: saved by All

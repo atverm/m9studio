@@ -37,7 +37,7 @@ TYPE
           ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox,
           MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
           SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface,
-          Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator) ;
+          Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart) ;
   (* A Kind is a kind of control, as in Lazarus without the T.  Catalog
      has the properties and events of each. *)
 
@@ -78,7 +78,8 @@ TYPE
           MinValue, MaxValue, Value, Increment, Picture, Stretch, Proportional, Center, ActivePage,
           ColCount, RowCount, FixedCols, FixedRows, DefaultColWidth, Titles, Editing, Row, Col,
           ShortCut, Interval, Title, Filter, DefaultExt, ChartStyle, BottomTitle, LeftTitle,
-          ModalResult, Modified, SelText, Executable, Parameters, CurrentDirectory, Environment, ExitCode) ;
+          ModalResult, Modified, SelText, Executable, Parameters, CurrentDirectory, Environment, ExitCode,
+          Projection, West, East, South, North, Graticule) ;
   (* A Prop is a property that SetString, SetNumber or SetOn sets.  Those
      Catalog has are as there; Row and Col are the chosen cell of a
      StringGrid.  Items are lines, each but the last with a line end; in
@@ -359,6 +360,28 @@ PROCEDURE SetBand (chart, k: I64 ; RO name, color: STR ; RO x, lo, hi: SLICE OF 
      bands before it.  A NaN is a gap.  Bands, as series, are given in
      order. *)
 
+PROCEDURE KindOf (control: I64) : Kind RAISES GuiError ;
+  (* the kind of control it is *)
+
+PROCEDURE DrawPath (box: I64 ; RO points: STR ; closed: BOOL) RAISES GuiError ;
+  (* DrawPath draws a line through points, x,y x,y ..., with the pen;
+     closed, it fills the shape with the brush and draws its edge *)
+
+TYPE
+  Painter = PROCEDURE (control, w, h: I64) RAISES GuiError ;
+  Presser = PROCEDURE (control, x, y, w, h: I64) : BOOL RAISES GuiError ;
+  Setter = PROCEDURE (control: I64 ; prop: Prop ; value: I64) : BOOL RAISES GuiError ;
+  Getter = PROCEDURE (control: I64 ; prop: Prop ; VAR value: I64) : BOOL RAISES GuiError ;
+
+PROCEDURE Adopt (kind: Kind ; paint: Painter ; press: Presser ; set: Setter ; get: Getter) ;
+  (* Adopt is for a module that draws a kind of control itself, as
+     MapChart does: a form with one imports it, and its module body
+     adopts the kind.  Gui then has paint draw the control, w by h, in
+     its Paint event; tells press of a mouse button pressed in it, and
+     sends Selection when press answers TRUE; and asks set and get
+     first for the control's numbers, which are theirs when they answer
+     TRUE.  A kind nobody adopted is drawn empty. *)
+
 PROCEDURE Run (h: Handler) RAISES GuiError ;
   (* Run shows the window and calls h for each event, one at a time. *)
 
@@ -444,13 +467,20 @@ CONST
   NoValue = -2147483647 - 1 ;
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
-  DClear = 7 ; DShow = 8 ; DFrame = 9 ; DMarks = 10 ; DPolygon = 11 ;
+  DClear = 7 ; DShow = 8 ; DFrame = 9 ; DMarks = 10 ; DPolygon = 11 ; DPolyline = 12 ;
   (* what m9gui_window does with a window *)
   WShow = 1 ; WModal = 2 ; WClose = 3 ; WForce = 4 ;     (* WClose asks first *)
   Nowhere = -1 ;                 (* the parent of a window *)
   Narrow = 20 ;                  (* no splitter makes a control smaller *)
 
 TYPE
+  Adopted = RECORD               (* a kind another module draws *)
+    paint : OPT Painter ;
+    press : OPT Presser ;
+    set : OPT Setter ;
+    get : OPT Getter ;
+  END ;
+
   (* what Layout does not know of a control *)
   Own = RECORD
     kind : Kind ;
@@ -487,6 +517,7 @@ VAR
   count : I64 ;
   charts : SLICE OF Data ;
   chartCount : I64 ;
+  adopted : ARRAY 64 OF Adopted ;     (* by kind *)
   drawnW, drawnH : I64 ;
   opened, running, up : BOOL ;   (* a main window is there; Run runs; it is shown *)
   posted : ARRAY 256 OF Waiting ;
@@ -532,7 +563,7 @@ END Form ;
 PROCEDURE Seen (kind: Kind) : BOOL =
 BEGIN
   RETURN kind # Kind.Window AND ORD (kind) <= ORD (Kind.PaintBox) OR kind = Kind.Chart
-         OR kind = Kind.CodeEdit OR kind = Kind.ToolBar OR kind = Kind.StatusBar
+         OR kind = Kind.MapChart OR kind = Kind.CodeEdit OR kind = Kind.ToolBar OR kind = Kind.StatusBar
          OR kind = Kind.Surface
 END Seen ;
 
@@ -589,6 +620,12 @@ BEGIN
   count := count + 1
 END Keep ;
 
+(* Drawn: Gui draws it, in its Paint event *)
+PROCEDURE Drawn (kind: Kind) : BOOL =
+BEGIN
+  RETURN kind = Kind.PaintBox OR kind = Kind.Chart OR kind = Kind.MapChart
+END Drawn ;
+
 (* whether a control of kind may stand in one of kind `in' *)
 PROCEDURE Fits (in, kind: Kind) : BOOL =
 BEGIN
@@ -640,7 +677,7 @@ BEGIN
   Keep (k, parent, x, y, width, height) ;
   owns[count - 1].own := NOT Text.Eq (text, '') ;
   IF k = Kind.Chart THEN charts[chartCount - 1].title := Text.Keep (pool, text) END ;
-  IF running AND (k = Kind.Chart OR k = Kind.PaintBox) THEN Ask (c) END ;
+  IF running AND Drawn (k) THEN Ask (c) END ;
   RETURN c
 EXCEPT
 | ValueRange : RAISE GuiError ('a control size, place or text out of range')
@@ -931,7 +968,7 @@ BEGIN
     IF NOT items[i].hidden AND (r.x # was[i].x OR r.y # was[i].y OR r.w # was[i].w OR r.h # was[i].h) THEN
       answer := I64 (CBounds (C.Int (i + 1), C.Int (r.x), C.Int (r.y), C.Int (r.w), C.Int (r.h)))
     END ;
-    IF (first OR r.w # was[i].w OR r.h # was[i].h) AND (owns[i].kind = Kind.PaintBox OR owns[i].kind = Kind.Chart) THEN
+    IF (first OR r.w # was[i].w OR r.h # was[i].h) AND Drawn (owns[i].kind) THEN
       Ask (i + 1)
     END
   END
@@ -1131,6 +1168,11 @@ BEGIN
     Invalidate (control) ;
     RETURN
   END ;
+  IF control > 0 THEN
+    IF adopted[ORD (owns[control - 1].kind)].set IS SOME set THEN
+      IF set (control, prop, value) THEN Invalidate (control) ; RETURN END
+    END
+  END ;
   IF I64 (CSetInt (C.Int (control), C.Int (ORD (prop)), C.Int (0), C.Int (value))) < 0 THEN NoProp (control, NAME (prop)) END ;
   IF control = Window THEN RETURN END ;
   k := control - 1 ;
@@ -1185,6 +1227,11 @@ VAR
 BEGIN
   IF control < 0 OR control > count THEN NoControl (control) END ;
   IF prop = Prop.ModalResult AND KindOf (control) = Kind.Button THEN RETURN owns[control - 1].result END ;
+  IF control > 0 THEN
+    IF adopted[ORD (owns[control - 1].kind)].get IS SOME get THEN
+      IF get (control, prop, v) THEN RETURN v END
+    END
+  END ;
   v := I64 (CInt (C.Int (control), C.Int (ORD (prop)), C.Int (0))) ;
   IF v = NoValue THEN NoProp (control, NAME (prop)) END ;
   RETURN v
@@ -1300,7 +1347,7 @@ BEGIN
     items[k].drawn := Layout.Rect (x, y, width, height) ;
     items[k].at := items[k].drawn
   END ;
-  IF running AND (owns[k].kind = Kind.PaintBox OR owns[k].kind = Kind.Chart) THEN Ask (control) END ;
+  IF running AND Drawn (owns[k].kind) THEN Ask (control) END ;
   Refit ()
 EXCEPT
 | ValueRange : RAISE GuiError ('a control size or place out of range')
@@ -1549,7 +1596,7 @@ PROCEDURE Stroke (box, what, x1, y1, x2, y2: I64 ; RO text: STR) RAISES GuiError
 VAR
   b : SLICE OF BYTE ;
 BEGIN
-  IF KindOf (box) # Kind.PaintBox AND KindOf (box) # Kind.Chart THEN
+  IF NOT Drawn (KindOf (box)) THEN
     RAISE GuiError ('control ' + Fmt.I64Str (box) + ' is no PaintBox')
   END ;
   b := OCTETS (text) ;
@@ -1693,12 +1740,37 @@ BEGIN
     CASE m.shape OF
     | Stroke : Pen (control, m.color, m.width) ; DrawLine (control, m.x1, m.y1, m.x2, m.y2)
     | Box : Pen (control, '', 1) ; Brush (control, m.color) ; DrawBox (control, m.x1, m.y1, m.x2, m.y2)
-    | Dot : Pen (control, '', 1) ; Brush (control, m.color) ; DrawEllipse (control, m.x1 - 3, m.y1 - 3, m.x1 + 4, m.y1 + 4)
+    | Dot : Pen (control, '', 1) ; Brush (control, m.color) ; Dot (control, m.x1, m.y1, m.x2)
     | Word : DrawText (control, m.x1, m.y1, m.text)
     | Area : Pen (control, '', 1) ; Brush (control, m.color) ; Stroke (control, DPolygon, 0, 0, 0, 0, m.text)
+    | Path : Pen (control, m.color, m.width) ; Brush (control, '') ; Stroke (control, DPolyline, 0, 0, 0, 0, m.text)
     END
   END
 END DrawChart ;
+
+PROCEDURE DrawPath (box: I64 ; RO points: STR ; closed: BOOL) RAISES GuiError =
+BEGIN
+  IF closed THEN Stroke (box, DPolygon, 0, 0, 0, 0, points) ELSE Stroke (box, DPolyline, 0, 0, 0, 0, points) END
+END DrawPath ;
+
+PROCEDURE Adopt (kind: Kind ; paint: Painter ; press: Presser ; set: Setter ; get: Getter) =
+BEGIN
+  adopted[ORD (kind)].paint := SOME (paint) ;
+  adopted[ORD (kind)].press := SOME (press) ;
+  adopted[ORD (kind)].set := SOME (set) ;
+  adopted[ORD (kind)].get := SOME (get)
+EXCEPT
+| IndexError : Io.ErrLine ('gui: no kind ' + NAME (kind) + ' to adopt')
+END Adopt ;
+
+(* a dot of radius r about x, y; 0 is 3 *)
+PROCEDURE Dot (control, x, y, r: I64) RAISES GuiError =
+BEGIN
+  IF r <= 0 THEN DrawEllipse (control, x - 3, y - 3, x + 4, y + 4)
+  ELSE DrawEllipse (control, x - r, y - r, x + r + 1, y + r + 1) END
+END Dot ;
+
+
 
 PROCEDURE Fault (RO what: STR ; control: I64) =
 BEGIN
@@ -1724,11 +1796,20 @@ BEGIN
   IF event = ORD (Event.Paint) THEN
     IF KindOf (control) = Kind.PaintBox AND Dead (control) THEN RETURN END ;      (* no program draws in it *)
     Stroke (control, DClear, 0, 0, 0, 0, '') ;
-    IF KindOf (control) = Kind.Chart THEN DrawChart (control) ELSE h (control, Event.Paint) END ;
+    IF KindOf (control) = Kind.Chart THEN DrawChart (control)
+    ELSIF adopted[ORD (KindOf (control))].paint IS SOME paint THEN paint (control, items[control - 1].at.w, items[control - 1].at.h)
+    ELSIF KindOf (control) = Kind.PaintBox THEN h (control, Event.Paint) END ;
     Stroke (control, DShow, 0, 0, 0, 0, '') ;
     RETURN
   END ;
   IF event = ORD (Event.CloseQuery) THEN stays := FALSE END ;
+  IF event = ORD (Event.MouseDown) AND control > 0 THEN
+    IF adopted[ORD (owns[control - 1].kind)].press IS SOME press THEN
+      IF press (control, MouseX (), MouseY (), items[control - 1].at.w, items[control - 1].at.h) THEN
+        IF owns[control - 1].listener IS SOME one THEN one (control, Event.Selection) ELSE h (control, Event.Selection) END
+      END
+    END
+  END ;
   IF to > 0 THEN
     IF owns[to - 1].listener IS SOME own THEN own (to, Event (event)) ; RETURN END
   END ;

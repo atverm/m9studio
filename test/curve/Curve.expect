@@ -57,6 +57,33 @@ CBW207 102 425.6622 429.2648
 HPB131 102 416.8219 425.038
 noaa_global 102 405.33 425.9
 noaa_mauna_loa 102 406.36 429.61
+map SSL12
+query gas=co2&stations=CBW207,HPB131,SSL12&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
+{"median":"419.42 ppm","last":"426.99 ppm","lastMonth":"Jun 2025","trendTitle":"Network annual trend, 2017–2024","trend":"2.52 ppm","start":"2017-01-01","end":"2025-06-16"}
+rows 102
+network_median 102 415.7404 426.9894
+network_p25 102 411.6238 425.0164
+network_p75 102 421.2546 429.2026
+network_p05 102 408.8337 423.7625
+network_p95 102 428.4562 431.6347
+CBW207 102 425.6622 429.2648
+HPB131 102 416.8219 425.038
+SSL12 101 413.4358 423.4675
+noaa_global 102 405.33 425.9
+noaa_mauna_loa 102 406.36 429.61
+map SSL12
+query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
+{"median":"419.42 ppm","last":"426.99 ppm","lastMonth":"Jun 2025","trendTitle":"Network annual trend, 2017–2024","trend":"2.52 ppm","start":"2017-01-01","end":"2025-06-16"}
+rows 102
+network_median 102 415.7404 426.9894
+network_p25 102 411.6238 425.0164
+network_p75 102 421.2546 429.2026
+network_p05 102 408.8337 423.7625
+network_p95 102 428.4562 431.6347
+CBW207 102 425.6622 429.2648
+HPB131 102 416.8219 425.038
+noaa_global 102 405.33 425.9
+noaa_mauna_loa 102 406.36 429.61
 query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=30&hi=90
 {"median":"419.42 ppm","last":"426.99 ppm","lastMonth":"Jun 2025","trendTitle":"Network annual trend, 2017–2024","trend":"2.52 ppm","start":"2017-01-01","end":"2025-06-16"}
 rows 102

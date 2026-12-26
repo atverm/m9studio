@@ -11,14 +11,16 @@ export const Kinds = ('Window Label Edit Button Panel Memo CheckBox RadioButton 
   'ScrollBox PageControl TabSheet Splitter StringGrid TreeView PaintBox ' +
   'MainMenu PopupMenu MenuItem ActionList Action Timer OpenDialog SaveDialog Chart ' +
   'SelectDirectoryDialog CodeEdit ToolBar ToolButton StatusBar Process Surface ' +
-  'Connection Query DBGrid DBEdit DBMemo DBCheckBox DBText DBNavigator').split (' ')   // the last are Gui's alone: it makes them as others
+  'Connection Query DBGrid DBEdit DBMemo DBCheckBox DBText DBNavigator ' +
+  'MapChart').split (' ')   // Connection to DBNavigator are Gui's alone: it makes them as others
 const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint PopupMenu ' +
   'Alignment VerticalAlign WordWrap AutoSize ReadOnly MaxLength TextHint EchoMode ' +
   'Default Cancel Action BevelOuter Checked Items ItemIndex Columns ComboStyle ' +
   'MinValue MaxValue Value Increment Picture Stretch Proportional Center ActivePage ' +
   'ColCount RowCount FixedCols FixedRows DefaultColWidth Titles Editing Row Col ' +
   'ShortCut Interval Title Filter DefaultExt ChartStyle BottomTitle LeftTitle ' +
-  'ModalResult Modified SelText Executable Parameters CurrentDirectory Environment ExitCode').split (' ')
+  'ModalResult Modified SelText Executable Parameters CurrentDirectory Environment ExitCode ' +
+  'Projection West East South North Graticule').split (' ')   // the last are Gui's alone, of a MapChart
 const Events = ('Click DblClick Change EditingDone Selection Enter Exit MouseDown MouseMove ' +
   'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed Answer').split (' ')   // the last four are Data's
 // Gui's own
@@ -314,9 +316,9 @@ export function control (kindName) {
     // for what is chosen, and not for the window's buttons
     c.el.addEventListener ('keydown', (e) => { if (/^(Arrow|Enter$|Escape$)/.test (e.key)) { e.preventDefault () ; e.stopPropagation () } })
     break
-  case 'PaintBox': case 'Chart':
+  case 'PaintBox': case 'Chart': case 'MapChart':
     c.el = make ('canvas', name)
-    if (kindName === 'Chart') c.el.setAttribute ('role', 'img')
+    if (kindName !== 'PaintBox') c.el.setAttribute ('role', 'img')
     break
   default:                                     // it is not to be seen
     c.prop.Text = [(s) => { c.text = s ; c.changed?.() }, () => c.text || '']
@@ -666,7 +668,7 @@ export async function start (url, root) {
         glass.addEventListener (dom, at (name))
       return
     }
-    if (!['Label', 'Panel', 'Image', 'PaintBox', 'Chart'].includes (c.kind)) return
+    if (!['Label', 'Panel', 'Image', 'PaintBox', 'Chart', 'MapChart'].includes (c.kind)) return
     const at = (e) => {
       const r = c.el.getBoundingClientRect ()
       mouse.x = Math.round (e.clientX - r.left) ; mouse.y = Math.round (e.clientY - r.top) ; mouse.button = [0, 2, 1][e.button] ?? 0
@@ -975,6 +977,8 @@ export async function start (url, root) {
     case 6: g.fillStyle = c.ink ; g.fillText (s, x1, y1) ; break
     case 11: { const p = s.trim ().split (/ +/).map (v => v.split (',').map (Number))   // x,y x,y ...
       g.beginPath () ; p.forEach (([x, y], i) => i ? g.lineTo (x, y) : g.moveTo (x, y)) ; g.closePath () ; paint () ; break }
+    case 12: { const p = s.trim ().split (/ +/).map (v => v.split (',').map (Number))   // x,y x,y ..., a line
+      g.beginPath () ; p.forEach (([x, y], i) => i ? g.lineTo (x + half, y + half) : g.moveTo (x + half, y + half)) ; if (c.line) g.stroke () ; break }
     default: return -1
     }
     return 0

@@ -16,7 +16,7 @@ TYPE
            ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox,
            MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
            SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface,
-           Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator) ;
+           Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart) ;
   (* The order is Gui.Kind's, and the backends'. *)
 
   Kind = (Plain, Truth, Number, Choice, Lines, Numbers, Color, Style, File, Ref, Event) ;
@@ -68,7 +68,7 @@ IMPORT Layout ;
 IMPORT Text ;
 
 CONST
-  Classes = 48 ;
+  Classes = 49 ;
   (* what several controls have *)
   Look = ' Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain Color:Color Font.Color:Color'
          + ' Font.Height:Number=0 Font.Style:Style=[] PopupMenu:Ref(PopupMenu)' ;
@@ -77,7 +77,7 @@ CONST
   Focus = ' OnEnter:Event=Enter OnExit:Event=Exit OnKeyDown:Event=KeyDown' ;
   Inside = 'Label,Edit,Button,Panel,Memo,CheckBox,RadioButton,RadioGroup,ComboBox,ListBox,SpinEdit,DateEdit,'
            + 'ProgressBar,TrackBar,Image,GroupBox,ScrollBox,PageControl,Splitter,StringGrid,TreeView,PaintBox,Chart,'
-           + 'CodeEdit,ToolBar,StatusBar,Surface,DBGrid,DBEdit,DBMemo,DBCheckBox,DBText,DBNavigator' ;
+           + 'CodeEdit,ToolBar,StatusBar,Surface,DBGrid,DBEdit,DBMemo,DBCheckBox,DBText,DBNavigator,MapChart' ;
 
 VAR
   pool : POOL ;
@@ -354,7 +354,12 @@ BEGIN
          'Caption:Plain>Text Query:Ref(Query)>- Field:Plain>-' + Look + ' OnChange:Event=Change' + Focus) ;
   Enter (Class.DBText, 60, 17, TRUE, '', 'Field',
          'Query:Ref(Query)>- Field:Plain>Text Alignment:Choice(Left,Center,Right)' + Look + Mouse) ;
-  Enter (Class.DBNavigator, 241, 25, TRUE, '', '', 'Query:Ref(Query)>-' + Look)
+  Enter (Class.DBNavigator, 241, 25, TRUE, '', '', 'Query:Ref(Query)>-' + Look) ;
+  (* a map: the window in degrees, the markers from the program (Gui.SetMarker);
+     a click on a marker is its Selection, and ItemIndex says which *)
+  Enter (Class.MapChart, 300, 200, TRUE, '', '',
+         'Projection:Choice(NaturalEarth,PlateCarree) West:Number=-180 East:Number=180 South:Number=-90'
+         + ' North:Number=90 Graticule:Number=30' + Look + Mouse + ' OnSelection:Event=Selection')
 END Fill ;
 
 BEGIN

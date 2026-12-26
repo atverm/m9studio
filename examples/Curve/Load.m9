@@ -152,7 +152,8 @@ BEGIN
     IF i > 0 THEN out := out + ',' END ;
     legend := $'${st[i].site} ${st[i].height} m' ;
     row := $'${st[i].site} ${st[i].height} m, ${st[i].name} (${st[i].country})' ;
-    out := out + '[' + Json.Quote (st[i].id) + ',' + Json.Quote (legend) + ',' + Json.Quote (row) + ']'
+    out := out + '[' + Json.Quote (st[i].id) + ',' + Json.Quote (legend) + ',' + Json.Quote (row)
+           + $',${st[i].lat},${st[i].lon}]'
   END ;
   RETURN out + ']'
 EXCEPT

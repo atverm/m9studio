@@ -80,5 +80,7 @@ choose in.txt
 lines 81
 save out.txt
 lines 82
+click 295 386
+lines 83
 resize 700 540
 shot

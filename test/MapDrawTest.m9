@@ -1,0 +1,183 @@
+MODULE MapDrawTest ;
+
+(* MapDrawTest holds MapDraw's fit and hit test to numbers worked out
+   by hand.  The projections themselves are m9c's Map, held to pyproj by
+   m9c's own MapTest.
+
+   In the plate carree a degree is the same length everywhere, so the
+   window -25 .. 45 E, 30 .. 80 N fitted into 300 by 200 pixels is
+   limited by its height: 188 pixels (200 less the margin twice) for 50
+   degrees, and its corners are where that scale puts them, about the
+   control's centre.  On the whole globe in Natural Earth the equator's
+   middle is the control's centre and the map is symmetric about it.
+   A marker is found within its radius and two pixels more, the one
+   drawn last first; a window of open sea has no coastline. *)
+
+IMPORT Chart ;
+IMPORT Check ;
+IMPORT Io ;
+IMPORT MapDraw ;
+IMPORT Text ;
+
+CONST
+  Pi = 3.141592653589793 ;
+  W = 300 ; H = 200 ;
+  Exact = 1.0e-9 ;
+
+VAR
+  t : Check.T ;
+
+PROCEDURE Rad (deg: F64) : F64 =
+BEGIN
+  RETURN deg * Pi / 180.0
+END Rad ;
+
+PROCEDURE Europe () : MapDraw.View =
+VAR
+  v : MapDraw.View ;
+BEGIN
+  v.proj := MapDraw.Projection.PlateCarree ;
+  v.west := -25.0 ; v.east := 45.0 ; v.south := 30.0 ; v.north := 80.0 ;
+  v.graticule := 10.0 ;
+  RETURN v
+END Europe ;
+
+PROCEDURE Fit () RAISES ValueRange =
+VAR
+  v : MapDraw.View ;
+  s, x, y : F64 ;
+BEGIN
+  v := Europe () ;
+  s := F64 (H - 2 * MapDraw.Margin) / Rad (50.0) ;       (* pixels to a radian: the height limits *)
+  MapDraw.Locate (v, W, H, -25.0, 80.0, x, y) ;
+  Check.Near (t, 'plate carree: the north west corner, x', x, F64 (W) / 2.0 - Rad (35.0) * s, Exact, 0.0) ;
+  Check.Near (t, 'plate carree: the north edge is the margin', y, F64 (MapDraw.Margin), Exact, 0.0) ;
+  MapDraw.Locate (v, W, H, 45.0, 30.0, x, y) ;
+  Check.Near (t, 'plate carree: the south east corner, x', x, F64 (W) / 2.0 + Rad (35.0) * s, Exact, 0.0) ;
+  Check.Near (t, 'plate carree: the south edge is the margin', y, F64 (H - MapDraw.Margin), Exact, 0.0) ;
+  MapDraw.Locate (v, W, H, 10.0, 55.0, x, y) ;
+  Check.Near (t, "plate carree: the window's middle is the control's, x", x, F64 (W) / 2.0, Exact, 0.0) ;
+  Check.Near (t, "plate carree: the window's middle is the control's, y", y, F64 (H) / 2.0, Exact, 0.0) ;
+  MapDraw.Locate (v, W, H, 20.0, 40.0, x, y) ;
+  Check.Near (t, 'plate carree: 10 degrees east of the middle', x, F64 (W) / 2.0 + Rad (10.0) * s, Exact, 0.0) ;
+  Check.Near (t, 'plate carree: 15 degrees south of the middle', y, F64 (H) / 2.0 + Rad (15.0) * s, Exact, 0.0) ;
+  (* the whole globe in Natural Earth, 600 by 300 *)
+  v := MapDraw.World () ;
+  MapDraw.Locate (v, 600, 300, 0.0, 0.0, x, y) ;
+  Check.Near (t, 'natural earth: 0 E 0 N is the centre, x', x, 300.0, Exact, 0.0) ;
+  Check.Near (t, 'natural earth: 0 E 0 N is the centre, y', y, 150.0, Exact, 0.0) ;
+  MapDraw.Locate (v, 600, 300, 120.0, 40.0, x, y) ;
+  Check.Near (t, 'natural earth: east and west mirror, x', x - 300.0, 300.0 - Xof (v, -120.0, 40.0), Exact, 0.0) ;
+  Check.Near (t, 'natural earth: north and south mirror, y', 150.0 - y, Yof (v, 120.0, -40.0) - 150.0, Exact, 0.0) ;
+  Check.That (t, 'natural earth: 180 E on the equator is inside the control, at most the margin from its edge',
+              Xof (v, 179.999, 0.0) <= F64 (600 - MapDraw.Margin) + Exact AND Xof (v, 179.999, 0.0) > 500.0)
+END Fit ;
+
+PROCEDURE Xof (RO v: MapDraw.View ; lon, lat: F64) : F64 RAISES ValueRange =
+VAR
+  x, y : F64 ;
+BEGIN
+  MapDraw.Locate (v, 600, 300, lon, lat, x, y) ;
+  RETURN x
+END Xof ;
+
+PROCEDURE Yof (RO v: MapDraw.View ; lon, lat: F64) : F64 RAISES ValueRange =
+VAR
+  x, y : F64 ;
+BEGIN
+  MapDraw.Locate (v, 600, 300, lon, lat, x, y) ;
+  RETURN y
+END Yof ;
+
+PROCEDURE Hits () RAISES ValueRange =
+VAR
+  v : MapDraw.View ;
+  m : SLICE OF MapDraw.Marker ;
+BEGIN
+  v := Europe () ;
+  m := NEW (MapDraw.Marker, 3) ;
+  m[0] := MapDraw.Marker (10.0, 55.0, 'A', '#00abc9', 4) ;     (* at the centre, 150, 100 *)
+  m[1] := MapDraw.Marker (10.0, 55.0, 'B', '#e41c63', 4) ;     (* on it, drawn later *)
+  m[2] := MapDraw.Marker (20.0, 40.0, '', '#00abc9', 0) ;      (* radius 0 is 4 *)
+  Check.EqI64 (t, 'hit: of two at one place the one drawn last', MapDraw.Hit (v, m, W, H, 150, 100), 1) ;
+  Check.EqI64 (t, 'hit: within the radius and two pixels more', MapDraw.Hit (v, m, W, H, 156, 100), 1) ;
+  Check.EqI64 (t, 'hit: a pixel further is nothing', MapDraw.Hit (v, m, W, H, 157, 100), -1) ;
+  Check.EqI64 (t, 'hit: a marker of radius 0 is one of 4', MapDraw.Hit (v, m, W, H, Rounded (Xof2 (v, 20.0, 40.0)) + 6,
+                                                                           Rounded (Yof2 (v, 20.0, 40.0))), 2)
+END Hits ;
+
+PROCEDURE Xof2 (RO v: MapDraw.View ; lon, lat: F64) : F64 RAISES ValueRange =
+VAR
+  x, y : F64 ;
+BEGIN
+  MapDraw.Locate (v, W, H, lon, lat, x, y) ;
+  RETURN x
+END Xof2 ;
+
+PROCEDURE Yof2 (RO v: MapDraw.View ; lon, lat: F64) : F64 RAISES ValueRange =
+VAR
+  x, y : F64 ;
+BEGIN
+  MapDraw.Locate (v, W, H, lon, lat, x, y) ;
+  RETURN y
+END Yof2 ;
+
+PROCEDURE Rounded (v: F64) : I64 RAISES ValueRange =
+BEGIN
+  IF v >= 0.0 THEN RETURN I64 (v + 0.5) END ;
+  RETURN -I64 (-v + 0.5)
+END Rounded ;
+
+(* how many marks of a shape *)
+PROCEDURE Count (RO marks: SLICE OF Chart.Mark ; shape: Chart.Shape) : I64 =
+VAR
+  i, n : I64 ;
+BEGIN
+  n := 0 ;
+  FOR i := 0 TO LEN (marks) - 1 DO
+    IF marks[i].shape = shape THEN n := n + 1 END
+  END ;
+  RETURN n
+END Count ;
+
+PROCEDURE Marks () RAISES ValueRange =
+VAR
+  pool : POOL ;
+  v : MapDraw.View ;
+  m : SLICE OF MapDraw.Marker ;
+  marks : SLICE OF Chart.Mark ;
+  coast, k : I64 ;
+BEGIN
+  v := Europe () ;
+  m := NEW (MapDraw.Marker, 1) ;
+  m[0] := MapDraw.Marker (10.0, 55.0, 'CBW', '#e41c63', 7) ;
+  marks := MapDraw.Draw (pool, v, m, W, H) ;
+  Check.That (t, 'marks: the first is the sea, the whole control',
+              marks[0].shape = Chart.Shape.Box AND marks[0].x1 = 0 AND marks[0].y1 = 0 AND marks[0].x2 = W AND marks[0].y2 = H) ;
+  coast := 0 ;
+  FOR k := 0 TO LEN (marks) - 1 DO
+    IF marks[k].shape = Chart.Shape.Path AND Text.Eq (marks[k].color, MapDraw.Coast) THEN coast := coast + 1 END
+  END ;
+  Check.That (t, 'marks: Europe has coastlines', coast > 10) ;
+  (* 7 meridians -20 .. 40 and 6 parallels 30 .. 80 *)
+  Check.EqI64 (t, 'marks: the graticule, 7 meridians and 6 parallels', Count (marks, Chart.Shape.Path) - coast, 13) ;
+  Check.EqI64 (t, 'marks: one dot', Count (marks, Chart.Shape.Dot), 1) ;
+  Check.That (t, "marks: the dot at the window's middle with its radius",
+              marks[LEN (marks) - 2].x1 = 150 AND marks[LEN (marks) - 2].y1 = 100 AND marks[LEN (marks) - 2].x2 = 7) ;
+  Check.That (t, 'marks: the label last, right of the dot',
+              Text.Eq (marks[LEN (marks) - 1].text, 'CBW') AND marks[LEN (marks) - 1].x1 = 150 + 7 + 3) ;
+  (* open sea, far from any coast of 1:110m *)
+  v.west := -30.0 ; v.east := -25.0 ; v.south := -40.0 ; v.north := -35.0 ; v.graticule := 0.0 ;
+  marks := MapDraw.Draw (pool, v, NEW (MapDraw.Marker, 0), W, H) ;
+  Check.EqI64 (t, 'marks: open sea is the sea alone', LEN (marks), 1)
+END Marks ;
+
+BEGIN
+  Fit () ;
+  Hits () ;
+  Marks () ;
+  Io.Halt (Check.Done (t, 'MapDraw'))
+EXCEPT
+| ValueRange : Io.ErrLine ('MapDrawTest: ValueRange') ; Io.Halt (1)
+| IndexError : Io.ErrLine ('MapDrawTest: IndexError') ; Io.Halt (1)
+END MapDrawTest.

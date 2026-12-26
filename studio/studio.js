@@ -197,6 +197,7 @@ function dress (g, c) {
     g.prop[prop]?.[0] (v)
   }
   if (c.class === 'Chart') g.el.setAttribute ('title', 'the program gives it its series')
+  if (c.class === 'MapChart') g.el.setAttribute ('title', 'the program gives it its markers')
 }
 
 async function picture (file) {
@@ -529,7 +530,7 @@ function add (cls, place) {
 const Tabs = {
   Standard: ['Label', 'Edit', 'Button', 'Memo', 'CheckBox', 'RadioButton', 'RadioGroup', 'ComboBox', 'ListBox', 'SpinEdit', 'DateEdit', 'ProgressBar', 'TrackBar', 'Image'],
   Containers: ['Panel', 'GroupBox', 'PageControl', 'TabSheet', 'ScrollBox', 'Splitter', 'ToolBar', 'ToolButton', 'StatusBar'],
-  Larger: ['StringGrid', 'TreeView', 'PaintBox', 'Chart', 'CodeEdit', 'Surface'],
+  Larger: ['StringGrid', 'TreeView', 'PaintBox', 'Chart', 'CodeEdit', 'Surface', 'MapChart'],
   'Not visible': ['MainMenu', 'PopupMenu', 'MenuItem', 'ActionList', 'Action', 'Timer', 'OpenDialog', 'SaveDialog', 'SelectDirectoryDialog', 'Process'],
 }
 function drawPalette () {

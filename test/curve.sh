@@ -85,7 +85,7 @@ b=0
 grep -n '^query ' "$W/window.out" | while IFS=: read -r at line; do
   q=${line#query }
   { lines stats "$q"; lines figure "$q"; } > "$W/want.$at"
-  tail -n +$((at + 1)) "$W/window.out" | awk '/^(query|stations) /{exit} {print}' > "$W/got.$at"
+  tail -n +$((at + 1)) "$W/window.out" | awk '/^(query|stations|map) /{exit} {print}' > "$W/got.$at"
   cmp -s "$W/want.$at" "$W/got.$at" || { diff "$W/want.$at" "$W/got.$at" > "$W/block.diff" || :; fail "the window showed other numbers than CurveLines for $q" "$W/block.diff"; }
 done
 b=$(grep -c '^query ' "$W/window.out")

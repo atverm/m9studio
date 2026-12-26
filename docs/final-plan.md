@@ -131,7 +131,17 @@ Both answer SVG.
    the page, held to `Plot`'s SVG: the desktop's pixels against the
    browser's own drawing of the same SVG, within a stated tolerance.
 2. Zoom, panning and hints.
-3. `MapChart`.
+3. `MapChart`. *Begun 2026-12-26*, the other way than decision 3: drawn
+   by `Gui` as `Chart` is (marks from `src/MapDraw.m9`, with m9c's
+   `Map` for the coastlines and the projections), because the SVG
+   route (`Png.Raster` on the desktop) is not there yet. A window in
+   degrees, Natural Earth or the plate carree, a graticule, the
+   program's markers (`MapChart.SetMarker`), a click on one its
+   Selection. A form with a map imports `MapChart`, whose body draws it
+   through `Gui.Adopt`: a program without one carries no coastlines.
+   Gated by `test/MapDrawTest.m9` (stage 1), All's map (stage 3) and
+   Curve's station map (`test/curve.sh`), on the desktop and in a page.
+   Not yet: zoom, panning, hints, a backdrop, the SVG route.
 4. Series from a query; the import of TAChart.
 
 *Done when* a program with a `PlotChart` and a `MapChart` takes the same

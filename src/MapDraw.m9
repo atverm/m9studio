@@ -1,0 +1,322 @@
+DEFINITION MODULE MapDraw ;
+
+(* MapDraw is what the control MapChart draws: a window of the world in
+   a projection, Natural Earth's coastlines (1:110m) and a graticule in
+   it, and markers on top, each a dot with a label beside it.  The
+   coastlines and the projections are m9c's Map, not copied: Map draws
+   them as an SVG document, this draws them as the Studio's marks
+   (Chart.Mark), which Gui strokes on the desktop and in a page alike.
+
+   The window is fitted into the control: its edges, projected about
+   their middle meridian, make a box, and the box is scaled the same
+   both ways to fill the control less a margin, centred.  A point is
+   then where Locate says, and the same rule places the markers and
+   finds the one under the mouse (Hit).  MapChart is the control that
+   holds a view and markers and draws them so. *)
+
+IMPORT Chart ;
+
+TYPE
+  Projection = (NaturalEarth, PlateCarree) ;
+
+  View = RECORD
+    proj : Projection ;
+    west, east, south, north : F64 ;   (* degrees; east past west *)
+    graticule : F64 ;                  (* degrees between lines; 0 draws none *)
+  END ;
+
+  Marker = RECORD
+    lon, lat : F64 ;
+    label : STR ;              (* beside the dot; '' writes none *)
+    color : STR ;              (* '#rrggbb' *)
+    size : I64 ;               (* the dot's radius in pixels; 0 is 4 *)
+  END ;
+
+CONST
+  Margin = 6 ;                 (* pixels round the window *)
+  Sea = '#eef4f7' ;
+  Coast = '#6f8591' ;
+  Lines = '#d3dde3' ;
+
+PROCEDURE World () : View ;
+  (* Natural Earth, the whole globe, a graticule every 30 degrees *)
+
+PROCEDURE Locate (RO v: View ; w, h: I64 ; lon, lat: F64 ; VAR x, y: F64) RAISES ValueRange ;
+  (* where lon, lat falls in a control w by h pixels, from its top left *)
+
+PROCEDURE Draw (VAR pool: POOL ; RO v: View ; RO markers: SLICE OF Marker ; w, h: I64) : SLICE OF Chart.Mark
+  RAISES ValueRange ;
+  (* the marks, in pool, in the order to draw them: the sea, the
+     graticule, the coastlines, then the markers in their order and
+     their labels *)
+
+PROCEDURE Hit (RO v: View ; RO markers: SLICE OF Marker ; w, h, x, y: I64) : I64 RAISES ValueRange ;
+  (* the marker under x, y, the one drawn last when several are: within
+     its radius and two pixels more; -1 when none is *)
+
+END MapDraw.
+
+
+IMPLEMENTATION MODULE MapDraw ;
+
+IMPORT Chart ;
+IMPORT Map ;
+IMPORT Math ;
+IMPORT Text ;
+
+CONST
+  Steps = 48 ;                 (* points along an edge of the window, and along a graticule line *)
+  Reach = 12.0 ;               (* degrees past the window a coastline is still drawn from *)
+
+TYPE
+  Fit = RECORD
+    lon0, cx, cy, s : F64 ;    (* the middle meridian; the box's centre; pixels to a unit *)
+    w, h : F64 ;
+  END ;
+
+PROCEDURE World () : View =
+VAR
+  v : View ;
+BEGIN
+  v.proj := Projection.NaturalEarth ;
+  v.west := -180.0 ; v.east := 180.0 ; v.south := -90.0 ; v.north := 90.0 ;
+  v.graticule := 30.0 ;
+  RETURN v
+END World ;
+
+(* the window's longitudes as a span from west, 0 .. 360 *)
+PROCEDURE Span (RO v: View) : F64 =
+VAR
+  d : F64 ;
+BEGIN
+  d := v.east - v.west ;
+  WHILE d <= 0.0 DO d := d + 360.0 END ;
+  WHILE d > 360.0 DO d := d - 360.0 END ;
+  RETURN d
+END Span ;
+
+(* lon about lon0, in -180 .. 180 *)
+PROCEDURE Rel (lon, lon0: F64) : F64 =
+VAR
+  d : F64 ;
+BEGIN
+  d := lon - lon0 ;
+  WHILE d > 180.0 DO d := d - 360.0 END ;
+  WHILE d < -180.0 DO d := d + 360.0 END ;
+  RETURN d
+END Rel ;
+
+PROCEDURE Project (RO v: View ; rel, lat: F64 ; VAR x, y: F64) =
+BEGIN
+  CASE v.proj OF
+  | NaturalEarth : Map.NaturalEarth (rel, lat, x, y)
+  | PlateCarree : Map.PlateCarree (rel, lat, x, y)
+  END
+END Project ;
+
+PROCEDURE Fitted (RO v: View ; w, h: I64) : Fit RAISES ValueRange =
+VAR
+  f : Fit ;
+  span, half, x, y, x0, x1, y0, y1, lon, lat, sx, sy : F64 ;
+  i, side : I64 ;
+BEGIN
+  span := Span (v) ;
+  half := span / 2.0 ;
+  f.lon0 := v.west + half ;
+  x0 := 1.0e300 ; x1 := -1.0e300 ; y0 := 1.0e300 ; y1 := -1.0e300 ;
+  FOR side := 0 TO 3 DO
+    FOR i := 0 TO Steps DO
+      CASE side OF
+      | 0 : lon := -half + span * F64 (i) / F64 (Steps) ; lat := v.south
+      | 1 : lon := -half + span * F64 (i) / F64 (Steps) ; lat := v.north
+      | 2 : lon := -half ; lat := v.south + (v.north - v.south) * F64 (i) / F64 (Steps)
+      ELSE lon := half ; lat := v.south + (v.north - v.south) * F64 (i) / F64 (Steps)
+      END ;
+      Project (v, lon, lat, x, y) ;
+      x0 := Math.Min (x0, x) ; x1 := Math.Max (x1, x) ; y0 := Math.Min (y0, y) ; y1 := Math.Max (y1, y)
+    END
+  END ;
+  f.w := F64 (w) ;
+  f.h := F64 (h) ;
+  f.cx := (x0 + x1) / 2.0 ;
+  f.cy := (y0 + y1) / 2.0 ;
+  sx := (f.w - 2.0 * F64 (Margin)) / Math.Max (x1 - x0, 1.0e-9) ;
+  sy := (f.h - 2.0 * F64 (Margin)) / Math.Max (y1 - y0, 1.0e-9) ;
+  f.s := Math.Max (Math.Min (sx, sy), 0.0) ;
+  RETURN f
+END Fitted ;
+
+PROCEDURE Place (RO v: View ; RO f: Fit ; lon, lat: F64 ; VAR x, y: F64) =
+VAR
+  px, py : F64 ;
+BEGIN
+  Project (v, Rel (lon, f.lon0), lat, px, py) ;
+  x := f.w / 2.0 + (px - f.cx) * f.s ;
+  y := f.h / 2.0 - (py - f.cy) * f.s
+END Place ;
+
+PROCEDURE Locate (RO v: View ; w, h: I64 ; lon, lat: F64 ; VAR x, y: F64) RAISES ValueRange =
+BEGIN
+  Place (v, Fitted (v, w, h), lon, lat, x, y)
+END Locate ;
+
+PROCEDURE Px (v: F64) : I64 RAISES ValueRange =
+BEGIN
+  RETURN I64 (Math.Round (Math.Max (Math.Min (v, 1.0e6), -1.0e6)))
+END Px ;
+
+PROCEDURE Add (VAR pool: POOL ; VAR marks: SLICE OF Chart.Mark ; VAR n: I64 ; RO m: Chart.Mark) =
+VAR
+  more : SLICE OF Chart.Mark ;
+  i : I64 ;
+BEGIN
+  IF n = LEN (marks) THEN
+    more := NEW (pool, Chart.Mark, 2 * n + 16) ;
+    FOR i := 0 TO n - 1 DO more[i] := marks[i] END ;
+    marks := more
+  END ;
+  (* the mark's texts, kept where the marks are *)
+  marks[n] := Chart.Mark (m.shape, Text.Keep (pool, m.color), m.x1, m.y1, m.x2, m.y2, Text.Keep (pool, m.text), m.width) ;
+  n := n + 1
+EXCEPT
+| IndexError : n := n
+END Add ;
+
+(* a path's text, x,y x,y ..., grown by one point *)
+PROCEDURE Point (RO pts: STR ; x, y: F64) : STR RAISES ValueRange =
+BEGIN
+  IF Text.BLen (pts) = 0 THEN RETURN $'${Px (x)},${Px (y)}' END ;
+  RETURN pts + $' ${Px (x)},${Px (y)}'
+END Point ;
+
+PROCEDURE Path (VAR pool: POOL ; VAR marks: SLICE OF Chart.Mark ; VAR n: I64 ; RO color, pts: STR ; points: I64) =
+BEGIN
+  IF points >= 2 THEN Add (pool, marks, n, Chart.Mark (Chart.Shape.Path, color, 0, 0, 0, 0, Text.Keep (pool, pts), 1)) END
+END Path ;
+
+(* the window, wider by Reach, holds the longitude and latitude *)
+PROCEDURE Near (RO v: View ; RO f: Fit ; lon, lat: F64) : BOOL RAISES ValueRange =
+BEGIN
+  IF lat < v.south - Reach OR lat > v.north + Reach THEN RETURN FALSE END ;
+  RETURN Math.Abs (Rel (lon, f.lon0)) <= Span (v) / 2.0 + Reach
+END Near ;
+
+PROCEDURE Coastlines (VAR pool: POOL ; VAR marks: SLICE OF Chart.Mark ; VAR n: I64 ; RO v: View ; RO f: Fit)
+  RAISES ValueRange =
+VAR
+  line, i, points : I64 ;
+  lon, lat, x, y, rel, was : F64 ;
+  pts : STR ;
+  near : BOOL ;
+BEGIN
+  FOR line := 0 TO Map.CoastLines () - 1 DO
+    pts := '' ; points := 0 ; was := 0.0 ;
+    FOR i := Map.CoastFirst (line) TO Map.CoastFirst (line + 1) - 1 DO
+      Map.CoastPoint (i, lon, lat) ;
+      rel := Rel (lon, f.lon0) ;
+      near := Near (v, f, lon, lat) ;
+      (* a break where the line leaves the window, or crosses the map's cut *)
+      IF NOT near OR (points > 0 AND Math.Abs (rel - was) > 180.0) THEN
+        Path (pool, marks, n, Coast, pts, points) ; pts := '' ; points := 0
+      END ;
+      IF near THEN
+        Place (v, f, lon, lat, x, y) ;
+        pts := Point (pts, x, y) ; points := points + 1 ; was := rel
+      END
+    END ;
+    Path (pool, marks, n, Coast, pts, points)
+  END
+EXCEPT
+| IndexError : n := n
+END Coastlines ;
+
+PROCEDURE Graticule (VAR pool: POOL ; VAR marks: SLICE OF Chart.Mark ; VAR n: I64 ; RO v: View ; RO f: Fit)
+  RAISES ValueRange =
+VAR
+  g, a, x, y, half, lon : F64 ;
+  i : I64 ;
+  pts : STR ;
+BEGIN
+  g := v.graticule ;
+  IF g <= 0.0 THEN RETURN END ;
+  half := Span (v) / 2.0 ;
+  a := Math.Ceil ((f.lon0 - half) / g) * g ;            (* meridians *)
+  WHILE a <= f.lon0 + half + 1.0e-9 DO
+    pts := '' ;
+    FOR i := 0 TO Steps DO
+      Place (v, f, a, v.south + (v.north - v.south) * F64 (i) / F64 (Steps), x, y) ;
+      pts := Point (pts, x, y)
+    END ;
+    Path (pool, marks, n, Lines, pts, Steps + 1) ;
+    a := a + g
+  END ;
+  a := Math.Ceil (v.south / g) * g ;                       (* parallels *)
+  WHILE a <= v.north + 1.0e-9 DO
+    pts := '' ;
+    FOR i := 0 TO Steps DO
+      lon := f.lon0 - half + 2.0 * half * F64 (i) / F64 (Steps) ;
+      Place (v, f, lon, a, x, y) ;
+      pts := Point (pts, x, y)
+    END ;
+    Path (pool, marks, n, Lines, pts, Steps + 1) ;
+    a := a + g
+  END
+END Graticule ;
+
+PROCEDURE Radius (RO m: Marker) : I64 =
+BEGIN
+  IF m.size > 0 THEN RETURN m.size END ;
+  RETURN 4
+END Radius ;
+
+PROCEDURE Draw (VAR pool: POOL ; RO v: View ; RO markers: SLICE OF Marker ; w, h: I64) : SLICE OF Chart.Mark
+  RAISES ValueRange =
+VAR
+  marks : SLICE OF Chart.Mark ;
+  n, k, r : I64 ;
+  f : Fit ;
+  x, y : F64 ;
+BEGIN
+  marks := NEW (pool, Chart.Mark, 64) ;
+  n := 0 ;
+  f := Fitted (v, w, h) ;
+  Add (pool, marks, n, Chart.Mark (Chart.Shape.Box, Sea, 0, 0, w, h, '', 1)) ;
+  Graticule (pool, marks, n, v, f) ;
+  Coastlines (pool, marks, n, v, f) ;
+  FOR k := 0 TO LEN (markers) - 1 DO
+    Place (v, f, markers[k].lon, markers[k].lat, x, y) ;
+    r := Radius (markers[k]) ;
+    Add (pool, marks, n, Chart.Mark (Chart.Shape.Dot, Text.Keep (pool, markers[k].color), Px (x), Px (y), r, 0, '', 1))
+  END ;
+  FOR k := 0 TO LEN (markers) - 1 DO
+    IF Text.BLen (markers[k].label) > 0 THEN
+      Place (v, f, markers[k].lon, markers[k].lat, x, y) ;
+      Add (pool, marks, n, Chart.Mark (Chart.Shape.Word, '', Px (x) + Radius (markers[k]) + 3, Px (y) - 8, 0, 0,
+                                       Text.Keep (pool, markers[k].label), 1))
+    END
+  END ;
+  RETURN SLICE (marks, 0, n)
+EXCEPT
+| IndexError : RETURN SLICE (marks, 0, n)
+END Draw ;
+
+PROCEDURE Hit (RO v: View ; RO markers: SLICE OF Marker ; w, h, x, y: I64) : I64 RAISES ValueRange =
+VAR
+  f : Fit ;
+  k : I64 ;
+  px, py, dx, dy, r : F64 ;
+BEGIN
+  f := Fitted (v, w, h) ;
+  FOR k := LEN (markers) - 1 TO 0 BY -1 DO
+    Place (v, f, markers[k].lon, markers[k].lat, px, py) ;
+    dx := F64 (x) - F64 (Px (px)) ;
+    dy := F64 (y) - F64 (Px (py)) ;
+    r := F64 (Radius (markers[k]) + 2) ;
+    IF dx * dx + dy * dy <= r * r THEN RETURN k END
+  END ;
+  RETURN -1
+EXCEPT
+| IndexError : RETURN -1
+END Hit ;
+
+END MapDraw.

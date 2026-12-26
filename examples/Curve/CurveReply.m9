@@ -10,7 +10,7 @@ DEFINITION MODULE CurveReply ;
      today      YYYY-MM-DD, the day the computing half takes as today
      end        the day after it, the request's end when none is chosen
      about      m9curve's About text, when it was asked for
-     stations   when they were asked for: [[id, legend, row], ...]
+     stations   when they were asked for: [[id, legend, row, lat, lon], ...]
      query      the request the figure is for, in m9curve's words
      stats      View.Stats as a string, byte for byte
      table      View.Table as a string
@@ -33,6 +33,7 @@ TYPE
     today, end, about, query : STR ;
     hasAbout, hasStations, hasFigure : BOOL ;
     ids, legends, rows : SLICE OF STR ;   (* the stations, when hasStations *)
+    lats, lons : SLICE OF F64 ;           (* where they are, degrees *)
     fig : Figure ;                         (* when hasFigure *)
     refused, error : STR ;                 (* '' when there is none *)
   END ;
@@ -165,12 +166,16 @@ BEGIN
     r.ids := NEW (pool, STR, n) ;
     r.legends := NEW (pool, STR, n) ;
     r.rows := NEW (pool, STR, n) ;
+    r.lats := NEW (pool, F64, n) ;
+    r.lons := NEW (pool, F64, n) ;
     k := 0 ;
     c := Json.First (st) ;
     WHILE c IS SOME one DO
       r.ids[k] := Text.Keep (pool, Json.Text (Json.Item (one, 0))) ;
       r.legends[k] := Text.Keep (pool, Json.Text (Json.Item (one, 1))) ;
       r.rows[k] := Text.Keep (pool, Json.Text (Json.Item (one, 2))) ;
+      r.lats[k] := Json.AsF64 (Json.Item (one, 3)) ;
+      r.lons[k] := Json.AsF64 (Json.Item (one, 4)) ;
       k := k + 1 ;
       c := Json.After (one)
     END

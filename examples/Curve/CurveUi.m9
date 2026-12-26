@@ -12,8 +12,8 @@ TYPE
              BandLabel, Band, DepthLabel, Lo, Hi, Cards, MedianCard,
              MedianTitle, MedianValue, LastCard, LastTitle, LastValue,
              TrendCard, TrendTitle, TrendValue, Status, Tabs, TrendPage,
-             Side, StationsLabel, Stations, Plot, MapPage, MapNote,
-             AboutPage, AboutText) ;
+             Side, StationsLabel, Stations, Plot, MapPage, Map, AboutPage,
+             AboutText) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
@@ -21,7 +21,7 @@ TYPE
     Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
     Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
-    MapNote, AboutPage, AboutText : I64 ;
+    Map, AboutPage, AboutText : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -36,6 +36,7 @@ END CurveUi.
 IMPLEMENTATION MODULE CurveUi ;
 
 IMPORT Layout ;
+IMPORT MapChart ;
 
 VAR
   made : Ui ;
@@ -94,11 +95,13 @@ BEGIN
   Gui.SetString (ui.Plot, Gui.Prop.LeftTitle, 'mole fraction in dry air') ;
   Gui.Dock (ui.Plot, Layout.Align.Client) ;
   ui.MapPage := Gui.Add (Gui.Kind.TabSheet, ui.Tabs, 'Station map', 0, 0, 0, 0) ;
-  ui.MapNote := Gui.Label (ui.MapPage, 'The station map comes here, with MapChart.', 0, 0, 65, 17) ;
-  Gui.SetNumber (ui.MapNote, Gui.Prop.Alignment, 1) ;   (* Center *)
-  Gui.SetNumber (ui.MapNote, Gui.Prop.VerticalAlign, 1) ;   (* Center *)
-  Gui.Dock (ui.MapNote, Layout.Align.Client) ;
-  Gui.Space (ui.MapNote, 12, 12, 12, 12) ;
+  ui.Map := Gui.Add (Gui.Kind.MapChart, ui.MapPage, '', 0, 0, 300, 200) ;
+  Gui.SetNumber (ui.Map, Gui.Prop.West, -25) ;
+  Gui.SetNumber (ui.Map, Gui.Prop.East, 45) ;
+  Gui.SetNumber (ui.Map, Gui.Prop.South, 30) ;
+  Gui.SetNumber (ui.Map, Gui.Prop.North, 80) ;
+  Gui.SetNumber (ui.Map, Gui.Prop.Graticule, 10) ;
+  Gui.Dock (ui.Map, Layout.Align.Client) ;
   ui.AboutPage := Gui.Add (Gui.Kind.TabSheet, ui.Tabs, 'About', 0, 0, 0, 0) ;
   ui.AboutText := Gui.Add (Gui.Kind.Memo, ui.AboutPage, '', 0, 0, 185, 90) ;
   Gui.SetOn (ui.AboutText, Gui.Prop.ReadOnly, TRUE) ;

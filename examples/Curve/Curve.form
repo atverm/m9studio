@@ -190,12 +190,14 @@ form Curve
     end
     TabSheet MapPage
       Caption = 'Station map'
-      Label MapNote
+      MapChart Map
         Align = Client
-        BorderSpacing.Around = 12
-        Alignment = Center
-        Layout = Center
-        Caption = 'The station map comes here, with MapChart.'
+        West = -25
+        East = 45
+        South = 30
+        North = 80
+        Graticule = 10
+        OnSelection = MapSelection
       end
     end
     TabSheet AboutPage

@@ -1,0 +1,226 @@
+STATEFUL DEFINITION MODULE MapChart ;
+
+(* MapChart is the control MapChart: a window of the world with
+   Natural Earth's coastlines and a graticule, and the program's markers
+   on it (MapDraw draws them).
+
+   A form with a MapChart imports this module (m9form writes the
+   import), whose body has Gui draw the control with it (Gui.Adopt): so
+   a program without a map carries neither this nor Map's coastlines.
+   The window and the graticule are the control's properties
+   (Gui.Prop.Projection, West, East, South, North, Graticule, whole
+   degrees); its markers are the program's, given with SetMarker.  A
+   click on one makes it the control's ItemIndex and sends Selection. *)
+
+IMPORT Gui ;
+
+PROCEDURE SetMarker (map, k: I64 ; lon, lat: F64 ; RO label, color: STR ; size: I64) RAISES Gui.GuiError ;
+  (* SetMarker gives a MapChart its marker k, which counts from 0: a dot
+     of radius size pixels (0: 4) in color at lon, lat, with label
+     beside it ('' none).  Markers are given in order, and drawn so;
+     of several under the mouse, the one drawn last is taken. *)
+
+PROCEDURE ClearMarkers (map: I64) RAISES Gui.GuiError ;
+  (* ClearMarkers takes every marker away; ItemIndex is -1 *)
+
+PROCEDURE MarkerPlace (map, k: I64 ; VAR x, y: I64) RAISES Gui.GuiError ;
+  (* MarkerPlace is where marker k is drawn now, in the map's pixels *)
+
+END MapChart.
+
+
+IMPLEMENTATION MODULE MapChart ;
+
+IMPORT Chart ;
+IMPORT Fmt ;
+IMPORT Gui ;
+IMPORT MapDraw ;
+IMPORT Math ;
+IMPORT Text ;
+
+TYPE
+  Held = RECORD                  (* what a MapChart control holds *)
+    control : I64 ;
+    view : MapDraw.View ;
+    markers : SLICE OF MapDraw.Marker ;
+    count : I64 ;
+    picked : I64 ;               (* its ItemIndex *)
+  END ;
+
+VAR
+  pool : POOL ;
+  places : SLICE OF Held ;
+  placeCount : I64 ;
+  sizes : SLICE OF I64 ;         (* each place's control's last w and h, for MarkerPlace *)
+
+(* control's place, made when it is first asked for *)
+PROCEDURE Of (control: I64) : I64 =
+VAR
+  i : I64 ;
+  more : SLICE OF Held ;
+  wider : SLICE OF I64 ;
+BEGIN
+  FOR i := 0 TO placeCount - 1 DO
+    IF places[i].control = control THEN RETURN i END
+  END ;
+  IF placeCount = LEN (places) THEN
+    more := NEW (pool, Held, 2 * placeCount + 2) ;
+    wider := NEW (pool, I64, 2 * LEN (more)) ;
+    FOR i := 0 TO placeCount - 1 DO more[i] := places[i] ; wider[2 * i] := sizes[2 * i] ; wider[2 * i + 1] := sizes[2 * i + 1] END ;
+    places := more ;
+    sizes := wider
+  END ;
+  places[placeCount].control := control ;
+  places[placeCount].view := MapDraw.World () ;
+  places[placeCount].markers := NEW (pool, MapDraw.Marker, 0) ;
+  places[placeCount].count := 0 ;
+  places[placeCount].picked := -1 ;
+  placeCount := placeCount + 1 ;
+  RETURN placeCount - 1
+EXCEPT
+| IndexError : RETURN 0
+END Of ;
+
+PROCEDURE Paint (control, w, h: I64) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  marks : SLICE OF Chart.Mark ;
+  i, p : I64 ;
+  m : Chart.Mark ;
+BEGIN
+  p := Of (control) ;
+  sizes[2 * p] := w ;
+  sizes[2 * p + 1] := h ;
+  marks := MapDraw.Draw (scratch, places[p].view, SLICE (places[p].markers, 0, places[p].count), w, h) ;
+  FOR i := 0 TO LEN (marks) - 1 DO
+    m := marks[i] ;
+    CASE m.shape OF
+    | Stroke : Gui.Pen (control, m.color, m.width) ; Gui.DrawLine (control, m.x1, m.y1, m.x2, m.y2)
+    | Box : Gui.Pen (control, '', 1) ; Gui.Brush (control, m.color) ; Gui.DrawBox (control, m.x1, m.y1, m.x2, m.y2)
+    | Dot : Gui.Pen (control, '#ffffff', 1) ; Gui.Brush (control, m.color) ;
+            Gui.DrawEllipse (control, m.x1 - m.x2, m.y1 - m.x2, m.x1 + m.x2 + 1, m.y1 + m.x2 + 1)
+    | Word : Gui.DrawText (control, m.x1, m.y1, m.text)
+    | Area : Gui.Pen (control, '', 1) ; Gui.Brush (control, m.color) ; Gui.DrawPath (control, m.text, TRUE)
+    | Path : Gui.Pen (control, m.color, m.width) ; Gui.Brush (control, '') ; Gui.DrawPath (control, m.text, FALSE)
+    END
+  END
+EXCEPT
+| ValueRange : RAISE Gui.GuiError ('the map could not be drawn')
+| IndexError : RAISE Gui.GuiError ('the map has no place')
+END Paint ;
+
+PROCEDURE Press (control, x, y, w, h: I64) : BOOL RAISES Gui.GuiError =
+VAR
+  p, hit : I64 ;
+BEGIN
+  p := Of (control) ;
+  hit := MapDraw.Hit (places[p].view, SLICE (places[p].markers, 0, places[p].count), w, h, x, y) ;
+  IF hit < 0 THEN RETURN FALSE END ;
+  places[p].picked := hit ;
+  RETURN TRUE
+EXCEPT
+| ValueRange, IndexError : RETURN FALSE
+END Press ;
+
+PROCEDURE Set (control: I64 ; prop: Gui.Prop ; value: I64) : BOOL RAISES Gui.GuiError =
+VAR
+  p : I64 ;
+BEGIN
+  p := Of (control) ;
+  CASE prop OF
+  | Projection : places[p].view.proj := MapDraw.Projection (value)
+  | West : places[p].view.west := F64 (value)
+  | East : places[p].view.east := F64 (value)
+  | South : places[p].view.south := F64 (value)
+  | North : places[p].view.north := F64 (value)
+  | Graticule : places[p].view.graticule := F64 (value)
+  | ItemIndex : IF value < -1 OR value >= places[p].count THEN RAISE Gui.GuiError ('the map has no marker ' + Fmt.I64Str (value)) END ;
+                places[p].picked := value
+  ELSE RETURN FALSE
+  END ;
+  RETURN TRUE
+EXCEPT
+| ValueRange : RAISE Gui.GuiError ('a projection out of range')
+| IndexError : RETURN FALSE
+END Set ;
+
+PROCEDURE Get (control: I64 ; prop: Gui.Prop ; VAR value: I64) : BOOL RAISES Gui.GuiError =
+VAR
+  p : I64 ;
+BEGIN
+  p := Of (control) ;
+  CASE prop OF
+  | Projection : value := ORD (places[p].view.proj)
+  | West : value := I64 (Math.Round (places[p].view.west))
+  | East : value := I64 (Math.Round (places[p].view.east))
+  | South : value := I64 (Math.Round (places[p].view.south))
+  | North : value := I64 (Math.Round (places[p].view.north))
+  | Graticule : value := I64 (Math.Round (places[p].view.graticule))
+  | ItemIndex : value := places[p].picked
+  ELSE RETURN FALSE
+  END ;
+  RETURN TRUE
+EXCEPT
+| ValueRange, IndexError : value := 0 ; RETURN TRUE
+END Get ;
+
+(* the control is a MapChart, or GuiError *)
+PROCEDURE Only (map: I64) RAISES Gui.GuiError =
+BEGIN
+  IF Gui.KindOf (map) # Gui.Kind.MapChart THEN RAISE Gui.GuiError ('control ' + Fmt.I64Str (map) + ' is no MapChart') END
+END Only ;
+
+PROCEDURE SetMarker (map, k: I64 ; lon, lat: F64 ; RO label, color: STR ; size: I64) RAISES Gui.GuiError =
+VAR
+  more : SLICE OF MapDraw.Marker ;
+  p, j : I64 ;
+BEGIN
+  Only (map) ;
+  p := Of (map) ;
+  IF k < 0 OR k > places[p].count THEN RAISE Gui.GuiError ('markers are given in order: ' + Fmt.I64Str (k) + ' is not the next') END ;
+  IF k = LEN (places[p].markers) THEN
+    more := NEW (pool, MapDraw.Marker, 2 * k + 8) ;
+    FOR j := 0 TO k - 1 DO more[j] := places[p].markers[j] END ;
+    places[p].markers := more
+  END ;
+  places[p].markers[k] := MapDraw.Marker (lon, lat, Text.Keep (pool, label), Text.Keep (pool, color), size) ;
+  IF k = places[p].count THEN places[p].count := k + 1 END ;
+  Gui.Invalidate (map)
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the map has no place')
+END SetMarker ;
+
+PROCEDURE ClearMarkers (map: I64) RAISES Gui.GuiError =
+VAR
+  p : I64 ;
+BEGIN
+  Only (map) ;
+  p := Of (map) ;
+  places[p].count := 0 ;
+  places[p].picked := -1 ;
+  Gui.Invalidate (map)
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the map has no place')
+END ClearMarkers ;
+
+PROCEDURE MarkerPlace (map, k: I64 ; VAR x, y: I64) RAISES Gui.GuiError =
+VAR
+  p : I64 ;
+  fx, fy : F64 ;
+BEGIN
+  Only (map) ;
+  p := Of (map) ;
+  IF k < 0 OR k >= places[p].count THEN RAISE Gui.GuiError ('the map has no marker ' + Fmt.I64Str (k)) END ;
+  MapDraw.Locate (places[p].view, sizes[2 * p], sizes[2 * p + 1], places[p].markers[k].lon, places[p].markers[k].lat, fx, fy) ;
+  x := I64 (Math.Round (fx)) ;
+  y := I64 (Math.Round (fy))
+EXCEPT
+| ValueRange : RAISE Gui.GuiError ('marker ' + Fmt.I64Str (k) + ' is off the map')
+| IndexError : RAISE Gui.GuiError ('the map has no place')
+END MarkerPlace ;
+
+BEGIN
+  places := NEW (pool, Held, 0) ;
+  sizes := NEW (pool, I64, 0) ;
+  Gui.Adopt (Gui.Kind.MapChart, Paint, Press, Set, Get)
+END MapChart.

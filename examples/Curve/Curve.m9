@@ -19,7 +19,7 @@ BEGIN
     DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
     Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
-    MapNote, AboutPage, AboutText :
+    Map, AboutPage, AboutText :
   END
 END OnShow ;
 
@@ -31,7 +31,7 @@ BEGIN
     DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
     Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
-    MapNote, AboutPage, AboutText :
+    Map, AboutPage, AboutText :
   END
 END OnAnswer ;
 
@@ -45,8 +45,8 @@ BEGIN
   | Curve, Bar, GasLabel, FromLabel, Start, ToLabel, Finish, BandLabel,
     DepthLabel, Cards, MedianCard, MedianTitle, MedianValue, LastCard,
     LastTitle, LastValue, TrendCard, TrendTitle, TrendValue, Status, Tabs,
-    TrendPage, Side, StationsLabel, Stations, Plot, MapPage, MapNote,
-    AboutPage, AboutText :
+    TrendPage, Side, StationsLabel, Stations, Plot, MapPage, Map, AboutPage,
+    AboutText :
   END
 END OnChange ;
 
@@ -59,7 +59,7 @@ BEGIN
     DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
     Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
-    MapNote, AboutPage, AboutText :
+    Map, AboutPage, AboutText :
   END
 END OnEditingDone ;
 
@@ -67,11 +67,12 @@ PROCEDURE OnSelection (c: CurveUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
   | Stations : CurveForm.StationsSelection (form, c)
+  | Map : CurveForm.MapSelection (form, c)
   | Curve, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel,
     Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
-    Status, Tabs, TrendPage, Side, StationsLabel, Plot, MapPage, MapNote,
-    AboutPage, AboutText :
+    Status, Tabs, TrendPage, Side, StationsLabel, Plot, MapPage, AboutPage,
+    AboutText :
   END
 END OnSelection ;
 

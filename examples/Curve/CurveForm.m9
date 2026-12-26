@@ -19,6 +19,7 @@ TYPE
     ui : CurveUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
     ids : SLICE OF STR ;    (* the stations offered, in the list's order *)
     sites : SLICE OF STR ;  (* their site codes, for the legend *)
+    lats, lons : SLICE OF F64 ;   (* where they are, for the map *)
     rows : SLICE OF STR ;   (* their rows in the list, without the tick *)
     chosen : SLICE OF I64 ; (* the stations chosen, as places in ids, in the order chosen *)
     count : I64 ;           (* how many are chosen, at most Most *)
@@ -38,6 +39,7 @@ PROCEDURE GasChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError 
 PROCEDURE DatesDone (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
 PROCEDURE BandChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
 PROCEDURE StationsSelection (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
+PROCEDURE MapSelection (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
 
 END CurveForm.
 
@@ -49,6 +51,7 @@ IMPORT CurveReply ;
 IMPORT Fmt ;
 IMPORT Io ;
 IMPORT Json ;
+IMPORT MapChart ;
 IMPORT Math ;
 IMPORT Text ;
 
@@ -65,6 +68,7 @@ CONST
   Los = [50, 40, 30, 20] ;    (* the default first: the others open below it *)
   His = [90, 80, 70, 60] ;
   Tick = '✓ ' ;
+  Pink = '#e41c63' ;          (* m9curve's map: ICOS pink for the chosen, cyan for the rest *)
   NetOuter = '#caecf1' ;
   NetInner = '#96dbe7' ;
   GrayOuter = '#e5e5e3' ;
@@ -112,12 +116,16 @@ BEGIN
   f.ids := NEW (pool, STR, LEN (r.ids)) ;
   f.sites := NEW (pool, STR, LEN (r.ids)) ;
   f.rows := NEW (pool, STR, LEN (r.ids)) ;
+  f.lats := NEW (pool, F64, LEN (r.ids)) ;
+  f.lons := NEW (pool, F64, LEN (r.ids)) ;
   f.chosen := NEW (pool, I64, Most) ;
   f.count := 0 ;
   FOR i := 0 TO LEN (r.ids) - 1 DO
     f.ids[i] := Text.Keep (pool, r.ids[i]) ;
     f.sites[i] := Text.Keep (pool, r.legends[i]) ;
-    f.rows[i] := Text.Keep (pool, r.rows[i])
+    f.rows[i] := Text.Keep (pool, r.rows[i]) ;
+    f.lats[i] := r.lats[i] ;
+    f.lons[i] := r.lons[i]
   END ;
   List (f) ;
   Say ($'stations ${LEN (r.ids)}')
@@ -148,8 +156,22 @@ BEGIN
     items := items + f.rows[i]
   END ;
   Gui.SetNumber (f.ui.Stations, Gui.Prop.ItemIndex, -1) ;
-  Gui.SetString (f.ui.Stations, Gui.Prop.Items, items)
+  Gui.SetString (f.ui.Stations, Gui.Prop.Items, items) ;
+  Marks (f)
 END List ;
+
+(* the stations on the map, as m9curve's: every one in cyan, the chosen
+   larger, in pink and named; marker k is station k *)
+PROCEDURE Marks (VAR f: Form) RAISES Gui.GuiError, IndexError =
+VAR
+  i : I64 ;
+BEGIN
+  MapChart.ClearMarkers (f.ui.Map) ;
+  FOR i := 0 TO LEN (f.rows) - 1 DO
+    IF Among (f, i) >= 0 THEN MapChart.SetMarker (f.ui.Map, i, f.lons[i], f.lats[i], f.sites[i], Pink, 7)
+    ELSE MapChart.SetMarker (f.ui.Map, i, f.lons[i], f.lats[i], '', Net, 5) END
+  END
+END Marks ;
 
 (* the request the controls make, in m9curve's words; with no station
    when the stations are asked for again *)
@@ -290,6 +312,8 @@ BEGIN
   f.shown := '' ;
   f.ids := NEW (pool, STR, 0) ;
   f.rows := NEW (pool, STR, 0) ;
+  f.lats := NEW (pool, F64, 0) ;
+  f.lons := NEW (pool, F64, 0) ;
   Gui.SetString (f.ui.Gas, Gui.Prop.Items, 'CO2' + Nl + 'CH4' + Nl + 'N2O') ;
   Gui.SetNumber (f.ui.Gas, Gui.Prop.ItemIndex, 0) ;
   Gui.SetString (f.ui.Band, Gui.Prop.Items, 'cyan' + Nl + 'gray' + Nl + 'off') ;
@@ -322,12 +346,11 @@ BEGIN
   Send (f, FALSE, FALSE)
 END BandChange ;
 
-(* a click on a station adds it, or takes it away when it is chosen *)
-PROCEDURE StationsSelection (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
+(* station k added, or taken away when it is chosen *)
+PROCEDURE Toggle (VAR f: Form ; k: I64) RAISES Gui.GuiError =
 VAR
-  k, at, i : I64 ;
+  at, i : I64 ;
 BEGIN
-  k := Gui.GetNumber (f.ui.Stations, Gui.Prop.ItemIndex) ;
   IF k < 0 OR k >= LEN (f.ids) OR (f.busy AND f.asking) THEN RETURN END ;   (* none, or the list is about to change *)
   at := Among (f, k) ;
   IF at >= 0 THEN
@@ -343,7 +366,26 @@ BEGIN
   Send (f, FALSE, FALSE)
 EXCEPT
 | IndexError : Gui.SetText (f.ui.Status, 'no such station')
+END Toggle ;
+
+(* a click on a station in the list *)
+PROCEDURE StationsSelection (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Toggle (f, Gui.GetNumber (f.ui.Stations, Gui.Prop.ItemIndex))
 END StationsSelection ;
+
+(* a click on a station's marker on the map: the same; its name is
+   printed, so that a test sees which *)
+PROCEDURE MapSelection (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Gui.GetNumber (f.ui.Map, Gui.Prop.ItemIndex) ;
+  IF k >= 0 AND k < LEN (f.ids) THEN Say ('map ' + f.ids[k]) END ;
+  Toggle (f, k)
+EXCEPT
+| IndexError : Gui.SetText (f.ui.Status, 'no such station')
+END MapSelection ;
 
 
 END CurveForm.

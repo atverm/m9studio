@@ -25,15 +25,17 @@ TYPE
     x, lo, hi : SLICE OF F64 ;   (* as long as each other; a NaN is a gap *)
   END ;
 
-  Shape = (Stroke, Box, Dot, Word, Area) ;
+  Shape = (Stroke, Box, Dot, Word, Area, Path) ;
 
   Mark = RECORD
     shape : Shape ;
     color : STR ;                (* '' is the control's own text colour *)
     x1, y1, x2, y2 : I64 ;       (* a Stroke's ends, a Box's corners; a Dot
-                                    and a Word are at x1, y1 *)
-    text : STR ;                 (* a Word's; an Area's corners, x,y x,y ... *)
-    width : I64 ;                (* of a Stroke *)
+                                    and a Word are at x1, y1, a Dot's
+                                    radius x2 (0: 3) *)
+    text : STR ;                 (* a Word's; an Area's corners and a Path's
+                                    points, x,y x,y ... *)
+    width : I64 ;                (* of a Stroke and a Path *)
   END ;
 
 PROCEDURE Draw (VAR pool: POOL ; RO series: SLICE OF Series ; RO bands: SLICE OF Band ;

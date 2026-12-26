@@ -73,6 +73,7 @@ IMPORT Io ;
 IMPORT Json ;
 IMPORT Layout ;
 IMPORT Lfm ;
+IMPORT MapChart ;            (* a map in the drawing draws itself, as in the program *)
 IMPORT Sketch ;
 IMPORT Text ;
 
@@ -91,7 +92,7 @@ CONST
   Standard = ['Label', 'Edit', 'Button', 'Memo', 'CheckBox', 'RadioButton', 'RadioGroup', 'ComboBox', 'ListBox',
               'SpinEdit', 'DateEdit', 'ProgressBar', 'TrackBar', 'Image'] ;
   Containers = ['Panel', 'GroupBox', 'PageControl', 'TabSheet', 'ScrollBox', 'Splitter', 'ToolBar', 'ToolButton', 'StatusBar'] ;
-  Larger = ['StringGrid', 'TreeView', 'PaintBox', 'Chart', 'CodeEdit', 'Surface'] ;
+  Larger = ['StringGrid', 'TreeView', 'PaintBox', 'Chart', 'CodeEdit', 'Surface', 'MapChart'] ;
   Unseen = ['MainMenu', 'PopupMenu', 'MenuItem', 'ActionList', 'Action', 'Timer', 'OpenDialog', 'SaveDialog',
             'SelectDirectoryDialog', 'Process'] ;
   DataClasses = ['Connection', 'Query', 'DBGrid', 'DBEdit', 'DBMemo', 'DBCheckBox', 'DBText', 'DBNavigator'] ;
