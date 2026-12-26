@@ -150,14 +150,71 @@ This is an early release (0.1.0).
 - macOS (Cocoa) and Windows build and run programs; the IDE on both is
   still being tested.
 - M9 Studio needs m9c 0.33, which is about to be released.
-- One script installs it on Linux and macOS and checks every download
-  against published SHA-256 sums. A Windows installer is in the works.
+- One script installs it on Linux and macOS (below). A Windows installer
+  is in the works.
 - M9 Studio's licence is GPL 3 with a runtime library exception, so
   programs you build with it can carry any licence. On the desktop it
   links the LCL (modified LGPL).
 
-Install: `[the one-line install command, once the repository is public]`
-Source and documentation: `[link]`
+## Installing
+
+You need m9c, the M9 compiler, at version 0.33 or later. Then one
+command installs M9 Studio, builds the native IDE and starts it:
+
+```
+curl -fsSL [https://raw.githubusercontent.com/atverm/m9studio/main/install.sh] | sh
+```
+
+The script says each step before it takes it. It checks every download
+against the release's SHA-256 sums and installs nothing if one differs.
+It puts the Studio in `~/.m9studio`, and two commands in `~/.local/bin`
+(after asking): `m9ide` for the native IDE, and `m9studio NAME.form` for
+the form designer in a browser. It needs no Free Pascal or Lazarus: the
+desktop library comes built with the release.
+
+What the system needs first:
+
+- **Ubuntu / Debian:** gcc, GTK 3, and the libraries the Studio's own
+  server links:
+  `sudo apt install gcc libgtk-3-0 libssl-dev libsqlite3-dev libpq-dev`.
+  To build programs as web pages, also
+  `sudo apt install clang lld wasi-libc libclang-rt-dev-wasm32`.
+- **macOS:** the Command Line Tools (`xcode-select --install`) and
+  Homebrew's m9c, which brings what it needs. For web pages:
+  `brew install wasi-libc wasi-runtimes lld`.
+- **Windows:** the installer (`install.ps1`) is in the works.
+
+## More information
+
+- **M9 Studio:** source, documentation and releases at
+  [https://github.com/atverm/m9studio]. The `docs/` folder has the plans
+  behind each part, each with what's done and what isn't yet.
+- **The M9 language:** the tutorial at https://tutorial.modula9.net
+  takes you through the language in complete, tested programs. The
+  compiler, its library and its reference documentation are at
+  https://github.com/atverm/m9c, with a page for every library module.
+- **From the compiler itself:** `m9c --guide` shows the working loop,
+  and `m9c --explain` the cause and the fix for any refusal.
+
+## Contributing
+
+Help is very welcome, and most of all from people who know Lazarus:
+
+- **Try your forms.** Import your .lfm forms and report what doesn't come
+  across. The import lists every property it can't bring.
+- **Try it on your system,** especially macOS and Windows, and report
+  what breaks.
+- **Port a program.** Port one of your Free Pascal programs, by hand or
+  with an assistant and the skills that come with m9c, and tell us what
+  was hard. A port with the original program as its oracle is the best
+  test M9 can get.
+- **Issues and pull requests** go on GitHub
+  ([https://github.com/atverm/m9studio/issues] for the Studio,
+  https://github.com/atverm/m9c/issues for the compiler and its library).
+  A change comes with a test that fails without it: the project's gates
+  are how it keeps working on every system.
+- **Documentation and examples:** a tutorial chapter, an example program,
+  or a clearer error message are all real contributions.
 
 I'd welcome feedback from this forum above all: you know the LCL and the
 Lazarus way of working better than anyone. Questions, criticism, and forms
