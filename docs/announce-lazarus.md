@@ -89,6 +89,38 @@ the C it becomes, wherever there is a C compiler.
   Windows and WebAssembly. M9 Studio's own programs run with the same
   printed results on all of them, and that is checked by tests on each.
 
+## Porting Free Pascal programs to M9, with an AI assistant
+
+Because M9 is in Pascal's family, a Free Pascal program maps onto it
+closely: records, procedures, enumerations, sets of cases, units as
+modules. With an AI assistant much of that port can now be done, and done
+safely, because the assistant is guided and every step is checked:
+
+- **Skills that guide the assistant.** m9c ships skills for Claude Code
+  (`m9c --guide` says where, and how to copy them into a project):
+  - `m9`: what a Pascal or Modula-2 hand gets wrong in M9, each with a
+    pointer into the tested documentation;
+  - `m9-lookup`: how to find what the library already has, by asking the
+    compiler, instead of writing it again;
+  - `oracles-gates`: the method for proving a port right.
+- **The original program is the oracle.** The Free Pascal program keeps
+  running beside the port. A gate, a script that passes or fails, gives
+  both the same inputs and compares their outputs byte for byte. Recorded
+  expected outputs (goldens) hold the results, and are never re-recorded
+  just to make a gate pass.
+- **A gate must be seen to fail.** Small deliberate breaks of a copy of
+  the port (sabotages) show that each gate catches what it claims to
+  catch.
+- **The compiler does the rest.** What the gates don't see, M9's checker
+  refuses: unhandled errors, nil, storage kept too long, silent
+  narrowing.
+- **The forms come along.** M9 Studio imports a Lazarus program's .lfm
+  forms, and lists every property it can't bring.
+
+The result is a port that a person can review step by step, with
+evidence at each step that it behaves as the original did, rather than
+a translation taken on trust.
+
 ## What M9 is, for a Pascal programmer
 
 M9 reads like Pascal and Modula-2. What it adds is mostly what the compiler
