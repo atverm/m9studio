@@ -129,8 +129,11 @@ fourth tab (Animation), the globe and the finer pictures. See Limits.
    of it: m9curve's hourly data cannot be read there).  *The Mac's
    program builds and runs* (Cocoa, from the release's library in
    ~/M9studio); its steps are not played, for macOS lets no program move
-   the mouse unasked.  Not yet: the page on the Mac (it needs wasi-libc,
-   wasi-runtimes and lld), the page in Edge.
+   the mouse unasked.  *The Mac's page too*: build-web.sh takes
+   Homebrew's clang, lld and WASI sysroot (wasi-libc, wasi-runtimes,
+   lld); the designer's page Run starts CurveServer and opens it, and
+   the page shows m9curve's real data there.  Not yet: the page in
+   Edge.
 5. Mauna Loa; the map's globe and finer pictures; Bootstrap style and
    `PlotChart` as they land; gate 3.
 6. A short screen recording of the five, and a README section.

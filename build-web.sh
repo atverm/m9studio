@@ -15,8 +15,9 @@
 # its own: what the page carries in their place (examples/Curve).
 # It needs m9c with the runtime's WebAssembly branch (m9wasm.h), gcc,
 # clang, lld and wasi-libc.  On Debian and Ubuntu: clang lld wasi-libc
-# libclang-rt-dev-wasm32.  WASM_CC names another clang, and may carry a
-# --sysroot.
+# libclang-rt-dev-wasm32.  On macOS: brew install wasi-libc wasi-runtimes
+# lld, which it finds.  WASM_CC names another clang, and may carry a
+# --sysroot; WASM_TARGET another target than wasm32-wasi.
 set -e
 [ $# -eq 1 ] || { echo "usage: build-web.sh PROG.m9 | PROG.form | PROG.project"; exit 2; }
 SRC=$(realpath "$1")
@@ -41,7 +42,17 @@ for h in ./*Ui.h; do
 done
 [ -s "$TO/web/$NAME.data" ] || rm -f "$TO/web/$NAME.data"
 
-CC="${WASM_CC:-clang} --target=wasm32-wasi"
+# On a Mac, Homebrew's clang, lld and WASI sysroot (brew install wasi-libc
+# wasi-runtimes lld), whose target is named wasm32-wasip1; Apple's clang
+# has no WASI libc.  WASM_CC and WASM_TARGET name others anywhere.
+if [ -z "${WASM_CC:-}" ] && [ "$(uname)" = Darwin ] && command -v brew > /dev/null; then
+  _l=$(brew --prefix llvm 2>/dev/null); _w=$(brew --prefix wasi-libc 2>/dev/null); _d=$(brew --prefix lld 2>/dev/null)
+  if [ -x "$_l/bin/clang" ] && [ -d "$_w/share/wasi-sysroot" ] && [ -x "$_d/bin/wasm-ld" ]; then
+    WASM_CC="$_l/bin/clang --sysroot=$_w/share/wasi-sysroot"; WASM_TARGET=${WASM_TARGET:-wasm32-wasip1}
+    PATH=$_d/bin:$PATH; export PATH
+  fi
+fi
+CC="${WASM_CC:-clang} --target=${WASM_TARGET:-wasm32-wasi}"
 export CC M9RUNTIME
 ls ./*.c | xargs -P "$J" -I{} sh -c '$CC -std=gnu11 -O2 -w -ffunction-sections -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
 $CC -mexec-model=reactor ./*.o -lwasi-emulated-signal -lwasi-emulated-process-clocks \
@@ -57,4 +68,4 @@ if [ -f "$SERVER" ]; then
     || { cat "$W/server.log"; echo "build-web.sh: ${NAME}Server.m9 could not be built"; exit 1; }
   mv "$W/server/server" "$TO/web/$NAME.server"
 elif [ -e "$TO/web/$NAME.server" ]; then mv "$TO/web/$NAME.server" "$TO/web/$NAME.server.old"; fi
-echo "build-web.sh: built $OUT ($(wc -c < "$OUT/$NAME.wasm") bytes of WebAssembly)"
+echo "build-web.sh: built $OUT ($(wc -c < "$OUT/$NAME.wasm" | tr -d " ") bytes of WebAssembly)"
