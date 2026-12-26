@@ -350,6 +350,14 @@ PROCEDURE Invalidate (box: I64) RAISES GuiError ;
 PROCEDURE SetSeries (chart, k: I64 ; RO name: STR ; RO x, y: SLICE OF F64) RAISES GuiError ;
   (* SetSeries gives a Chart its series k, which counts from 0, and
      copies the numbers.  A NaN is a gap.  The chart draws itself. *)
+PROCEDURE SetLook (chart, k: I64 ; RO color: STR ; width: I64) RAISES GuiError ;
+  (* SetLook draws series k in color ('#rrggbb', '' its own) with lines
+     width pixels wide (0: 2) *)
+PROCEDURE SetBand (chart, k: I64 ; RO name, color: STR ; RO x, lo, hi: SLICE OF F64) RAISES GuiError ;
+  (* SetBand gives a Chart its band k, which counts from 0: the area
+     from lo to hi filled in color, under every series and over the
+     bands before it.  A NaN is a gap.  Bands, as series, are given in
+     order. *)
 
 PROCEDURE Run (h: Handler) RAISES GuiError ;
   (* Run shows the window and calls h for each event, one at a time. *)
@@ -436,7 +444,7 @@ CONST
   NoValue = -2147483647 - 1 ;
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
-  DClear = 7 ; DShow = 8 ; DFrame = 9 ; DMarks = 10 ;
+  DClear = 7 ; DShow = 8 ; DFrame = 9 ; DMarks = 10 ; DPolygon = 11 ;
   (* what m9gui_window does with a window *)
   WShow = 1 ; WModal = 2 ; WClose = 3 ; WForce = 4 ;     (* WClose asks first *)
   Nowhere = -1 ;                 (* the parent of a window *)
@@ -465,6 +473,8 @@ TYPE
   Data = RECORD
     series : SLICE OF Chart.Series ;
     count : I64 ;
+    bands : SLICE OF Chart.Band ;
+    bandCount : I64 ;
     style : Chart.Style ;
     title, left, bottom : STR ;
   END ;
@@ -567,6 +577,8 @@ BEGIN
     END ;
     charts[chartCount].series := NEW (pool, Chart.Series, 0) ;
     charts[chartCount].count := 0 ;
+    charts[chartCount].bands := NEW (pool, Chart.Band, 0) ;
+    charts[chartCount].bandCount := 0 ;
     charts[chartCount].style := Chart.Style.Line ;
     charts[chartCount].title := '' ;
     charts[chartCount].left := '' ;
@@ -1617,12 +1629,52 @@ BEGIN
     charts[c].series := more
   END ;
   charts[c].series[k].name := Text.Keep (pool, name) ;
-  charts[c].series[k].color := Chart.Color (k) ;
+  IF k = charts[c].count THEN
+    charts[c].series[k].color := Chart.Color (k) ;
+    charts[c].series[k].width := 0 ;
+    charts[c].count := k + 1
+  END ;
   charts[c].series[k].x := Copied (x, charts[c].series[k].x) ;
   charts[c].series[k].y := Copied (y, charts[c].series[k].y) ;
-  IF k = charts[c].count THEN charts[c].count := k + 1 END ;
   Invalidate (chart)
 END SetSeries ;
+
+PROCEDURE SetLook (chart, k: I64 ; RO color: STR ; width: I64) RAISES GuiError =
+VAR
+  c : I64 ;
+BEGIN
+  c := owns[Only (chart, Kind.Chart)].chart ;
+  IF k < 0 OR k >= charts[c].count THEN RAISE GuiError ('the chart has no series ' + Fmt.I64Str (k)) END ;
+  IF Text.Eq (color, '') THEN charts[c].series[k].color := Chart.Color (k)
+  ELSE charts[c].series[k].color := Text.Keep (pool, color) END ;
+  charts[c].series[k].width := width ;
+  Invalidate (chart)
+END SetLook ;
+
+PROCEDURE SetBand (chart, k: I64 ; RO name, color: STR ; RO x, lo, hi: SLICE OF F64) RAISES GuiError =
+VAR
+  more : SLICE OF Chart.Band ;
+  c, i : I64 ;
+BEGIN
+  c := owns[Only (chart, Kind.Chart)].chart ;
+  IF LEN (x) # LEN (lo) OR LEN (x) # LEN (hi) THEN RAISE GuiError ('band ' + name + ': x, lo and hi are not as long') END ;
+  IF k < 0 OR k > charts[c].bandCount THEN RAISE GuiError ('bands are given in order: ' + Fmt.I64Str (k) + ' is not the next') END ;
+  IF k = LEN (charts[c].bands) THEN
+    more := NEW (pool, Chart.Band, 2 * k + 2) ;
+    FOR i := 0 TO k - 1 DO more[i] := charts[c].bands[i] END ;
+    FOR i := k TO LEN (more) - 1 DO
+      more[i].x := NEW (pool, F64, 0) ; more[i].lo := NEW (pool, F64, 0) ; more[i].hi := NEW (pool, F64, 0)
+    END ;
+    charts[c].bands := more
+  END ;
+  charts[c].bands[k].name := Text.Keep (pool, name) ;
+  charts[c].bands[k].color := Text.Keep (pool, color) ;
+  charts[c].bands[k].x := Copied (x, charts[c].bands[k].x) ;
+  charts[c].bands[k].lo := Copied (lo, charts[c].bands[k].lo) ;
+  charts[c].bands[k].hi := Copied (hi, charts[c].bands[k].hi) ;
+  IF k = charts[c].bandCount THEN charts[c].bandCount := k + 1 END ;
+  Invalidate (chart)
+END SetBand ;
 
 PROCEDURE DrawChart (control: I64) RAISES GuiError =
 VAR
@@ -1633,7 +1685,8 @@ VAR
 BEGIN
   k := At (control) ;
   i := owns[k].chart ;
-  marks := Chart.Draw (scratch, SLICE (charts[i].series, 0, charts[i].count), charts[i].style,
+  marks := Chart.Draw (scratch, SLICE (charts[i].series, 0, charts[i].count),
+                       SLICE (charts[i].bands, 0, charts[i].bandCount), charts[i].style,
                        charts[i].title, charts[i].bottom, charts[i].left, items[k].at.w, items[k].at.h) ;
   FOR i := 0 TO LEN (marks) - 1 DO
     m := marks[i] ;
@@ -1642,6 +1695,7 @@ BEGIN
     | Box : Pen (control, '', 1) ; Brush (control, m.color) ; DrawBox (control, m.x1, m.y1, m.x2, m.y2)
     | Dot : Pen (control, '', 1) ; Brush (control, m.color) ; DrawEllipse (control, m.x1 - 3, m.y1 - 3, m.x1 + 4, m.y1 + 4)
     | Word : DrawText (control, m.x1, m.y1, m.text)
+    | Area : Pen (control, '', 1) ; Brush (control, m.color) ; Stroke (control, DPolygon, 0, 0, 0, 0, m.text)
     END
   END
 END DrawChart ;

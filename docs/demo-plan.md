@@ -1,132 +1,122 @@
-# The curve demo: a real app made in the Studio
+# The Curve demo: a real app made in the Studio
 
-The demo is the CO₂ viewer in `../demo` (atverm/m9demo). It shows ICOS
-stations, their daily means, NOAA's smooth curve and trend, the growth
-rate, the seasonal amplitude and the citation. Today it is a web server
-with a hand-written page (`web/app.ts`, 500 lines). Here it is made
-again as a Studio project. The form is drawn in the designer in the
-Bootstrap style, and the same project is built five ways:
+The demo is **m9curve** (atverm/m9curve, `../../m9curve`): the ICOS
+Curve in M9. It shows CO₂, CH₄ and N₂O at the labelled ICOS atmosphere
+stations: the network's monthly median, with the stations' spread around
+it as a band in two depths (percentiles p05…p95), chosen stations'
+monthly curves, NOAA's global mean, and three summary numbers. It is the
+rewrite of the Python Shiny app behind curve.icos-cp.eu. Today it is a
+web server with a hand-written page. Here it is made again as a Studio
+program, `examples/Curve/Curve.form`, and the same form is built five
+ways:
 
 | target | built on | runs on |
 |---|---|---|
-| native, GTK 3 | Ubuntu (container, UTM VM) | Ubuntu |
+| native, GTK 3 | arm64vm | arm64vm |
 | native, Cocoa | the Mac | the Mac |
-| native, Windows | the Mac or Ubuntu, by cross build | the win11 VM |
+| native, Windows | arm64vm, by cross build | the win11 VM |
 | web page | the Mac | Safari and Chrome on the Mac, `m9serve` beside it |
 | web page | the Mac | Edge on the win11 VM, `m9serve.exe` beside it |
+
+(The first plan, of 2026-12-25, named the CO₂ viewer demo atverm/m9demo
+by mistake; its step 1 was rebuilt on m9curve on 2026-12-26.)
 
 ## What a user sees
 
 One window, `Curve`:
 
-- A **navbar** with the title and a station chooser (a ComboBox of the
-  labelled stations: name, country, height).
-- A **card** with the plot: daily means as dots, the smooth curve and the
-  trend as lines (`PlotChart`).
-- A **card** with the numbers: growth rate, seasonal amplitude, the
-  period, the number of days, as Bootstrap list rows with badges.
-- A **check box** "only good data" (the demo's `good=0|1`).
-- An **alert** with the citation and the DOI, and a button that copies it.
-- A **status bar** for "loading…" and errors.
+- A **bar** with the gas (CO2, CH4, N2O), the dates (from, to) and the
+  band (cyan, gray, off), as m9curve's page has them.
+- A **chart**: the band in two depths (the middle 90 % and 50 % of the
+  stations), the network median over it, NOAA's global mean, and the
+  station chosen. The bands are filled areas (`Gui.SetBand`).
+- A **list** of the stations measuring the gas: site, height, name,
+  country.
+- The **three numbers**: the network median over the dates, the last
+  month, the network's annual trend.
+- A **status bar** for what was read and for errors.
 
-The map and the Evidence tab of the web demo are left out (see Limits).
+Left out, for now: several stations at once (m9curve takes up to six),
+the band's depths as choices (fixed at 50 and 90), Mauna Loa, the hourly
+view, the map. See Limits.
 
 ## How
 
-- **The computation is not copied.** The project uses the demo's own
-  modules `Series`, `Stations`, `Thoning` and `Numbers` from a pinned
-  commit of the demo. Only the form, its handlers and a small `Load`
-  module are new. A fix in the demo reaches the Studio app.
+- **The computation is not copied.** The program uses m9curve's own
+  `View`, `Product`, `Obs` and its `Chart` (renamed `CurveChart` in the
+  copy, beside the Studio's `Chart`), from the commit in
+  `examples/Curve/curve.pin`, taken by `fetch.sh`. Only the form, its
+  handlers and a small `Load` module are new: `Load` asks `View.Stats`
+  and `View.Table` (every number m9curve's figure draws) and takes them
+  apart for the window. A fix in m9curve reaches the Studio app.
+- **The data** is m9curve's product files: the folder `m9curve update`
+  writes, given as the program's argument. The gates use m9curve's
+  `gate/fixture` and its day, 2025-06-15.
 - **The form is made in the IDE**: placed from the palette, set in the
-  inspector, handlers with F12. `Curve.form` is what the designer
-  saved, not written by hand. The steps are recorded as an IDE steps
-  file, so making the form is itself a test.
-- **Style**: `Style = Bootstrap` on the form (`docs/style-plan.md`).
-- **Data on the desktop**: the program reads the ICOS store itself, as the
-  demo does (`ZarrStore` over HTTPS). A worker thread does the reading.
-  The window shows "loading…" and stays responsive.
-- **Data in the page**: a page cannot open the store. It has no sockets,
-  and blosc is not in its runtime. `m9serve` runs the data half: the
-  page asks with `Gui.Fetch`, as it already does for a database
-  (`docs/data-plan.md`), and gets the series and the fit back as JSON.
-  The page only draws them.
-- **Offline**: a `--fixture` folder (the demo's `gate/fixture`, 1.1 MB)
-  in place of the store, so the gates and a demo without a network give
-  the same numbers.
+  inspector, handlers with F12. The steps are recorded as an IDE steps
+  file, so making the form is itself a test (gate 4, to do).
+- **Style**: `Style = Bootstrap` on the form (`docs/style-plan.md`),
+  when it lands.
+- **Data in the page**: a page cannot read the product files. `m9serve`
+  runs the data half: the page asks with `Gui.Fetch`, as it does for a
+  database (`docs/data-plan.md`), and gets the stats and the table back.
 
-## What has to be there first
+## Gates (`test/curve.sh`)
 
-1. GTK 3 finished (in progress, branch `gtk3`).
-2. Bootstrap style, steps 1–4 of `docs/style-plan.md`: buttons, fields,
-   check boxes, alert, badge, card, navbar.
-3. `PlotChart` step 1 of `docs/final-plan.md` B: lines and dots, on the
-   desktop by `Png.Raster`, in the page as SVG.
-4. `ZarrStore`'s link line for macOS and Windows. Today it names
-   `-l:libblosc.so.1`, which exists only on Linux.
-5. TLS on Windows checked in `m9c`'s `tlsshim.c`. Without it the
-   Windows build reads the fixture only.
-
-## Gates
-
-1. **Numbers against the demo's oracle.** For the fixture's stations, the
-   app prints the growth rate, amplitude and curve values. They must
-   equal the demo's goldens (`gate/golden`, from NOAA's Python ccgcrv),
-   to the demo's own stated tolerance, on all five targets.
-2. **Same steps, same lines**: one steps file (choose a station, toggle
-   "good", copy the citation) gives the same printed lines on all five.
-3. **The plot**: the `PlotChart`'s SVG for a station equals what the
-   demo's `Figure.Plot` makes for it, byte for byte. On the desktop the
-   pixels must match the browser's drawing of that SVG within the
-   tolerance of style-plan gate 2.
+1. **Numbers against m9curve's oracle**: the summary numbers for each
+   request of m9curve's `gate/golden/view/stats.tsv` (15), as strings,
+   and the tables of `tables.txt` (4), byte for byte. Those references
+   were written from the Python app's rules (m9curve's
+   `gate/view_ref.py`). A control (a median moved by 0.01) must be told
+   apart on every run.
+2. **Same steps, same lines**: `test/curve/Curve.steps` (choose a
+   station, the gray band, another start, another gas) prints
+   `test/curve/Curve.expect`; and for each request the window shows, its
+   lines equal what `CurveLines` prints for that request, so gate 1's
+   numbers are the window's. On all five targets in the end.
+3. **The plot**: the window's chart against m9curve's SVG for the same
+   request, within the tolerance of style-plan gate 2. To do.
 4. **The form was made in the IDE**: the IDE steps file builds
-   `Curve.form`, and it must equal the committed one.
-5. **Sabotages**: a wrong sign in the trend, a station's citation
-   swapped, the "good" flag ignored. Each must turn gate 1 or 2 red.
+   `Curve.form`, and it must equal the committed one. To do.
+5. **Sabotages**: each must turn the gate red for its reason.
 
 ## Steps
 
-1. The project's skeleton: `Curve.project`, the `Load` module, the
-   fixture. It prints its numbers with no window, and gate 1 runs on
-   Linux. *Done 2026-12-26*: `examples/Curve/Load.m9` and
-   `CurveLines.m9` over the demo's Series, Stations and Thoning
-   (`demo.pin`, taken by `fetch.sh`); `test/curve.sh` holds the six
-   cases of the demo's `gate/cases.txt` to its `ref.py` references,
-   15,000 rows within 0.001 (the largest difference 9.7e-07), with a
-   control. It passes on the Mac and on arm64vm (9 s). Two sabotages
-   (`good` ignored, smooth and trend swapped) each turned it red.
-   `Curve.project` comes with the form, in step 2.
-2. The form in the IDE with the native style; gates 2 and 4 on GTK 3.
+1. *Done 2026-12-26.* `Load` and `CurveLines` over m9curve's modules;
+   gate 1 on the Mac and arm64vm.
+2. *Done 2026-12-26 for GTK 3, but for gate 4.* The window, with filled
+   bands in the Studio's `Chart` (`Gui.SetBand`, `Gui.SetLook`, a
+   polygon on the desktop and in the page); gate 2 on arm64vm. Next:
+   the IDE steps that draw the form (gate 4).
 3. The page with `m9serve`; gate 2 in Chromium.
-4. The Mac: native and page; then Windows: the cross build run on win11,
-   the page in Edge.
-5. Bootstrap style and `PlotChart` as they land; gate 3.
+4. The Mac: native and page; then Windows: the cross build run on
+   win11, the page in Edge.
+5. Several stations, the band's depths, Mauna Loa; Bootstrap style and
+   `PlotChart` as they land; gate 3.
 6. A short screen recording of the five, and a README section.
 
 ## Honest limits
 
-- **No map.** The web demo's map and globe need `MapChart`
-  (final-plan B step 3) and the kit's tiles (libturbojpeg). The station
-  chooser stands in for them until `MapChart` exists.
-- **No Evidence tab.** It shows the demo's gate runs, which belong to
-  the demo's repository, not to the app.
-- **Windows runs on ARM.** The win11 VM is arm64, so the x86_64 build runs
-  under Windows' emulation. That is a real Windows, but not a native
-  arm64 build.
-- **No GitHub runs** for this. All builds use the Mac and its two VMs, so
-  the demo costs no Actions minutes.
+- **No map.** m9curve's map needs `MapChart` (final-plan B step 3) and
+  the kit's tiles. The station list stands in for it.
+- **No dashes, no transparency** in the Studio's chart yet: NOAA's line
+  is solid, and a band's colour is its wash over m9curve's page, worked
+  out once (outer 20 %, inner 26 % on the outer).
+- **The legend runs off the right** when the names are long: it is one
+  row.
+- **Windows runs on ARM.** The win11 VM is arm64, so the x86_64 build
+  runs under Windows' emulation.
+- **No GitHub runs** for this: the Mac and its two VMs.
 
-## Decisions (agreed 2026-12-25)
+## Decisions
 
-1. **The demo's modules are used from a pinned commit, not copied.**
-   *Recommended.* (Or: copy them into `examples/Curve`, which needs no
-   second checkout but lets the two drift.)
-2. **The page's data goes through `m9serve`**, like the database.
-   *Recommended.* (Or: the page fetches the store itself, which needs
-   blosc in wasm and the store to allow other origins.)
-3. **A station chooser now, the map when `MapChart` exists.**
-   *Recommended.* (Or: build `MapChart` first, which puts the demo
-   after final-plan B step 3.)
-4. **Order: GTK 3, then steps 1–4 with the native style, then style and
-   chart.** *Recommended*, so that the five targets work early and the
-   look comes after. (Or: style and chart first, so the first demo
-   already looks like Bootstrap.)
+Agreed 2026-12-25, and still standing for m9curve:
+
+1. The app's modules are used from a pinned commit, not copied.
+2. The page's data goes through `m9serve`, like the database.
+3. A station list now, the map when `MapChart` exists.
+4. Order: GTK 3, then the five targets with the native style, then
+   style and chart.
+
+2026-12-26: the demo is m9curve, not m9demo; its median and percentile
+bands are drawn as m9curve draws them.

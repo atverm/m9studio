@@ -1,0 +1,96 @@
+form Curve
+  Caption = 'M9: the ICOS Curve'
+  ClientWidth = 780
+  ClientHeight = 520
+  OnShow = CurveShow
+  Panel Bar
+    Align = Top
+    Height = 44
+    Label GasLabel
+      Left = 12
+      Top = 13
+      Width = 30
+      Height = 17
+      Caption = 'Gas'
+    end
+    ComboBox Gas
+      Left = 44
+      Top = 10
+      Width = 80
+      Height = 23
+      Style = DropDownList
+      OnChange = GasChange
+    end
+    Label FromLabel
+      Left = 140
+      Top = 13
+      Width = 40
+      Height = 17
+      Caption = 'From'
+    end
+    Edit Start
+      Left = 180
+      Top = 10
+      Width = 100
+      Height = 23
+      OnEditingDone = DatesDone
+    end
+    Label ToLabel
+      Left = 290
+      Top = 13
+      Width = 20
+      Height = 17
+      Caption = 'to'
+    end
+    Edit Finish
+      Left = 312
+      Top = 10
+      Width = 100
+      Height = 23
+      OnEditingDone = DatesDone
+    end
+    Label BandLabel
+      Left = 430
+      Top = 13
+      Width = 40
+      Height = 17
+      Caption = 'Band'
+    end
+    ComboBox Band
+      Left = 470
+      Top = 10
+      Width = 80
+      Height = 23
+      Style = DropDownList
+      OnChange = BandChange
+    end
+  end
+  StatusBar Status
+    Align = Bottom
+    Height = 23
+  end
+  Panel Side
+    Align = Right
+    Width = 230
+    Label StationsLabel
+      Align = Top
+      Height = 20
+      BorderSpacing.Around = 6
+      Caption = 'Station'
+    end
+    Label Numbers
+      Align = Bottom
+      Height = 110
+      BorderSpacing.Around = 6
+    end
+    ListBox Stations
+      Align = Client
+      BorderSpacing.Around = 6
+      OnSelectionChange = StationsSelection
+    end
+  end
+  Chart Plot
+    Align = Client
+    LeftTitle = 'mole fraction in dry air'
+  end
+end

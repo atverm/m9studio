@@ -973,6 +973,8 @@ export async function start (url, root) {
     case 5: { const less = c.line ? 0.5 : 0
       g.beginPath () ; g.ellipse ((x1 + x2) / 2, (y1 + y2) / 2, Math.max (Math.abs (x2 - x1) / 2 - less, 0), Math.max (Math.abs (y2 - y1) / 2 - less, 0), 0, 0, 7) ; paint () ; break }
     case 6: g.fillStyle = c.ink ; g.fillText (s, x1, y1) ; break
+    case 11: { const p = s.trim ().split (/ +/).map (v => v.split (',').map (Number))   // x,y x,y ...
+      g.beginPath () ; p.forEach (([x, y], i) => i ? g.lineTo (x, y) : g.moveTo (x, y)) ; g.closePath () ; paint () ; break }
     default: return -1
     }
     return 0

@@ -83,7 +83,7 @@ const
   PDark = 127;
   NoValue = Low(LongInt);
   DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
-  DClear = 7; DShow = 8; DFrame = 9; DMarks = 10;
+  DClear = 7; DShow = 8; DFrame = 9; DMarks = 10; DPolygon = 11;
   WShow = 1; WModal = 2; WClose = 3; WForce = 4;
   Enough = 1 shl 20;    { what a program wrote and nobody took: then it waits }
 
@@ -2717,6 +2717,32 @@ end;
 
 { A program draws on a bitmap of the box's size, which stays: the box is
   painted from it whenever the desktop asks. }
+type
+  TCorners = array of TPoint;
+
+{ the corners of a polygon, written x,y x,y ... }
+function PointsOf(const S: string): TCorners;
+var
+  L: TStringList;
+  I, C: Integer;
+begin
+  L := TStringList.Create;
+  try
+    L.Delimiter := ' ';
+    L.StrictDelimiter := True;
+    L.DelimitedText := Trim(S);
+    SetLength(Result, L.Count);
+    for I := 0 to L.Count - 1 do
+    begin
+      C := Pos(',', L[I]);
+      Result[I].X := StrToIntDef(Copy(L[I], 1, C - 1), 0);
+      Result[I].Y := StrToIntDef(Copy(L[I], C + 1, MaxInt), 0);
+    end;
+  finally
+    L.Free;
+  end;
+end;
+
 function m9gui_draw(Control, What, X1, Y1, X2, Y2: LongInt; Text: PChar; N: LongInt): LongInt; cdecl;
 var
   T: TItem;
@@ -2791,6 +2817,7 @@ begin
           end
           else Rectangle(X1, Y1, X2, Y2);
         DEllipse: Ellipse(X1, Y1, X2, Y2);
+        DPolygon: Polygon(PointsOf(S));
         DText:
           begin
             Old := Brush.Style;

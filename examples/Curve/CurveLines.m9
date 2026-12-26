@@ -1,27 +1,25 @@
 MODULE CurveLines ;
 
-(* CurveLines STORE STATION GOOD prints what the Curve window shows of a
-   station, with no window, one fact a line:
+(* CurveLines DIR TODAY WHAT QUERY prints, with no window, what the
+   Curve window shows for a request in m9curve's words:
 
-     station ID good 0|1 kept N
-     daily T MEAN                    (each day)
-     monthly T MEAN N                (each month)
-     fit YEARS PER_YEAR TOTAL AMPLITUDE      or: fit none
-     curve T SMOOTH TREND            (each day fitted)
-     cite CITATION
-     doi DOI
+     stats    the three summary numbers, View.Stats's JSON, one line
+     table    every number the figure draws, View.Table's CSV
+     figure   what the window takes from them: a line for each column
+              of the chart, its name, its count of numbers and its
+              first and last
 
-   T is seconds since 1970, whole; a number that is not finite is null.
-   test/curve.sh holds these lines to the demo's references. *)
+   DIR holds m9curve's product files, TODAY is YYYY-MM-DD.
+   test/curve.sh holds stats and table to m9curve's references. *)
 
 IMPORT Fmt ;
 IMPORT Io ;
 IMPORT Load ;
 IMPORT Math ;
-IMPORT Series ;
-IMPORT Stations ;
+IMPORT Product ;
 IMPORT System ;
 IMPORT Text ;
+IMPORT View ;
 
 PROCEDURE Num (x: F64) : STR =
 BEGIN
@@ -29,52 +27,49 @@ BEGIN
   RETURN 'null'
 END Num ;
 
-PROCEDURE Secs (x: F64) : STR RAISES ValueRange =
-BEGIN
-  IF Math.IsFinite (x) THEN RETURN Fmt.I64Str (I64 (x)) END ;
-  RETURN 'null'
-END Secs ;
-
-PROCEDURE Print (RO s: Load.Station) RAISES ValueRange, IndexError =
+(* a column: its name, how many numbers, the first and the last *)
+PROCEDURE Column (RO name: STR ; RO v: Load.Column) =
 VAR
-  i : I64 ;
-  g : STR ;
+  i, n, first, last : I64 ;
 BEGIN
-  g := '0' ;
-  IF s.good THEN g := '1' END ;
-  Io.WriteLine ($'station ${s.id} good ${g} kept ${s.kept}') ;
-  FOR i := 0 TO LEN (s.days.t) - 1 DO
-    Io.WriteLine ('daily ' + Secs (s.days.t[i]) + ' ' + Num (s.days.v[i]))
-  END ;
-  FOR i := 0 TO LEN (s.months.t) - 1 DO
-    Io.WriteLine ('monthly ' + Secs (s.months.t[i]) + ' ' + Num (s.months.mean[i]) + ' ' + Fmt.I64Str (s.months.n[i]))
-  END ;
-  IF s.fit.ok THEN
-    Io.WriteLine ('fit ' + Num (s.fit.years) + ' ' + Num (s.fit.perYear) + ' ' + Num (s.fit.total) + ' ' + Num (s.fit.amplitude)) ;
-    FOR i := 0 TO LEN (s.fit.t) - 1 DO
-      Io.WriteLine ('curve ' + Secs (s.fit.t[i]) + ' ' + Num (s.fit.smooth[i]) + ' ' + Num (s.fit.trend[i]))
+  n := 0 ;
+  first := -1 ;
+  last := -1 ;
+  FOR i := 0 TO LEN (v) - 1 DO
+    IF Math.IsFinite (v[i]) THEN
+      n := n + 1 ;
+      IF first < 0 THEN first := i END ;
+      last := i
     END
-  ELSE
-    Io.WriteLine ('fit none')
   END ;
-  Io.WriteLine ('cite ' + s.cite.citation) ;
-  Io.WriteLine ('doi ' + s.cite.doi)
-END Print ;
+  IF n = 0 THEN Io.WriteLine ($'${name} 0') ; RETURN END ;
+  Io.WriteLine ($'${name} ${n} ' + Num (v[first]) + ' ' + Num (v[last]))
+END Column ;
+
+PROCEDURE Figure (RO f: Load.Figure) =
+VAR
+  j : I64 ;
+BEGIN
+  Io.WriteLine ($'rows ${LEN (f.x)}') ;
+  FOR j := 0 TO LEN (f.names) - 1 DO Column (f.names[j], f.cols[j]) END
+END Figure ;
 
 VAR
   pool : POOL ;
   args : SLICE OF STR ;
-  s : Load.Station ;
+  today : I64 ;
+  f : Load.Figure ;
 BEGIN
   args := System.Positional (pool) ;
-  IF (LEN (args) # 3) OR NOT (Text.Eq (args[2], '0') OR Text.Eq (args[2], '1')) THEN
-    Io.ErrLine ('usage: CurveLines STORE STATION 0|1') ; Io.Halt (2)
+  IF LEN (args) # 4 OR NOT View.ParseDay (args[1], today) THEN
+    Io.ErrLine ('usage: CurveLines DIR YYYY-MM-DD stats|table|figure QUERY') ; Io.Halt (2)
   END ;
-  s := Load.Of (pool, args[0], args[1], Text.Eq (args[2], '1')) ;
-  Print (s)
+  f := Load.Of (pool, args[0], args[3], today) ;
+  IF Text.Eq (args[2], 'stats') THEN Io.WriteLine (f.stats)
+  ELSIF Text.Eq (args[2], 'table') THEN Io.Write (f.table)
+  ELSE Figure (f) END
 EXCEPT
-| Series.Unknown (m) : Io.ErrLine ('CurveLines: ' + m) ; Io.Halt (1)
-| Series.Error (m2) : Io.ErrLine ('CurveLines: ' + m2) ; Io.Halt (1)
-| Stations.Error (m3) : Io.ErrLine ('CurveLines: ' + m3) ; Io.Halt (1)
+| View.BadRequest (m) : Io.ErrLine ('CurveLines: ' + m) ; Io.Halt (1)
+| Product.Error (m2) : Io.ErrLine ('CurveLines: ' + m2) ; Io.Halt (1)
 | ValueRange, IndexError : Io.ErrLine ('CurveLines: a value out of range') ; Io.Halt (1)
 END CurveLines.

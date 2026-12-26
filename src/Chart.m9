@@ -5,7 +5,9 @@ DEFINITION MODULE Chart ;
    Gui draws the marks, with the same calls a program has for its own
    PaintBox, so a chart is the same picture on both sides.
 
-   A NaN is a gap: the line is broken there. *)
+   A NaN is a gap: the line is broken there.  A band is the area
+   between a low and a high line, filled, under the series: a spread
+   around them, as m9curve's percentiles around its median. *)
 
 TYPE
   Style = (Line, Points, Bars) ;
@@ -14,23 +16,31 @@ TYPE
     name : STR ;
     color : STR ;                (* '#rrggbb' *)
     x, y : SLICE OF F64 ;        (* as long as each other *)
+    width : I64 ;                (* of its line; 0 is 2 *)
   END ;
 
-  Shape = (Stroke, Box, Dot, Word) ;
+  Band = RECORD
+    name : STR ;
+    color : STR ;                (* '#rrggbb', solid: a later band covers an earlier *)
+    x, lo, hi : SLICE OF F64 ;   (* as long as each other; a NaN is a gap *)
+  END ;
+
+  Shape = (Stroke, Box, Dot, Word, Area) ;
 
   Mark = RECORD
     shape : Shape ;
     color : STR ;                (* '' is the control's own text colour *)
     x1, y1, x2, y2 : I64 ;       (* a Stroke's ends, a Box's corners; a Dot
                                     and a Word are at x1, y1 *)
-    text : STR ;
+    text : STR ;                 (* a Word's; an Area's corners, x,y x,y ... *)
     width : I64 ;                (* of a Stroke *)
   END ;
 
-PROCEDURE Draw (VAR pool: POOL ; RO series: SLICE OF Series ; style: Style ;
-                RO title, xTitle, yTitle: STR ; w, h: I64) : SLICE OF Mark ;
+PROCEDURE Draw (VAR pool: POOL ; RO series: SLICE OF Series ; RO bands: SLICE OF Band ;
+                style: Style ; RO title, xTitle, yTitle: STR ; w, h: I64) : SLICE OF Mark ;
   (* Draw is the marks of a chart w by h pixels, in the order to draw
-     them.  They are in pool. *)
+     them: the bands first, in their order, then the series.  They are
+     in pool. *)
 
 PROCEDURE Color (k: I64) : STR ;
   (* Color is what series k is drawn in when it says nothing. *)
@@ -103,8 +113,47 @@ BEGIN
   RETURN NEW (pool, Mark, 0)
 END Empty ;
 
-PROCEDURE Draw (VAR pool: POOL ; RO series: SLICE OF Series ; style: Style ;
-                RO title, xTitle, yTitle: STR ; w, h: I64) : SLICE OF Mark =
+(* the band's area, one closed shape for each run of rows with all three
+   numbers: along lo, and back along hi *)
+PROCEDURE Areas (VAR pool: POOL ; VAR marks: SLICE OF Mark ; VAR n: I64 ; RO b: Band ;
+                 RO sx, sy: Scale ; left, right, top, bottom: I64) RAISES ValueRange =
+VAR
+  i, j, first : I64 ;
+  pts : STR ;
+BEGIN
+  i := 0 ;
+  WHILE i < LEN (b.x) DO
+    WHILE i < LEN (b.x) AND NOT Whole (b, i) DO i := i + 1 END ;
+    first := i ;
+    WHILE i < LEN (b.x) AND Whole (b, i) DO i := i + 1 END ;
+    IF i - first >= 2 THEN
+      pts := '' ;
+      FOR j := first TO i - 1 DO pts := pts + Corner (b.x[j], b.lo[j], sx, sy, left, right, top, bottom) END ;
+      FOR j := i - 1 TO first BY -1 DO pts := pts + Corner (b.x[j], b.hi[j], sx, sy, left, right, top, bottom) END ;
+      Put (marks, n, Mark (Shape.Area, Text.Keep (pool, b.color), 0, 0, 0, 0, Text.Keep (pool, pts), 1))
+    END
+  END
+EXCEPT
+| IndexError : RETURN
+END Areas ;
+
+PROCEDURE Whole (RO b: Band ; i: I64) : BOOL RAISES IndexError =
+BEGIN
+  RETURN Math.IsFinite (b.x[i]) AND Math.IsFinite (b.lo[i]) AND Math.IsFinite (b.hi[i])
+END Whole ;
+
+(* one corner of an area, as x,y and a blank *)
+PROCEDURE Corner (u, v: F64 ; RO sx, sy: Scale ; left, right, top, bottom: I64) : STR RAISES ValueRange =
+VAR
+  px, py : I64 ;
+BEGIN
+  px := left + Math.Trunc ((u - sx.lo) / (sx.hi - sx.lo) * F64 (right - left)) ;
+  py := bottom - Math.Trunc ((v - sy.lo) / (sy.hi - sy.lo) * F64 (bottom - top)) ;
+  RETURN $'${px},${py} '
+END Corner ;
+
+PROCEDURE Draw (VAR pool: POOL ; RO series: SLICE OF Series ; RO bands: SLICE OF Band ;
+                style: Style ; RO title, xTitle, yTitle: STR ; w, h: I64) : SLICE OF Mark =
 VAR
   marks : SLICE OF Mark ;
   sx, sy : Scale ;
@@ -130,6 +179,19 @@ BEGIN
       END
     END
   END ;
+  FOR k := 0 TO LEN (bands) - 1 DO
+    room := room + LEN (bands[k].x) DIV 2 + 4 ;
+    FOR i := 0 TO LEN (bands[k].x) - 1 DO
+      u := bands[k].x[i] ;
+      IF Math.IsFinite (u) AND Math.IsFinite (bands[k].lo[i]) AND Math.IsFinite (bands[k].hi[i]) THEN
+        IF NOT any THEN x0 := u ; x1 := u ; y0 := bands[k].lo[i] ; y1 := y0 ; any := TRUE END ;
+        IF u < x0 THEN x0 := u END ;
+        IF u > x1 THEN x1 := u END ;
+        IF bands[k].lo[i] < y0 THEN y0 := bands[k].lo[i] END ;
+        IF bands[k].hi[i] > y1 THEN y1 := bands[k].hi[i] END
+      END
+    END
+  END ;
   marks := NEW (pool, Mark, room) ;
   n := 0 ;
   IF style = Style.Bars AND any THEN
@@ -151,12 +213,21 @@ BEGIN
                          Text.Keep (pool, xTitle), 1)) ;
     bottom := bottom - Row
   END ;
-  IF LEN (series) > 1 THEN
+  IF LEN (series) + LEN (bands) > 1 THEN
     px := 56 ;
+    FOR k := 0 TO LEN (bands) - 1 DO
+     IF NOT Text.Eq (bands[k].name, '') THEN
+      Put (marks, n, Mark (Shape.Box, bands[k].color, px, top + 3, px + 10, top + 13, '', 1)) ;
+      Put (marks, n, Mark (Shape.Word, '', px + 14, top, 0, 0, Text.Keep (pool, bands[k].name), 1)) ;
+      px := px + 28 + Text.CpCount (bands[k].name) * Letter
+     END
+    END ;
     FOR k := 0 TO LEN (series) - 1 DO
+     IF NOT Text.Eq (series[k].name, '') THEN
       Put (marks, n, Mark (Shape.Box, series[k].color, px, top + 3, px + 10, top + 13, '', 1)) ;
       Put (marks, n, Mark (Shape.Word, '', px + 14, top, 0, 0, Text.Keep (pool, series[k].name), 1)) ;
       px := px + 28 + Text.CpCount (series[k].name) * Letter
+     END
     END ;
     top := top + Row + 4
   END ;
@@ -201,7 +272,10 @@ BEGIN
     END
   END ;
 
+  FOR k := 0 TO LEN (bands) - 1 DO Areas (pool, marks, n, bands[k], sx, sy, left, right, top, bottom) END ;
   FOR k := 0 TO LEN (series) - 1 DO
+    wide := series[k].width ;
+    IF wide <= 0 THEN wide := 2 END ;
     joined := FALSE ;
     qx := 0 ;
     qy := 0 ;
@@ -215,7 +289,7 @@ BEGIN
         py := bottom - Math.Trunc ((v - sy.lo) / (sy.hi - sy.lo) * F64 (bottom - top)) ;
         CASE style OF
         | Line :
-            IF joined THEN Put (marks, n, Mark (Shape.Stroke, series[k].color, qx, qy, px, py, '', 2)) END ;
+            IF joined THEN Put (marks, n, Mark (Shape.Stroke, series[k].color, qx, qy, px, py, '', wide)) END ;
             joined := TRUE
         | Points : Put (marks, n, Mark (Shape.Dot, series[k].color, px, py, 0, 0, '', 1))
         | Bars :

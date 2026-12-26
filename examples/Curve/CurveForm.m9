@@ -1,0 +1,252 @@
+STATEFUL DEFINITION MODULE CurveForm ;
+
+(* CurveForm is what the window of Curve.form does: m9curve's figure and
+   its three numbers, for the gas, the dates, the band and the station
+   chosen.  The numbers are m9curve's (Load).
+
+   The program's arguments: the folder of m9curve's product files (data
+   when there is none) and the day it is (YYYY-MM-DD; today when there
+   is none).  Each figure shown is also printed, in CurveLines' words,
+   so that a test can hold it to m9curve's references. *)
+
+IMPORT Gui ;
+IMPORT CurveUi ;
+
+TYPE
+  Form = RECORD
+    ui : CurveUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+    dir : STR ;             (* m9curve's product files *)
+    today : I64 ;           (* days since the epoch *)
+    ids : SLICE OF STR ;    (* the stations offered, in the list's order *)
+    shown : STR ;           (* the request the window shows *)
+  END ;
+
+PROCEDURE CurveShow (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
+PROCEDURE GasChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
+PROCEDURE DatesDone (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
+PROCEDURE BandChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
+PROCEDURE StationsSelection (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
+
+END CurveForm.
+
+
+IMPLEMENTATION MODULE CurveForm ;
+
+IMPORT Io ;
+IMPORT Load ;
+IMPORT Math ;
+IMPORT Fmt ;
+IMPORT Obs ;
+IMPORT Product ;
+IMPORT System ;
+IMPORT Text ;
+IMPORT Time ;
+IMPORT View ;
+
+CONST
+  Nl = 0AC ;
+  Gases = ['co2', 'ch4', 'n2o'] ;
+  Bands = ['cyan', 'gray', 'off'] ;
+  (* m9curve's colours, its Chart's cv names; a band's is its wash over
+     the page: outer 20 %, inner 26 % on the outer *)
+  Net = '#00abc9' ;
+  Muted = '#898781' ;
+  Ink2 = '#52514e' ;
+  First = '#eb6834' ;
+  NetOuter = '#caecf1' ;
+  NetInner = '#96dbe7' ;
+  GrayOuter = '#e5e5e3' ;
+  GrayInner = '#cdcdca' ;
+
+VAR
+  pool : POOL ;             (* what the form keeps: the folder, the ids *)
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine (line) ;
+  Io.Flush ()
+END Say ;
+
+PROCEDURE Num (x: F64) : STR =
+BEGIN
+  IF Math.IsFinite (x) THEN RETURN Fmt.Short (x) END ;
+  RETURN 'null'
+END Num ;
+
+(* a column of the figure as CurveLines prints it *)
+PROCEDURE SayColumn (RO name: STR ; RO v: Load.Column) =
+VAR
+  i, n, first, last : I64 ;
+BEGIN
+  n := 0 ;
+  first := -1 ;
+  last := -1 ;
+  FOR i := 0 TO LEN (v) - 1 DO
+    IF Math.IsFinite (v[i]) THEN
+      n := n + 1 ;
+      IF first < 0 THEN first := i END ;
+      last := i
+    END
+  END ;
+  IF n = 0 THEN Say ($'${name} 0') ; RETURN END ;
+  Say ($'${name} ${n} ' + Num (v[first]) + ' ' + Num (v[last]))
+END SayColumn ;
+
+(* the stations measuring the gas chosen, in the list *)
+PROCEDURE Offer (VAR f: Form) RAISES Gui.GuiError, Product.Error =
+VAR
+  scratch : POOL ;
+  st : SLICE OF Obs.Station ;
+  items : STR ;
+  i : I64 ;
+BEGIN
+  st := Load.StationsOf (scratch, f.dir, Gases[Gui.GetNumber (f.ui.Gas, Gui.Prop.ItemIndex)]) ;
+  f.ids := NEW (pool, STR, LEN (st)) ;
+  items := '' ;
+  FOR i := 0 TO LEN (st) - 1 DO
+    f.ids[i] := Text.Keep (pool, st[i].id) ;
+    IF i > 0 THEN items := items + Nl END ;
+    items := items + $'${st[i].site} ${st[i].height} m, ${st[i].name} (${st[i].country})'
+  END ;
+  Gui.SetString (f.ui.Stations, Gui.Prop.Items, items) ;
+  Gui.SetNumber (f.ui.Stations, Gui.Prop.ItemIndex, -1) ;
+  Say ($'stations ${LEN (st)}')
+EXCEPT
+| IndexError : RAISE Product.Error ('no gas is chosen')
+END Offer ;
+
+(* the request the controls make, in m9curve's words *)
+PROCEDURE Query (VAR f: Form) : STR RAISES Gui.GuiError, IndexError =
+VAR
+  k : I64 ;
+  station : STR ;
+BEGIN
+  k := Gui.GetNumber (f.ui.Stations, Gui.Prop.ItemIndex) ;
+  station := '' ;
+  IF k >= 0 AND k < LEN (f.ids) THEN station := f.ids[k] END ;
+  RETURN 'gas=' + Gases[Gui.GetNumber (f.ui.Gas, Gui.Prop.ItemIndex)] + '&stations=' + station
+         + '&start=' + Gui.GetText (f.ui.Start) + '&end=' + Gui.GetText (f.ui.Finish)
+         + '&band=' + Bands[Gui.GetNumber (f.ui.Band, Gui.Prop.ItemIndex)] + '&lo=50&hi=90'
+END Query ;
+
+(* the figure and the numbers for what is chosen *)
+PROCEDURE Show (VAR f: Form) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  q, band : STR ;
+  fig : Load.Figure ;
+  j, nb : I64 ;
+  outer, inner, median : STR ;
+BEGIN
+  q := Query (f) ;
+  IF Text.Eq (q, f.shown) THEN RETURN END ;    (* a field left after Return: the same request *)
+  Gui.SetText (f.ui.Status, 'reading') ;
+  fig := Load.Of (scratch, f.dir, q, f.today) ;
+  Say ('query ' + q) ;
+  Say (fig.stats) ;
+  Say ($'rows ${LEN (fig.x)}') ;
+  FOR j := 0 TO LEN (fig.names) - 1 DO SayColumn (fig.names[j], fig.cols[j]) END ;
+  band := Bands[Gui.GetNumber (f.ui.Band, Gui.Prop.ItemIndex)] ;
+  IF Text.Eq (band, 'gray') THEN outer := GrayOuter ; inner := GrayInner ; median := Muted
+  ELSE outer := NetOuter ; inner := NetInner ; median := Net END ;
+  (* the columns: median, the band's inner lo and hi, its outer lo and
+     hi, the stations, NOAA's global mean (and Mauna Loa's, for CO2) *)
+  nb := 0 ;
+  IF NOT Text.Eq (band, 'off') THEN
+    Gui.SetBand (f.ui.Plot, 0, '90 % of stations', outer, fig.x, fig.cols[3], fig.cols[4]) ;
+    Gui.SetBand (f.ui.Plot, 1, '50 %', inner, fig.x, fig.cols[1], fig.cols[2]) ;
+    nb := 2
+  ELSE
+    Gui.SetBand (f.ui.Plot, 0, '', outer, NEW (scratch, F64, 0), NEW (scratch, F64, 0), NEW (scratch, F64, 0)) ;
+    Gui.SetBand (f.ui.Plot, 1, '', inner, NEW (scratch, F64, 0), NEW (scratch, F64, 0), NEW (scratch, F64, 0))
+  END ;
+  Gui.SetSeries (f.ui.Plot, 0, 'network median', fig.x, fig.cols[0]) ;
+  Gui.SetLook (f.ui.Plot, 0, median, 3) ;
+  Gui.SetSeries (f.ui.Plot, 1, 'NOAA global', fig.x, fig.cols[Named (fig, 'noaa_global')]) ;
+  Gui.SetLook (f.ui.Plot, 1, Ink2, 2) ;
+  IF LEN (fig.names) > 5 AND NOT Text.StartsWith (fig.names[5], 'noaa_') THEN
+    Gui.SetSeries (f.ui.Plot, 2, fig.names[5], fig.x, fig.cols[5])
+  ELSE
+    Gui.SetSeries (f.ui.Plot, 2, '', NEW (scratch, F64, 0), NEW (scratch, F64, 0))
+  END ;
+  Gui.SetLook (f.ui.Plot, 2, First, 2) ;
+  Gui.SetText (f.ui.Numbers, 'median ' + fig.median + Nl + 'last month (' + fig.lastMonth + ') ' + fig.last
+               + Nl + fig.trendTitle + ':' + Nl + '  ' + fig.trend) ;
+  f.shown := Text.Keep (pool, q) ;
+  Gui.SetText (f.ui.Status, $'${LEN (fig.x)} months in ${f.dir}')
+EXCEPT
+| View.BadRequest (m) : Gui.SetText (f.ui.Status, m) ; Say ('refused ' + m)
+| Product.Error (m2) : Gui.SetText (f.ui.Status, m2) ; Say ('error ' + m2)
+| ValueRange, IndexError : Gui.SetText (f.ui.Status, 'a value out of range')
+END Show ;
+
+(* days since the epoch as YYYY-MM-DD *)
+PROCEDURE Day (d: I64) : STR RAISES ValueRange =
+VAR
+  i : Time.Instant ;
+BEGIN
+  i.t := F64 (d) * 86400.0 ;
+  RETURN SLICE (Time.Iso (i, 0), 0, 10)
+END Day ;
+
+(* where the column called name is; IndexError when there is none *)
+PROCEDURE Named (RO fig: Load.Figure ; RO name: STR) : I64 RAISES IndexError =
+VAR
+  j : I64 ;
+BEGIN
+  FOR j := 0 TO LEN (fig.names) - 1 DO
+    IF Text.Eq (fig.names[j], name) THEN RETURN j END
+  END ;
+  RAISE IndexError
+END Named ;
+
+PROCEDURE CurveShow (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  args : SLICE OF STR ;
+BEGIN
+  args := System.Positional (scratch) ;
+  f.dir := 'data' ;
+  f.shown := '' ;
+  IF LEN (args) > 0 THEN f.dir := Text.Keep (pool, args[0]) END ;
+  f.today := View.Today () ;
+  IF LEN (args) > 1 AND NOT View.ParseDay (args[1], f.today) THEN
+    Gui.SetText (f.ui.Status, 'the day is YYYY-MM-DD: ' + args[1]) ; RETURN
+  END ;
+  Gui.SetString (f.ui.Gas, Gui.Prop.Items, 'CO2' + Nl + 'CH4' + Nl + 'N2O') ;
+  Gui.SetNumber (f.ui.Gas, Gui.Prop.ItemIndex, 0) ;
+  Gui.SetString (f.ui.Band, Gui.Prop.Items, 'cyan' + Nl + 'gray' + Nl + 'off') ;
+  Gui.SetNumber (f.ui.Band, Gui.Prop.ItemIndex, 0) ;
+  Gui.SetText (f.ui.Start, '2017-01-01') ;
+  Gui.SetText (f.ui.Finish, Day (f.today + 1)) ;
+  Offer (f) ;
+  Show (f)
+EXCEPT
+| Product.Error (m) : Gui.SetText (f.ui.Status, m) ; Say ('error ' + m)
+| ValueRange, IndexError : Gui.SetText (f.ui.Status, 'the arguments could not be read')
+END CurveShow ;
+
+PROCEDURE GasChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Offer (f) ;
+  Show (f)
+EXCEPT
+| Product.Error (m) : Gui.SetText (f.ui.Status, m) ; Say ('error ' + m)
+END GasChange ;
+
+PROCEDURE DatesDone (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Show (f)
+END DatesDone ;
+
+PROCEDURE BandChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Show (f)
+END BandChange ;
+
+PROCEDURE StationsSelection (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Show (f)
+END StationsSelection ;
+
+END CurveForm.

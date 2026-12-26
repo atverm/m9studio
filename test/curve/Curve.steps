@@ -1,0 +1,18 @@
+until query gas=co2&stations=&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
+click 620 157
+until query gas=co2&stations=CBW207&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
+shot
+click 510 26
+wait 0.5
+click 510 58
+until query gas=co2&stations=CBW207&start=2017-01-01&end=2025-06-16&band=gray&lo=50&hi=90
+click 230 26
+all
+type 2020-01-01
+key Return
+until query gas=co2&stations=CBW207&start=2020-01-01&end=2025-06-16&band=gray&lo=50&hi=90
+click 84 26
+wait 0.5
+click 84 58
+until query gas=ch4&stations=&start=2020-01-01&end=2025-06-16&band=gray&lo=50&hi=90
+shot

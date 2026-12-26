@@ -1,57 +1,139 @@
 DEFINITION MODULE Load ;
 
-(* One station's numbers for the Curve window, worked out by the demo's
-   own modules (examples/Curve/demo.pin): the values kept, their daily
-   and monthly means, NOAA's smooth curve and trend, and what the data
-   is to be cited by.  Nothing here computes; it only puts the demo's
-   answers in one record. *)
+(* What the Curve window shows, worked out by m9curve's own modules
+   (examples/Curve/curve.pin): for a request in m9curve's words (gas,
+   stations, start, end, band, lo, hi), the three summary numbers
+   (View.Stats) and every number its figure draws (View.Table, the
+   figure's twin), read from m9curve's product files.  Nothing here
+   computes; it only takes those two documents apart for the window. *)
 
-IMPORT Series ;
-IMPORT Stations ;
-IMPORT Thoning ;
+IMPORT Obs ;
+IMPORT Product ;
+IMPORT View ;
 
 TYPE
-  Station = RECORD
-    id : STR ;
-    good : BOOL ;              (* only the values flagged U, O or R *)
-    kept : I64 ;               (* the values the means are of *)
-    days : Series.Record ;     (* the daily means *)
-    months : Series.Months ;
-    fit : Thoning.Fit ;        (* fit.ok FALSE: too short for a curve *)
-    cite : Stations.Cite ;
+  Column = SLICE OF F64 ;
+
+  Figure = RECORD
+    stats : STR ;              (* View.Stats, a JSON object *)
+    table : STR ;              (* View.Table, CSV *)
+    median, last, lastMonth, trendTitle, trend : STR ;   (* the stats' members *)
+    x : Column ;               (* each row's date, in years *)
+    names : SLICE OF STR ;     (* the table's columns after its date *)
+    cols : SLICE OF Column ;   (* their values, NaN where a cell is empty *)
   END ;
 
-PROCEDURE Of (VAR pool: POOL ; RO store: STR ; RO id: STR ; good: BOOL) : Station
-  RAISES Series.Unknown, Series.Error, Stations.Error ;
-  (* store is a directory or an address, as the demo takes it *)
+PROCEDURE Of (VAR pool: POOL ; RO dir: STR ; RO query: STR ; today: I64) : Figure
+  RAISES View.BadRequest, Product.Error, ValueRange ;
+  (* dir holds m9curve's product files; today is days since the epoch *)
+
+PROCEDURE StationsOf (VAR pool: POOL ; RO dir: STR ; RO gas: STR) : SLICE OF Obs.Station
+  RAISES Product.Error ;
+
+PROCEDURE Year (RO day: STR) : F64 RAISES ValueRange ;
+  (* YYYY-MM-DD as a year and its fraction, for the chart's axis *)
 
 END Load.
 
 
 IMPLEMENTATION MODULE Load ;
 
-IMPORT Series ;
-IMPORT Stations ;
+IMPORT Fmt ;
+IMPORT Json ;
+IMPORT Obs ;
+IMPORT Product ;
 IMPORT Text ;
-IMPORT Thoning ;
+IMPORT View ;
 
-PROCEDURE Of (VAR pool: POOL ; RO store: STR ; RO id: STR ; good: BOOL) : Station
-  RAISES Series.Unknown, Series.Error, Stations.Error =
-VAR
-  s : Station ;
-  r : Series.Record ;
-  found : BOOL ;
+CONST
+  Nl = 0AC ;
+
+PROCEDURE StationsOf (VAR pool: POOL ; RO dir: STR ; RO gas: STR) : SLICE OF Obs.Station
+  RAISES Product.Error =
 BEGIN
-  s.id := Text.Keep (pool, id) ;
-  s.good := good ;
-  r := Series.Load (pool, store, id, good) ;
-  s.kept := LEN (r.t) ;
-  s.days := Series.Daily (pool, r) ;
-  s.months := Series.Monthly (pool, r) ;
-  s.fit := Thoning.Curve (pool, s.days) ;
-  found := FALSE ;
-  s.cite := Stations.CiteOf (pool, store, id, found) ;
-  RETURN s
+  RETURN Product.Stations (pool, dir, gas)
+END StationsOf ;
+
+PROCEDURE Year (RO day: STR) : F64 RAISES ValueRange =
+VAR
+  y, m, d : I64 ;
+BEGIN
+  y := Io2 (day, 0, 4) ;
+  m := Io2 (day, 5, 2) ;
+  d := Io2 (day, 8, 2) ;
+  RETURN F64 (y) + (F64 (m - 1) + F64 (d - 1) / 31.0) / 12.0
+END Year ;
+
+(* the digits of s from at, n of them, as a number *)
+PROCEDURE Io2 (RO s: STR ; at, n: I64) : I64 RAISES ValueRange =
+VAR
+  v, i : I64 ;
+  b : BYTE ;
+BEGIN
+  v := 0 ;
+  FOR i := at TO at + n - 1 DO
+    b := Text.BAt (s, i) ;
+    IF b < '0' OR b > '9' THEN RAISE ValueRange END ;
+    v := v * 10 + I64 (b) - 48
+  END ;
+  RETURN v
+EXCEPT
+| IndexError : RAISE ValueRange
+END Io2 ;
+
+(* a member of the stats, '' when it is not there *)
+PROCEDURE Member (VAR pool: POOL ; doc: PTR Json.Node ; RO name: STR) : STR =
+BEGIN
+  IF Json.Field (doc, name) IS SOME v THEN RETURN Text.Keep (pool, Json.Text (v)) END ;
+  RETURN ''
+EXCEPT
+| Json.TypeMismatch, ValueRange : RETURN ''
+END Member ;
+
+PROCEDURE Of (VAR pool: POOL ; RO dir: STR ; RO query: STR ; today: I64) : Figure
+  RAISES View.BadRequest, Product.Error, ValueRange =
+VAR
+  scratch : POOL ;
+  q : View.Query ;
+  f : Figure ;
+  doc : PTR Json.Node IN scratch ;
+  rows, cells, head : SLICE OF STR ;
+  n, i, j : I64 ;
+BEGIN
+  q := View.Parse (scratch, query, today) ;
+  f.stats := Text.Keep (pool, View.Stats (dir, q, today)) ;
+  f.table := Text.Keep (pool, View.Table (dir, q)) ;
+  doc := Json.ParseIn (scratch, f.stats) ;
+  f.median := Member (pool, doc, 'median') ;
+  f.last := Member (pool, doc, 'last') ;
+  f.lastMonth := Member (pool, doc, 'lastMonth') ;
+  f.trendTitle := Member (pool, doc, 'trendTitle') ;
+  f.trend := Member (pool, doc, 'trend') ;
+  rows := Text.Split (f.table, Nl) ;
+  n := 0 ;
+  FOR i := 1 TO LEN (rows) - 1 DO
+    IF Text.BLen (rows[i]) > 0 THEN n := n + 1 END
+  END ;
+  head := Text.Split (rows[0], ',') ;
+  f.names := NEW (pool, STR, LEN (head) - 1) ;
+  f.cols := NEW (pool, Column, LEN (head) - 1) ;
+  FOR j := 1 TO LEN (head) - 1 DO
+    f.names[j - 1] := Text.Keep (pool, head[j]) ;
+    f.cols[j - 1] := NEW (pool, F64, n)
+  END ;
+  f.x := NEW (pool, F64, n) ;
+  FOR i := 0 TO n - 1 DO
+    cells := Text.Split (rows[i + 1], ',') ;
+    f.x[i] := Year (cells[0]) ;
+    FOR j := 1 TO LEN (head) - 1 DO
+      IF j < LEN (cells) AND Text.BLen (cells[j]) > 0 THEN f.cols[j - 1][i] := Fmt.ParseF64 (cells[j])
+      ELSE f.cols[j - 1][i] := 0.0 / 0.0 END
+    END
+  END ;
+  RETURN f
+EXCEPT
+| Json.ParseError (m, l, c) : RAISE Product.Error ('the summary is not JSON')
+| IndexError : RAISE Product.Error ('the table is not as View writes it')
 END Of ;
 
 END Load.
