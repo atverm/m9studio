@@ -7,8 +7,8 @@
 #   run.log     what the build, or the program, has written
 # One runs at a time: starting stops the one before.
 set -e
-WHAT=$1; DIR=$2; FILE=$3; NAME=${FILE%.*}
-B=${DIR%/}/build
+WHAT=$1; DIR=$(cd "$2" && pwd); FILE=$3; NAME=${FILE%.*}   # absolute: the builds change folders
+B=$DIR/build
 HERE=$(cd "$(dirname "$0")" && pwd)
 say () { echo "$1" > "$B/run.new"; mv "$B/run.new" "$B/run.state"; }
 

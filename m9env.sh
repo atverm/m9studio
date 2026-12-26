@@ -18,10 +18,14 @@ if [ -z "${M9LIBRARY:-}" ]; then
   done
 fi
 [ -f "${M9RUNTIME:-}/m9rt.c" ] || { echo "no runtime sources: set M9RUNTIME"; exit 1; }
-[ -f "${M9LIBRARY:-}/Io.m9" ] || { echo "no standard library: set M9LIBRARY"; exit 1; }
+# the standard library is the list's first folder: a script run from one
+# that has sourced this sees the list with M9PATH in it already
+[ -f "${M9LIBRARY%%:*}/Io.m9" ] || { echo "no standard library: set M9LIBRARY"; exit 1; }
 # M9PATH names more folders of modules, separated as $PATH is: a program's
 # own that are not beside it (examples/Curve: the demo's, from fetch.sh).
-[ -z "${M9PATH:-}" ] || M9LIBRARY=$M9LIBRARY:$M9PATH
+if [ -n "${M9PATH:-}" ]; then
+  case ":$M9LIBRARY:" in *":$M9PATH:"*) ;; *) M9LIBRARY=$M9LIBRARY:$M9PATH ;; esac
+fi
 export M9RUNTIME M9LIBRARY
 # pictures SRC DIR copies the pictures the program's forms name to DIR.
 # The current folder has a NAME.h for each of its modules.
