@@ -97,6 +97,22 @@ type
 
   TItem = class;
 
+{$IFDEF LCLgtk3}
+  { Lazarus 4.8's GTK 3 status bar shows no text: its PanelUpdate,
+    SetPanelText and Update are empty.  There the line under the window
+    is a panel that says SimpleText at its left. }
+  TStatusLine = class(TPanel)
+  private
+    function GetSimple: TCaption;
+    procedure SetSimple(const V: TCaption);
+  public
+    constructor Create(AOwner: TComponent); override;
+    property SimpleText: TCaption read GetSimple write SetSimple;
+  end;
+{$ELSE}
+  TStatusLine = TStatusBar;
+{$ENDIF}
+
   { a program that runs beside this one }
   TRunner = class(TComponent)
   public
@@ -438,6 +454,26 @@ procedure TItem.DragUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState
 begin
   if Button = mbLeft then Dragged;
 end;
+
+{$IFDEF LCLgtk3}
+constructor TStatusLine.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  BevelOuter := bvNone;
+  Alignment := taLeftJustify;
+  BorderWidth := 4;
+end;
+
+function TStatusLine.GetSimple: TCaption;
+begin
+  Result := Caption;
+end;
+
+procedure TStatusLine.SetSimple(const V: TCaption);
+begin
+  Caption := V;
+end;
+{$ENDIF}
 
 procedure TItem.Dragged;
 var
@@ -1549,7 +1585,7 @@ begin
     kMenuItem: if S = '-' then TMenuItem(T.C).Caption := S else TMenuItem(T.C).Caption := Marked(S);
     kAction: TAction(T.C).Caption := Marked(S);
     kOpenDialog, kSaveDialog, kSelectDirectoryDialog: TOpenDialog(T.C).FileName := S;
-    kStatusBar: TStatusBar(T.C).SimpleText := S;
+    kStatusBar: TStatusLine(T.C).SimpleText := S;
     kToolButton:
       if S = '-' then TToolButton(T.C).Style := tbsDivider
       else
@@ -1592,7 +1628,7 @@ begin
       else Result := FormatDateTime('yyyy"-"mm"-"dd', TDateEdit(T.C).Date);
     kMenuItem: Result := Unmarked(TMenuItem(T.C).Caption);
     kAction: Result := Unmarked(TAction(T.C).Caption);
-    kStatusBar: Result := TStatusBar(T.C).SimpleText;
+    kStatusBar: Result := TStatusLine(T.C).SimpleText;
     kToolButton: if TToolButton(T.C).Style = tbsDivider then Result := '-' else Result := Unmarked(TToolButton(T.C).Caption);
     {$IFDEF CODEEDIT}
     kCodeEdit: Result := LinesOf(TSynEdit(T.C).Lines);
@@ -1909,9 +1945,11 @@ begin
       end;
     kStatusBar:
       begin
-        T.C := TStatusBar.Create(F);
-        TStatusBar(T.C).AutoSize := False;
-        TStatusBar(T.C).SimplePanel := True;
+        T.C := TStatusLine.Create(F);
+        TStatusLine(T.C).AutoSize := False;
+{$IFNDEF LCLgtk3}
+        TStatusLine(T.C).SimplePanel := True;
+{$ENDIF}
       end;
     kProcess:
       begin

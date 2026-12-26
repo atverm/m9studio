@@ -62,7 +62,7 @@ started () {
     i=$((i+1)); [ $i -lt 600 ] || fail "the designer does not start" "$1"; sleep 0.1
   done
 }
-mkdir "$W/notes" "$W/new"; cp examples/* "$W/notes"; export M9STUDIO_BROWSER=none
+mkdir "$W/notes" "$W/new"; cp examples/*.* "$W/notes"; export M9STUDIO_BROWSER=none
 sh m9studio.sh "$W/notes/Notes.project" "$(port)" > "$W/s1" 2>&1 & S1=$!
 started "$W/s1"; U1=$U
 sh m9studio.sh "$W/new/New.project" "$(port)" > "$W/s2" 2>&1 & S2=$!

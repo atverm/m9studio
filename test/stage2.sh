@@ -42,7 +42,7 @@ until [ -s "$W/display" ] && xdotool getdisplaygeometry > /dev/null 2>&1; do
 done
 exec 9>&-
 unset WAYLAND_DISPLAY
-mkdir "$W/new" "$W/mean" "$W/all"; cp test/all/check.png "$W/all"; cp examples/* "$W/mean"
+mkdir "$W/new" "$W/mean" "$W/all"; cp test/all/check.png "$W/all"; cp examples/*.* "$W/mean"
 export M9STUDIO_BROWSER=none
 # started LOG: waits until a designer answers, and sets U to its address
 started () {
@@ -89,7 +89,7 @@ saved () {
       .then ((r) => console.log (JSON.stringify (r)))' "$A" "$T"
 }
 [ "$(saved)" = '{"saved":true,"verdict":""}' ] || fail "Mean.form is opened and saved"
-diff -r examples "$W/mean" > "$W/d" || fail "and nothing has changed" "$W/d"
+diff -r -x Curve examples "$W/mean" > "$W/d" || fail "and nothing has changed" "$W/d"
 echo 'MODULE Mean ; END Mean.' > "$W/mean/Mean.m9"
 saved | grep -q 'was not generated' || fail "a program that is not ours is refused"
 [ "$(cat "$W/mean/Mean.m9")" = 'MODULE Mean ; END Mean.' ] || fail "a program that is not ours is kept"

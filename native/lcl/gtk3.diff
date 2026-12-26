@@ -1,3 +1,21 @@
+diff --git a/lcl/interfaces/gtk3/gtk3objects.pas b/lcl/interfaces/gtk3/gtk3objects.pas
+index 25e12fce..afd87f8d 100644
+--- a/lcl/interfaces/gtk3/gtk3objects.pas
++++ b/lcl/interfaces/gtk3/gtk3objects.pas
+@@ -2315,7 +2315,12 @@ begin
+   end else
+     cairo_line_to(pcr,X+PixelOffset, Y+PixelOffset);
+ 
+-  cairo_stroke_preserve(pcr);
++  { m9studio: the line alone, and the path begun again where it ends.
++    cairo_stroke_preserve kept every line drawn since the last new path:
++    each LineTo stroked them all again, in its own pen (a chart of 6,000
++    lines was 18 million strokes, and its grid took the last colour). }
++  cairo_stroke(pcr);
++  cairo_move_to(pcr, X, Y);
+   Result := True;
+ end;
+ 
 diff --git a/lcl/interfaces/gtk3/gtk3widgets.pas b/lcl/interfaces/gtk3/gtk3widgets.pas
 index 7a4d55c4..af12b0d1 100644
 --- a/lcl/interfaces/gtk3/gtk3widgets.pas

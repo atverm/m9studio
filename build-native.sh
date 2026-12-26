@@ -34,7 +34,7 @@ LIB=$HERE/build/native; OUT=${M9STUDIO_OUT:-$HERE/build}/native; mkdir -p "$LIB"
 cd "$OUT/$NAME.d"
 "$M9C" -I "$HERE/src" --make --dev -c "$SRC"
 library "$SRC"
-links
+links "$SRC"
 cd "$HERE"
 
 # the library: the one a release brought, or built when it is older than its source

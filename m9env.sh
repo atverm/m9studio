@@ -19,6 +19,9 @@ if [ -z "${M9LIBRARY:-}" ]; then
 fi
 [ -f "${M9RUNTIME:-}/m9rt.c" ] || { echo "no runtime sources: set M9RUNTIME"; exit 1; }
 [ -f "${M9LIBRARY:-}/Io.m9" ] || { echo "no standard library: set M9LIBRARY"; exit 1; }
+# M9PATH names more folders of modules, separated as $PATH is: a program's
+# own that are not beside it (examples/Curve: the demo's, from fetch.sh).
+[ -z "${M9PATH:-}" ] || M9LIBRARY=$M9LIBRARY:$M9PATH
 export M9RUNTIME M9LIBRARY
 # pictures SRC DIR copies the pictures the program's forms name to DIR.
 # The current folder has a NAME.h for each of its modules.
@@ -58,24 +61,51 @@ closure () {
     if [ -f "$_d/$n.m9" ]; then f=$_d/$n.m9
     elif [ -n "${FIRST:-}" ] && [ -f "$FIRST/$n.m9" ]; then f=$FIRST/$n.m9
     elif [ -f "$HERE/src/$n.m9" ]; then f=$HERE/src/$n.m9
-    else f=$M9LIBRARY/$n.m9; fi
+    else for l in $(echo "$M9LIBRARY" | tr ':' ' '); do f=$l/$n.m9; [ ! -f "$f" ] || break; done; fi
     "$M9C" ${FIRST:+-I "$FIRST"} -I "$HERE/src" --out-dir . "$f"
   done
 }
 
-# links sets LINKS to what the modules of the closure link beside the
-# runtime, as their foreign units' LINK clauses name it: the database
-# drivers.  The current folder has a NAME.h for each module.  (m9c's own
-# link would read the clauses; the builds here link by hand.)
+# links SRC sets LINKS to what the modules of the closure link beside the
+# runtime, as m9c's own link does: each foreign unit's LINK clause (a
+# shim .c beside the runtime, a -word as it is, -l:libNAME.so.N as
+# -lNAME on macOS, any other word -lNAME), the runtime's shims for
+# sockets, TLS and numbers when the closure opens a socket or formats,
+# and OpenSSL for the TLS shim.  The current folder has a NAME.h for
+# each module; a module is looked for beside SRC, in src/ and on
+# $M9LIBRARY (separated as $PATH is).
 links () {
-  LINKS=
-  [ ! -f ./Sqlite.h ] || LINKS="$LINKS $M9RUNTIME/sqliteshim.c -lsqlite3"
-  if [ -f ./Pg.h ]; then
-    case $(uname) in
-      Darwin) LINKS="$LINKS $M9RUNTIME/pgshim.c -L/opt/homebrew/opt/libpq/lib -lpq" ;;
-      *) LINKS="$LINKS $M9RUNTIME/pgshim.c -l:libpq.so.5" ;;       # the library psql has; no -dev needed
+  LINKS=; _seen=" "
+  _word () {
+    case $_seen in *" $1 "*) return ;; esac; _seen="$_seen$1 "
+    case $1 in
+      *.c) LINKS="$LINKS $M9RUNTIME/$1" ;;
+      -l:lib*.so*) if [ "$(uname)" = Darwin ]; then _n=${1#-l:lib}; LINKS="$LINKS -l${_n%%.so*}"; else LINKS="$LINKS $1"; fi ;;
+      -*) LINKS="$LINKS $1" ;;
+      *) LINKS="$LINKS -l$1" ;;
     esac
+  }
+  _net=
+  for _h in ./*.h; do
+    _n=$(basename "$_h" .h); _f=
+    for _d in "$(dirname "$1")" "$HERE/src" $(echo "$M9LIBRARY" | tr ':' ' '); do
+      [ -f "$_d/$_n.m9" ] && { _f=$_d/$_n.m9; break; }
+    done
+    [ -n "$_f" ] || continue
+    case $_n in Tcp|Http) _net=1 ;; esac
+    for _w in $(sed -n 's/^.*FOR "C" [A-Za-z0-9_]* *LINK \(.*\);.*$/\1/p' "$_f" | tr -d '",'); do _word "$_w"; done
+  done
+  if [ -n "$_net" ]; then
+    _word tcpshim.c
+    [ ! -f "$M9RUNTIME/tlsshim.c" ] || { _word tlsshim.c; _word -lssl; _word -lcrypto; }
   fi
+  [ ! -f "$M9RUNTIME/fmtshim.c" ] || [ ! -f ./Fmt.h ] || _word fmtshim.c
+  if [ "$(uname)" = Darwin ] && [ -n "$LINKS" ] && command -v brew > /dev/null; then
+    for _b in openssl@3 c-blosc zstd libpq; do
+      _p=$(brew --prefix "$_b" 2>/dev/null) && [ -d "$_p/lib" ] && LINKS="-L$_p/lib $LINKS"
+    done
+  fi
+  return 0
 }
 
 # platform says which system this is, as a release names its libraries:
