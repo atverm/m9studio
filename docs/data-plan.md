@@ -173,7 +173,9 @@ and the palette with a tab for data, before any of the data exists.
    back; only PostgreSQL's words for the refusal differ.
 3. The data controls: `DBGrid`, `DBEdit`, `DBMemo`, `DBCheckBox`,
    `DBComboBox`, `DBText`, `DBNavigator`. `DBLookupComboBox` after.
-   *Done but `DBComboBox`*, on the desktop on Linux. They are the
+   *Done*, on the desktop on Linux; `DBComboBox` since 2026-12-26, a
+   field's value chosen from its Items or typed, in Notes as a note's
+   kind, on the desktop, in a page and on PostgreSQL. They are the
    controls they look like, made by `Gui`; Data fills them. A program
    whose form has data gives Data every event first (`Data.Heard`), and
    the form's own handlers still run. Not yet: Windows (it needs the

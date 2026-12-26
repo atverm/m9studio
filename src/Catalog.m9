@@ -17,7 +17,7 @@ TYPE
            MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
            SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface,
            Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart,
-           PlotChart) ;
+           PlotChart, DBComboBox) ;
   (* The order is Gui.Kind's, and the backends'. *)
 
   Kind = (Plain, Truth, Number, Choice, Lines, Numbers, Color, Style, File, Ref, Event) ;
@@ -69,7 +69,7 @@ IMPORT Layout ;
 IMPORT Text ;
 
 CONST
-  Classes = 50 ;
+  Classes = 51 ;
   (* what several controls have *)
   Look = ' Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain Color:Color Font.Color:Color'
          + ' Font.Height:Number=0 Font.Style:Style=[] PopupMenu:Ref(PopupMenu)' ;
@@ -78,7 +78,7 @@ CONST
   Focus = ' OnEnter:Event=Enter OnExit:Event=Exit OnKeyDown:Event=KeyDown' ;
   Inside = 'Label,Edit,Button,Panel,Memo,CheckBox,RadioButton,RadioGroup,ComboBox,ListBox,SpinEdit,DateEdit,'
            + 'ProgressBar,TrackBar,Image,GroupBox,ScrollBox,PageControl,Splitter,StringGrid,TreeView,PaintBox,Chart,'
-           + 'CodeEdit,ToolBar,StatusBar,Surface,DBGrid,DBEdit,DBMemo,DBCheckBox,DBText,DBNavigator,MapChart,PlotChart' ;
+           + 'CodeEdit,ToolBar,StatusBar,Surface,DBGrid,DBEdit,DBMemo,DBCheckBox,DBText,DBNavigator,MapChart,PlotChart,DBComboBox' ;
 
 VAR
   pool : POOL ;
@@ -353,6 +353,10 @@ BEGIN
          'Query:Ref(Query)>- Field:Plain>- ReadOnly:Truth WordWrap:Truth=TRUE' + Look + ' OnChange:Event=Change' + Focus) ;
   Enter (Class.DBCheckBox, 100, 19, TRUE, '', 'Caption',
          'Caption:Plain>Text Query:Ref(Query)>- Field:Plain>-' + Look + ' OnChange:Event=Change' + Focus) ;
+  (* a field's value chosen from Items, or typed (Style = DropDown) *)
+  Enter (Class.DBComboBox, 100, 23, TRUE, '', 'Field',
+         'Query:Ref(Query)>- Field:Plain>Text Items:Lines Style:Choice(DropDown,DropDownList)>ComboStyle' + Look
+         + ' OnChange:Event=Change OnSelect:Event=Selection' + Focus) ;
   Enter (Class.DBText, 60, 17, TRUE, '', 'Field',
          'Query:Ref(Query)>- Field:Plain>Text Alignment:Choice(Left,Center,Right)' + Look + Mouse) ;
   Enter (Class.DBNavigator, 241, 25, TRUE, '', '', 'Query:Ref(Query)>-' + Look) ;

@@ -17,7 +17,8 @@ BEGIN
   CASE c OF
   | NoteQuery : NotesForm.NoteQueryAfterScroll (form, c)
   | TagQuery : NotesForm.TagQueryAfterScroll (form, c)
-  | Notes, Db, Nav, Grid, TitleEdit, BodyMemo, DoneBox, IdText, TagGrid :
+  | Notes, Db, Nav, Grid, TitleEdit, BodyMemo, DoneBox, KindBox, IdText,
+    TagGrid :
   END
 END OnScroll ;
 
@@ -25,8 +26,8 @@ PROCEDURE OnPosted (c: NotesUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
   | NoteQuery : NotesForm.NoteQueryAfterPost (form, c)
-  | Notes, Db, TagQuery, Nav, Grid, TitleEdit, BodyMemo, DoneBox, IdText,
-    TagGrid :
+  | Notes, Db, TagQuery, Nav, Grid, TitleEdit, BodyMemo, DoneBox, KindBox,
+    IdText, TagGrid :
   END
 END OnPosted ;
 
@@ -34,8 +35,8 @@ PROCEDURE OnFailed (c: NotesUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
   | NoteQuery : NotesForm.NoteQueryPostError (form, c)
-  | Notes, Db, TagQuery, Nav, Grid, TitleEdit, BodyMemo, DoneBox, IdText,
-    TagGrid :
+  | Notes, Db, TagQuery, Nav, Grid, TitleEdit, BodyMemo, DoneBox, KindBox,
+    IdText, TagGrid :
   END
 END OnFailed ;
 

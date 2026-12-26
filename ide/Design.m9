@@ -96,7 +96,7 @@ CONST
   Larger = ['StringGrid', 'TreeView', 'PaintBox', 'Chart', 'CodeEdit', 'Surface', 'MapChart', 'PlotChart'] ;
   Unseen = ['MainMenu', 'PopupMenu', 'MenuItem', 'ActionList', 'Action', 'Timer', 'OpenDialog', 'SaveDialog',
             'SelectDirectoryDialog', 'Process'] ;
-  DataClasses = ['Connection', 'Query', 'DBGrid', 'DBEdit', 'DBMemo', 'DBCheckBox', 'DBText', 'DBNavigator'] ;
+  DataClasses = ['Connection', 'Query', 'DBGrid', 'DBEdit', 'DBMemo', 'DBCheckBox', 'DBText', 'DBNavigator', 'DBComboBox'] ;
 
 TYPE
   Sheet = RECORD
@@ -572,7 +572,7 @@ BEGIN
     IF NOT Text.Eq (wrong, '') THEN Tell (f.controls[k].name + ': ' + wrong) END ;
     RETURN
   END ;
-  IF NOT Text.OneOf (NAME (f.controls[k].class), ['DBEdit', 'DBMemo', 'DBCheckBox', 'DBText']) THEN RETURN END ;
+  IF NOT Text.OneOf (NAME (f.controls[k].class), ['DBEdit', 'DBMemo', 'DBCheckBox', 'DBText', 'DBComboBox']) THEN RETURN END ;
   q := Named (f, k, 'Query') ;
   IF q = 0 THEN RETURN END ;
   doc := Json.Parse (Peeked (s, f, q, 0)) ;
@@ -630,7 +630,7 @@ BEGIN
   FOR i := 1 TO f.count - 1 DO
     c := 0 ;
     IF i < sheets[s].view.count THEN c := sheets[s].view.items[i].control END ;
-    IF c > 0 AND Text.OneOf (NAME (f.controls[i].class), ['DBGrid', 'DBEdit', 'DBMemo', 'DBCheckBox', 'DBText']) THEN
+    IF c > 0 AND Text.OneOf (NAME (f.controls[i].class), ['DBGrid', 'DBEdit', 'DBMemo', 'DBCheckBox', 'DBText', 'DBComboBox']) THEN
       n := 0 ;
       heads := NEW (scratch, STR, 0) ;
       cells := NEW (scratch, STR, 0) ;

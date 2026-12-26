@@ -28,8 +28,8 @@ STATEFUL DEFINITION MODULE Data ;
 IMPORT Gui ;
 
 TYPE
-  Shown = (Text, Edit, Memo, Check) ;
-    (* how a control shows a field: a DBText, DBEdit, DBMemo, DBCheckBox *)
+  Shown = (Text, Edit, Memo, Check, Combo) ;
+    (* how a control shows a field: a DBText, DBEdit, DBMemo, DBCheckBox, DBComboBox *)
 
 (* ---- what the Ui module says ---- *)
 
@@ -123,7 +123,7 @@ TYPE
     again : BOOL ;                  (* opened again while it was being read *)
   END ;
 
-  Binding = (Text, Edit, Memo, Check, Grid, Button) ;
+  Binding = (Text, Edit, Memo, Check, Combo, Grid, Button) ;
 
   Bind = RECORD
     control, query : I64 ;          (* query: its place *)
@@ -268,6 +268,7 @@ BEGIN
   | Edit : Bound (control, query, field, Binding.Edit, 0)
   | Memo : Bound (control, query, field, Binding.Memo, 0)
   | Check : Bound (control, query, field, Binding.Check, 0)
+  | Combo : Bound (control, query, field, Binding.Combo, 0)
   END
 END Field ;
 
@@ -332,7 +333,7 @@ BEGIN
     IF binds[i].query = q THEN
       v := Current (q, ColOf (q, binds[i].field)) ;
       CASE binds[i].kind OF
-      | Text, Edit, Memo :
+      | Text, Edit, Memo, Combo :
           IF NOT Text.Eq (Gui.GetText (binds[i].control), Plain (v)) THEN Gui.SetText (binds[i].control, Plain (v)) END
       | Check : Gui.SetOn (binds[i].control, Gui.Prop.Checked, Truthy (v))
       | Grid :
@@ -856,8 +857,8 @@ BEGIN
       b := binds[i] ;
       q := b.query ;
       CASE b.kind OF
-      | Edit, Memo :
-          IF event = Gui.Event.Change AND NOT Text.Eq (Gui.GetText (control), Plain (Current (q, ColOf (q, b.field)))) THEN
+      | Edit, Memo, Combo :
+          IF (event = Gui.Event.Change OR event = Gui.Event.Selection) AND NOT Text.Eq (Gui.GetText (control), Plain (Current (q, ColOf (q, b.field)))) THEN
             Changed (q, ColOf (q, b.field), Gui.GetText (control))
           END
       | Check :

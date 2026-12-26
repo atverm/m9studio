@@ -11,7 +11,7 @@ form Notes
   end
   Query NoteQuery
     Connection = Db
-    SQL = ['SELECT id, title, body, done FROM note ORDER BY id']
+    SQL = ['SELECT id, title, body, done, kind FROM note ORDER BY id']
     AfterScroll = NoteQueryAfterScroll
     AfterPost = NoteQueryAfterPost
     OnPostError = NoteQueryPostError
@@ -60,6 +60,15 @@ form Notes
     Caption = 'Done'
     Query = NoteQuery
     Field = 'done'
+  end
+  DBComboBox KindBox
+    Left = 320
+    Top = 180
+    Width = 120
+    Height = 23
+    Items = ['today', 'later', 'someday']
+    Query = NoteQuery
+    Field = 'kind'
   end
   DBText IdText
     Left = 430

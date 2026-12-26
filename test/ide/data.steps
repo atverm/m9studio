@@ -11,13 +11,13 @@ key Down
 key Down
 key Down
 until design: picked TitleEdit
-until design: fields of NoteQuery: id title body done
+until design: fields of NoteQuery: id title body done kind
 click 695 260
 key Down
 key Return
 until design: SetProp TitleEdit Field body -> TitleEdit
 key Control+Alt+d
-until design: the data: Grid 3 rows TitleEdit=milk|bread BodyMemo=milk|bread DoneBox=0 IdText=1 TagGrid 2 rows
+until design: the data: Grid 3 rows TitleEdit=milk|bread BodyMemo=milk|bread DoneBox=0 KindBox=later IdText=1 TagGrid 2 rows
 wait 0.3
 shot
 click 397 366

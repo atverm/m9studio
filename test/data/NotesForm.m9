@@ -31,7 +31,7 @@ VAR
 BEGIN
   q := f.ui.NoteQuery ;
   Io.WriteLine ($'note ${Data.Row (q)} of ${Data.Count (q)}: ' + Data.Value (q, 'id') + ' ' + Data.Value (q, 'title')
-                + ' done=' + Data.Value (q, 'done') + ' shown=' + Gui.GetText (f.ui.TitleEdit) + '|' + Gui.GetText (f.ui.IdText)) ;
+                + ' done=' + Data.Value (q, 'done') + ' shown=' + Gui.GetText (f.ui.TitleEdit) + '|' + Gui.GetText (f.ui.IdText) + '|' + Gui.GetText (f.ui.KindBox)) ;
   Io.Flush ()
 END NoteQueryAfterScroll ;
 

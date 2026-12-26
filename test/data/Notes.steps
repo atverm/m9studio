@@ -4,6 +4,9 @@ lines 4
 click 430 51
 all
 type Ideas, changed
+click 380 191
+all
+type today
 click 203 20
 lines 7
 click 330 160

@@ -1363,6 +1363,7 @@ BEGIN
   (* ORD on both sides: m9c 0.32 accepts >= of two enumeration values and
      writes C that compares two structs *)
   RETURN ORD (class) >= ORD (Catalog.Class.Connection) AND ORD (class) <= ORD (Catalog.Class.DBNavigator)
+         OR class = Catalog.Class.DBComboBox
 END IsData ;
 
 (* the form has a control of the class *)
@@ -1409,6 +1410,7 @@ BEGIN
   | DBEdit : RETURN 'Edit'
   | DBMemo : RETURN 'Memo'
   | DBCheckBox : RETURN 'Check'
+  | DBComboBox : RETURN 'Combo'
   ELSE RETURN 'Text'
   END
 END Shown ;
@@ -1449,7 +1451,7 @@ BEGIN
   FOR i := 1 TO f.count - 1 DO
     c := f.controls[i] ;
     CASE c.class OF
-    | DBEdit, DBMemo, DBCheckBox, DBText :
+    | DBEdit, DBMemo, DBCheckBox, DBText, DBComboBox :
         Line (o, '  Data.Field (ui.' + c.name + ', ' + Named (f, i, 'Query') + ', ' + ValueOf (f, i, 'Field')
                  + ', Data.Shown.' + Shown (c.class) + ') ;')
     | DBGrid : Line (o, '  Data.Grid (ui.' + c.name + ', ' + Named (f, i, 'Query') + ') ;')

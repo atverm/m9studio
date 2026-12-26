@@ -12,7 +12,7 @@ export const Kinds = ('Window Label Edit Button Panel Memo CheckBox RadioButton 
   'MainMenu PopupMenu MenuItem ActionList Action Timer OpenDialog SaveDialog Chart ' +
   'SelectDirectoryDialog CodeEdit ToolBar ToolButton StatusBar Process Surface ' +
   'Connection Query DBGrid DBEdit DBMemo DBCheckBox DBText DBNavigator ' +
-  'MapChart PlotChart').split (' ')   // Connection to DBNavigator are Gui's alone: it makes them as others
+  'MapChart PlotChart DBComboBox').split (' ')   // Connection to DBNavigator are Gui's alone: it makes them as others
 const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint PopupMenu ' +
   'Alignment VerticalAlign WordWrap AutoSize ReadOnly MaxLength TextHint EchoMode ' +
   'Default Cancel Action BevelOuter Checked Items ItemIndex Columns ComboStyle ' +

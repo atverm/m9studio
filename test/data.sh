@@ -23,7 +23,7 @@ python3 -I test/data/make.py "$W/notes.db"
 cat > "$W/read.py" <<'PY'
 import sqlite3, sys
 c = sqlite3.connect (sys.argv[1])
-for row in c.execute ('SELECT id, title, body, done FROM note ORDER BY id'): print (repr (row))
+for row in c.execute ('SELECT id, title, body, done, kind FROM note ORDER BY id'): print (repr (row))
 for row in c.execute ('SELECT note, tag FROM tag ORDER BY note, tag'): print (repr (row))
 PY
 cp test/data/Notes.steps "$W/"
@@ -57,7 +57,7 @@ if command -v node > /dev/null; then
     fail "a request without the token is answered" "$W/body"
   [ "$(code -H "X-M9-Token: $TOKEN" -d '{"sql":"SELECT * FROM note","params":[]}' "$BASE/data/query")" = 403 ] ||
     fail "a statement that is not the program's is run" "$W/body"
-  [ "$(code -H "X-M9-Token: $TOKEN" -d '{"sql":"SELECT id, title, body, done FROM note ORDER BY id","op":"update","cols":["id\" = 9 --"],"values":["x"],"key":"1","params":[]}' "$BASE/data/write")" = 403 ] ||
+  [ "$(code -H "X-M9-Token: $TOKEN" -d '{"sql":"SELECT id, title, body, done, kind FROM note ORDER BY id","op":"update","cols":["id\" = 9 --"],"values":["x"],"key":"1","params":[]}' "$BASE/data/write")" = 403 ] ||
     fail "a column the query does not read is written" "$W/body"
   [ "$(code -H "X-M9-Token: $TOKEN" -d '{"sql":"SELECT tag FROM tag WHERE note = :id ORDER BY tag","op":"delete","cols":[],"values":[],"key":"1","params":["1"]}' "$BASE/data/write")" = 403 ] ||
     fail "a table without a key here is written" "$W/body"
@@ -79,9 +79,9 @@ DB=m9data$$
 psql -d postgres -qc "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" > "$W/pg" 2>&1 || fail "a database" "$W/pg"
 trap 'psql -d postgres -qc "DROP DATABASE IF EXISTS $DB" > /dev/null 2>&1; rm -rf "$W"' EXIT
 psql -d $DB -qv ON_ERROR_STOP=1 > "$W/pg" 2>&1 <<'SQL' || fail "the schema" "$W/pg"
-CREATE TABLE note (id serial PRIMARY KEY, title text NOT NULL, body text, done integer NOT NULL DEFAULT 0);
+CREATE TABLE note (id serial PRIMARY KEY, title text NOT NULL, body text, done integer NOT NULL DEFAULT 0, kind text);
 CREATE TABLE tag (note integer REFERENCES note (id), tag text NOT NULL);
-INSERT INTO note VALUES (1, 'Shopping', E'milk\nbread', 0), (2, 'Ideas', 'M9 Studio', 1), (3, 'Ünïcode ✓', NULL, 0);
+INSERT INTO note VALUES (1, 'Shopping', E'milk\nbread', 0, 'later'), (2, 'Ideas', 'M9 Studio', 1, 'someday'), (3, 'Ünïcode ✓', NULL, 0, 'later');
 SELECT setval ('note_id_seq', 3);
 INSERT INTO tag VALUES (1, 'home'), (1, 'food'), (2, 'work');
 SQL
@@ -94,7 +94,7 @@ M9STUDIO_OUT=$W/pgbuild sh build-native.sh "$W/p/Notes.form" > "$W/b" 2>&1 || fa
 ( cd "$W/p" && sh "$HERE/test/native.sh" "$W/pgbuild/native/Notes" Notes.steps ) > "$W/out.pg" 2> "$W/err" || fail "Notes on PostgreSQL" "$W/err"
 sed 's/^refused: .*/refused: null value in column "title" of relation "note" violates not-null constraint/' test/data/Notes.expect > "$W/pg.expect"
 diff "$W/pg.expect" "$W/out.pg" > "$W/d" || fail "Notes on PostgreSQL: not what Notes.expect says, PostgreSQL's words for the refusal" "$W/d"
-psql -d $DB -Atq -c "SELECT json_build_array (id, title, body, done) FROM note ORDER BY id" \
+psql -d $DB -Atq -c "SELECT json_build_array (id, title, body, done, kind) FROM note ORDER BY id" \
                 -c "SELECT json_build_array (note, tag) FROM tag ORDER BY note, tag" > "$W/file" 2>&1
 diff test/data/pg.want "$W/file" > "$W/d" || fail "the database: not what pg.want says" "$W/d"
 echo "data: $said; the same in PostgreSQL $(psql -d postgres -Atqc 'SHOW server_version' | cut -d' ' -f1), read back by psql"

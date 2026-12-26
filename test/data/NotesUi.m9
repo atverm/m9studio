@@ -9,12 +9,12 @@ TYPE
   (* Control names the form and its controls, for a handler that serves
      several: it is told which one called. *)
   Control = (Notes, Db, NoteQuery, TagQuery, Nav, Grid, TitleEdit, BodyMemo,
-             DoneBox, IdText, TagGrid) ;
+             DoneBox, KindBox, IdText, TagGrid) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
     Notes, Db, NoteQuery, TagQuery, Nav, Grid, TitleEdit, BodyMemo, DoneBox,
-    IdText, TagGrid : I64 ;
+    KindBox, IdText, TagGrid : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -46,17 +46,20 @@ BEGIN
   ui.TitleEdit := Gui.Add (Gui.Kind.DBEdit, ui.Notes, 'title', 320, 40, 220, 23) ;
   ui.BodyMemo := Gui.Add (Gui.Kind.DBMemo, ui.Notes, '', 320, 72, 220, 72) ;
   ui.DoneBox := Gui.Add (Gui.Kind.DBCheckBox, ui.Notes, 'Done', 320, 152, 100, 19) ;
+  ui.KindBox := Gui.Add (Gui.Kind.DBComboBox, ui.Notes, 'kind', 320, 180, 120, 23) ;
+  Gui.SetString (ui.KindBox, Gui.Prop.Items, 'today' + 0AC + 'later' + 0AC + 'someday') ;
   ui.IdText := Gui.Add (Gui.Kind.DBText, ui.Notes, 'id', 430, 152, 60, 17) ;
   ui.TagGrid := Gui.Add (Gui.Kind.DBGrid, ui.Notes, '', 8, 190, 300, 110) ;
   DataSqlite.Use () ;
   Data.Connection (ui.Db, 'SQLite', 'notes.db') ;
-  Data.Query (ui.NoteQuery, ui.Db, 'SELECT id, title, body, done FROM note ORDER BY id', 0) ;
+  Data.Query (ui.NoteQuery, ui.Db, 'SELECT id, title, body, done, kind FROM note ORDER BY id', 0) ;
   Data.Query (ui.TagQuery, ui.Db, 'SELECT tag FROM tag WHERE note = :id ORDER BY tag', ui.NoteQuery) ;
   Data.Navigator (ui.Nav, ui.NoteQuery) ;
   Data.Grid (ui.Grid, ui.NoteQuery) ;
   Data.Field (ui.TitleEdit, ui.NoteQuery, 'title', Data.Shown.Edit) ;
   Data.Field (ui.BodyMemo, ui.NoteQuery, 'body', Data.Shown.Memo) ;
   Data.Field (ui.DoneBox, ui.NoteQuery, 'done', Data.Shown.Check) ;
+  Data.Field (ui.KindBox, ui.NoteQuery, 'kind', Data.Shown.Combo) ;
   Data.Field (ui.IdText, ui.NoteQuery, 'id', Data.Shown.Text) ;
   Data.Grid (ui.TagGrid, ui.TagQuery) ;
   Data.Start () ;

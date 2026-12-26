@@ -38,7 +38,7 @@ TYPE
           MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
           SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface,
           Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart,
-          PlotChart) ;
+          PlotChart, DBComboBox) ;
   (* A Kind is a kind of control, as in Lazarus without the T.  Catalog
      has the properties and events of each. *)
 
@@ -685,6 +685,7 @@ BEGIN
   | DBEdit : RETURN Kind.Edit
   | DBMemo : RETURN Kind.Memo
   | DBCheckBox : RETURN Kind.CheckBox
+  | DBComboBox : RETURN Kind.ComboBox
   | DBText : RETURN Kind.Label
   | DBNavigator : RETURN Kind.Panel
   | Connection, Query : RETURN Kind.ActionList
