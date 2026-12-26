@@ -153,9 +153,10 @@ Windows machine on GitHub cost the user's minutes.
    (and run on Linux), a library tarball with one octet changed refused
    with nothing installed, and no m9c refused with nothing installed;
    green on Linux arm64 (arm64vm) and the Mac. A sabotage (the library
-   not held to its sum) turned it red. On the Mac, m9c drops SQLite's
-   link words (the SDK has `libsqlite3.tbd`, Homebrew's keg is `sqlite`):
-   `LIBRARY_PATH=/opt/homebrew/opt/sqlite/lib` until m9c sees it. Not
+   not held to its sum) turned it red. On the Mac, m9c 0.32 dropped
+   SQLite's link words (the SDK has only `libsqlite3.tbd`); m9 develop
+   (e4fc8087) counts the SDK's `.tbd`, and with an m9c from it the gate
+   is green on the Mac with no `LIBRARY_PATH`. Not
    yet: `install.ps1`, the fresh containers, installing m9c itself.
 3. `zig cc` for other targets; Linux and Windows first, then macOS, then
    the page through it instead of clang.
