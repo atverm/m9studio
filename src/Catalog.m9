@@ -251,7 +251,7 @@ BEGIN
          Inside + ',MainMenu,PopupMenu,ActionList,Timer,OpenDialog,SaveDialog,SelectDirectoryDialog,Process,Connection,Query', 'Caption',
          'Caption:Plain>Text Color:Color Font.Color:Color Font.Height:Number=0 Font.Style:Style=[]'
          + ' OnCreate:Event=Create OnShow:Event=Show OnClose:Event=Closed OnResize:Event=Resize'
-         + ' OnReturn:Event=Return OnCloseQuery:Event=CloseQuery OnKeyDown:Event=KeyDown') ;
+         + ' OnReturn:Event=Return OnCloseQuery:Event=CloseQuery OnKeyDown:Event=KeyDown OnAnswer:Event=Answer') ;
   Enter (Class.Label, 65, 17, TRUE, '', 'Caption',
          'Caption:Plain>Text Alignment:Choice(Left,Center,Right) Layout:Choice(Top,Center,Bottom)>VerticalAlign'
          + ' WordWrap:Truth=TRUE AutoSize:Truth' + Look + Mouse) ;

@@ -1,0 +1,131 @@
+STATEFUL DEFINITION MODULE Serve ;
+
+(* Serve is what m9serve and a program's own server share: the page's
+   files, to this machine only, from the first free port from 8910 on,
+   and the check that a request comes from the page of this session.
+
+   A program with a server half (examples/Curve: CurveServer.m9) is a
+   main module that calls Open, adds its handlers to the router Open
+   answers, and calls Go.  Each handler of its own asks Allowed first.
+
+   The command line is m9serve's: DIR [BROWSER].  DIR holds the page
+   build-web.sh made; BROWSER is started on its address. *)
+
+IMPORT HttpServer ;
+
+PROCEDURE Open () : PTR HttpServer.Router ;
+  (* reads the command line and the token, and finds the port; the
+     router has no handler yet.  It ends the program, with a line that
+     says why, when the command line is wrong. *)
+
+PROCEDURE Dir () : STR ;
+  (* DIR, without a slash at its end *)
+
+PROCEDURE Allowed (RO q: HttpServer.Request) : BOOL ;
+  (* the request carries the session's token (M9SERVE_TOKEN) in its
+     X-M9-Token header, and comes from this server's page if it says
+     where it comes from *)
+
+PROCEDURE Forbidden () : HttpServer.Response ;
+
+PROCEDURE Go () ;
+  (* adds the page's files, writes the address (and, on a second line,
+     the address with the token in its fragment), starts the browser,
+     and serves until the program is stopped *)
+
+END Serve.
+
+
+IMPLEMENTATION MODULE Serve ;
+
+IMPORT Fmt ;
+IMPORT HttpServer ;
+IMPORT Io ;
+IMPORT Tcp ;
+IMPORT Text ;
+
+CONST
+  First = 8910 ; Last = 8999 ;
+
+VAR
+  pool : POOL ;
+  router : PTR HttpServer.Router ;
+  cfg : HttpServer.Config ;
+  st : HttpServer.Stats ;
+  origin, token, dir : STR ;
+
+PROCEDURE Free (port: I64) : BOOL =
+VAR
+  l : Tcp.Listener ;
+BEGIN
+  l := Tcp.Listen ('127.0.0.1', port, 1) ;
+  Tcp.CloseListener (l) ;
+  RETURN TRUE
+EXCEPT
+| Tcp.Error (what) : RETURN FALSE
+| ValueRange : RETURN FALSE
+END Free ;
+
+PROCEDURE Forbidden () : HttpServer.Response =
+BEGIN
+  RETURN HttpServer.Reply (403, 'text/plain', 'this page has no part in this session')
+END Forbidden ;
+
+PROCEDURE Allowed (RO q: HttpServer.Request) : BOOL =
+VAR
+  from : STR ;
+BEGIN
+  from := HttpServer.Header (q, 'Origin') ;
+  IF NOT Text.Eq (from, '') AND NOT Text.Eq (from, origin) THEN RETURN FALSE END ;
+  RETURN NOT Text.Eq (token, '') AND Text.Eq (HttpServer.Header (q, 'X-M9-Token'), token)
+EXCEPT
+| ValueRange : RETURN FALSE
+END Allowed ;
+
+PROCEDURE Dir () : STR =
+BEGIN
+  RETURN dir
+END Dir ;
+
+PROCEDURE Open () : PTR HttpServer.Router =
+BEGIN
+  IF Io.ArgCount () < 2 THEN Io.ErrLine ('usage: ' + Io.Arg (pool, 0) + ' DIR [BROWSER]') ; Io.Halt (2) END ;
+  dir := Io.Arg (pool, 1) ;
+  WHILE Text.EndsWith (dir, '/') AND Text.BLen (dir) > 1 DO dir := SLICE (dir, 0, Text.BLen (dir) - 1) END ;
+  token := Io.Env (pool, 'M9SERVE_TOKEN') ;
+  cfg := HttpServer.Defaults () ;
+  cfg.workers := 1 ;
+  cfg.tasks := TRUE ;            (* a browser's idle connections hold nobody up *)
+  cfg.port := First ;
+  WHILE cfg.port < Last AND NOT Free (cfg.port) DO cfg.port := cfg.port + 1 END ;
+  origin := Text.Keep (pool, 'http://127.0.0.1:' + Fmt.I64Str (cfg.port)) ;
+  router := HttpServer.NewRouter (pool) ;
+  RETURN router
+EXCEPT
+| IndexError : Io.ErrLine ('the command line cannot be read') ; Io.Halt (1) ; RETURN router
+| ValueRange : Io.ErrLine ('the folder has a name that is not UTF-8') ; Io.Halt (1) ; RETURN router
+END Open ;
+
+PROCEDURE Go () =
+VAR
+  url : STR ;
+  why : I64 ;
+BEGIN
+  HttpServer.AddFiles (router, '/', dir, 'the page') ;
+  HttpServer.Freeze (router) ;
+  url := origin + '/' ;
+  Io.WriteLine (url) ;
+  IF NOT Text.Eq (token, '') THEN url := url + '#' + token ; Io.WriteLine (url) END ;
+  Io.Flush () ;
+  IF Io.ArgCount () > 2 THEN
+    why := Io.Run ("(sleep 0.5; '" + Text.Replace (Io.Arg (pool, 2), "'", '') + "' '" + url + "') > /dev/null 2>&1 &")
+  END ;
+  why := HttpServer.Run (cfg, router, st) ;
+  IF why = HttpServer.ListenFail THEN Io.ErrLine ('port ' + Fmt.I64Str (cfg.port) + ' is taken') ; Io.Halt (1) END
+EXCEPT
+| ValueRange : Io.ErrLine ('the folder has a name that is not UTF-8') ; Io.Halt (1)
+| IndexError : Io.ErrLine ('the command line cannot be read') ; Io.Halt (1)
+| HttpServer.Frozen (p) : Io.Halt (1)
+END Go ;
+
+END Serve.

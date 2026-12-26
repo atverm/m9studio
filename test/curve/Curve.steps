@@ -1,24 +1,31 @@
 until query gas=co2&stations=&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
-click 620 257
+desktop click 620 257
+page click 620 237
 until query gas=co2&stations=CBW207&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
-click 620 234
+desktop click 620 234
+page click 620 217
 until query gas=co2&stations=CBW207,SSL12&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
-click 620 211
+desktop click 620 211
+page click 620 197
 until query gas=co2&stations=CBW207,SSL12,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
-click 620 234
+desktop click 620 234
+page click 620 217
 until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
 shot
-click 636 26
-wait 0.5
-click 636 85
+desktop click 636 26
+desktop wait 0.5
+desktop click 636 85
+page select 625 22 2
 until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=30&hi=90
-click 702 26
-wait 0.5
-click 702 57
+desktop click 702 26
+desktop wait 0.5
+desktop click 702 57
+page select 690 22 1
 until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=30&hi=80
-click 510 26
-wait 0.5
-click 510 58
+desktop click 510 26
+desktop wait 0.5
+desktop click 510 58
+page select 500 22 1
 until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=gray&lo=30&hi=80
 click 230 26
 all
@@ -26,10 +33,12 @@ type 2020-01-01
 key Return
 until query gas=co2&stations=CBW207,HPB131&start=2020-01-01&end=2025-06-16&band=gray&lo=30&hi=80
 shot
-click 84 26
-wait 0.5
-click 84 58
+desktop click 84 26
+desktop wait 0.5
+desktop click 84 58
+page select 75 22 1
 until query gas=ch4&stations=&start=2020-01-01&end=2025-06-16&band=gray&lo=30&hi=80
-click 217 124
+desktop click 217 124
+page click 176 119
 wait 0.5
 shot

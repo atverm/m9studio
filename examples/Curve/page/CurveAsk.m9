@@ -1,0 +1,36 @@
+STATEFUL DEFINITION MODULE CurveAsk ;
+
+(* CurveAsk in a page: a page reads no files, so the window's requests
+   go to the server the page came from, CurveServer, which answers with
+   Load.Answer as the desktop program does itself.  build-web.sh takes
+   this file in the place of examples/Curve/CurveAsk.m9, whose definition
+   this one repeats. *)
+
+IMPORT Gui ;
+
+PROCEDURE Ask (VAR pool: POOL ; control: I64 ; RO request: STR ; VAR reply: STR) : BOOL
+  RAISES Gui.GuiError ;
+  (* TRUE when reply is the answer now; FALSE when it comes to control
+     as Answer (Gui.Answer) *)
+
+PROCEDURE Where () : STR ;
+  (* where the numbers are read, for the status line *)
+
+END CurveAsk.
+
+
+IMPLEMENTATION MODULE CurveAsk ;
+
+PROCEDURE Ask (VAR pool: POOL ; control: I64 ; RO request: STR ; VAR reply: STR) : BOOL
+  RAISES Gui.GuiError =
+BEGIN
+  Gui.Fetch (control, '/curve/ask', request) ;
+  RETURN FALSE
+END Ask ;
+
+PROCEDURE Where () : STR =
+BEGIN
+  RETURN 'the server'
+END Where ;
+
+END CurveAsk.

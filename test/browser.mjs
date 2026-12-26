@@ -1,7 +1,8 @@
 // browser.mjs DIR STEPS [SHOT] serves DIR, opens its page in Chromium,
 // (DIR may be an address instead, of a page that a server serves: m9serve's),
-// feeds it STEPS (native.sh says what they are), and prints what the
-// program printed.  Everything else goes to stderr.
+// feeds it STEPS (native.sh says what they are; select X Y N picks the
+// N-th choice, from 0, of the combo or list at X Y, here only), and prints
+// what the program printed.  Everything else goes to stderr.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -26,8 +27,10 @@ try {
   const page = await browser.newPage ({ viewport: { width: 760, height: 600 }, deviceScaleFactor: 2 })
   page.setDefaultTimeout (10000)
   let printed = 0
+  const lines = []
+  let since = 0                                  // where the next `until' looks from
   page.on ('console', (m) => {
-    if (m.type () === 'log') { printed++ ; console.log (m.text ()) } else console.error (m.text ())
+    if (m.type () === 'log') { printed++ ; lines.push (m.text ()) ; console.log (m.text ()) } else console.error (m.text ())
   })
   page.on ('pageerror', (e) => need (false, 'page error: ' + e))
   await page.goto (dir.startsWith ('http') ? dir : `http://127.0.0.1:${server.address ().port}/`)
@@ -63,6 +66,22 @@ try {
       const [x, y, x2, y2] = arg.split (' ').map (Number)
       await page.mouse.move (inside.x + x, inside.y + y) ; await page.mouse.down ()
       await page.mouse.move (inside.x + x2, inside.y + y2, { steps: 5 }) ; await page.mouse.up ()
+    } else if (step === 'select') {
+      // a choice of a combo or a list by its place, N from 0: the page's are
+      // the browser's own lists, which open where no click reaches them
+      const [x, y, n] = arg.split (' ').map (Number)
+      await page.evaluate (([x, y, n]) => {
+        const at = document.elementFromPoint (x, y)
+        const pick = at.tagName === 'SELECT' ? at : at.closest ('div').querySelector ('select')
+        pick.selectedIndex = n ; pick.dispatchEvent (new Event ('change'))
+      }, [inside.x + x, inside.y + y, n])
+    } else if (step === 'until') {
+      // a line the program prints, as native.sh waits for it
+      const seen = () => lines.indexOf (arg, since)
+      for (let i = 0 ; seen () < 0 && i < 400 ; i++) await page.waitForTimeout (50)
+      need (seen () >= 0, 'no line ' + arg)
+      if (bad) break
+      since = seen () + 1
     } else if (step === 'wait') await page.waitForTimeout (1000 * Number (arg))
     else if (step === 'choose') await (await chooser).setFiles (path.join (path.dirname (steps), arg))
     else if (step === 'save') {
@@ -71,7 +90,7 @@ try {
       const file = await got
       saved.push (`file ${file.suggestedFilename ()}: ${fs.readFileSync (await file.path (), 'utf8').trimEnd ()}`)
     } else if (step === 'type') await page.keyboard.type (arg)
-    else if (step === 'key') await page.keyboard.press (arg === 'space' ? 'Space' : arg)
+    else if (step === 'key') await page.keyboard.press ({ space: 'Space', Return: 'Enter' }[arg] ?? arg)
     else if (step === 'all') await page.keyboard.press ('Control+a')
     else if (step === 'resize') {
       // what dragging the window's corner does

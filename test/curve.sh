@@ -14,6 +14,12 @@
 #   window     Curve.form, driven by test/curve/Curve.steps, prints
 #              test/curve/Curve.expect, and for each request it shows
 #              the very summary and figure CurveLines gives for it
+#   page       the same steps in Chromium print the same lines, the
+#              numbers coming from the program's server (CurveServer,
+#              through m9serve.sh); the page carries none of m9curve's
+#              modules; the server refuses a request without the
+#              session's token and one from another page, and answers
+#              what Load.Answer answers in CurveLines
 #
 # m9curve's files come from examples/Curve/fetch.sh, at curve.pin's
 # commit; without a checkout of m9curve the gate exits 77 (skipped).
@@ -84,4 +90,37 @@ grep -n '^query ' "$W/window.out" | while IFS=: read -r at line; do
 done
 b=$(grep -c '^query ' "$W/window.out")
 echo "curve: the window printed Curve.expect; its $b requests show CurveLines' summary and figure"
+
+# ---- the page: needs build-web.sh's compilers and Playwright; without
+# them this part is skipped, and says so
+if [ ! -f "$M9RUNTIME/m9wasm.h" ] || ! command -v node > /dev/null || ! command -v curl > /dev/null \
+   || ! node -e "require('${PLAYWRIGHT:-playwright}')" > /dev/null 2>&1; then
+  echo "curve: the page skipped: no WebAssembly runtime, node, curl or Playwright here"; echo "curve: ok"; exit 0
+fi
+M9PATH=$D/src sh build-web.sh examples/Curve/Curve.form > "$W/web.log" 2>&1 || fail "building the page" "$W/web.log"
+[ -x build/web/Curve.server ] || fail "build-web.sh built no Curve.server"
+for m in Load View Product Obs CurveChart; do
+  [ ! -f "build/web.d/Curve/$m.h" ] || fail "the page carries $m: page/CurveAsk.m9 was not taken"
+done
+T=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+( cd "$W" && CURVE_DATA=$FIX CURVE_TODAY=$TODAY CURVE_WEB=$D/web M9SERVE_TOKEN=$T M9STUDIO_BROWSER=none \
+    exec sh "$HERE/m9serve.sh" "$HERE/build/web/Curve" ) > "$W/serve" 2>&1 & SP=$!
+trap 'kill $SP 2>/dev/null || :' EXIT
+i=0; until URL=$(sed -n 2p "$W/serve") && [ -n "$URL" ]; do
+  i=$((i+1)); [ $i -lt 300 ] || fail "the server does not start" "$W/serve"; sleep 0.1
+done
+O=${URL%/#*}; REQ='{"gas":"co2","query":"gas=co2&stations=CBW207&start=2020-01-01&end=2025-06-16&band=cyan&lo=40&hi=80","offer":true}'
+code=$(curl -s -o "$W/r1" -w '%{http_code}' -X POST --data-binary "$REQ" "$O/curve/ask")
+[ "$code" = 403 ] || fail "a request without the token was answered ($code)" "$W/r1"
+code=$(curl -s -o "$W/r2" -w '%{http_code}' -X POST -H "X-M9-Token: $T" -H 'Origin: http://example.org' --data-binary "$REQ" "$O/curve/ask")
+[ "$code" = 403 ] || fail "a request from another page was answered ($code)" "$W/r2"
+code=$(curl -s -o "$W/r3" -w '%{http_code}' -X POST -H "X-M9-Token: $T" --data-binary "$REQ" "$O/curve/ask")
+[ "$code" = 200 ] || fail "the page's request was not answered ($code)" "$W/r3"
+( cd "$D" && "$W/CurveLines" "$FIX" "$TODAY" answer "$REQ" ) > "$W/r3.want" || fail "CurveLines answer"
+printf '\n' >> "$W/r3"
+cmp -s "$W/r3.want" "$W/r3" || fail "the server answered otherwise than Load.Answer in CurveLines" "$W/r3"
+grep -q '"stations":\[\["' "$W/r3" && grep -q '"stats":' "$W/r3" || fail "the reply has no stations or no figure" "$W/r3"
+node test/browser.mjs "$URL" "$W/Curve.steps" ${SHOT:+${SHOT%.png}-page.png} > "$W/page.out" 2> "$W/page.err" || fail "driving the page" "$W/page.err"
+diff test/curve/Curve.expect "$W/page.out" > "$W/page.diff" || fail "the page did not print test/curve/Curve.expect" "$W/page.diff"
+echo "curve: the page printed Curve.expect, $(wc -l < "$W/page.out") lines, from CurveServer; it refused 2 requests and carries none of m9curve's modules"
 echo "curve: ok"

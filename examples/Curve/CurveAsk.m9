@@ -1,0 +1,78 @@
+STATEFUL DEFINITION MODULE CurveAsk ;
+
+(* CurveAsk sends the window's requests to the program's computing half
+   (Load.Answer) and says when the reply comes.
+
+   On the desktop that half is in the program: Ask answers at once.  Its
+   arguments say where m9curve's files are: the folder of its product
+   files (data when there is none), the day it is (YYYY-MM-DD; today
+   when there is none), and its web folder, whose page has the About
+   text (web when there is none).
+
+   A page carries page/CurveAsk.m9 in place of this file: there the half
+   is a server, CurveServer, and the reply comes later, as the event
+   Answer of the control that asked. *)
+
+IMPORT Gui ;
+
+PROCEDURE Ask (VAR pool: POOL ; control: I64 ; RO request: STR ; VAR reply: STR) : BOOL
+  RAISES Gui.GuiError ;
+  (* TRUE when reply is the answer now; FALSE when it comes to control
+     as Answer (Gui.Answer) *)
+
+PROCEDURE Where () : STR ;
+  (* where the numbers are read, for the status line *)
+
+END CurveAsk.
+
+
+IMPLEMENTATION MODULE CurveAsk ;
+
+IMPORT Json ;
+IMPORT Load ;
+IMPORT System ;
+IMPORT Text ;
+IMPORT View ;
+
+VAR
+  pool : POOL ;
+  read : BOOL ;               (* the arguments were read *)
+  dir, web, wrong : STR ;     (* wrong: why the arguments cannot be used *)
+  today : I64 ;
+
+PROCEDURE Start () =
+VAR
+  scratch : POOL ;
+  args : SLICE OF STR ;
+BEGIN
+  read := TRUE ;
+  args := System.Positional (scratch) ;
+  dir := 'data' ;
+  web := 'web' ;
+  wrong := '' ;
+  today := View.Today () ;
+  IF LEN (args) > 0 THEN dir := Text.Keep (pool, args[0]) END ;
+  IF LEN (args) > 1 AND NOT View.ParseDay (args[1], today) THEN
+    wrong := Text.Keep (pool, 'the day is YYYY-MM-DD: ' + args[1])
+  END ;
+  IF LEN (args) > 2 THEN web := Text.Keep (pool, args[2]) END
+EXCEPT
+| IndexError, ValueRange : wrong := 'the arguments could not be read'
+END Start ;
+
+PROCEDURE Ask (VAR pool: POOL ; control: I64 ; RO request: STR ; VAR reply: STR) : BOOL
+  RAISES Gui.GuiError =
+BEGIN
+  IF NOT read THEN Start () END ;
+  IF Text.BLen (wrong) > 0 THEN reply := Text.Keep (pool, '{"error":' + Json.Quote (wrong) + '}')
+  ELSE reply := Load.Answer (pool, dir, web, today, request) END ;
+  RETURN TRUE
+END Ask ;
+
+PROCEDURE Where () : STR =
+BEGIN
+  IF NOT read THEN Start () END ;
+  RETURN dir
+END Where ;
+
+END CurveAsk.

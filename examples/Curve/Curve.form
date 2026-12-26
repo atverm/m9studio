@@ -3,6 +3,7 @@ form Curve
   ClientWidth = 780
   ClientHeight = 560
   OnShow = CurveShow
+  OnAnswer = CurveAnswer
   Panel Bar
     Align = Top
     Height = 44

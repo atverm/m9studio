@@ -23,6 +23,18 @@ BEGIN
   END
 END OnShow ;
 
+PROCEDURE OnAnswer (c: CurveUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE c OF
+  | Curve : CurveForm.CurveAnswer (form, c)
+  | Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel, Band,
+    DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
+    LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
+    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
+    MapNote, AboutPage, AboutText :
+  END
+END OnAnswer ;
+
 PROCEDURE OnChange (c: CurveUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
@@ -70,6 +82,7 @@ BEGIN
   c := CurveUi.Control (control) ;
   CASE event OF
   | Show : OnShow (c)
+  | Answer : OnAnswer (c)
   | Change : OnChange (c)
   | EditingDone : OnEditingDone (c)
   | Selection : OnSelection (c)

@@ -7,31 +7,27 @@ DEFINITION MODULE Load ;
    figure's twin), read from m9curve's product files.  Nothing here
    computes; it only takes those two documents apart for the window. *)
 
+IMPORT CurveReply ;
 IMPORT Obs ;
 IMPORT Product ;
 IMPORT View ;
 
-TYPE
-  Column = SLICE OF F64 ;
-
-  Figure = RECORD
-    stats : STR ;              (* View.Stats, a JSON object *)
-    table : STR ;              (* View.Table, CSV *)
-    median, last, lastMonth, trendTitle, trend : STR ;   (* the stats' members *)
-    x : Column ;               (* each row's date, in years *)
-    names : SLICE OF STR ;     (* the table's columns after its date *)
-    cols : SLICE OF Column ;   (* their values, NaN where a cell is empty *)
-  END ;
-
-PROCEDURE Of (VAR pool: POOL ; RO dir: STR ; RO query: STR ; today: I64) : Figure
+PROCEDURE Of (VAR pool: POOL ; RO dir: STR ; RO query: STR ; today: I64) : CurveReply.Figure
   RAISES View.BadRequest, Product.Error, ValueRange ;
   (* dir holds m9curve's product files; today is days since the epoch *)
 
+PROCEDURE Answer (VAR pool: POOL ; RO dir, web: STR ; today: I64 ; RO request: STR) : STR ;
+  (* the reply to a request of the window, as CurveReply.Read takes it.
+     The request is a JSON object: gas, the gas whose stations are
+     offered when offer is true; about, true for the About text; query,
+     a request in m9curve's words, or '' for no figure.  web is
+     m9curve's web folder, whose page has the About text. *)
+
+PROCEDURE Day (d: I64) : STR RAISES ValueRange ;
+  (* days since the epoch as YYYY-MM-DD *)
+
 PROCEDURE StationsOf (VAR pool: POOL ; RO dir: STR ; RO gas: STR) : SLICE OF Obs.Station
   RAISES Product.Error ;
-
-PROCEDURE Year (RO day: STR) : F64 RAISES ValueRange ;
-  (* YYYY-MM-DD as a year and its fraction, for the chart's axis *)
 
 PROCEDURE About (VAR pool: POOL ; RO page: STR) : STR ;
   (* the About text of m9curve's page (its web/index.html), as plain
@@ -43,9 +39,10 @@ END Load.
 
 IMPLEMENTATION MODULE Load ;
 
-IMPORT Fmt ;
+IMPORT CurveReply ;
 IMPORT Io ;
 IMPORT Json ;
+IMPORT Time ;
 IMPORT Obs ;
 IMPORT Product ;
 IMPORT Text ;
@@ -62,42 +59,6 @@ PROCEDURE StationsOf (VAR pool: POOL ; RO dir: STR ; RO gas: STR) : SLICE OF Obs
 BEGIN
   RETURN Product.Stations (pool, dir, gas)
 END StationsOf ;
-
-PROCEDURE Year (RO day: STR) : F64 RAISES ValueRange =
-VAR
-  y, m, d : I64 ;
-BEGIN
-  y := Io2 (day, 0, 4) ;
-  m := Io2 (day, 5, 2) ;
-  d := Io2 (day, 8, 2) ;
-  RETURN F64 (y) + (F64 (m - 1) + F64 (d - 1) / 31.0) / 12.0
-END Year ;
-
-(* the digits of s from at, n of them, as a number *)
-PROCEDURE Io2 (RO s: STR ; at, n: I64) : I64 RAISES ValueRange =
-VAR
-  v, i : I64 ;
-  b : BYTE ;
-BEGIN
-  v := 0 ;
-  FOR i := at TO at + n - 1 DO
-    b := Text.BAt (s, i) ;
-    IF b < '0' OR b > '9' THEN RAISE ValueRange END ;
-    v := v * 10 + I64 (b) - 48
-  END ;
-  RETURN v
-EXCEPT
-| IndexError : RAISE ValueRange
-END Io2 ;
-
-(* a member of the stats, '' when it is not there *)
-PROCEDURE Member (VAR pool: POOL ; doc: PTR Json.Node ; RO name: STR) : STR =
-BEGIN
-  IF Json.Field (doc, name) IS SOME v THEN RETURN Text.Keep (pool, Json.Text (v)) END ;
-  RETURN ''
-EXCEPT
-| Json.TypeMismatch, ValueRange : RETURN ''
-END Member ;
 
 (* a byte that separates words in HTML *)
 PROCEDURE Blank (b: BYTE) : BOOL =
@@ -157,50 +118,97 @@ EXCEPT
 | ValueRange, IndexError : RETURN Text.Keep (pool, page + ' could not be read as m9curve writes it')
 END About ;
 
-PROCEDURE Of (VAR pool: POOL ; RO dir: STR ; RO query: STR ; today: I64) : Figure
+PROCEDURE Of (VAR pool: POOL ; RO dir: STR ; RO query: STR ; today: I64) : CurveReply.Figure
   RAISES View.BadRequest, Product.Error, ValueRange =
 VAR
   scratch : POOL ;
   q : View.Query ;
-  f : Figure ;
-  doc : PTR Json.Node IN scratch ;
-  rows, cells, head : SLICE OF STR ;
-  n, i, j : I64 ;
 BEGIN
   q := View.Parse (scratch, query, today) ;
-  f.stats := Text.Keep (pool, View.Stats (dir, q, today)) ;
-  f.table := Text.Keep (pool, View.Table (dir, q)) ;
-  doc := Json.ParseIn (scratch, f.stats) ;
-  f.median := Member (pool, doc, 'median') ;
-  f.last := Member (pool, doc, 'last') ;
-  f.lastMonth := Member (pool, doc, 'lastMonth') ;
-  f.trendTitle := Member (pool, doc, 'trendTitle') ;
-  f.trend := Member (pool, doc, 'trend') ;
-  rows := Text.Split (f.table, Nl) ;
-  n := 0 ;
-  FOR i := 1 TO LEN (rows) - 1 DO
-    IF Text.BLen (rows[i]) > 0 THEN n := n + 1 END
-  END ;
-  head := Text.Split (rows[0], ',') ;
-  f.names := NEW (pool, STR, LEN (head) - 1) ;
-  f.cols := NEW (pool, Column, LEN (head) - 1) ;
-  FOR j := 1 TO LEN (head) - 1 DO
-    f.names[j - 1] := Text.Keep (pool, head[j]) ;
-    f.cols[j - 1] := NEW (pool, F64, n)
-  END ;
-  f.x := NEW (pool, F64, n) ;
-  FOR i := 0 TO n - 1 DO
-    cells := Text.Split (rows[i + 1], ',') ;
-    f.x[i] := Year (cells[0]) ;
-    FOR j := 1 TO LEN (head) - 1 DO
-      IF j < LEN (cells) AND Text.BLen (cells[j]) > 0 THEN f.cols[j - 1][i] := Fmt.ParseF64 (cells[j])
-      ELSE f.cols[j - 1][i] := 0.0 / 0.0 END
-    END
-  END ;
-  RETURN f
+  RETURN CurveReply.Take (pool, View.Stats (dir, q, today), View.Table (dir, q))
 EXCEPT
-| Json.ParseError (m, l, c) : RAISE Product.Error ('the summary is not JSON')
-| IndexError : RAISE Product.Error ('the table is not as View writes it')
+| CurveReply.Bad (m) : RAISE Product.Error (m)
 END Of ;
+
+PROCEDURE Day (d: I64) : STR RAISES ValueRange =
+VAR
+  i : Time.Instant ;
+BEGIN
+  i.t := F64 (d) * 86400.0 ;
+  RETURN SLICE (Time.Iso (i, 0), 0, 10)
+END Day ;
+
+(* the stations measuring gas, as the reply's member *)
+PROCEDURE Offered (RO dir, gas: STR) : STR =
+VAR
+  scratch : POOL ;
+  st : SLICE OF Obs.Station ;
+  out, legend, row : STR ;
+  i : I64 ;
+BEGIN
+  st := Product.Stations (scratch, dir, gas) ;
+  out := ',"stations":[' ;
+  FOR i := 0 TO LEN (st) - 1 DO
+    IF i > 0 THEN out := out + ',' END ;
+    legend := $'${st[i].site} ${st[i].height} m' ;
+    row := $'${st[i].site} ${st[i].height} m, ${st[i].name} (${st[i].country})' ;
+    out := out + '[' + Json.Quote (st[i].id) + ',' + Json.Quote (legend) + ',' + Json.Quote (row) + ']'
+  END ;
+  RETURN out + ']'
+EXCEPT
+| Product.Error (m) : RETURN ',"error":' + Json.Quote (m)
+| IndexError : RETURN ',"error":"a station could not be read"'
+END Offered ;
+
+(* the figure for query, as the reply's members *)
+PROCEDURE Figured (RO dir, query: STR ; today: I64) : STR =
+VAR
+  scratch : POOL ;
+  q : View.Query ;
+BEGIN
+  q := View.Parse (scratch, query, today) ;
+  RETURN ',"query":' + Json.Quote (query) + ',"stats":' + Json.Quote (View.Stats (dir, q, today))
+         + ',"table":' + Json.Quote (View.Table (dir, q))
+EXCEPT
+| View.BadRequest (m) : RETURN ',"query":' + Json.Quote (query) + ',"refused":' + Json.Quote (m)
+| Product.Error (m2) : RETURN ',"query":' + Json.Quote (query) + ',"error":' + Json.Quote (m2)
+| ValueRange : RETURN ',"query":' + Json.Quote (query) + ',"error":"a value out of range"'
+END Figured ;
+
+(* a member of the request: a string's text, '' when it is not one *)
+PROCEDURE Said (doc: PTR Json.Node ; RO name: STR) : STR =
+BEGIN
+  IF Json.Field (doc, name) IS SOME v THEN RETURN Json.Text (v) END ;
+  RETURN ''
+EXCEPT
+| Json.TypeMismatch, ValueRange : RETURN ''
+END Said ;
+
+(* a member of the request: TRUE when it is true *)
+PROCEDURE Asks (doc: PTR Json.Node ; RO name: STR) : BOOL =
+BEGIN
+  IF Json.Field (doc, name) IS SOME v THEN RETURN Json.AsBool (v) END ;
+  RETURN FALSE
+EXCEPT
+| Json.TypeMismatch : RETURN FALSE
+END Asks ;
+
+PROCEDURE Answer (VAR pool: POOL ; RO dir, web: STR ; today: I64 ; RO request: STR) : STR =
+VAR
+  scratch : POOL ;
+  doc : PTR Json.Node IN scratch ;
+  out, query : STR ;
+BEGIN
+  doc := Json.ParseIn (scratch, request) ;
+  out := '{"today":' + Json.Quote (Day (today)) + ',"end":' + Json.Quote (Day (today + 1)) ;
+  IF Asks (doc, 'about') THEN out := out + ',"about":' + Json.Quote (About (scratch, web + '/index.html')) END ;
+  IF Asks (doc, 'offer') THEN out := out + Offered (dir, Said (doc, 'gas')) END ;
+  query := Said (doc, 'query') ;
+  IF Text.BLen (query) > 0 THEN out := out + Figured (dir, query, today) END ;
+  RETURN Text.Keep (pool, out + '}')
+EXCEPT
+| Json.ParseError (m, l, c) : RETURN Text.Keep (pool, '{"error":"the request is not JSON"}')
+| ValueRange : RETURN Text.Keep (pool, '{"error":"the day is out of range"}')
+END Answer ;
 
 END Load.

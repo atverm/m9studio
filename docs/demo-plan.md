@@ -61,9 +61,20 @@ fourth tab (Animation), the map itself. See Limits.
   file, so making the form is itself a test (gate 4, to do).
 - **Style**: `Style = Bootstrap` on the form (`docs/style-plan.md`),
   when it lands.
-- **Data in the page**: a page cannot read the product files. `m9serve`
-  runs the data half: the page asks with `Gui.Fetch`, as it does for a
-  database (`docs/data-plan.md`), and gets the stats and the table back.
+- **Data in the page**: a page cannot read the product files. The
+  program has a computing half, `Load.Answer`: a request (gas, query,
+  stations wanted, About wanted) in, one JSON reply out (the day, the
+  stations, the About text, View.Stats and View.Table as they are).
+  The form asks through `CurveAsk`: on the desktop it answers at once;
+  the page carries `page/CurveAsk.m9` instead, which posts the request
+  with `Gui.Fetch`, and the reply comes as the form's event `Answer`
+  (`OnAnswer`). Both take the reply apart with the same `CurveReply`.
+  The page's server is `CurveServer.m9`, m9serve's part (`src/Serve.m9`:
+  the files, the port, the session's token) with `/curve/ask` added.
+  `build-web.sh` builds it beside the page as `Curve.server`, and
+  `m9serve.sh` runs it in m9serve's place; `CURVE_DATA`, `CURVE_WEB` and
+  `CURVE_TODAY` say where m9curve's files are. So the page carries none
+  of m9curve's modules, and the numbers are computed once, by them.
 
 ## Gates (`test/curve.sh`)
 
@@ -78,7 +89,11 @@ fourth tab (Animation), the map itself. See Limits.
    band, another start, another gas, the About tab) prints
    `test/curve/Curve.expect`; and for each request the window shows, its
    lines equal what `CurveLines` prints for that request, so gate 1's
-   numbers are the window's. On all five targets in the end.
+   numbers are the window's. The page, served by `CurveServer`, prints
+   the same lines in Chromium; the server refuses a request without
+   the session's token and one from another page, and answers what
+   `Load.Answer` answers in `CurveLines`. On all five targets in the
+   end.
    The About text must equal what Python's own HTML parser reads from
    the same panel of m9curve's page (`test/curve/about.py`).
 3. **The plot**: the window's chart against m9curve's SVG for the same
@@ -97,7 +112,8 @@ fourth tab (Animation), the map itself. See Limits.
    Then several stations, the band's depths, the three cards and the
    three tabs (Trend, Station map, About). Next: the IDE steps that draw
    the form (gate 4).
-3. The page with `m9serve`; gate 2 in Chromium.
+3. *Done 2026-12-26.* The page with its own server over m9serve's
+   part; gate 2 in Chromium, the same 117 lines as the window.
 4. The Mac: native and page; then Windows: the cross build run on
    win11, the page in Edge.
 5. Mauna Loa, the map; Bootstrap style and
@@ -118,6 +134,13 @@ fourth tab (Animation), the map itself. See Limits.
   not reported as the user's.
 - **Windows runs on ARM.** The win11 VM is arm64, so the x86_64 build
   runs under Windows' emulation.
+- **One request at a time.** A change made while a request is out is
+  asked for when the reply is in, and that reply is not shown. The
+  steps wait for each figure, so the gate does not hold this queue.
+- **The page's controls are the browser's.** Its combos open the
+  browser's own list, which a click in Chromium does not reach: the
+  page's steps choose with `select`, and its list rows are 20 pixels
+  where GTK's are 23.
 - **No GitHub runs** for this: the Mac and its two VMs.
 
 ## Decisions

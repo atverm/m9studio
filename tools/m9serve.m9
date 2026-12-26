@@ -21,51 +21,24 @@ MODULE m9serve ;
 IMPORT DataCore ;
 IMPORT DataPg ;
 IMPORT DataSqlite ;
-IMPORT Fmt ;
 IMPORT HttpServer ;
 IMPORT Io ;
-IMPORT System ;
-IMPORT Tcp ;
+IMPORT Serve ;
 IMPORT Text ;
-
-CONST
-  First = 8910 ; Last = 8999 ;
 
 VAR
   pool : POOL ;
   router : PTR HttpServer.Router ;
-  cfg : HttpServer.Config ;
-  st : HttpServer.Stats ;
-  why : I64 ;
-  url, origin, token, list, dir : STR ;
-
-PROCEDURE Free (port: I64) : BOOL =
-VAR
-  l : Tcp.Listener ;
-BEGIN
-  l := Tcp.Listen ('127.0.0.1', port, 1) ;
-  Tcp.CloseListener (l) ;
-  RETURN TRUE
-EXCEPT
-| Tcp.Error (what) : RETURN FALSE
-| ValueRange : RETURN FALSE
-END Free ;
-
-PROCEDURE Forbidden () : HttpServer.Response =
-BEGIN
-  RETURN HttpServer.Reply (403, 'text/plain', 'this page has no part in this session')
-END Forbidden ;
+  dir, list : STR ;
 
 (* a request for data: the token, from this page, of a statement the
    program has *)
 PROCEDURE Asked (RO q: HttpServer.Request) : HttpServer.Response RAISES ValueRange =
 VAR
-  from, answer : STR ;
+  answer : STR ;
   refused : BOOL ;
 BEGIN
-  from := HttpServer.Header (q, 'Origin') ;
-  IF NOT Text.Eq (from, '') AND NOT Text.Eq (from, origin) THEN RETURN Forbidden () END ;
-  IF Text.Eq (token, '') OR NOT Text.Eq (HttpServer.Header (q, 'X-M9-Token'), token) THEN RETURN Forbidden () END ;
+  IF NOT Serve.Allowed (q) THEN RETURN Serve.Forbidden () END ;
   answer := DataCore.Serve (list, q.path, Text.FromUtf8 (q.body), refused) ;
   IF refused THEN
     Io.ErrLine ('m9serve: refused ' + q.path + ': ' + answer) ;
@@ -75,37 +48,17 @@ BEGIN
 END Asked ;
 
 BEGIN
-  IF Io.ArgCount () < 2 THEN Io.ErrLine ('usage: m9serve DIR [BROWSER]') ; Io.Halt (2) END ;
-  dir := Io.Arg (pool, 1) ;
-  WHILE Text.EndsWith (dir, '/') AND Text.BLen (dir) > 1 DO dir := SLICE (dir, 0, Text.BLen (dir) - 1) END ;
+  router := Serve.Open () ;
+  dir := Serve.Dir () ;
   list := '' ;
   IF Io.Exists (dir + '.data') THEN list := Io.ReadFile (dir + '.data') END ;
-  token := Io.Env (pool, 'M9SERVE_TOKEN') ;
   DataSqlite.Use () ;
   DataPg.Use () ;
-  cfg := HttpServer.Defaults () ;
-  cfg.workers := 1 ;
-  cfg.tasks := TRUE ;            (* a browser's idle connections hold nobody up *)
-  cfg.port := First ;
-  WHILE cfg.port < Last AND NOT Free (cfg.port) DO cfg.port := cfg.port + 1 END ;
-  router := HttpServer.NewRouter (pool) ;
   HttpServer.AddHandler (router, 'POST', '/data/query', Asked, 'application/json', 'rows of a statement of the program') ;
   HttpServer.AddHandler (router, 'POST', '/data/write', Asked, 'application/json', 'a write the program makes') ;
-  HttpServer.AddFiles (router, '/', dir, 'the page') ;
-  HttpServer.Freeze (router) ;
-  origin := 'http://127.0.0.1:' + Fmt.I64Str (cfg.port) ;
-  url := origin + '/' ;
-  Io.WriteLine (url) ;
-  IF NOT Text.Eq (token, '') THEN url := url + '#' + token ; Io.WriteLine (url) END ;
-  Io.Flush () ;
-  IF Io.ArgCount () > 2 THEN
-    why := Io.Run ("(sleep 0.5; '" + Text.Replace (Io.Arg (pool, 2), "'", '') + "' '" + url + "') > /dev/null 2>&1 &")
-  END ;
-  why := HttpServer.Run (cfg, router, st) ;
-  IF why = HttpServer.ListenFail THEN Io.ErrLine ('m9serve: port ' + Fmt.I64Str (cfg.port) + ' is taken') ; Io.Halt (1) END
+  Serve.Go ()
 EXCEPT
-| ValueRange : Io.ErrLine ('m9serve: the folder has a name that is not UTF-8') ; Io.Halt (1)
-| IndexError : Io.ErrLine ('m9serve: the command line cannot be read') ; Io.Halt (1)
 | HttpServer.Frozen (p) : Io.Halt (1)
 | Io.IOError (p) : Io.ErrLine ('m9serve: ' + p + ' cannot be read') ; Io.Halt (1)
+| ValueRange : Io.ErrLine ('m9serve: the folder has a name that is not UTF-8') ; Io.Halt (1)
 END m9serve.

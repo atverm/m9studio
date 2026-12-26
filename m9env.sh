@@ -51,18 +51,21 @@ J=$(nproc 2>/dev/null || echo 2); if [ "$J" -gt 4 ]; then J=4; fi
 # folder.  --make leaves one NAME.h for each module of the closure, which is
 # the list; its objects, for this machine, are not wanted.
 # FIRST names a folder of modules that come before src/: web/m9, whose
-# DataSqlite and DataPg ask the server, for a page.
+# DataSqlite and DataPg ask the server, for a page.  PAGE names one that
+# comes before the program's own folder: its page/, the modules a page
+# carries in the place of the program's (examples/Curve: CurveAsk).
 closure () {
-  "$M9C" ${FIRST:+-I "$FIRST"} -I "$HERE/src" --make --dev -c "$1"
+  "$M9C" ${PAGE:+-I "$PAGE"} ${FIRST:+-I "$FIRST"} -I "$HERE/src" --make --dev -c "$1"
   rm -f ./*.o ./*.c
   _d=$(dirname "$1")
   for h in ./*.h; do
     n=$(basename "$h" .h)
-    if [ -f "$_d/$n.m9" ]; then f=$_d/$n.m9
+    if [ -n "${PAGE:-}" ] && [ -f "$PAGE/$n.m9" ]; then f=$PAGE/$n.m9
+    elif [ -f "$_d/$n.m9" ]; then f=$_d/$n.m9
     elif [ -n "${FIRST:-}" ] && [ -f "$FIRST/$n.m9" ]; then f=$FIRST/$n.m9
     elif [ -f "$HERE/src/$n.m9" ]; then f=$HERE/src/$n.m9
     else for l in $(echo "$M9LIBRARY" | tr ':' ' '); do f=$l/$n.m9; [ ! -f "$f" ] || break; done; fi
-    "$M9C" ${FIRST:+-I "$FIRST"} -I "$HERE/src" --out-dir . "$f"
+    "$M9C" ${PAGE:+-I "$PAGE"} ${FIRST:+-I "$FIRST"} -I "$HERE/src" --out-dir . "$f"
   done
 }
 

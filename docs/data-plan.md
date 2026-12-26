@@ -115,6 +115,14 @@ The server is M9 (`HttpServer`, `Pg`, `Sqlite`), takes the connection's
 secret from its own environment, listens on loopback unless told
 otherwise, and wants the session's token, as the designer does now.
 
+A program whose data is not a database has a server half of its own:
+`PROGServer.m9` beside it, a main module over `src/Serve.m9` (what
+m9serve is made of: the page's files, the port, the token) with its own
+handlers. `build-web.sh` builds it as `PROG.server` beside the page, and
+`m9serve.sh` runs it in m9serve's place. Modules in `page/` beside the
+program come before its own in the page's build. `examples/Curve` is
+the first (docs/demo-plan.md).
+
 Later, and not for 1.0: SQLite inside the page, on a file the browser
 keeps, for programs that need no server.
 

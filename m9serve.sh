@@ -6,13 +6,16 @@
 # A page with data controls asks m9serve for its rows: DIR.data, beside the
 # folder, says which statements, and the session's token is made here.  It
 # needs SQLite's library and libpq to be built.
+# A program with a server half of its own has DIR.server beside the folder
+# (build-web.sh): that is run in m9serve's place, with the same arguments.
 set -e
 [ $# -eq 1 ] && [ -f "$1/index.html" ] || { echo "usage: m9serve.sh DIR, a folder that build-web.sh made"; exit 2; }
 DIR=$(realpath "$1")
 WAS=$(pwd)                         # where SQLite's files are, as for a program on the desktop
 cd "$(dirname "$0")"; HERE=$(pwd)
 BIN=$HERE/build/tools/m9serve
-if [ ! -x "$BIN" ] || [ -n "$(find tools/m9serve.m9 src/DataCore.m9 src/DataSqlite.m9 src/DataPg.m9 -newer "$BIN")" ]; then
+if [ -x "$DIR.server" ]; then BIN=$DIR.server
+elif [ ! -x "$BIN" ] || [ -n "$(find tools/m9serve.m9 src/Serve.m9 src/DataCore.m9 src/DataSqlite.m9 src/DataPg.m9 -newer "$BIN")" ]; then
   . ./m9env.sh
   mkdir -p build/tools/m9serve.d; cd build/tools/m9serve.d
   "$M9C" -I "$HERE/src" --make --dev -o m9serve "$HERE/tools/m9serve.m9" > log 2>&1 || { cat log; exit 1; }

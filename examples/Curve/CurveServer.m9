@@ -1,0 +1,64 @@
+MODULE CurveServer ;
+
+(* CurveServer DIR [BROWSER] is the Curve page's computing half: it
+   serves the page in DIR, as m9serve does (Serve), and answers the
+   page's requests, POST /curve/ask, with Load.Answer, as the desktop
+   program answers its own (CurveAsk).  build-web.sh builds it beside
+   the page, as DIR.server, and m9serve.sh runs it in m9serve's place.
+
+   Where m9curve's files are is in its environment: CURVE_DATA, the
+   folder of the product files (data when it is not set), CURVE_WEB,
+   m9curve's web folder for the About text (web), and CURVE_TODAY, the
+   day it is (YYYY-MM-DD; today). *)
+
+IMPORT HttpServer ;
+IMPORT Io ;
+IMPORT Load ;
+IMPORT Serve ;
+IMPORT Text ;
+IMPORT View ;
+
+VAR
+  pool : POOL ;
+  router : PTR HttpServer.Router ;
+  data, web, day : STR ;
+  today : I64 ;
+
+(* the name's value in the environment, or else when it is not set *)
+PROCEDURE Env (RO name, else: STR) : STR =
+VAR
+  v : STR ;
+BEGIN
+  v := Io.Env (pool, name) ;
+  IF Text.BLen (v) = 0 THEN RETURN else END ;
+  RETURN v
+EXCEPT
+| ValueRange : Io.ErrLine ('CurveServer: ' + name + ' is not UTF-8') ; Io.Halt (2) ; RETURN else
+END Env ;
+
+PROCEDURE Asked (RO q: HttpServer.Request) : HttpServer.Response =
+VAR
+  scratch : POOL ;
+  answer : STR ;
+BEGIN
+  IF NOT Serve.Allowed (q) THEN RETURN Serve.Forbidden () END ;
+  answer := Load.Answer (scratch, data, web, today, Text.FromUtf8 (q.body)) ;
+  RETURN HttpServer.WithHeader (HttpServer.Reply (200, 'application/json', answer), 'Cache-Control', 'no-store')
+EXCEPT
+| ValueRange : RETURN HttpServer.Reply (400, 'application/json', '{"error":"the request is not UTF-8"}')
+END Asked ;
+
+BEGIN
+  router := Serve.Open () ;
+  data := Env ('CURVE_DATA', 'data') ;
+  web := Env ('CURVE_WEB', 'web') ;
+  day := Env ('CURVE_TODAY', '') ;
+  today := View.Today () ;
+  IF Text.BLen (day) > 0 AND NOT View.ParseDay (day, today) THEN
+    Io.ErrLine ('CurveServer: CURVE_TODAY is YYYY-MM-DD: ' + day) ; Io.Halt (2)
+  END ;
+  HttpServer.AddHandler (router, 'POST', '/curve/ask', Asked, 'application/json', "the Curve window's figure, stations and About text") ;
+  Serve.Go ()
+EXCEPT
+| HttpServer.Frozen (p) : Io.Halt (1)
+END CurveServer.

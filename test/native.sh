@@ -14,6 +14,7 @@
 #   resize W H   make the window's inside this large
 #   lines N      wait until the program has printed N lines
 #   until TEXT   wait until it has printed this line, since the last `until'
+#   select X Y N the N-th choice, from 0, of the combo or list at X Y (page)
 #   shell WORDS  a command, in the folder STEPS stands in (desktop)
 #   desktop STEP, page STEP, linux STEP, windows STEP   only there
 #   offset X Y   where the window's inside begins (desktop: a menu is above it)
