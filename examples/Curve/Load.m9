@@ -21,8 +21,9 @@ PROCEDURE Answer (VAR pool: POOL ; RO dir, web: STR ; today: I64 ; RO request: S
      The request is a JSON object: gas, the gas whose stations are
      offered when offer is true; about, true for the About text; query,
      a request in m9curve's words, or '' for no figure; w and h, the
-     size of m9curve's own figure (View.Figure, without its stylesheet)
-     to send as svg.  web is
+     size of m9curve's own figure to send: as svg without its stylesheet
+     (a picture, and its SHA-256 as sha), and as styled with it (for a
+     page, which follows its light and dark).  web is
      m9curve's web folder, whose page has the About text. *)
 
 PROCEDURE Day (d: I64) : STR RAISES ValueRange ;
@@ -178,6 +179,9 @@ BEGIN
     figure := View.Figure (dir, fq, FALSE) ;
     (* and its SHA-256, which the window prints: a page cannot work one out *)
     svg := ',"svg":' + Json.Quote (figure) + ',"sha":' + Json.Quote (Hash.Hex (Hash.Sha256Of (OCTETS (figure))))
+           (* and m9curve's page's own, with its stylesheet: a page draws
+              that one, which follows its light and dark *)
+           + ',"styled":' + Json.Quote (View.Figure (dir, fq, TRUE))
   END ;
   RETURN ',"query":' + Json.Quote (query) + ',"stats":' + Json.Quote (View.Stats (dir, q, today))
          + ',"table":' + Json.Quote (View.Table (dir, q)) + svg

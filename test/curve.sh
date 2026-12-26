@@ -131,6 +131,10 @@ code=$(curl -s -o "$W/r3" -w '%{http_code}' -X POST -H "X-M9-Token: $T" --data-b
 printf '\n' >> "$W/r3"
 cmp -s "$W/r3.want" "$W/r3" || fail "the server answered otherwise than Load.Answer in CurveLines" "$W/r3"
 grep -q '"stations":\[\["' "$W/r3" && grep -q '"stats":' "$W/r3" || fail "the reply has no stations or no figure" "$W/r3"
+R4='{"gas":"co2","query":"gas=co2&stations=&start=2020-01-01&end=2025-06-16&band=cyan&lo=50&hi=90","w":540,"h":380}'
+curl -s -o "$W/r4" -H "X-M9-Token: $T" -X POST --data-binary "$R4" "$O/curve/ask"
+grep -q '"svg":"<svg' "$W/r4" && grep -q '"styled":"<svg' "$W/r4" && grep -q 'prefers-color-scheme:dark' "$W/r4" ||
+  fail "the reply has not both figures, the page's with its dark surface" "$W/r4"
 node test/browser.mjs "$URL" "$W/Curve.steps" ${SHOT:+${SHOT%.png}-page.png} > "$W/page.out" 2> "$W/page.err" || fail "driving the page" "$W/page.err"
 diff test/curve/Curve.expect "$W/page.out" > "$W/page.diff" || fail "the page did not print test/curve/Curve.expect" "$W/page.diff"
 echo "curve: the page printed Curve.expect, $(wc -l < "$W/page.out") lines, from CurveServer; it refused 2 requests and carries none of m9curve's modules"

@@ -16,6 +16,7 @@ DEFINITION MODULE CurveReply ;
      table      View.Table as a string
      svg        m9curve's figure (View.Figure), when a size was asked
      sha        its SHA-256, in hexadecimal
+     styled     the same figure with m9curve's stylesheet, for a page
      refused    View's words when it refused the request
      error      the words of any other failure *)
 
@@ -38,6 +39,7 @@ TYPE
     lats, lons : SLICE OF F64 ;           (* where they are, degrees *)
     fig : Figure ;                         (* when hasFigure *)
     svg, sha : STR ;                       (* m9curve's figure, '' when none was asked, and its SHA-256 *)
+    styled : STR ;                         (* the same with its stylesheet *)
     refused, error : STR ;                 (* '' when there is none *)
   END ;
 
@@ -160,6 +162,7 @@ BEGIN
   r.error := Member (pool, doc, 'error') ;
   r.svg := Member (pool, doc, 'svg') ;
   r.sha := Member (pool, doc, 'sha') ;
+  r.styled := Member (pool, doc, 'styled') ;
   r.hasAbout := Json.Field (doc, 'about') IS SOME ;
   r.about := Member (pool, doc, 'about') ;
   r.hasStations := FALSE ;

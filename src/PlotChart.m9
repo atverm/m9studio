@@ -18,6 +18,12 @@ IMPORT Gui ;
 PROCEDURE SetFigure (chart: I64 ; RO svg: STR) RAISES Gui.GuiError ;
   (* SetFigure gives the PlotChart its document, and draws it *)
 
+PROCEDURE SetFigures (chart: I64 ; RO picture, page: STR) RAISES Gui.GuiError ;
+  (* SetFigures gives it two forms of one figure: picture, in attributes,
+     which the desktop draws, and page, which a page draws, as styled as
+     a browser takes it (Plot.Chart's style: its light and dark); a page
+     draws picture when page is '' *)
+
 PROCEDURE Figure (chart: I64) : STR RAISES Gui.GuiError ;
   (* the document it shows, '' before any *)
 
@@ -36,6 +42,7 @@ TYPE
   Held = RECORD
     control : I64 ;
     svg : STR ;
+    page : STR ;                 (* a page's, '' when it draws svg *)
     pixels : SLICE OF BYTE ;     (* the desktop's picture of svg *)
     w, h : I64 ;                 (* its size; 0 when it is not made *)
     refused : STR ;              (* why Png.FromSvg would not, once *)
@@ -61,6 +68,7 @@ BEGIN
   END ;
   held[count].control := control ;
   held[count].svg := '' ;
+  held[count].page := '' ;
   held[count].pixels := NEW (pool, BYTE, 0) ;
   held[count].w := 0 ;
   held[count].h := 0 ;
@@ -77,18 +85,24 @@ BEGIN
 END Only ;
 
 PROCEDURE SetFigure (chart: I64 ; RO svg: STR) RAISES Gui.GuiError =
+BEGIN
+  SetFigures (chart, svg, '')
+END SetFigure ;
+
+PROCEDURE SetFigures (chart: I64 ; RO picture, page: STR) RAISES Gui.GuiError =
 VAR
   p : I64 ;
 BEGIN
   Only (chart) ;
   p := Of (chart) ;
-  held[p].svg := Text.Keep (pool, svg) ;
+  held[p].svg := Text.Keep (pool, picture) ;
+  held[p].page := Text.Keep (pool, page) ;
   held[p].w := 0 ;                         (* the picture is made again *)
   held[p].refused := '' ;
   Gui.Invalidate (chart)
 EXCEPT
 | IndexError : RAISE Gui.GuiError ('the figure has no place')
-END SetFigure ;
+END SetFigures ;
 
 PROCEDURE Figure (chart: I64) : STR RAISES Gui.GuiError =
 BEGIN
@@ -105,7 +119,8 @@ BEGIN
   p := Of (control) ;
   IF Text.BLen (held[p].svg) = 0 THEN RETURN END ;
   BEGIN
-    Gui.DrawSvg (control, held[p].svg) ;          (* a page *)
+    IF Text.BLen (held[p].page) > 0 THEN Gui.DrawSvg (control, held[p].page)    (* a page *)
+    ELSE Gui.DrawSvg (control, held[p].svg) END ;
     RETURN
   EXCEPT
   | Gui.GuiError (no) :                           (* the desktop: pixels *)
