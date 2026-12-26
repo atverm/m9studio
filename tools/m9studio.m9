@@ -494,6 +494,7 @@ BEGIN
   log := Read (dir + 'build/run.log') ;
   IF Text.BLen (log) > Most THEN log := '... only the end is shown ...' + 0AC + Tail (log, Most) END ;
   RETURN Answer ('{"state":' + Json.Quote (Text.Trim (Read (dir + 'build/run.state')))
+                 + ',"url":' + Json.Quote (Text.Trim (Read (dir + 'build/run.url')))
                  + ',"log":' + Json.Quote (log) + '}')
 END Status ;
 

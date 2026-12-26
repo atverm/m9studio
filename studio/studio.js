@@ -884,10 +884,12 @@ async function run (target) {
       $ ('messages').scrollTop = $ ('messages').scrollHeight
       shown = r.log
     }
-    status (r.state === 'ready' ? 'the page is built' : r.state === 'failed' ? 'the build failed'
+    status (r.state === 'ready' ? 'the page is built' : r.state === 'serving' ? 'the page is served by its own server'
+      : r.state === 'failed' ? 'the build failed'
       : r.state.startsWith ('done') ? 'the program ended' + (r.state === 'done 0' ? '' : ' with status ' + r.state.slice (5)) : r.state, r.state === 'failed')
-    if (r.state === 'ready') {
-      const url = '/web/' + program + '/index.html'
+    if (r.state === 'ready' || r.state === 'serving') {
+      // a page with a server of its own is opened at that server, which answers it
+      const url = r.url || '/web/' + program + '/index.html'
       if (page && !page.closed) page.location.replace (url)
       const a = document.createElement ('a')
       a.href = url ; a.target = '_blank' ; a.rel = 'noopener' ; a.textContent = 'Open ' + url

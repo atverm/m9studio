@@ -228,6 +228,14 @@ type
 
   { The LCL draws a cross in a paint box that is being designed.  A chart is
     to be seen there too. }
+  { a look at the desktop's appearance once a second: drawn controls are
+    drawn again when it turns light or dark, for their buffers hold the
+    colours of the time they were drawn }
+  TWatch = class
+    WasDark: Boolean;
+    procedure Tick(Sender: TObject);
+  end;
+
   TPlot = class(TPaintBox)
   public
     Item: TItem;
@@ -304,6 +312,7 @@ var
   Asked: array of TItem;       { dialogs to show }
   Setting: Boolean = False;    { the program is at work: the change is not the user's }
   Shown: Boolean = False;
+  Watch: TWatch = nil;
 
 function TItem.Control: TControl;
 begin
@@ -611,6 +620,23 @@ var
 begin
   C := ColorToRGB(clWindow);
   Result := Red(C) + Green(C) + Blue(C) < 380;
+end;
+
+procedure TWatch.Tick(Sender: TObject);
+var
+  D: Boolean;
+  I: Integer;
+  T: TItem;
+begin
+  D := Dark;
+  if D = WasDark then Exit;
+  WasDark := D;
+  for I := 0 to Items.Count - 1 do
+  begin
+    T := TItem(Items[I]);
+    if (T <> nil) and (T.Kind in [kPaintBox, kChart, kMapChart]) then PushOnce(T.Id, Ord(ePaint));
+  end;
+  if Form <> nil then Form.Invalidate;
 end;
 
 { the key as a short cut is written; Shift alone is no key }
@@ -1742,6 +1768,14 @@ begin
     DefaultFormatSettings.DateSeparator := '-';
     Application.CreateForm(TForm, Form);
     Application.ShowHint := True;
+    Watch := TWatch.Create;
+    Watch.WasDark := Dark;
+    with TTimer.Create(Form) do
+    begin
+      Interval := 1000;
+      OnTimer := @Watch.Tick;
+      Enabled := True;
+    end;
     Items := TList.Create;
     T := TItem.Create;
     T.Kind := kWindow;
@@ -2853,6 +2887,9 @@ begin
       if T.Picture = nil then T.Picture := TBitmap.Create;
       T.Picture.SetSize(Max(T.Control.Width, 1), Max(T.Control.Height, 1));
       T.Picture.Canvas.Font := TPaintBox(T.C).Font;
+      { the control's own colour, else the desktop's text colour as it is
+        now: a bitmap's default is black, unread on a dark window }
+      if T.Picture.Canvas.Font.Color = clDefault then T.Picture.Canvas.Font.Color := ColorToRGB(clWindowText);
       T.Picture.Canvas.Brush.Style := bsSolid;
       T.Picture.Canvas.Brush.Color := T.Control.GetRGBColorResolvingParent;
       T.Picture.Canvas.FillRect(0, 0, T.Picture.Width, T.Picture.Height);
