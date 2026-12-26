@@ -16,9 +16,17 @@ BEGIN
   CASE c OF
   | Save : BootForm.Saved (form, c)
   | Undo : BootForm.Saved (form, c)
-  | Boot, Order, Ask, Name, Plain, Note :
+  | Boot, Order, Ask, Name, Plain, Note, Pages, First, Second, Bar :
   END
 END OnClick ;
+
+PROCEDURE OnChange (c: BootUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE c OF
+  | Pages : BootForm.Paged (form, c)
+  | Boot, Order, Ask, Name, Save, Undo, Plain, Note, First, Second, Bar :
+  END
+END OnChange ;
 
 PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =
 VAR
@@ -27,6 +35,7 @@ BEGIN
   c := BootUi.Control (control) ;
   CASE event OF
   | Click : OnClick (c)
+  | Change : OnChange (c)
   ELSE
   END
 EXCEPT

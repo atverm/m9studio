@@ -10,6 +10,7 @@ TYPE
 
 PROCEDURE BootCreate (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError ;
 PROCEDURE Saved (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Paged (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError ;
 
 END BootForm.
 
@@ -40,5 +41,11 @@ PROCEDURE Saved (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError =
 BEGIN
   Say ('click ' + NAME (sender) + ' ' + Gui.GetText (f.ui.Name))
 END Saved ;
+
+(* a tab was clicked: the page control says which page it shows *)
+PROCEDURE Paged (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF Gui.GetNumber (f.ui.Pages, Gui.Prop.ActivePage) = f.ui.Second THEN Say ('page Second') ELSE Say ('page First') END
+END Paged ;
 
 END BootForm.

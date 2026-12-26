@@ -9,7 +9,13 @@
 #              edges the border, the header its ground and its line, the
 #              card without a header the body under its top edge, and
 #              the window around them Bootstrap's body
-#   variant    in the page the primary button is Bootstrap's primary
+#   buttons    in both pictures the primary button's ground, the outlined
+#              one's border and inside are Bootstrap's (the desktop draws
+#              them); the keyboard presses them: Enter the default, Escape
+#              the cancel, Space the one Tab reached
+#   bootstrap  the page against Bootstrap's own, light and dark: every
+#              variant in its states, the card, a field (test/bootcss.mjs,
+#              Bootstrap's CSS from tools/bootstrap.sh)
 # The colours are Bootstrap 5.3's, their translucent ones flattened over
 # its body (#fff): border rgba(0,0,0,.175) = 210 210 211, the header's
 # ground rgba(33,37,41,.03) = 248 248 249, primary #0d6efd.
@@ -55,10 +61,40 @@ check () {       # check PICTURE SCALE SIDE: the points, their colours
 }
 check "$W/native.png" 1 desktop
 check "$W/web.png" 2 page
-"$W/pixels" "$W/web.png" 2 28 120 > "$W/px.button" 2>&1 || fail "reading the page's button" "$W/px.button"
-read -r r g b < "$W/px.button"
-[ $((r < 30 && g > 95 && g < 125 && b > 235)) = 1 ] || fail "the page's primary button: $r $g $b where 13 110 253 is wanted"
-said="$said; the cards' corners, edges and header Bootstrap's in both pictures, the primary button in the page"
+# the buttons, drawn on the desktop: Save filled primary, Undo outlined secondary
+buttons () {     # buttons PICTURE SCALE SIDE
+  "$W/pixels" "$1" "$2" 28 120  152 116  120 124  300 326  20 326  100 240 > "$W/btn.$3" 2>&1 || fail "reading the $3's buttons" "$W/btn.$3"
+  n=0
+  while read -r r g b; do
+    n=$((n+1))
+    case $n in
+    1) want="13 110 253"; what="the primary button's ground" ;;
+    2) want="108 117 125"; what="the outlined secondary button's border" ;;
+    3) want="255 255 255"; what="the outlined button's inside: the body" ;;
+    4) want="233 236 239"; what="the progress bar's track" ;;
+    5) want="13 110 253"; what="the progress bar's bar" ;;
+    6) want="222 226 230"; what="the active tab's border, above" ;;
+    esac
+    set -- $want
+    for got in "$r:$1" "$g:$2" "$b:$3"; do
+      d=$(( ${got%%:*} - ${got##*:} )); [ $d -ge 0 ] || d=$(( -d ))
+      [ $d -le 3 ] || fail "the $side's buttons, $what: $r $g $b where $want is wanted (within 3)" "$W/btn.$side"
+    done
+  done < "$W/btn.$side"
+  [ $n -eq 6 ] || fail "the $side's buttons: $n points read"
+}
+side=desktop; buttons "$W/native.png" 1 desktop
+side=page; buttons "$W/web.png" 2 page
+said="$said; the cards' corners, edges and header and the buttons Bootstrap's in both pictures"
+
+# Bootstrap itself, the oracle: its own page and ours in Chromium, light and dark
+rc=0; sh tools/bootstrap.sh > "$W/bs" 2>&1 || rc=$?
+if [ $rc -eq 77 ]; then said="$said; Bootstrap's own page skipped (no npm to fetch it)"
+else
+  [ $rc -eq 0 ] || fail "fetching Bootstrap's CSS" "$W/bs"
+  node test/bootcss.mjs build/web/Boot build/bootstrap/bootstrap.min.css > "$W/css" 2>&1 || fail "the page against Bootstrap's own" "$W/css"
+  said="$said; $(tail -1 "$W/css" | sed 's/^bootcss: //')"
+fi
 
 if [ -n "${M9_WINVM:-}" ] && command -v x86_64-w64-mingw32-gcc > /dev/null; then
   sh build-windows.sh test/boot/Boot.form > "$W/bw" 2>&1 || fail "building Boot for Windows" "$W/bw"

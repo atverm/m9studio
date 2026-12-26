@@ -5,7 +5,7 @@
 form Boot
   Caption = 'M9: Bootstrap'
   ClientWidth = 360
-  ClientHeight = 240
+  ClientHeight = 346
   Style = Bootstrap
   OnCreate = BootCreate
   Card Order
@@ -32,6 +32,7 @@ form Boot
       Height = 30
       Caption = 'Save'
       Variant = Primary
+      Default = TRUE
       OnClick = Saved
     end
     Button Undo
@@ -42,6 +43,7 @@ form Boot
       Caption = 'Undo'
       Variant = Secondary
       Outline = TRUE
+      Cancel = TRUE
       OnClick = Saved
     end
   end
@@ -56,5 +58,25 @@ form Boot
       Width = 200
       Caption = 'A card without a header'
     end
+  end
+  PageControl Pages
+    Left = 12
+    Top = 240
+    Width = 336
+    Height = 70
+    OnChange = Paged
+    TabSheet First
+      Caption = 'First'
+    end
+    TabSheet Second
+      Caption = 'Second'
+    end
+  end
+  ProgressBar Bar
+    Left = 12
+    Top = 318
+    Width = 336
+    Height = 16
+    Position = 40
   end
 end

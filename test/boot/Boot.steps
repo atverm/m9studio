@@ -1,8 +1,17 @@
 lines 2
 click 60 88
 type Asa
-click 64 131
+key Return
 lines 3
-click 152 131
+key Escape
 lines 4
+click 64 131
+lines 5
+key Tab
+key space
+lines 6
+click 100 252
+lines 7
+move 300 200
+wait 0.3
 shot

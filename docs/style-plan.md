@@ -127,11 +127,33 @@ radius, padding and border are read.
    their edges the border, the header its ground and line, the window
    Bootstrap's body, and the page's primary button 5.3's primary; square
    corners on either side turn it red. Curve's form is a Bootstrap form,
-   its three summary tiles cards. Not yet: gate 1 against Bootstrap's
-   own CSS, dark mode in the gate, Size.
+   its three summary tiles cards. *Gate 1 made*: `test/bootcss.mjs` draws
+   Bootstrap 5.3.8's own page (npm's package, pinned by SHA-256 in
+   `tools/bootstrap.pin`) beside Boot's in Chromium, light and dark, and
+   compares 442 computed values: the body, the card, a field at rest and
+   focused, every button variant filled and outlined at rest, under the
+   mouse and pressed, a disabled one, the tabs and the progress bar.
+   Sabotages: a variant's colour off by one, the focus ring left out, the
+   dark link colour left out, each red. Not yet: Size.
+2. *Done 2026-12-26*: a Bootstrap window's buttons are drawn
+   (`TBootButton`): its variant's colours in each state, the ring when it
+   has the keyboard, Space and Enter, Default and Cancel as the form's.
+   Boot presses them by Enter, Escape, the mouse, and Tab then Space, the
+   same lines on Linux, in Chromium and on Windows; a button that does not
+   answer Space turns it red. (On GTK 3 the keyboard's Tab does not reach
+   into a custom control, so the card is a panel that paints itself; and
+   GTK tells no leave towards a panel, so a drawn button looks where the
+   mouse is while it is under it.)
 2. Buttons drawn on the desktop; gates 2 and 3 for them.
 3. Fields, check boxes and radio buttons.
 4. Alert, Badge, Card, and the tabs, the navbar and the progress bar.
+   *Card, the tabs and the progress bar done 2026-12-26*: in a page by
+   the style sheet, at the page control's own height; on the desktop a
+   strip draws Bootstrap's tabs over the system's row of tabs, at its
+   size, so nothing in the pages moves (Curve's steps and lines are the
+   same), and a click on it shows the page and sends Change; the progress
+   bar is drawn. Not yet: Alert, Badge, the navbar; the system's frame
+   around a desktop page control's pages stays.
 5. The palette and the inspector in the IDE.
 
 *Done when* a form with every control in every variant, light and dark,

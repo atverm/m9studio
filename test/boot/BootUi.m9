@@ -8,11 +8,13 @@ IMPORT Gui ;
 TYPE
   (* Control names the form and its controls, for a handler that serves
      several: it is told which one called. *)
-  Control = (Boot, Order, Ask, Name, Save, Undo, Plain, Note) ;
+  Control = (Boot, Order, Ask, Name, Save, Undo, Plain, Note, Pages, First,
+             Second, Bar) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
-    Boot, Order, Ask, Name, Save, Undo, Plain, Note : I64 ;
+    Boot, Order, Ask, Name, Save, Undo, Plain, Note, Pages, First, Second,
+    Bar : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -33,18 +35,25 @@ VAR
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError =
 BEGIN
-  ui.Boot := Gui.Form ('M9: Bootstrap', 360, 240) ;
+  ui.Boot := Gui.Form ('M9: Bootstrap', 360, 346) ;
   Gui.SetNumber (ui.Boot, Gui.Prop.Style, 1) ;   (* Bootstrap *)
   ui.Order := Gui.Add (Gui.Kind.Card, ui.Boot, 'Order', 12, 12, 336, 150) ;
   ui.Ask := Gui.Label (ui.Order, 'Name', 12, 42, 65, 17) ;
   ui.Name := Gui.Edit (ui.Order, '', 12, 62, 200, 28) ;
   ui.Save := Gui.Button (ui.Order, 'Save', 12, 104, 80, 30) ;
+  Gui.SetOn (ui.Save, Gui.Prop.Default, TRUE) ;
   Gui.SetNumber (ui.Save, Gui.Prop.Variant, 1) ;   (* Primary *)
   ui.Undo := Gui.Button (ui.Order, 'Undo', 100, 104, 80, 30) ;
+  Gui.SetOn (ui.Undo, Gui.Prop.Cancel, TRUE) ;
   Gui.SetNumber (ui.Undo, Gui.Prop.Variant, 2) ;   (* Secondary *)
   Gui.SetOn (ui.Undo, Gui.Prop.Outline, TRUE) ;
   ui.Plain := Gui.Add (Gui.Kind.Card, ui.Boot, '', 12, 174, 336, 54) ;
   ui.Note := Gui.Label (ui.Plain, 'A card without a header', 12, 18, 200, 17) ;
+  ui.Pages := Gui.Add (Gui.Kind.PageControl, ui.Boot, '', 12, 240, 336, 70) ;
+  ui.First := Gui.Add (Gui.Kind.TabSheet, ui.Pages, 'First', 0, 0, 0, 0) ;
+  ui.Second := Gui.Add (Gui.Kind.TabSheet, ui.Pages, 'Second', 0, 0, 0, 0) ;
+  ui.Bar := Gui.Add (Gui.Kind.ProgressBar, ui.Boot, '', 12, 318, 336, 16) ;
+  Gui.SetNumber (ui.Bar, Gui.Prop.Value, 40) ;
   made := ui
 END Build ;
 

@@ -119,17 +119,17 @@ dialog.m9-window::backdrop { background: #0003; }
 .m9-mark { position: absolute; background: #808080; pointer-events: none; }
 
 /* Bootstrap's look, docs/style-plan.md: a form of Style = Bootstrap, with
-   Bootstrap 5.3's values (its CSS is the tests' oracle, not in programs).
-   Translucent colours are flattened over the body, as the desktop draws
-   them. */
+   Bootstrap 5.3's values (its CSS is the oracle of test/bootcss.mjs, and
+   in no program).  Translucent colours are flattened over the body, as
+   the desktop draws them. */
 .m9-bootstrap {
-  --bs-body-bg: #fff; --bs-body-color: #212529; --bs-border: #d2d2d3; --bs-cap: #f8f8f9; --bs-radius: 6px;
-  --bs-primary: #0d6efd; --bs-secondary: #6c757d; --bs-success: #198754; --bs-danger: #dc3545;
-  --bs-warning: #ffc107; --bs-info: #0dcaf0; --bs-light: #f8f9fa; --bs-dark: #212529; --bs-focus: #0d6efd40;
+  --bs-body-bg: #fff; --bs-body-color: #212529; --bs-border: #d2d2d3; --bs-field-border: #dee2e6; --bs-cap: #f8f8f9;
+  --bs-link: #0d6efd; --bs-link-hover: #0a58ca; --bs-radius: 6px; --bs-secondary-bg: #e9ecef; --bs-emphasis: #000;
   background: var(--bs-body-bg); color: var(--bs-body-color);
 }
 @media (prefers-color-scheme: dark) {
-  .m9-bootstrap { --bs-body-bg: #212529; --bs-body-color: #dee2e6; --bs-border: #424649; --bs-cap: #272b2f; }
+  .m9-bootstrap { --bs-body-bg: #212529; --bs-body-color: #dee2e6; --bs-border: #424649; --bs-field-border: #495057; --bs-cap: #272b2f;
+                  --bs-link: #6ea8fe; --bs-link-hover: #8bb9fe; --bs-secondary-bg: #343a40; --bs-emphasis: #fff; }
 }
 .m9-bootstrap > .m9-client { background: var(--bs-body-bg); }
 /* the card's edge takes no room (an inset shadow, as a panel's bevel), so
@@ -140,21 +140,47 @@ dialog.m9-window::backdrop { background: #0003; }
 .m9-card-header { margin: 1px 1px 0; height: 31px; box-sizing: border-box; padding: 0 11px; line-height: 30px;
                   background: var(--bs-cap, var(--face)); border-bottom: 1px solid var(--bs-border, var(--line));
                   border-radius: 5px 5px 0 0; white-space: nowrap; overflow: hidden; }
-.m9-bootstrap .m9-edit, .m9-bootstrap .m9-memo, .m9-bootstrap .m9-combobox input, .m9-bootstrap .m9-combobox select,
-.m9-bootstrap .m9-spinedit, .m9-bootstrap .m9-dateedit, .m9-bootstrap .m9-listbox
-  { background: var(--bs-body-bg); border-color: var(--bs-border); border-radius: var(--bs-radius); }
+/* fields: .form-control's border, radius and focus ring */
+.m9-bootstrap :is(.m9-edit, .m9-memo, .m9-combobox input, .m9-combobox select, .m9-spinedit, .m9-dateedit, .m9-listbox)
+  { background: var(--bs-body-bg); color: var(--bs-body-color); border-color: var(--bs-field-border); border-radius: var(--bs-radius); }
 .m9-bootstrap :is(.m9-edit, .m9-memo, .m9-combobox input, .m9-combobox select, .m9-spinedit, .m9-dateedit):focus
-  { outline: 0; border-color: #86b7fe; box-shadow: 0 0 0 4px var(--bs-focus); }
+  { outline: 0; border-color: #86b7fe; box-shadow: 0 0 0 4px rgba(13, 110, 253, .25); }
+/* buttons: .btn and its variants, in their states */
 .m9-bootstrap .m9-button { border-radius: var(--bs-radius); }
-.m9-bootstrap .m9-button[data-variant] { --v: var(--bs-primary); background: var(--v); border-color: var(--v); color: #fff; }
-.m9-bootstrap .m9-button[data-variant=""] { --v: initial; background: var(--bs-body-bg); border-color: var(--bs-border); color: inherit; }
-.m9-bootstrap .m9-button[data-variant=secondary] { --v: var(--bs-secondary); }
-.m9-bootstrap .m9-button[data-variant=success] { --v: var(--bs-success); }
-.m9-bootstrap .m9-button[data-variant=danger] { --v: var(--bs-danger); }
-.m9-bootstrap .m9-button[data-variant=warning] { --v: var(--bs-warning); color: #000; }
-.m9-bootstrap .m9-button[data-variant=info] { --v: var(--bs-info); color: #000; }
-.m9-bootstrap .m9-button[data-variant=light] { --v: var(--bs-light); color: #000; }
-.m9-bootstrap .m9-button[data-variant=dark] { --v: var(--bs-dark); }
-.m9-bootstrap .m9-button[data-variant=link] { background: none; border-color: transparent; color: var(--bs-primary); text-decoration: underline; }
-.m9-bootstrap .m9-button.m9-outline[data-variant] { background: transparent; color: var(--v); }
-.m9-bootstrap .m9-button:focus-visible { outline: 0; box-shadow: 0 0 0 4px var(--bs-focus); }
+.m9-bootstrap .m9-button[data-variant]:not([data-variant=""]) {
+  background: var(--b-bg); border-color: var(--b-border); color: var(--b-color); }
+.m9-bootstrap .m9-button[data-variant]:not([data-variant=""]):hover { background: var(--b-hover-bg); border-color: var(--b-hover-border); color: var(--b-hover-color); }
+.m9-bootstrap .m9-button[data-variant]:not([data-variant=""]):active { background: var(--b-active-bg); border-color: var(--b-active-border); color: var(--b-hover-color); }
+.m9-bootstrap .m9-button[data-variant]:not([data-variant=""]):focus-visible { outline: 0; box-shadow: 0 0 0 4px rgba(var(--b-focus), .5); }
+.m9-bootstrap .m9-button:disabled { opacity: .65; pointer-events: none; }
+.m9-bootstrap .m9-button[data-variant=primary]   { --b-bg: #0d6efd; --b-border: #0d6efd; --b-color: #fff; --b-hover-bg: #0b5ed7; --b-hover-border: #0a58ca; --b-hover-color: #fff; --b-active-bg: #0a58ca; --b-active-border: #0a53be; --b-focus: 49, 132, 253; }
+.m9-bootstrap .m9-button[data-variant=secondary] { --b-bg: #6c757d; --b-border: #6c757d; --b-color: #fff; --b-hover-bg: #5c636a; --b-hover-border: #565e64; --b-hover-color: #fff; --b-active-bg: #565e64; --b-active-border: #51585e; --b-focus: 130, 138, 145; }
+.m9-bootstrap .m9-button[data-variant=success]   { --b-bg: #198754; --b-border: #198754; --b-color: #fff; --b-hover-bg: #157347; --b-hover-border: #146c43; --b-hover-color: #fff; --b-active-bg: #146c43; --b-active-border: #13653f; --b-focus: 60, 153, 110; }
+.m9-bootstrap .m9-button[data-variant=danger]    { --b-bg: #dc3545; --b-border: #dc3545; --b-color: #fff; --b-hover-bg: #bb2d3b; --b-hover-border: #b02a37; --b-hover-color: #fff; --b-active-bg: #b02a37; --b-active-border: #a52834; --b-focus: 225, 83, 97; }
+.m9-bootstrap .m9-button[data-variant=warning]   { --b-bg: #ffc107; --b-border: #ffc107; --b-color: #000; --b-hover-bg: #ffca2c; --b-hover-border: #ffc720; --b-hover-color: #000; --b-active-bg: #ffcd39; --b-active-border: #ffc720; --b-focus: 217, 164, 6; }
+.m9-bootstrap .m9-button[data-variant=info]      { --b-bg: #0dcaf0; --b-border: #0dcaf0; --b-color: #000; --b-hover-bg: #31d2f2; --b-hover-border: #25cff2; --b-hover-color: #000; --b-active-bg: #3dd5f3; --b-active-border: #25cff2; --b-focus: 11, 172, 204; }
+.m9-bootstrap .m9-button[data-variant=light]     { --b-bg: #f8f9fa; --b-border: #f8f9fa; --b-color: #000; --b-hover-bg: #d3d4d5; --b-hover-border: #c6c7c8; --b-hover-color: #000; --b-active-bg: #c6c7c8; --b-active-border: #babbbc; --b-focus: 211, 212, 213; }
+.m9-bootstrap .m9-button[data-variant=dark]      { --b-bg: #212529; --b-border: #212529; --b-color: #fff; --b-hover-bg: #424649; --b-hover-border: #373b3e; --b-hover-color: #fff; --b-active-bg: #4d5154; --b-active-border: #373b3e; --b-focus: 66, 70, 73; }
+.m9-bootstrap .m9-button[data-variant=link]      { --b-bg: transparent; --b-border: transparent; --b-color: var(--bs-link); --b-hover-bg: transparent; --b-hover-border: transparent; --b-hover-color: var(--bs-link-hover); --b-active-bg: transparent; --b-active-border: transparent; --b-focus: 49, 132, 253; text-decoration: underline; }
+/* outlined: the variant's colour on nothing, filled under the mouse */
+.m9-bootstrap .m9-button.m9-outline[data-variant]:not([data-variant=""]):not([data-variant=link]) {
+  --b-color: var(--b-bg); --b-border: var(--b-bg); --b-hover-border: var(--b-bg); --b-active-border: var(--b-bg); --b-active-bg: var(--b-bg);
+  background: transparent; }
+.m9-bootstrap .m9-button.m9-outline[data-variant]:not([data-variant=""]):not([data-variant=link]):is(:hover, :active) { background: var(--b-bg); }
+.m9-bootstrap .m9-button.m9-outline[data-variant]:not([data-variant=""]):not([data-variant=link]):is(:hover, :active) { color: var(--b-on); }
+.m9-bootstrap .m9-button.m9-outline:is([data-variant=primary], [data-variant=secondary], [data-variant=success], [data-variant=danger], [data-variant=dark]) { --b-on: #fff; }
+.m9-bootstrap .m9-button.m9-outline:is([data-variant=warning], [data-variant=info], [data-variant=light]) { --b-on: #000; }
+.m9-bootstrap .m9-button:is(:focus-visible) { outline: 0; }
+/* a button with no variant: the body, a field's border; under the mouse the text's colour at 8 parts in 100, as the desktop draws it */
+.m9-bootstrap .m9-button:is([data-variant=""], :not([data-variant])) { background: var(--bs-body-bg); border-color: var(--bs-field-border); color: var(--bs-body-color); }
+.m9-bootstrap .m9-button:is([data-variant=""], :not([data-variant])):is(:hover, :active) { background: color-mix(in srgb, var(--bs-body-color) 8%, var(--bs-body-bg)); }
+.m9-bootstrap .m9-button:is([data-variant=""], :not([data-variant])):focus-visible { box-shadow: 0 0 0 4px rgba(13, 110, 253, .25); }
+/* tabs: .nav-tabs, at the page control's own height: what stands in the pages stays where it was */
+.m9-bootstrap .m9-tab { padding: 0 12px; color: var(--bs-link); border-radius: 6px 6px 0 0; }
+.m9-bootstrap .m9-tab:hover { color: var(--bs-link-hover); border-color: var(--bs-secondary-bg) var(--bs-secondary-bg) var(--bs-field-border); }
+.m9-bootstrap .m9-tab[aria-selected=true] { color: var(--bs-emphasis); background: var(--bs-body-bg);
+                                            border-color: var(--bs-field-border) var(--bs-field-border) var(--bs-body-bg); }
+.m9-bootstrap .m9-pagecontrol > .m9-inside { border-color: var(--bs-field-border) transparent transparent; }
+/* .progress: its track, its bar */
+.m9-bootstrap .m9-progressbar { background: var(--bs-secondary-bg); border: 0; border-radius: var(--bs-radius); }
+.m9-bootstrap .m9-progressbar > div { background: #0d6efd; }

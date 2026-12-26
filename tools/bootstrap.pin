@@ -1,0 +1,4 @@
+# Bootstrap's CSS: the oracle of test/bootcss.mjs (docs/style-plan.md, gate 1).
+# Not in programs.  tools/bootstrap.sh fetches it from npm and holds it to this.
+version 5.3.8
+sha256 8b02d4a7482e0f0a2b1da58f1c9c86830e96cc2f77f094f89e4681b19886bc38

@@ -101,6 +101,7 @@ type
   end;
 
   TItem = class;
+  TBootTabs = class;
 
 {$IFDEF LCLgtk3}
   { Lazarus 4.8's GTK 3 status bar shows no text: its PanelUpdate,
@@ -160,6 +161,8 @@ type
     Boot: Boolean;               { of a window: Style = Bootstrap (docs/style-plan.md) }
     Variant: Integer;            { of a button: Bootstrap's variant, 0 none; drawn in a later step }
     Outline: Boolean;
+    Strip: TBootTabs;            { of a page control of a Bootstrap window: its drawn tabs }
+    procedure Bounded(Sender: TObject);
     function Control: TControl;
     procedure Click(Sender: TObject);
     procedure DblClick(Sender: TObject);
@@ -245,10 +248,77 @@ type
   { Bootstrap's card: a panel with rounded corners and a border, and its
     Caption a header 32 pixels high across the top; Bootstrap 5.3's
     colours, light and dark (docs/style-plan.md) }
-  TCard = class(TCustomControl)
+  { a panel, not a custom control: on GTK 3 the keyboard's Tab does not
+    find what stands in a custom control (2026-12-26, Boot's buttons) }
+  TCard = class(TCustomPanel)
+  public
+    constructor Create(AOwner: TComponent); override;
   protected
     procedure Paint; override;
     procedure TextChanged; override;
+  end;
+
+  { a button of a window of Style = Bootstrap: drawn in Bootstrap 5.3's
+    colours for its variant, filled or outlined, at rest, under the mouse,
+    pressed and disabled, with a ring when it has the keyboard.  Space and
+    Enter press it; as the form's default or cancel control Enter or
+    Escape does, as a native button. }
+  { Bootstrap's progress bar: its track and its bar, drawn }
+  TBootProgress = class(TCustomControl)
+  private
+    FMin, FMax, FPosition: Integer;
+    procedure SetMin(V: Integer);
+    procedure SetMax(V: Integer);
+    procedure SetPosition(V: Integer);
+  public
+    constructor Create(AOwner: TComponent); override;
+    property Min: Integer read FMin write SetMin;
+    property Max: Integer read FMax write SetMax;
+    property Position: Integer read FPosition write SetPosition;
+  protected
+    procedure Paint; override;
+  end;
+
+  { Bootstrap's tabs (.nav-tabs), drawn over a page control's own row of
+    tabs, at its size: what stands in the pages stays where it was.  A
+    click on a tab shows its page and sends Change, as a click on the
+    page control's own. }
+  TBootTabs = class(TCustomControl)
+  public
+    Pages: TPageControl;
+    Item: TItem;
+    Over: Integer;
+    procedure Place;
+    function TabAt(X: Integer): Integer;
+  protected
+    procedure Paint; override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseLeave; override;
+  end;
+
+  TBootButton = class(TCustomControl)
+  private
+    FOver, FDown, FKey: Boolean;
+    FLook: TTimer;                 { while it is under the mouse: is it still? }
+    procedure Look(Sender: TObject);
+  public
+    Item: TItem;
+    constructor Create(AOwner: TComponent); override;
+    procedure ExecuteDefaultAction; override;
+    procedure ExecuteCancelAction; override;
+  protected
+    procedure Paint; override;
+    procedure TextChanged; override;
+    procedure EnabledChanged; override;
+    procedure MouseEnter; override;
+    procedure MouseLeave; override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure KeyUp(var Key: Word; Shift: TShiftState); override;
+    procedure DoEnter; override;
+    procedure DoExit; override;
   end;
 
   TPlot = class(TPaintBox)
@@ -698,6 +768,401 @@ begin
     Brush.Color := BootBody;
     FillRect(TForm(C).ClientRect);
   end;
+end;
+
+{ Bootstrap 5.3's buttons: for each variant, from 1 (Primary) to 8 (Dark),
+  the ground, border and text at rest, under the mouse and pressed, and
+  the colour of its focus ring (docs/style-plan.md; held to Bootstrap's own
+  page in test/bootcss.mjs, and the same values in web/gui.css) }
+const
+  BtnBg: array[1..8] of LongInt = ($0d6efd, $6c757d, $198754, $dc3545, $ffc107, $0dcaf0, $f8f9fa, $212529);
+  BtnBorder: array[1..8] of LongInt = ($0d6efd, $6c757d, $198754, $dc3545, $ffc107, $0dcaf0, $f8f9fa, $212529);
+  BtnHoverBg: array[1..8] of LongInt = ($0b5ed7, $5c636a, $157347, $bb2d3b, $ffca2c, $31d2f2, $d3d4d5, $424649);
+  BtnHoverBorder: array[1..8] of LongInt = ($0a58ca, $565e64, $146c43, $b02a37, $ffc720, $25cff2, $c6c7c8, $373b3e);
+  BtnActiveBg: array[1..8] of LongInt = ($0a58ca, $565e64, $146c43, $b02a37, $ffcd39, $3dd5f3, $c6c7c8, $4d5154);
+  BtnActiveBorder: array[1..8] of LongInt = ($0a53be, $51585e, $13653f, $a52834, $ffc720, $25cff2, $babbbc, $373b3e);
+  BtnFocus: array[1..8] of LongInt = ($3184fd, $828a91, $3c996e, $e15361, $d9a406, $0baccc, $d3d4d5, $424649);
+  BtnDarkText: set of 1..8 = [5, 6, 7];      { warning, info and light have black text }
+
+{ $rrggbb as the LCL's colour }
+function Hex(V: LongInt): TColor;
+begin
+  Result := RGBToColor((V shr 16) and $FF, (V shr 8) and $FF, V and $FF);
+end;
+
+{ A over B, A taking the part P of 100 }
+function Mix(A, B: TColor; P: Integer): TColor;
+var
+  X, Y: LongInt;
+begin
+  X := ColorToRGB(A); Y := ColorToRGB(B);
+  Result := RGBToColor((Red(X) * P + Red(Y) * (100 - P)) div 100, (Green(X) * P + Green(Y) * (100 - P)) div 100,
+                       (Blue(X) * P + Blue(Y) * (100 - P)) div 100);
+end;
+
+constructor TBootButton.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  TabStop := True;
+  ControlStyle := ControlStyle + [csClickEvents, csCaptureMouse] - [csDoubleClicks];
+  FLook := TTimer.Create(Self);
+  FLook.Enabled := False;
+  FLook.Interval := 100;
+  FLook.OnTimer := @Look;
+end;
+
+{ GTK tells no leave when the mouse goes on to a panel or the window's own
+  ground, only on to another control: so while it is under the mouse it
+  looks where the mouse is }
+procedure TBootButton.Look(Sender: TObject);
+begin
+  if not HandleAllocated or not PtInRect(ClientRect, ScreenToClient(Mouse.CursorPos)) then
+  begin
+    FLook.Enabled := False;
+    FOver := False;
+    Invalidate;
+  end;
+end;
+
+procedure TBootButton.ExecuteDefaultAction;
+begin
+  if Enabled then Click;
+end;
+
+procedure TBootButton.ExecuteCancelAction;
+begin
+  if Enabled then Click;
+end;
+
+procedure TBootButton.Paint;
+const
+  Round = 12;
+var
+  V: Integer;
+  Body, Fill, Line, Ink, Ring: TColor;
+  Pressed, Hover, Outline: Boolean;
+  R: TRect;
+  TS: TTextStyle;
+begin
+  V := 0; Outline := False;
+  if Item <> nil then begin V := Item.Variant; Outline := Item.Outline; end;
+  Body := BootBody;
+  { pressed from the press alone: GTK tells no enter for the first move
+    after the window came, and so no leave after it }
+  Pressed := FDown;
+  Hover := FOver and not Pressed;
+  if (V >= 1) and (V <= 8) then
+  begin
+    if Outline then
+    begin
+      Line := Hex(BtnBg[V]);
+      if Pressed or Hover then Fill := Hex(BtnBg[V]) else Fill := Body;
+      if Pressed or Hover then
+        if V in BtnDarkText then Ink := clBlack else Ink := clWhite
+      else Ink := Hex(BtnBg[V]);
+    end
+    else
+    begin
+      if Pressed then begin Fill := Hex(BtnActiveBg[V]); Line := Hex(BtnActiveBorder[V]); end
+      else if Hover then begin Fill := Hex(BtnHoverBg[V]); Line := Hex(BtnHoverBorder[V]); end
+      else begin Fill := Hex(BtnBg[V]); Line := Hex(BtnBorder[V]); end;
+      if V in BtnDarkText then Ink := clBlack else Ink := clWhite;
+    end;
+    Ring := Mix(Hex(BtnFocus[V]), Body, 50);
+  end
+  else if V = 9 then
+  begin                                        { Link: the link's colour, underlined }
+    Fill := Body; Line := Body;
+    if Dark then if Hover or Pressed then Ink := Hex($8bb9fe) else Ink := Hex($6ea8fe)
+    else if Hover or Pressed then Ink := Hex($0a58ca) else Ink := Hex($0d6efd);
+    Ring := Mix(Hex($3184fd), Body, 50);
+  end
+  else
+  begin                                        { no variant: the body, a field's border }
+    if Dark then begin Line := Hex($495057); Ink := Hex($dee2e6); end
+    else begin Line := Hex($dee2e6); Ink := Hex($212529); end;
+    if Pressed or Hover then Fill := Mix(Ink, Body, 8) else Fill := Body;
+    Ring := Mix(Hex($0d6efd), Body, 25);
+  end;
+  if not Enabled then                          { Bootstrap's .65 opacity, over the body }
+  begin
+    Fill := Mix(Fill, Body, 65); Line := Mix(Line, Body, 65); Ink := Mix(Ink, Body, 65);
+  end;
+  if Parent <> nil then Canvas.Brush.Color := Parent.GetRGBColorResolvingParent else Canvas.Brush.Color := Body;
+  Canvas.FillRect(ClientRect);
+  Canvas.Pen.Color := Line;
+  Canvas.Brush.Color := Fill;
+  Canvas.RoundRect(0, 0, Width, Height, Round, Round);
+  if Focused then
+  begin                                        { the ring, inside: a control draws on itself only }
+    Canvas.Brush.Style := bsClear;
+    Canvas.Pen.Color := Ring;
+    Canvas.Pen.Width := 2;
+    Canvas.RoundRect(2, 2, Width - 1, Height - 1, Round - 4, Round - 4);
+    Canvas.Pen.Width := 1;
+    Canvas.Brush.Style := bsSolid;
+  end;
+  Canvas.Font.Assign(Font);
+  Canvas.Font.Color := Ink;
+  Canvas.Font.Underline := V = 9;
+  TS := Canvas.TextStyle;
+  TS.Alignment := taCenter; TS.Layout := tlCenter; TS.SingleLine := True;
+  TS.ShowPrefix := True; TS.Clipping := True; TS.Opaque := False;
+  R := ClientRect;
+  Canvas.Brush.Style := bsClear;
+  Canvas.TextRect(R, 0, 0, Caption, TS);
+  Canvas.Brush.Style := bsSolid;
+end;
+
+procedure TBootButton.TextChanged;
+begin
+  inherited TextChanged;
+  Invalidate;
+end;
+
+procedure TBootButton.EnabledChanged;
+begin
+  inherited EnabledChanged;
+  Invalidate;
+end;
+
+procedure TBootButton.MouseEnter;
+begin
+  inherited MouseEnter;
+  FOver := True; FLook.Enabled := True; Invalidate;
+end;
+
+procedure TBootButton.MouseLeave;
+begin
+  inherited MouseLeave;
+  FOver := False; FLook.Enabled := False; Invalidate;
+end;
+
+procedure TBootButton.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbLeft then
+  begin
+    FDown := True;
+    if CanFocus then SetFocus;
+    Invalidate;
+  end;
+  inherited MouseDown(Button, Shift, X, Y);
+end;
+
+procedure TBootButton.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbLeft then begin FDown := False; Invalidate; end;
+  inherited MouseUp(Button, Shift, X, Y);
+end;
+
+procedure TBootButton.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  inherited KeyDown(Key, Shift);
+  if (Key = VK_SPACE) and (Shift = []) then begin FKey := True; FDown := True; Invalidate; end;
+end;
+
+procedure TBootButton.KeyUp(var Key: Word; Shift: TShiftState);
+begin
+  inherited KeyUp(Key, Shift);
+  if (Key = VK_SPACE) and FKey then
+  begin
+    FKey := False; FDown := False; Invalidate;
+    if Enabled then Click;
+  end;
+end;
+
+{ with the keyboard, Enter presses it, as a native button's (TCustomButton) }
+procedure TBootButton.DoEnter;
+var
+  F: TCustomForm;
+begin
+  inherited DoEnter;
+  F := GetParentForm(Self);
+  if F <> nil then F.ActiveDefaultControl := Self;
+  Invalidate;
+end;
+
+procedure TBootButton.DoExit;
+var
+  F: TCustomForm;
+begin
+  inherited DoExit;
+  F := GetParentForm(Self);
+  if (F <> nil) and (F.ActiveDefaultControl = Self) then F.ActiveDefaultControl := nil;
+  FKey := False; FDown := False;
+  Invalidate;
+end;
+
+constructor TBootProgress.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FMax := 100;
+end;
+
+procedure TBootProgress.SetMin(V: Integer); begin FMin := V; Invalidate; end;
+procedure TBootProgress.SetMax(V: Integer); begin FMax := V; Invalidate; end;
+procedure TBootProgress.SetPosition(V: Integer); begin FPosition := V; Invalidate; end;
+
+{ .progress: the track Bootstrap's secondary ground, the bar its primary,
+  both rounded 6 pixels }
+procedure TBootProgress.Paint;
+var
+  W, P: Integer;
+  Track: TColor;
+begin
+  if Dark then Track := Hex($343a40) else Track := Hex($e9ecef);
+  if Parent <> nil then Canvas.Brush.Color := Parent.GetRGBColorResolvingParent else Canvas.Brush.Color := BootBody;
+  Canvas.FillRect(ClientRect);
+  Canvas.Pen.Color := Track; Canvas.Brush.Color := Track;
+  Canvas.RoundRect(0, 0, Width, Height, 12, 12);
+  P := Math.Min(Math.Max(FPosition, FMin), FMax);
+  if FMax > FMin then W := (P - FMin) * Width div (FMax - FMin) else W := 0;
+  if W > 0 then
+  begin
+    { the bar: square at its end, as Bootstrap's is inside the round track }
+    Canvas.Pen.Color := Hex($0d6efd); Canvas.Brush.Color := Hex($0d6efd);
+    Canvas.ClipRect := Rect(0, 0, W, Height); Canvas.Clipping := True;
+    Canvas.RoundRect(0, 0, Width, Height, 12, 12);
+    Canvas.Clipping := False;
+  end;
+end;
+
+const
+  TabPad = 12;                   { .nav-link's padding, at our 13 pixel text }
+
+{ where the strip is: over the page control's own row of tabs }
+procedure TBootTabs.Place;
+var
+  H: Integer;
+  R: TRect;
+begin
+  if (Pages = nil) or (Pages.Parent = nil) then Exit;
+  if Parent <> Pages.Parent then Parent := Pages.Parent;
+  { down to where the shown page's inside begins: all of the system's
+    row of tabs, with its marks under the active one, and the line above
+    the page, which the strip draws itself }
+  H := 28;
+  if Pages.HandleAllocated and (Pages.ActivePage <> nil) and Pages.ActivePage.HandleAllocated then
+    H := Pages.ActivePage.ClientToParent(Point(0, 0), Pages).Y
+  else if Pages.HandleAllocated and (Pages.PageCount > 0) then
+  begin
+    R := Pages.TabRect(0);
+    if R.Bottom > 4 then H := R.Bottom + 1;
+  end;
+  if H < 8 then H := 28;
+  SetBounds(Pages.Left, Pages.Top, Pages.Width, H);
+  Visible := Pages.Visible;
+  BringToFront;
+end;
+
+{ the tab at X, -1 none }
+function TBootTabs.TabAt(X: Integer): Integer;
+var
+  I, L: Integer;
+begin
+  Result := -1;
+  if Pages = nil then Exit;
+  Canvas.Font.Assign(Font);
+  L := 0;
+  for I := 0 to Pages.PageCount - 1 do
+  begin
+    if (X >= L) and (X < L + Canvas.TextWidth(Pages.Pages[I].Caption) + 2 * TabPad) then Exit(I);
+    L := L + Canvas.TextWidth(Pages.Pages[I].Caption) + 2 * TabPad;
+  end;
+end;
+
+procedure TBootTabs.Paint;
+var
+  I, L, W, Y: Integer;
+  Body, Line, Hover, Link, LinkHover, Strong: TColor;
+begin
+  if Pages = nil then Exit;
+  Body := BootBody;
+  if Dark then
+  begin
+    Line := Hex($495057); Hover := Hex($343a40); Link := Hex($6ea8fe); LinkHover := Hex($8bb9fe); Strong := clWhite;
+  end
+  else
+  begin
+    Line := Hex($dee2e6); Hover := Hex($e9ecef); Link := Hex($0d6efd); LinkHover := Hex($0a58ca); Strong := clBlack;
+  end;
+  Canvas.Brush.Color := Body;
+  Canvas.FillRect(ClientRect);
+  Canvas.Pen.Color := Line;
+  Canvas.Line(0, Height - 1, Width, Height - 1);
+  Canvas.Font.Assign(Font);
+  Y := (Height - Canvas.TextHeight('Ag')) div 2;
+  L := 0;
+  for I := 0 to Pages.PageCount - 1 do
+  begin
+    W := Canvas.TextWidth(Pages.Pages[I].Caption) + 2 * TabPad;
+    if Pages.Pages[I] = Pages.ActivePage then
+    begin                                      { the active tab: bordered, open below }
+      Canvas.Pen.Color := Line; Canvas.Brush.Color := Body;
+      Canvas.RoundRect(L, 0, L + W, Height + 12, 12, 12);
+      Canvas.Font.Color := Strong;
+    end
+    else if I = Over then
+    begin                                      { under the mouse: a light border }
+      Canvas.Pen.Color := Hover; Canvas.Brush.Color := Body;
+      Canvas.RoundRect(L, 0, L + W, Height + 12, 12, 12);
+      Canvas.Pen.Color := Line; Canvas.Line(L, Height - 1, L + W, Height - 1);
+      Canvas.Font.Color := LinkHover;
+    end
+    else Canvas.Font.Color := Link;
+    Canvas.Brush.Style := bsClear;
+    Canvas.TextOut(L + TabPad, Y, Pages.Pages[I].Caption);
+    Canvas.Brush.Style := bsSolid;
+    L := L + W;
+  end;
+end;
+
+procedure TBootTabs.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  K: Integer;
+begin
+  inherited MouseDown(Button, Shift, X, Y);
+  if Button <> mbLeft then Exit;
+  K := TabAt(X);
+  if (K < 0) or (Pages.Pages[K] = Pages.ActivePage) then Exit;
+  Pages.ActivePage := Pages.Pages[K];        { which sends no Change of itself }
+  Invalidate;
+  if Item <> nil then Item.Change(Pages);
+end;
+
+procedure TBootTabs.MouseMove(Shift: TShiftState; X, Y: Integer);
+var
+  K: Integer;
+begin
+  inherited MouseMove(Shift, X, Y);
+  K := TabAt(X);
+  if K <> Over then begin Over := K; Invalidate; end;
+end;
+
+procedure TBootTabs.MouseLeave;
+begin
+  inherited MouseLeave;
+  Over := -1; Invalidate;
+end;
+
+{ a page control of a Bootstrap window moved: its strip goes with it }
+procedure TItem.Bounded(Sender: TObject);
+begin
+  if Strip = nil then
+  begin
+    Strip := TBootTabs.Create(C);
+    Strip.Pages := TPageControl(C);
+    Strip.Item := Self;
+    Strip.Over := -1;
+  end;
+  Strip.Place;
+end;
+
+constructor TCard.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  BevelOuter := bvNone;
+  BevelInner := bvNone;
 end;
 
 procedure TCard.TextChanged;
@@ -1902,6 +2367,14 @@ begin
         Focuses(T);
       end;
     kButton:
+      if (T.Win <> nil) and T.Win.Boot then
+      begin
+        T.C := TBootButton.Create(F);
+        TBootButton(T.C).Item := T;
+        TBootButton(T.C).OnClick := @T.Click;
+        Focuses(T);
+      end
+      else
       begin
         T.C := TButton.Create(F);
         TButton(T.C).OnClick := @T.Click;
@@ -1979,7 +2452,9 @@ begin
         TDateEdit(T.C).OnChange := @T.Change;
         Focuses(T);
       end;
-    kProgressBar: T.C := TProgressBar.Create(F);
+    kProgressBar:
+      if (T.Win <> nil) and T.Win.Boot then T.C := TBootProgress.Create(F)
+      else T.C := TProgressBar.Create(F);
     kTrackBar:
       begin
         T.C := TTrackBar.Create(F);
@@ -1997,6 +2472,11 @@ begin
       begin
         T.C := TPageControl.Create(F);
         TPageControl(T.C).OnChange := @T.Change;
+        if (T.Win <> nil) and T.Win.Boot then
+        begin
+          TPageControl(T.C).OnChangeBounds := @T.Bounded;
+          TPageControl(T.C).OnResize := @T.Bounded;
+        end;
       end;
     kTabSheet:
       begin
@@ -2612,8 +3092,18 @@ begin
       if T.Kind <> kEdit then Exit(False)
       else if V = 1 then TEdit(T.C).EchoMode := emPassword
       else TEdit(T.C).EchoMode := emNormal;
-    pDefault: if T.Kind = kButton then TButton(T.C).Default := V <> 0 else Exit(False);
-    pCancel: if T.Kind = kButton then TButton(T.C).Cancel := V <> 0 else Exit(False);
+    pDefault:
+      if T.Kind <> kButton then Exit(False)
+      else if T.C is TButton then TButton(T.C).Default := V <> 0
+      else if GetParentForm(T.Control) = nil then Exit(False)
+      else if V <> 0 then GetParentForm(T.Control).DefaultControl := T.Control
+      else if GetParentForm(T.Control).DefaultControl = T.Control then GetParentForm(T.Control).DefaultControl := nil;
+    pCancel:
+      if T.Kind <> kButton then Exit(False)
+      else if T.C is TButton then TButton(T.C).Cancel := V <> 0
+      else if GetParentForm(T.Control) = nil then Exit(False)
+      else if V <> 0 then GetParentForm(T.Control).CancelControl := T.Control
+      else if GetParentForm(T.Control).CancelControl = T.Control then GetParentForm(T.Control).CancelControl := nil;
     pBevelOuter:
       if (T.Kind = kPanel) and (V >= 0) and (V <= 2) then TPanel(T.C).BevelOuter := Bevels[V] else Exit(False);
     pStyle:
@@ -2624,8 +3114,8 @@ begin
         if T.Boot then TForm(T.C).Color := BootBody else TForm(T.C).Color := clDefault;
         if T.Boot then TForm(T.C).OnPaint := @T.Body else TForm(T.C).OnPaint := nil;
       end;
-    pVariant: if T.Kind = kButton then T.Variant := V else Exit(False);
-    pOutline: if T.Kind = kButton then T.Outline := V <> 0 else Exit(False);
+    pVariant: if T.Kind = kButton then begin T.Variant := V; T.Control.Invalidate; end else Exit(False);
+    pOutline: if T.Kind = kButton then begin T.Outline := V <> 0; T.Control.Invalidate; end else Exit(False);
     pChecked:
       case T.Kind of
         kCheckBox: TCheckBox(T.C).Checked := V <> 0;
@@ -2663,7 +3153,7 @@ begin
     pMinValue:
       case T.Kind of
         kSpinEdit: TSpinEdit(T.C).MinValue := V;
-        kProgressBar: TProgressBar(T.C).Min := V;
+        kProgressBar: if T.C is TBootProgress then TBootProgress(T.C).Min := V else TProgressBar(T.C).Min := V;
         kTrackBar: TTrackBar(T.C).Min := V;
       else
         Exit(False);
@@ -2671,7 +3161,7 @@ begin
     pMaxValue:
       case T.Kind of
         kSpinEdit: TSpinEdit(T.C).MaxValue := V;
-        kProgressBar: TProgressBar(T.C).Max := V;
+        kProgressBar: if T.C is TBootProgress then TBootProgress(T.C).Max := V else TProgressBar(T.C).Max := V;
         kTrackBar: TTrackBar(T.C).Max := V;
       else
         Exit(False);
@@ -2679,7 +3169,7 @@ begin
     pValue:
       case T.Kind of
         kSpinEdit: TSpinEdit(T.C).Value := V;
-        kProgressBar: TProgressBar(T.C).Position := V;
+        kProgressBar: if T.C is TBootProgress then TBootProgress(T.C).Position := V else TProgressBar(T.C).Position := V;
         kTrackBar: TTrackBar(T.C).Position := V;
       else
         Exit(False);
@@ -2693,6 +3183,7 @@ begin
         O := ItemAt(V);
         if (T.Kind <> kPageControl) or (O = nil) or (O.Kind <> kTabSheet) then Exit(False);
         TPageControl(T.C).ActivePage := TTabSheet(O.C);
+        if T.Strip <> nil then T.Strip.Invalidate;
       end;
     pColCount, pRowCount, pFixedCols, pFixedRows, pDefaultColWidth, pEditing, pRow, pCol:
       begin
@@ -2808,19 +3299,19 @@ begin
     pMinValue:
       case T.Kind of
         kSpinEdit: Result := TSpinEdit(T.C).MinValue;
-        kProgressBar: Result := TProgressBar(T.C).Min;
+        kProgressBar: if T.C is TBootProgress then Result := TBootProgress(T.C).Min else Result := TProgressBar(T.C).Min;
         kTrackBar: Result := TTrackBar(T.C).Min;
       end;
     pMaxValue:
       case T.Kind of
         kSpinEdit: Result := TSpinEdit(T.C).MaxValue;
-        kProgressBar: Result := TProgressBar(T.C).Max;
+        kProgressBar: if T.C is TBootProgress then Result := TBootProgress(T.C).Max else Result := TProgressBar(T.C).Max;
         kTrackBar: Result := TTrackBar(T.C).Max;
       end;
     pValue:
       case T.Kind of
         kSpinEdit: Result := TSpinEdit(T.C).Value;
-        kProgressBar: Result := TProgressBar(T.C).Position;
+        kProgressBar: if T.C is TBootProgress then Result := TBootProgress(T.C).Position else Result := TProgressBar(T.C).Position;
         kTrackBar: Result := TTrackBar(T.C).Position;
       end;
     pActivePage:
