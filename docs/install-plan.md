@@ -141,7 +141,22 @@ Windows machine on GitHub cost the user's minutes.
    run yet. macOS has no code editor: SynEdit is not built for Cocoa,
    so the IDE itself waits on a Mac.
 2. `install.sh` and `install.ps1`, and their gates in containers and the
-   two machines.
+   two machines. *`install.sh` made 2026-12-26*: m9c checked (its version,
+   and that its library has what the Studio's tools import: `Sqlite`
+   came after 0.32.0, so the Studio needs an m9c from develop until 0.33
+   is out), SHA256SUMS fetched first and every file held to it, the
+   sources into `~/.m9studio/VERSION` with this system's libraries and
+   the files kept as a receipt, `current` pointed to it, the designer,
+   m9form and m9serve built, the Draw test built as a trial, and a
+   command `m9studio` (asked first). It deletes nothing. `test/install.sh`
+   serves a release from a web server of its own: installed, Draw built
+   (and run on Linux), a library tarball with one octet changed refused
+   with nothing installed, and no m9c refused with nothing installed;
+   green on Linux arm64 (arm64vm) and the Mac. A sabotage (the library
+   not held to its sum) turned it red. On the Mac, m9c drops SQLite's
+   link words (the SDK has `libsqlite3.tbd`, Homebrew's keg is `sqlite`):
+   `LIBRARY_PATH=/opt/homebrew/opt/sqlite/lib` until m9c sees it. Not
+   yet: `install.ps1`, the fresh containers, installing m9c itself.
 3. `zig cc` for other targets; Linux and Windows first, then macOS, then
    the page through it instead of clang.
 4. Packaging per system: the folder, the `.app`, the trial of one
