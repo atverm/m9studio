@@ -2,8 +2,10 @@
 # MapChart's options read, at this commit; tools/mapdata.sh takes them.
 # Natural Earth's lines (public domain), written by the kit's
 # tools/MakeLines.m9 and tools/MakeFineLines.m9; NASA's Blue Marble
-# (public domain), 2048 by 1024, plate carree.
+# (public domain), 2048 by 1024, plate carree, and its finer one, 5400 by
+# 2700 (JPEG, as NASA publishes it; m9c's Jpg decodes it).
 kit 0a2184425d5e158feb4b08435be4851ed9024b7b
 assets/map/bluemarble.png
 assets/map/lines.txt
 assets/map/hires/lines10.csv.gz
+assets/map/hires/mid.jpg

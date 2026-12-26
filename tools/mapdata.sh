@@ -1,7 +1,7 @@
 #!/bin/sh
 # mapdata.sh [DIR]: the viewer kit's map files that tools/mapdata.pin
 # names, at its commit, into DIR (default build/mapdata), each by its
-# own name: bluemarble.png, lines.txt, lines10.csv.gz.  The source is a
+# own name: bluemarble.png, lines.txt, lines10.csv.gz, mid.jpg.  The source is a
 # checkout of the kit: $M9KIT, else ../m9viewerkit beside the m9 folder,
 # else the kit inside ../m9curve; without one it exits 77.  A DIR that
 # holds the same pin already is left as it is.  build-native.sh and

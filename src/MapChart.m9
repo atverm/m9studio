@@ -11,7 +11,10 @@ STATEFUL DEFINITION MODULE MapChart ;
 
      Projection, West, East, South, North, Graticule
                  the window, in whole degrees, and its lines
-     Backdrop    0 none, 1 NASA's Blue Marble under the map
+     Backdrop    0 none, 1 NASA's Blue Marble under the map (2048 by
+                 1024, about 6 pixels a degree), 2 its finer one (5400
+                 by 2700, 15 a degree, a JPEG that m9c's Jpg decodes;
+                 the coarse one while it is not there)
      Detail      0 Coarse (1:110m, in the program), 1 Fine (1:50m),
                  2 Finest (1:10m): the lines' detail
      Borders, Lakes
@@ -53,6 +56,7 @@ IMPORT Chart ;
 IMPORT Fmt ;
 IMPORT Gui ;
 IMPORT Io ;
+IMPORT Jpg ;
 IMPORT MapDraw ;
 IMPORT Math ;
 IMPORT Png ;
@@ -61,8 +65,8 @@ IMPORT Zip ;
 
 CONST
   Folder = 'map/' ;
-  Files = ['bluemarble.png', 'lines.txt', 'lines10.csv.gz'] ;
-  Earth = 0 ; Fine = 1 ; Finest = 2 ;     (* places in Files *)
+  Files = ['bluemarble.png', 'lines.txt', 'lines10.csv.gz', 'mid.jpg'] ;
+  Earth = 0 ; Fine = 1 ; Finest = 2 ; FineEarth = 3 ;     (* places in Files *)
   Step = 1.5 ;                            (* a turn of the wheel's zoom *)
 
 TYPE
@@ -71,7 +75,8 @@ TYPE
   Held = RECORD                  (* what a MapChart control holds *)
     control : I64 ;
     view : MapDraw.View ;
-    backdrop, zoom : BOOL ;
+    backdrop : I64 ;             (* 0 none, 1 the Blue Marble, 2 the finer one *)
+    zoom : BOOL ;
     markers : SLICE OF MapDraw.Marker ;
     count : I64 ;
     picked : I64 ;               (* its ItemIndex *)
@@ -89,7 +94,7 @@ VAR
   placeCount : I64 ;
   states : SLICE OF State ;      (* each file's, for all maps.  A slice: m9c 0.32 writes the C
                                     of an ARRAY OF an enumeration before the enumeration *)
-  earth : MapDraw.Picture ;
+  earth, fineEarth : MapDraw.Picture ;
   fine, finest : MapDraw.Lines ;
 
 (* control's place, made when it is first asked for *)
@@ -108,7 +113,7 @@ BEGIN
   END ;
   places[placeCount].control := control ;
   places[placeCount].view := MapDraw.World () ;
-  places[placeCount].backdrop := FALSE ;
+  places[placeCount].backdrop := 0 ;
   places[placeCount].zoom := FALSE ;
   places[placeCount].markers := NEW (pool, MapDraw.Marker, 0) ;
   places[placeCount].count := 0 ;
@@ -135,12 +140,14 @@ BEGIN
   IF LEN (b) = 0 THEN Miss (k, 'is empty or not there') ; RETURN END ;
   CASE k OF
   | Earth : earth.rgb := Png.Decode (pool, b, earth.w, earth.h)
+  | FineEarth : fineEarth.rgb := Jpg.Decode (pool, b, fineEarth.w, fineEarth.h)
   | Fine : fine := MapDraw.ReadLines (pool, UTF (scratch, b))
   ELSE finest := MapDraw.ReadCsv (pool, UTF (scratch, Zip.GunzipBytes (scratch, b)))
   END ;
   states[k] := State.Have
 EXCEPT
 | Png.Error (m) : Miss (k, 'is not a PNG: ' + m)
+| Jpg.Error (m3) : Miss (k, 'is not a JPEG Jpg reads: ' + m3)
 | Zip.Error (m2) : Miss (k, 'is not gzip: ' + m2)
 | ValueRange : Miss (k, 'is not text')
 | IndexError : Miss (k, 'has no place')
@@ -194,7 +201,9 @@ END Want ;
 (* the files control p's options need, asked for *)
 PROCEDURE Needs (p: I64) =
 BEGIN
-  IF places[p].backdrop THEN Want (p, Earth) END ;
+  IF places[p].backdrop = 2 THEN Want (p, FineEarth) END ;
+  (* the coarse picture for 1, and for 2 while the finer is out or missing *)
+  IF places[p].backdrop = 1 OR (places[p].backdrop = 2 AND states[FineEarth] # State.Have) THEN Want (p, Earth) END ;
   IF places[p].view.detail = MapDraw.Detail.Finest THEN Want (p, Finest) END ;
   IF places[p].view.detail = MapDraw.Detail.Fine OR places[p].view.borders OR places[p].view.lakes
      OR (places[p].view.detail = MapDraw.Detail.Finest AND states[Finest] = State.Missing) THEN
@@ -212,7 +221,8 @@ VAR
   v : MapDraw.View ;
 BEGIN
   v := places[p].view ;
-  v.dark := places[p].backdrop AND states[Earth] = State.Have ;
+  v.dark := (places[p].backdrop > 0 AND states[Earth] = State.Have)
+            OR (places[p].backdrop = 2 AND states[FineEarth] = State.Have) ;
   IF v.detail = MapDraw.Detail.Finest AND states[Finest] = State.Have THEN lines := finest
   ELSIF states[Fine] = State.Have THEN
     lines := fine ;
@@ -242,9 +252,13 @@ BEGIN
   Needs (p) ;
   v := Drawable (p, lines) ;
   IF v.dark THEN
-    key := $'${ORD (v.proj)} ${v.west} ${v.east} ${v.south} ${v.north} ${v.zoom} ${v.panX} ${v.panY} ${w} ${h}' ;
+    key := $'${ORD (states[FineEarth])} ${ORD (v.proj)} ${v.west} ${v.east} ${v.south} ${v.north} ${v.zoom} ${v.panX} ${v.panY} ${w} ${h}' ;
     IF NOT Text.Eq (key, places[p].key) THEN
-      places[p].warped := MapDraw.Backdrop (pool, v, earth, w, h) ;
+      IF places[p].backdrop = 2 AND states[FineEarth] = State.Have THEN
+        places[p].warped := MapDraw.Backdrop (pool, v, fineEarth, w, h)
+      ELSE
+        places[p].warped := MapDraw.Backdrop (pool, v, earth, w, h)
+      END ;
       places[p].key := Text.Keep (pool, key)
     END ;
     Gui.DrawPixels (control, 0, 0, w, h, places[p].warped)
@@ -319,7 +333,8 @@ BEGIN
   | South : places[p].view.south := F64 (value)
   | North : places[p].view.north := F64 (value)
   | Graticule : places[p].view.graticule := F64 (value)
-  | Backdrop : places[p].backdrop := value # 0
+  | Backdrop : IF value < 0 OR value > 2 THEN RAISE Gui.GuiError ('a backdrop of 0, 1 or 2') END ;
+               places[p].backdrop := value
   | Detail : places[p].view.detail := MapDraw.Detail (value)
   | Borders : places[p].view.borders := value # 0
   | Lakes : places[p].view.lakes := value # 0
@@ -347,7 +362,7 @@ BEGIN
   | South : value := I64 (Math.Round (places[p].view.south))
   | North : value := I64 (Math.Round (places[p].view.north))
   | Graticule : value := I64 (Math.Round (places[p].view.graticule))
-  | Backdrop : value := ORD (places[p].backdrop)
+  | Backdrop : value := places[p].backdrop
   | Detail : value := ORD (places[p].view.detail)
   | Borders : value := ORD (places[p].view.borders)
   | Lakes : value := ORD (places[p].view.lakes)
@@ -417,8 +432,9 @@ END MarkerPlace ;
 
 BEGIN
   places := NEW (pool, Held, 0) ;
-  states := NEW (pool, State, 3) ;
+  states := NEW (pool, State, 4) ;
   earth.rgb := NEW (pool, BYTE, 0) ;
+  fineEarth.rgb := NEW (pool, BYTE, 0) ;
   fine := MapDraw.NoLines (pool) ;
   finest := MapDraw.NoLines (pool) ;
   Gui.Adopt (Gui.Kind.MapChart, Paint, Hear, Set, Get)

@@ -139,7 +139,8 @@ Both answer SVG.
    program's markers (`MapChart.SetMarker`), a click on one its
    Selection. A form with a map imports `MapChart`, whose body draws it
    through `Gui.Adopt`: a program without one carries no coastlines.
-   Options as properties: `Backdrop` (NASA's Blue Marble, warped by
+   Options as properties: `Backdrop` (NASA's Blue Marble, 2048 by 1024
+   or its finer 5400 by 2700 JPEG, decoded by m9c's `Jpg`, warped by
    m9c's `Map.Warp`), `Detail` (Natural Earth 1:110m in the program,
    1:50m or 1:10m from the viewer kit's files), `Borders`, `Lakes`, and
    `Zoom` (the wheel about the mouse, a drag to move). The kit's files
@@ -149,7 +150,7 @@ Both answer SVG.
    (stage 1; 43 checks: fit, hit, zoom, pan, both line formats, the
    backdrop's pixels), All's map (stage 3, the desktop, the page and
    Windows) and Curve's station map (`test/curve.sh`: a zoom and clicks
-   only a zoom makes land). Not yet: hints, the globe, finer pictures,
+   only a zoom makes land). Not yet: hints, the globe, the full picture's tiles,
    the SVG route.
 4. Series from a query; the import of TAChart.
 

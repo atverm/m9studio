@@ -37,7 +37,8 @@ One window, `Curve`:
     the gas, where a click adds a station or takes it away (a tick
     marks the chosen).
   - *Station map*: a `MapChart` of the ICOS network's box (25 W to 45 E,
-    30 to 80 N, m9curve's) over NASA's Blue Marble, with Natural
+    30 to 80 N, m9curve's) over NASA's finer Blue Marble (5400 by 2700,
+    decoded by m9c's `Jpg`), with Natural
     Earth's 1:50m coast, borders and lakes; the wheel zooms about the
     mouse and a drag moves the zoomed map. Every station measuring the
     gas in cyan, the chosen in pink, larger and named, as m9curve's map
@@ -128,10 +129,9 @@ fourth tab (Animation), the globe and the finer pictures. See Limits.
 
 ## Honest limits
 
-- **The map's picture is coarse.** The Blue Marble is the kit's 2048 by
-  1024 one, about 6 pixels a degree: a blur once zoomed in on a
-  country. m9curve's has NASA's finer pictures and its tile service,
-  and the globe.
+- **The map's picture stops at 15 pixels a degree.** The finer Blue
+  Marble is NASA's 5400 by 2700; its full 21600 by 10800, cut into the
+  kit's 162 tiles, and the tile service are m9curve's and not here.
 - **No dashes, no transparency** in the Studio's chart yet: NOAA's line
   is solid, and a band's colour is its wash over m9curve's page, worked
   out once (outer 20 %, inner 26 % on the outer).
