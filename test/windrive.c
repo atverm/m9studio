@@ -4,7 +4,12 @@
    and SHOT2.bmp are pictures of the screen.
 
    Places are of the window's inside, which begins below the menu here, so
-   that `offset' says nothing. */
+   that `offset' says nothing.
+
+   ARGS.TXT beside STEPS, when there is one, is the program's command line
+   after its name, and the program starts in that folder: so a program that
+   reads files named by its arguments (examples/Curve) finds them there.
+   Without one the program starts as it always did. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
@@ -152,7 +157,7 @@ static int lines (void)
 
 int main (int argc, char **argv)
 {
-  char line[512], step[32], *arg, *p, name[MAX_PATH * 2], cmd[MAX_PATH + 2];
+  char line[512], step[32], *arg, *p, name[MAX_PATH * 2], cmd[MAX_PATH * 4], *more, *in = NULL;
   SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
   STARTUPINFOA si = {sizeof si};
   int n, a[4]; DWORD rc; FILE *f;
@@ -167,7 +172,13 @@ int main (int argc, char **argv)
   si.hStdOutput = CreateFileA (out, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &sa, CREATE_ALWAYS, 0, NULL);
   DuplicateHandle (GetCurrentProcess (), GetStdHandle (STD_ERROR_HANDLE), GetCurrentProcess (), &si.hStdError, 0, TRUE, DUPLICATE_SAME_ACCESS);
   sprintf (cmd, "\"%s\"", argv[1]);
-  if (!CreateProcessA (NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &child)) { fprintf (stderr, "windrive: cannot start %s\n", argv[1]); return 1; }
+  sprintf (name, "%s\\args.txt", dir);
+  { DWORD m; if ((more = slurp (name, &m)) != NULL) {
+      more[strcspn (more, "\r\n")] = 0;
+      if (strlen (cmd) + strlen (more) + 2 < sizeof cmd) { strcat (cmd, " ") ; strcat (cmd, more) ; }
+      in = dir;
+    } }
+  if (!CreateProcessA (NULL, cmd, NULL, NULL, TRUE, 0, NULL, in, &si, &child)) { fprintf (stderr, "windrive: cannot start %s\n", argv[1]); return 1; }
   CloseHandle (si.hStdOutput);
   win = main_win = window (0);
   SetWindowPos (win, HWND_TOPMOST, 20, 20, 0, 0, SWP_NOSIZE); SetForegroundWindow (win); Sleep (300);

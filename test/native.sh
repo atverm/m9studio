@@ -30,8 +30,17 @@ set -e
 PROG=$(realpath "$1"); STEPS=$(realpath "$2"); SHOT=${3:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=$(mktemp -d); XP=; PP=; CP=
-trap '[ -z "$PP" ] || kill $PP 2>/dev/null || :; [ -z "$CP" ] || kill $CP 2>/dev/null || :; [ -z "$XP" ] || kill $XP 2>/dev/null || :; rm -rf "$W"' EXIT
-fail () { echo "native: FAIL: $1" >&2; cat "$W/out" "$W/err" >&2; exit 1; }
+trap '[ -z "$PP" ] || kill $PP 2>/dev/null || :; [ -z "$CP" ] || kill $CP 2>/dev/null || :; [ -z "$XP" ] || { kill $XP 2>/dev/null; wait $XP 2>/dev/null; } || :; rm -rf "$W"' EXIT
+fail () { echo "native: FAIL: $1" >&2; cat "$W/out" "$W/err" >&2; server >&2; exit 1; }
+# what the X server was doing, for a failure: a window that could not be
+# opened was seen in full rounds now and then (2026-12-26), never alone
+server () {
+  [ -n "$XP" ] || return 0
+  if kill -0 "$XP" 2> /dev/null; then s=alive; else s=gone; fi
+  if xdotool getdisplaygeometry > /dev/null 2>&1; then a=answers; else a="does not answer"; fi
+  echo "native: the X server $XP on ${DISPLAY:-no display} is $s, and $DISPLAY $a; its messages:"
+  tail -5 "$W/xvfb.log" 2> /dev/null || :
+}
 
 gcc "$HERE/closewin.c" -lX11 -o "$W/closewin"
 gcc "$HERE/setclip.c" -lX11 -o "$W/setclip"
@@ -39,7 +48,9 @@ gcc "$HERE/fkey.c" -lX11 -lXtst -o "$W/fkey"
 # Two servers that start together can both take the same display, so they
 # start one after another, and one has started when it answers.
 exec 9> "${TMPDIR:-/tmp}/m9studio-xvfb.lock"; flock 9
-Xvfb -displayfd 3 -screen 0 800x600x24 -nolisten tcp 3>"$W/display" 9>&- 2>/dev/null & XP=$!
+# -noreset: by default a server starts again when its last client leaves,
+# and the check below is a client that leaves before the program comes
+Xvfb -displayfd 3 -screen 0 800x600x24 -nolisten tcp -noreset 3>"$W/display" 9>&- 2>"$W/xvfb.log" & XP=$!
 i=0
 # The number is whole once its line has ended: ":1" read from a ":12" that
 # is still being written names another test's server, or none.
@@ -47,6 +58,9 @@ until [ "$(wc -l < "$W/display")" -ge 1 ] && DISPLAY=:$(head -1 "$W/display") xd
   i=$((i+1)); [ $i -lt 100 ] || fail "no Xvfb"; sleep 0.1
 done
 DISPLAY=:$(head -1 "$W/display"); export DISPLAY
+# the server that answered lives (this Xvfb writes no lock file to check
+# which server it was)
+kill -0 "$XP" 2> /dev/null || fail "the X server ended as it started"
 exec 9>&-
 unset WAYLAND_DISPLAY
 # One font on every machine: the places in the steps are measured with

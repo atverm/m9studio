@@ -34,7 +34,7 @@ gcc test/closewin.c -lX11 -o "$W/closewin"
 
 # ---- two designers: one on a new form, one on a copy of Mean ----
 exec 9> "${TMPDIR:-/tmp}/m9studio-xvfb.lock"; flock 9
-Xvfb -displayfd 3 -screen 0 800x600x24 -nolisten tcp 3>"$W/display" 9>&- 2>/dev/null & XP=$!
+Xvfb -displayfd 3 -screen 0 800x600x24 -nolisten tcp -noreset 3>"$W/display" 9>&- 2>"$W/xvfb.log" & XP=$!   # as native.sh
 i=0
 until [ -s "$W/display" ] && xdotool getdisplaygeometry > /dev/null 2>&1; do
   i=$((i+1)); [ $i -lt 100 ] || fail "no Xvfb"; sleep 0.1
