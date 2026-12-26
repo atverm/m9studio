@@ -22,7 +22,7 @@ library {$IFDEF CODEEDIT} m9code {$ELSE} m9gui {$ENDIF};
 uses
   {$IFDEF LCLcocoa} CocoaAll, {$ENDIF}
   {$IF DEFINED(LCLgtk2)} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, gtk2, Gtk2Int,
-  {$ELSEIF DEFINED(LCLgtk3)} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, Gtk3Int,
+  {$ELSEIF DEFINED(LCLgtk3)} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, Gtk3Int, LazGtk3, LazGdk3, Gtk3Widgets,
   {$ELSE} Interfaces, {$ENDIF}
   {$IFDEF UNIX} BaseUnix, {$ENDIF}
   {$IFDEF CODEEDIT} SynEdit, SynEditTypes, SynEditHighlighter, SynEditMiscClasses, SynEditKeyCmds, SynGutter, {$ENDIF}
@@ -40,7 +40,7 @@ type
     kMainMenu, kPopupMenu, kMenuItem, kActionList, kAction, kTimer, kOpenDialog, kSaveDialog, kChart,
     kSelectDirectoryDialog, kCodeEdit, kToolBar, kToolButton, kStatusBar, kProcess, kSurface,
     kConnection, kQuery, kDBGrid, kDBEdit, kDBMemo, kDBCheckBox, kDBText, kDBNavigator,
-    kMapChart, kPlotChart, kDBComboBox, kCard);   { Connection to DBNavigator are Gui's alone: it makes them as others }
+    kMapChart, kPlotChart, kDBComboBox, kCard, kAlert, kBadge);   { Connection to DBNavigator are Gui's alone: it makes them as others }
 
   TProp = (pText, pColor, pFontColor, pFontHeight, pFontStyle, pEnabled, pVisible, pHint, pPopupMenu,
     pAlignment, pVerticalAlign, pWordWrap, pAutoSize, pReadOnly, pMaxLength, pTextHint, pEchoMode,
@@ -50,7 +50,7 @@ type
     pShortCut, pInterval, pTitle, pFilter, pDefaultExt, pChartStyle, pBottomTitle, pLeftTitle,
     pModalResult, pModified, pSelText, pExecutable, pParameters, pCurrentDirectory, pEnvironment, pExitCode,
     pProjection, pWest, pEast, pSouth, pNorth, pGraticule, pBackdrop, pDetail, pBorders, pLakes, pZoom,
-    pStyle, pVariant, pOutline);   { the last are Gui's alone, of a MapChart }
+    pStyle, pVariant, pOutline, pDismissible, pSize);   { the last are Gui's alone, of a MapChart }
 
   TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
     eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn,
@@ -161,8 +161,15 @@ type
     Boot: Boolean;               { of a window: Style = Bootstrap (docs/style-plan.md) }
     Variant: Integer;            { of a button: Bootstrap's variant, 0 none; drawn in a later step }
     Outline: Boolean;
+    Dismiss: Boolean;            { of an Alert: it has a close button }
+    Size: Integer;               { of a button or a field: 0 normal, 1 small, 2 large (Bootstrap's -sm, -lg) }
     Strip: TBootTabs;            { of a page control of a Bootstrap window: its drawn tabs }
+    BootField: Boolean;          { an Edit or a Memo of a Bootstrap window: .form-control's look; its Tag is this item }
+    GtkStyled: Boolean;          { its widget takes the class m9boot of the Studio's GTK style sheet: a field, a page control }
     procedure Bounded(Sender: TObject);
+    procedure NavButton(Sender: TToolButton; State: Integer);
+    procedure NavPaint(Sender: TObject);
+    procedure PanelRings(Sender: TObject);
     function Control: TControl;
     procedure Click(Sender: TObject);
     procedure DblClick(Sender: TObject);
@@ -295,6 +302,51 @@ type
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseLeave; override;
+  end;
+
+  { Bootstrap's alert: a message in its variant's colours, and a close
+    button at its right when it is Dismissible, which sends Closed }
+  TBootAlert = class(TCustomPanel)
+  public
+    Item: TItem;
+    constructor Create(AOwner: TComponent); override;
+  protected
+    procedure Paint; override;
+    procedure TextChanged; override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+  end;
+
+  { Bootstrap's badge: a small bold label on its variant's colour }
+  TBootBadge = class(TCustomControl)
+  public
+    Item: TItem;
+  protected
+    procedure Paint; override;
+    procedure TextChanged; override;
+  end;
+
+  { a check box or a radio button of a Bootstrap window: .form-check-input
+    drawn (a box, or a circle; the primary colour with a white tick or dot
+    when it is on), its caption beside it; Space and a click turn it, a
+    radio button turns off the others of its container; OnChange tells }
+  TBootCheck = class(TCustomControl)
+  private
+    FChecked, FKey: Boolean;
+    procedure SetChecked(V: Boolean);
+  public
+    Item: TItem;
+    Radio: Boolean;
+    OnChange: TNotifyEvent;
+    constructor Create(AOwner: TComponent); override;
+    procedure Click; override;
+    property Checked: Boolean read FChecked write SetChecked;
+  protected
+    procedure Paint; override;
+    procedure TextChanged; override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure KeyUp(var Key: Word; Shift: TShiftState); override;
+    procedure DoEnter; override;
+    procedure DoExit; override;
   end;
 
   TBootButton = class(TCustomControl)
@@ -473,11 +525,14 @@ begin
   if Kind = kCodeEdit then PushOnce(Id, Ord(eChange)) else Push(Id, Ord(eChange));
 end;
 
+function IsChecked(T: TItem): Boolean; forward;
+function BoxRect(K: TControl): TRect; forward;
+
 { a box ticked is a change and a click }
 procedure TItem.Toggle(Sender: TObject);
 begin
   Push(Id, Ord(eChange));
-  if (Kind = kRadioButton) and not TRadioButton(C).Checked then Exit;
+  if (Kind = kRadioButton) and not IsChecked(Self) then Exit;
   Push(Id, Ord(eClick));
 end;
 
@@ -515,11 +570,13 @@ end;
 procedure TItem.Enter(Sender: TObject);
 begin
   Push(Id, Ord(eEnter));
+  if BootField and (Control.Parent <> nil) then Control.Parent.Invalidate;   { its ring }
 end;
 
 procedure TItem.Leave(Sender: TObject);
 begin
   Push(Id, Ord(eExit));
+  if BootField and (Control.Parent <> nil) then Control.Parent.Invalidate;
 end;
 
 procedure TItem.Down(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -713,6 +770,9 @@ begin
   if Dark then Result := RGBToColor(33, 37, 41) else Result := RGBToColor(255, 255, 255);
 end;
 
+procedure Rings(W: TWinControl; Cv: TCanvas); forward;
+procedure StyleField(T: TItem); forward;
+
 procedure TCard.Paint;
 const
   Head = 32;
@@ -757,6 +817,7 @@ begin
     Canvas.TextOut(12, Y, Caption);
     Canvas.Brush.Style := bsSolid;
   end;
+  Rings(Self, Canvas);
 end;
 
 { a window of Style = Bootstrap paints its surface itself: GTK 3 draws no
@@ -768,6 +829,7 @@ begin
     Brush.Color := BootBody;
     FillRect(TForm(C).ClientRect);
   end;
+  Rings(TForm(C), TForm(C).Canvas);
 end;
 
 { Bootstrap 5.3's buttons: for each variant, from 1 (Primary) to 8 (Dark),
@@ -798,6 +860,22 @@ begin
   X := ColorToRGB(A); Y := ColorToRGB(B);
   Result := RGBToColor((Red(X) * P + Red(Y) * (100 - P)) div 100, (Green(X) * P + Green(Y) * (100 - P)) div 100,
                        (Blue(X) * P + Blue(Y) * (100 - P)) div 100);
+end;
+
+{ the ring's colour, over the body: a button's (its variant's
+  focus-shadow-rgb at .5; an outlined one's the variant's own colour), a
+  field's (rgba(13, 110, 253, .25)) }
+function FocusRing(T: TItem): TColor;
+var
+  V: Integer;
+begin
+  Result := Mix(Hex($0d6efd), BootBody, 25);
+  if (T = nil) or (T.Kind <> kButton) then Exit;
+  V := T.Variant;
+  if (V >= 1) and (V <= 8) then
+    if T.Outline then Result := Mix(Hex(BtnBg[V]), BootBody, 50)
+    else Result := Mix(Hex(BtnFocus[V]), BootBody, 50)
+  else if V = 9 then Result := Mix(Hex($3184fd), BootBody, 50);
 end;
 
 constructor TBootButton.Create(AOwner: TComponent);
@@ -835,9 +913,8 @@ begin
 end;
 
 procedure TBootButton.Paint;
-const
-  Round = 12;
 var
+  Round: Integer;
   V: Integer;
   Body, Fill, Line, Ink, Ring: TColor;
   Pressed, Hover, Outline: Boolean;
@@ -846,6 +923,9 @@ var
 begin
   V := 0; Outline := False;
   if Item <> nil then begin V := Item.Variant; Outline := Item.Outline; end;
+  Round := 12;                                 { .btn's radius, 6 pixels; -sm 4, -lg 8 }
+  if (Item <> nil) and (Item.Size = 1) then Round := 8;
+  if (Item <> nil) and (Item.Size = 2) then Round := 16;
   Body := BootBody;
   { pressed from the press alone: GTK tells no enter for the first move
     after the window came, and so no leave after it }
@@ -893,15 +973,7 @@ begin
   Canvas.Pen.Color := Line;
   Canvas.Brush.Color := Fill;
   Canvas.RoundRect(0, 0, Width, Height, Round, Round);
-  if Focused then
-  begin                                        { the ring, inside: a control draws on itself only }
-    Canvas.Brush.Style := bsClear;
-    Canvas.Pen.Color := Ring;
-    Canvas.Pen.Width := 2;
-    Canvas.RoundRect(2, 2, Width - 1, Height - 1, Round - 4, Round - 4);
-    Canvas.Pen.Width := 1;
-    Canvas.Brush.Style := bsSolid;
-  end;
+  { the ring is outside, the container's to paint (Rings) }
   Canvas.Font.Assign(Font);
   Canvas.Font.Color := Ink;
   Canvas.Font.Underline := V = 9;
@@ -980,6 +1052,7 @@ begin
   F := GetParentForm(Self);
   if F <> nil then F.ActiveDefaultControl := Self;
   Invalidate;
+  if Parent <> nil then Parent.Invalidate;     { its ring }
 end;
 
 procedure TBootButton.DoExit;
@@ -991,6 +1064,7 @@ begin
   if (F <> nil) and (F.ActiveDefaultControl = Self) then F.ActiveDefaultControl := nil;
   FKey := False; FDown := False;
   Invalidate;
+  if Parent <> nil then Parent.Invalidate;     { its ring }
 end;
 
 constructor TBootProgress.Create(AOwner: TComponent);
@@ -1158,6 +1232,381 @@ begin
   Strip.Place;
 end;
 
+{ Bootstrap 5.3's alerts, Primary .. Dark: the text, the ground, the
+  border (--bs-*-text-emphasis, -bg-subtle, -border-subtle), light and dark }
+const
+  AlertInk: array[Boolean, 1..8] of LongInt = (($052c65, $2b2f32, $0a3622, $58151c, $664d03, $055160, $495057, $495057),
+                                                ($6ea8fe, $a7acb1, $75b798, $ea868f, $ffda6a, $6edff6, $f8f9fa, $dee2e6));
+  AlertBg: array[Boolean, 1..8] of LongInt = (($cfe2ff, $e2e3e5, $d1e7dd, $f8d7da, $fff3cd, $cff4fc, $fcfcfd, $ced4da),
+                                               ($031633, $161719, $051b11, $2c0b0e, $332701, $032830, $343a40, $1a1d20));
+  AlertLine: array[Boolean, 1..8] of LongInt = (($9ec5fe, $c4c8cb, $a3cfbb, $f1aeb5, $ffe69c, $9eeaf9, $e9ecef, $adb5bd),
+                                                 ($084298, $41464b, $0f5132, $842029, $997404, $087990, $495057, $343a40));
+  CloseW = 40;                   { the close button's width at the alert's right }
+
+{ the variant of an Alert or a Badge, 1 .. 8; none is Secondary's }
+function Shade(T: TItem): Integer;
+begin
+  Result := 2;
+  if (T <> nil) and (T.Variant >= 1) and (T.Variant <= 8) then Result := T.Variant;
+end;
+
+constructor TBootAlert.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  BevelOuter := bvNone; BevelInner := bvNone;
+end;
+
+procedure TBootAlert.Paint;
+var
+  V, Y, X: Integer;
+  D: Boolean;
+  TS: TTextStyle;
+  R: TRect;
+begin
+  V := Shade(Item); D := Dark;
+  if Parent <> nil then Canvas.Brush.Color := Parent.GetRGBColorResolvingParent else Canvas.Brush.Color := BootBody;
+  Canvas.FillRect(ClientRect);
+  Canvas.Pen.Color := Hex(AlertLine[D, V]); Canvas.Brush.Color := Hex(AlertBg[D, V]);
+  Canvas.RoundRect(0, 0, Width, Height, 12, 12);
+  Canvas.Font.Assign(Font);
+  Canvas.Font.Color := Hex(AlertInk[D, V]);
+  Canvas.Brush.Style := bsClear;
+  TS := Canvas.TextStyle;
+  TS.Alignment := taLeftJustify; TS.Layout := tlCenter; TS.SingleLine := True; TS.Clipping := True; TS.Opaque := False;
+  R := Rect(16, 0, Width - 16, Height);
+  if (Item <> nil) and Item.Dismiss then R.Right := Width - CloseW;
+  Canvas.TextRect(R, R.Left, 0, Caption, TS);
+  if (Item <> nil) and Item.Dismiss then
+  begin                                        { the close button: an x, in the text's colour at half }
+    Canvas.Pen.Color := Mix(Hex(AlertInk[D, V]), Hex(AlertBg[D, V]), 50);
+    Canvas.Pen.Width := 2;
+    X := Width - CloseW div 2; Y := Height div 2;
+    Canvas.Line(X - 5, Y - 5, X + 5, Y + 5);
+    Canvas.Line(X + 5, Y - 5, X - 5, Y + 5);
+    Canvas.Pen.Width := 1;
+  end;
+  Canvas.Brush.Style := bsSolid;
+end;
+
+procedure TBootAlert.TextChanged;
+begin
+  inherited TextChanged;
+  Invalidate;
+end;
+
+procedure TBootAlert.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  inherited MouseUp(Button, Shift, X, Y);
+  if (Button = mbLeft) and (Item <> nil) and Item.Dismiss and (X >= Width - CloseW) and (X < Width) and (Y >= 0) and (Y < Height) then
+    Push(Item.Id, Ord(eClosed));
+end;
+
+procedure TBootBadge.Paint;
+var
+  V: Integer;
+  TS: TTextStyle;
+  R: TRect;
+begin
+  V := Shade(Item);
+  if Parent <> nil then Canvas.Brush.Color := Parent.GetRGBColorResolvingParent else Canvas.Brush.Color := BootBody;
+  Canvas.FillRect(ClientRect);
+  Canvas.Pen.Color := Hex(BtnBg[V]); Canvas.Brush.Color := Hex(BtnBg[V]);
+  Canvas.RoundRect(0, 0, Width, Height, 12, 12);
+  Canvas.Font.Assign(Font);
+  Canvas.Font.Style := [fsBold];
+  Canvas.Font.Height := -MulDiv(Abs(Canvas.Font.Height) + Ord(Canvas.Font.Height = 0) * 13, 3, 4);
+  if V in BtnDarkText then Canvas.Font.Color := clBlack else Canvas.Font.Color := clWhite;
+  Canvas.Brush.Style := bsClear;
+  TS := Canvas.TextStyle;
+  TS.Alignment := taCenter; TS.Layout := tlCenter; TS.SingleLine := True; TS.Clipping := True; TS.Opaque := False;
+  R := ClientRect;
+  Canvas.TextRect(R, 0, 0, Caption, TS);
+  Canvas.Brush.Style := bsSolid;
+end;
+
+procedure TBootBadge.TextChanged;
+begin
+  inherited TextChanged;
+  Invalidate;
+end;
+
+{ .navbar.bg-body-tertiary: its ground, and its links at rest, under the
+  mouse and active (rgba of the emphasis colour at .65, .8 and 1, flattened) }
+function NavBg: TColor;
+begin
+  if Dark then Result := Hex($2b3035) else Result := Hex($f8f9fa);
+end;
+
+{ the navbar's ground: GTK 3 draws no colour given to the bar }
+procedure TItem.NavPaint(Sender: TObject);
+begin
+  with TToolBar(C).Canvas do
+  begin
+    Brush.Color := NavBg;
+    FillRect(TToolBar(C).ClientRect);
+  end;
+end;
+
+procedure TItem.NavButton(Sender: TToolButton; State: Integer);
+var
+  Ink: TColor;
+  TS: TTextStyle;
+  R: TRect;
+begin
+  with Sender.Canvas do
+  begin
+    Brush.Color := NavBg;
+    FillRect(Sender.ClientRect);
+    if Sender.Style = tbsDivider then
+    begin
+      if Dark then Pen.Color := Hex($495057) else Pen.Color := Hex($dee2e6);
+      Line(Sender.Width div 2, 4, Sender.Width div 2, Sender.Height - 4);
+      Exit;
+    end;
+    if Sender.Down or (State = 3) then
+      if Dark then Ink := clWhite else Ink := clBlack
+    else if State = 2 then
+      if Dark then Ink := Hex($d5d6d7) else Ink := Hex($323232)
+    else
+      if Dark then Ink := Hex($b5b7b8) else Ink := Hex($575758);
+    if not Sender.Enabled then Ink := Mix(Ink, NavBg, 40);
+    Font.Assign(Sender.Font);
+    Font.Color := Ink;
+    Brush.Style := bsClear;
+    TS := TextStyle;
+    TS.Alignment := taCenter; TS.Layout := tlCenter; TS.SingleLine := True; TS.ShowPrefix := True; TS.Opaque := False;
+    R := Sender.ClientRect;
+    TextRect(R, 0, 0, Sender.Caption, TS);
+    Brush.Style := bsSolid;
+  end;
+end;
+
+function Radius(T: TItem): Integer;            { a diameter: .375rem, -sm .25, -lg .5 }
+begin
+  Result := 12;
+  if (T <> nil) and (T.Size = 1) then Result := 8;
+  if (T <> nil) and (T.Size = 2) then Result := 16;
+end;
+
+{ a control where Gui says }
+procedure Put(T: TItem; X, Y, W, H: Integer);
+begin
+  T.Control.SetBounds(X, Y, W, H);
+end;
+
+{$IFDEF LCLgtk3}
+var
+  BootCss: PGtkCssProvider = nil;
+  BootCssDark: Boolean;
+
+{ .form-control's look for the system's own text fields of a Bootstrap
+  window, by GTK's style sheet: GTK 3 keeps an entry's border whatever the
+  LCL asks, so the border is made Bootstrap's (the ring is the container's) }
+procedure LoadBootCss;
+var
+  S: string;
+begin
+  if Dark then
+    S := 'entry.m9boot, scrolledwindow.m9boot { border: 1px solid #495057; border-radius: 6px; box-shadow: none; outline: none;'
+       + ' background-image: none; background-color: #212529; color: #dee2e6; } entry.m9boot { padding: 0 6px; min-height: 0; }'
+       + ' entry.m9boot:focus { border-color: #86b7fe; box-shadow: none; outline: none; }'
+       + ' notebook.m9boot, notebook.m9boot > stack, notebook.m9boot > header { border-width: 0; box-shadow: none; background-color: #212529; }'
+  else
+    S := 'entry.m9boot, scrolledwindow.m9boot { border: 1px solid #dee2e6; border-radius: 6px; box-shadow: none; outline: none;'
+       + ' background-image: none; background-color: #ffffff; color: #212529; } entry.m9boot { padding: 0 6px; min-height: 0; }'
+       + ' entry.m9boot:focus { border-color: #86b7fe; box-shadow: none; outline: none; }'
+       + ' notebook.m9boot, notebook.m9boot > stack, notebook.m9boot > header { border-width: 0; box-shadow: none; background-color: #ffffff; }';
+  if BootCss = nil then
+  begin
+    BootCss := gtk_css_provider_new;
+    gtk_style_context_add_provider_for_screen(gdk_screen_get_default, PGtkStyleProvider(BootCss), 800);
+  end;
+  gtk_css_provider_load_from_data(BootCss, PChar(S), -1, nil);
+  BootCssDark := Dark;
+end;
+{$ENDIF}
+
+{ a field of a Bootstrap window, once it stands in its window }
+procedure StyleField(T: TItem);
+begin
+  {$IFDEF LCLgtk3}
+  if (BootCss = nil) or (BootCssDark <> Dark) then LoadBootCss;
+  TWinControl(T.Control).HandleNeeded;
+  TGtk3Widget(TWinControl(T.Control).Handle).Widget^.get_style_context^.add_class('m9boot');
+  {$ENDIF}
+end;
+
+{ Bootstrap's focus ring, outside a drawn button or a field that has the
+  keyboard: a container paints it under its children, as a browser paints
+  box-shadow (0 0 0 .25rem).  Where the field has no border of the system's
+  (not GTK 3, which takes its style sheet) the container draws
+  .form-control's border too, just outside it. }
+procedure Rings(W: TWinControl; Cv: TCanvas);
+var
+  I, D: Integer;
+  K: TControl;
+  T: TItem;
+  Ring: TColor;
+  On: Boolean;
+begin
+  for I := 0 to W.ControlCount - 1 do
+  begin
+    K := W.Controls[I];
+    T := nil; On := False;
+    if (K is TBootCheck) and TBootCheck(K).Focused and K.Visible then
+    begin                                      { around its box }
+      Ring := Mix(Hex($0d6efd), BootBody, 25);
+      Cv.Pen.Color := Ring; Cv.Brush.Color := Ring;
+      if TBootCheck(K).Radio then
+        Cv.Ellipse(K.Left + BoxRect(K).Left - 4, K.Top + BoxRect(K).Top - 4, K.Left + BoxRect(K).Right + 4, K.Top + BoxRect(K).Bottom + 4)
+      else Cv.RoundRect(K.Left + BoxRect(K).Left - 4, K.Top + BoxRect(K).Top - 4, K.Left + BoxRect(K).Right + 4, K.Top + BoxRect(K).Bottom + 4, 14, 14);
+      Continue;
+    end;
+    if K is TBootButton then begin T := TBootButton(K).Item; On := TBootButton(K).Focused; end
+    else if (K.Tag <> 0) and (TObject(K.Tag) is TItem) and TItem(K.Tag).BootField then
+    begin
+      T := TItem(K.Tag);
+      On := (K is TWinControl) and TWinControl(K).Focused;
+      {$IFNDEF LCLgtk3}
+      if K.Visible then
+      begin
+        if On then Cv.Pen.Color := Hex($86b7fe) else if Dark then Cv.Pen.Color := Hex($495057) else Cv.Pen.Color := Hex($dee2e6);
+        Cv.Brush.Color := BootBody;
+        Cv.RoundRect(K.Left - 1, K.Top - 1, K.Left + K.Width + 1, K.Top + K.Height + 1, Radius(T), Radius(T));
+      end;
+      {$ENDIF}
+    end;
+    if not On or not K.Visible then Continue;
+    Ring := FocusRing(T);
+    D := Radius(T) + 8;
+    Cv.Pen.Color := Ring; Cv.Brush.Color := Ring;
+    Cv.RoundRect(K.Left - 4, K.Top - 4, K.Left + K.Width + 4, K.Top + K.Height + 4, D, D);
+  end;
+end;
+
+{ a panel of a Bootstrap window paints the rings of what stands in it }
+procedure TItem.PanelRings(Sender: TObject);
+begin
+  Rings(TPanel(C), TPanel(C).Canvas);
+end;
+
+const
+  BoxSize = 13;                  { .form-check-input: 1em of our 13 pixels }
+
+constructor TBootCheck.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  TabStop := True;
+  ControlStyle := ControlStyle + [csClickEvents, csCaptureMouse] - [csDoubleClicks];
+end;
+
+procedure TBootCheck.SetChecked(V: Boolean);
+var
+  I: Integer;
+begin
+  if V = FChecked then Exit;
+  FChecked := V;
+  Invalidate;
+  if V and Radio and (Parent <> nil) then
+    for I := 0 to Parent.ControlCount - 1 do
+      if (Parent.Controls[I] <> Self) and (Parent.Controls[I] is TBootCheck) and TBootCheck(Parent.Controls[I]).Radio then
+        TBootCheck(Parent.Controls[I]).Checked := False;
+  if Assigned(OnChange) then OnChange(Self);
+end;
+
+procedure TBootCheck.Click;
+begin
+  if Radio then Checked := True else Checked := not Checked;
+  inherited Click;
+end;
+
+{ where its box is, in it: at its left, in the middle of its height }
+function BoxRect(K: TControl): TRect;
+begin
+  Result := Rect(0, (K.Height - BoxSize) div 2, BoxSize, (K.Height - BoxSize) div 2 + BoxSize);
+end;
+
+procedure TBootCheck.Paint;
+var
+  R: TRect;
+  On: TColor;
+  C, Y: Integer;
+begin
+  if Parent <> nil then Canvas.Brush.Color := Parent.GetRGBColorResolvingParent else Canvas.Brush.Color := BootBody;
+  Canvas.FillRect(ClientRect);
+  R := BoxRect(Self);
+  On := Hex($0d6efd);
+  if FChecked then begin Canvas.Pen.Color := On; Canvas.Brush.Color := On; end
+  else
+  begin
+    if Focused then Canvas.Pen.Color := Hex($86b7fe) else if Dark then Canvas.Pen.Color := Hex($495057) else Canvas.Pen.Color := Hex($dee2e6);
+    Canvas.Brush.Color := BootBody;
+  end;
+  if Radio then Canvas.Ellipse(R) else Canvas.RoundRect(R, 6, 6);
+  if FChecked then
+  begin
+    Canvas.Pen.Color := clWhite; Canvas.Brush.Color := clWhite;
+    if Radio then
+    begin                                      { the dot: half the circle }
+      C := R.Left + BoxSize div 2; Y := R.Top + BoxSize div 2;
+      Canvas.Ellipse(C - 3, Y - 3, C + 4, Y + 4);
+    end
+    else
+    begin                                      { the tick, as Bootstrap's: m6 10 3 3 6-6 in 20 }
+      Canvas.Pen.Width := 2;
+      Canvas.Line(R.Left + 4, R.Top + 6, R.Left + 6, R.Top + 9);
+      Canvas.Line(R.Left + 6, R.Top + 9, R.Left + 10, R.Top + 4);
+      Canvas.Pen.Width := 1;
+    end;
+  end;
+  Canvas.Font.Assign(Font);
+  if Dark then Canvas.Font.Color := Hex($dee2e6) else Canvas.Font.Color := Hex($212529);
+  Canvas.Brush.Style := bsClear;
+  Canvas.TextOut(BoxSize + 5, (Height - Canvas.TextHeight('Ag')) div 2, Caption);
+  Canvas.Brush.Style := bsSolid;
+end;
+
+procedure TBootCheck.TextChanged;
+begin
+  inherited TextChanged;
+  Invalidate;
+end;
+
+procedure TBootCheck.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  inherited KeyDown(Key, Shift);
+  if (Key = VK_SPACE) and (Shift = []) then FKey := True;
+end;
+
+procedure TBootCheck.KeyUp(var Key: Word; Shift: TShiftState);
+begin
+  inherited KeyUp(Key, Shift);
+  if (Key = VK_SPACE) and FKey then begin FKey := False; Click; end;
+end;
+
+procedure TBootCheck.DoEnter;
+begin
+  inherited DoEnter;
+  Invalidate;
+  if Parent <> nil then Parent.Invalidate;     { its ring }
+end;
+
+procedure TBootCheck.DoExit;
+begin
+  inherited DoExit;
+  FKey := False;
+  Invalidate;
+  if Parent <> nil then Parent.Invalidate;
+end;
+
+{ a check box's or a radio button's state, drawn or the system's }
+function IsChecked(T: TItem): Boolean;
+begin
+  if T.C is TBootCheck then Result := TBootCheck(T.C).Checked
+  else if T.Kind = kCheckBox then Result := TCheckBox(T.C).Checked
+  else Result := TRadioButton(T.C).Checked;
+end;
+
 constructor TCard.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
@@ -1178,6 +1627,11 @@ var
   T: TItem;
 begin
   D := Dark;
+  for I := 0 to Items.Count - 1 do
+  begin
+    T := TItem(Items[I]);
+    if (T <> nil) and T.GtkStyled and (T.Control <> nil) and TWinControl(T.Control).HandleAllocated then StyleField(T);
+  end;
   if D = WasDark then Exit;
   WasDark := D;
   for I := 0 to Items.Count - 1 do
@@ -1185,6 +1639,7 @@ begin
     T := TItem(Items[I]);
     if (T <> nil) and (T.Kind in [kPaintBox, kChart, kMapChart, kPlotChart]) then PushOnce(T.Id, Ord(ePaint));
     if (T <> nil) and (T.Kind = kCard) then TCard(T.C).Invalidate;
+    {$IFDEF LCLgtk3} if (T <> nil) and T.GtkStyled and (BootCss <> nil) and (BootCssDark <> D) then LoadBootCss; {$ENDIF}
     if (T <> nil) and (T.Kind = kWindow) and T.Boot then TForm(T.C).Color := BootBody;
   end;
   if Form <> nil then Form.Invalidate;
@@ -2183,6 +2638,7 @@ begin
     kLabel: TLabel(T.C).Caption := S;
     kPanel: TPanel(T.C).Caption := S;
     kCard: TCard(T.C).Caption := S;
+    kAlert, kBadge: TControl(T.C).Caption := S;
     kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox: TOpen(T.C).Caption := Marked(S);
     kTabSheet: TTabSheet(T.C).Caption := S;
     kComboBox: TComboBox(T.C).Text := S;
@@ -2216,7 +2672,7 @@ end;
 
 function HasText(K: TKind): Boolean;
 begin
-  Result := K in [kWindow, kEdit, kMemo, kLabel, kPanel, kCard, kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox,
+  Result := K in [kWindow, kEdit, kMemo, kLabel, kPanel, kCard, kAlert, kBadge, kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox,
                   kTabSheet, kComboBox, kDateEdit, kMenuItem, kAction, kOpenDialog, kSaveDialog,
                   kSelectDirectoryDialog, kCodeEdit, kToolButton, kStatusBar];
 end;
@@ -2230,6 +2686,7 @@ begin
     kLabel: Result := TLabel(T.C).Caption;
     kPanel: Result := TPanel(T.C).Caption;
     kCard: Result := TCard(T.C).Caption;
+    kAlert, kBadge: Result := TControl(T.C).Caption;
     kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox: Result := Unmarked(TOpen(T.C).Caption);
     kTabSheet: Result := TTabSheet(T.C).Caption;
     kComboBox: Result := TComboBox(T.C).Text;
@@ -2365,6 +2822,12 @@ begin
         TEdit(T.C).OnChange := @T.Change;
         TEdit(T.C).OnEditingDone := @T.EditingDone;
         Focuses(T);
+        if (T.Win <> nil) and T.Win.Boot then
+        begin
+          T.BootField := True; T.GtkStyled := True;
+          TEdit(T.C).Tag := PtrInt(T);
+          {$IFNDEF LCLgtk3} TEdit(T.C).BorderStyle := bsNone; {$ENDIF}
+        end;
       end;
     kButton:
       if (T.Win <> nil) and T.Win.Boot then
@@ -2385,10 +2848,22 @@ begin
         T.C := TPanel.Create(F);
         TPanel(T.C).BevelOuter := bvNone;   { its inside is all of it, as in a page }
         Mouses(T);
+        if (T.Win <> nil) and T.Win.Boot then TPanel(T.C).OnPaint := @T.PanelRings;
       end;
     kCard:
       begin
         T.C := TCard.Create(F);
+        Mouses(T);
+      end;
+    kAlert:
+      begin
+        T.C := TBootAlert.Create(F);
+        TBootAlert(T.C).Item := T;
+      end;
+    kBadge:
+      begin
+        T.C := TBootBadge.Create(F);
+        TBootBadge(T.C).Item := T;
         Mouses(T);
       end;
     kMemo:
@@ -2398,19 +2873,44 @@ begin
         TMemo(T.C).OnChange := @T.Change;
         TMemo(T.C).OnEditingDone := @T.EditingDone;
         Focuses(T);
+        if (T.Win <> nil) and T.Win.Boot then
+        begin
+          T.BootField := True; T.GtkStyled := True;
+          TMemo(T.C).Tag := PtrInt(T);
+          {$IFNDEF LCLgtk3} TMemo(T.C).BorderStyle := bsNone; {$ENDIF}
+        end;
       end;
     kCheckBox:
       begin
-        T.C := TCheckBox.Create(F);
-        TCheckBox(T.C).AutoSize := False;
-        TCheckBox(T.C).OnChange := @T.Toggle;
+        if (T.Win <> nil) and T.Win.Boot then
+        begin
+          T.C := TBootCheck.Create(F);
+          TBootCheck(T.C).Item := T;
+          TBootCheck(T.C).OnChange := @T.Toggle;
+        end
+        else
+        begin
+          T.C := TCheckBox.Create(F);
+          TCheckBox(T.C).AutoSize := False;
+          TCheckBox(T.C).OnChange := @T.Toggle;
+        end;
         Focuses(T);
       end;
     kRadioButton:
       begin
-        T.C := TRadioButton.Create(F);
-        TRadioButton(T.C).AutoSize := False;
-        TRadioButton(T.C).OnChange := @T.Toggle;
+        if (T.Win <> nil) and T.Win.Boot then
+        begin
+          T.C := TBootCheck.Create(F);
+          TBootCheck(T.C).Item := T;
+          TBootCheck(T.C).Radio := True;
+          TBootCheck(T.C).OnChange := @T.Toggle;
+        end
+        else
+        begin
+          T.C := TRadioButton.Create(F);
+          TRadioButton(T.C).AutoSize := False;
+          TRadioButton(T.C).OnChange := @T.Toggle;
+        end;
         Focuses(T);
       end;
     kRadioGroup:
@@ -2476,6 +2976,7 @@ begin
         begin
           TPageControl(T.C).OnChangeBounds := @T.Bounded;
           TPageControl(T.C).OnResize := @T.Bounded;
+          T.GtkStyled := True;                 { GTK's style sheet takes its frame away }
         end;
       end;
     kTabSheet:
@@ -2568,11 +3069,20 @@ begin
     kToolBar:
       begin
         T.C := TToolBar.Create(F);
+        TToolBar(T.C).Align := alNone;          { Gui places it, at the top or where the form says }
         TToolBar(T.C).AutoSize := False;
         TToolBar(T.C).ShowCaptions := True;
         TToolBar(T.C).Wrapable := False;
         TToolBar(T.C).EdgeBorders := [];
         TToolBar(T.C).ButtonHeight := 26;
+        if (T.Win <> nil) and T.Win.Boot then
+        begin                                  { Bootstrap's navbar: its ground, its links }
+          TToolBar(T.C).ControlStyle := TToolBar(T.C).ControlStyle - [csParentBackground];
+          TToolBar(T.C).Color := NavBg;
+          TToolBar(T.C).Transparent := False;
+          TToolBar(T.C).OnPaintButton := @T.NavButton;
+          TToolBar(T.C).OnPaint := @T.NavPaint;
+        end;
       end;
     kToolButton:
       begin
@@ -2636,8 +3146,9 @@ begin
       if not (T.Kind in [kTabSheet, kToolButton]) then
         if T.Control <> nil then
         begin
-          T.Control.SetBounds(X, Y, W, H);
           T.Control.Parent := TWinControl(P.C);
+          Put(T, X, Y, W, H);
+          if T.GtkStyled then StyleField(T);
           if T.Kind = kSurface then T.Control.Visible := True;    { a form is not, at first }
         end;
       if HasText(T.Kind) then PutText(T, TextOf(Text, N));
@@ -2660,7 +3171,7 @@ begin
   Result := 0;
   if T.Kind in [kTabSheet, kToolButton] then Exit;    { what holds them sees to that }
   try
-    T.Control.SetBounds(X, Y, W, H);
+    Put(T, X, Y, W, H);
   except
     on E: Exception do Result := Failed('bounds', E);
   end;
@@ -3114,12 +3625,27 @@ begin
         if T.Boot then TForm(T.C).Color := BootBody else TForm(T.C).Color := clDefault;
         if T.Boot then TForm(T.C).OnPaint := @T.Body else TForm(T.C).OnPaint := nil;
       end;
-    pVariant: if T.Kind = kButton then begin T.Variant := V; T.Control.Invalidate; end else Exit(False);
+    pVariant: if T.Kind in [kButton, kAlert, kBadge] then begin T.Variant := V; T.Control.Invalidate; end else Exit(False);
+    pDismissible: if T.Kind = kAlert then begin T.Dismiss := V <> 0; T.Control.Invalidate; end else Exit(False);
+    pSize:
+      if not (T.Kind in [kButton, kEdit, kMemo, kComboBox, kSpinEdit, kDateEdit]) or (V < 0) or (V > 2) then Exit(False)
+      else
+      begin                                    { the text at Bootstrap's .875 and 1.25 of the normal 13 pixels }
+        T.Size := V;
+        case V of
+          0: T.Control.Font.Height := 0;
+          1: T.Control.Font.Height := -11;
+          2: T.Control.Font.Height := -16;
+        end;
+        T.Control.Invalidate;
+      end;
     pOutline: if T.Kind = kButton then begin T.Outline := V <> 0; T.Control.Invalidate; end else Exit(False);
     pChecked:
       case T.Kind of
-        kCheckBox: TCheckBox(T.C).Checked := V <> 0;
-        kRadioButton: TRadioButton(T.C).Checked := V <> 0;
+        kCheckBox, kRadioButton:
+          if T.C is TBootCheck then TBootCheck(T.C).Checked := V <> 0
+          else if T.Kind = kCheckBox then TCheckBox(T.C).Checked := V <> 0
+          else TRadioButton(T.C).Checked := V <> 0;
         kMenuItem: TMenuItem(T.C).Checked := V <> 0;
         kAction: TAction(T.C).Checked := V <> 0;
         kToolButton: TToolButton(T.C).Down := V <> 0;
@@ -3261,7 +3787,9 @@ begin
   if (Prop < 0) or (Prop > Ord(High(TProp))) then Exit;
   case TProp(Prop) of
     pStyle: if T.Kind = kWindow then Result := Ord(T.Boot);
-    pVariant: if T.Kind = kButton then Result := T.Variant;
+    pVariant: if T.Kind in [kButton, kAlert, kBadge] then Result := T.Variant;
+    pDismissible: if T.Kind = kAlert then Result := Ord(T.Dismiss);
+    pSize: if T.Kind in [kButton, kEdit, kMemo, kComboBox, kSpinEdit, kDateEdit] then Result := T.Size;
     pOutline: if T.Kind = kButton then Result := Ord(T.Outline);
     pEnabled:
       case T.Kind of
@@ -3280,8 +3808,7 @@ begin
       end;
     pChecked:
       case T.Kind of
-        kCheckBox: Result := Ord(TCheckBox(T.C).Checked);
-        kRadioButton: Result := Ord(TRadioButton(T.C).Checked);
+        kCheckBox, kRadioButton: Result := Ord(IsChecked(T));
         kMenuItem: Result := Ord(TMenuItem(T.C).Checked);
         kAction: Result := Ord(TAction(T.C).Checked);
         kToolButton: Result := Ord(TToolButton(T.C).Down);
@@ -3638,6 +4165,7 @@ end;
 function m9gui_show: LongInt; cdecl;
 var
   Inside: TRect;
+  I: Integer;
 begin
   Result := -1;
   if Form = nil then Exit;
@@ -3658,6 +4186,11 @@ begin
     { a colour given before there was a widget is not drawn by GTK 3: the
       Bootstrap body is given again to the window that is seen }
     if ItemAt(0).Boot then begin Form.Color := clDefault; Form.Color := BootBody; end;
+    { the LCL makes a field's widget anew after it was added: the style
+      class goes on the one that is seen (and by the watch, on a field of a
+      window shown later) }
+    for I := 0 to Items.Count - 1 do
+      if (Items[I] <> nil) and TItem(Items[I]).GtkStyled then StyleField(TItem(Items[I]));
     {$IFDEF LCLcocoa}
     { started by its name and not from a bundle, it would stay behind }
     NSApp.setActivationPolicy(NSApplicationActivationPolicyRegular);

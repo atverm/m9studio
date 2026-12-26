@@ -88,7 +88,7 @@ CONST
   MostShown = 50 ;                    (* rows a grid shows in the drawing *)
   RowH = 24 ;             (* a line of the inspector *)
   LabelW = 112 ;
-  Groups = ['Standard', 'Containers', 'Larger', 'Not visible', 'Data'] ;
+  Groups = ['Standard', 'Containers', 'Larger', 'Not visible', 'Data', 'Bootstrap'] ;
   (* each group's classes, by name *)
   Standard = ['Label', 'Edit', 'Button', 'Memo', 'CheckBox', 'RadioButton', 'RadioGroup', 'ComboBox', 'ListBox',
               'SpinEdit', 'DateEdit', 'ProgressBar', 'TrackBar', 'Image'] ;
@@ -97,6 +97,7 @@ CONST
   Unseen = ['MainMenu', 'PopupMenu', 'MenuItem', 'ActionList', 'Action', 'Timer', 'OpenDialog', 'SaveDialog',
             'SelectDirectoryDialog', 'Process'] ;
   DataClasses = ['Connection', 'Query', 'DBGrid', 'DBEdit', 'DBMemo', 'DBCheckBox', 'DBText', 'DBNavigator', 'DBComboBox'] ;
+  Booted = ['Alert', 'Badge'] ;           (* Bootstrap's own, docs/style-plan.md *)
 
 TYPE
   Sheet = RECORD
@@ -138,7 +139,7 @@ VAR
   front : I64 ;                       (* the sheet in front, or -1 *)
   tools : ARRAY 60 OF PaletteTool ;
   groupBar, toolBar : I64 ;          (* the palette's two rows *)
-  groupButtons : ARRAY 5 OF I64 ;
+  groupButtons : ARRAY 6 OF I64 ;      (* one for each of Groups *)
   toolCount : I64 ;
   props : ARRAY 80 OF Line ;          (* the inspector's lines, properties then events *)
   propCount : I64 ;
@@ -232,6 +233,7 @@ BEGIN
   Group (2, Larger) ;
   Group (3, Unseen) ;
   Group (4, DataClasses) ;
+  Group (5, Booted) ;
   Turn (0) ;
   DataSqlite.Use () ;                    (* the IDE reads a form's data itself *)
   DataPg.Use () ;

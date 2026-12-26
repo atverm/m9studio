@@ -207,6 +207,9 @@ int main (int argc, char **argv)
       if (strlen (cmd) + strlen (more) + 2 < sizeof cmd) { strcat (cmd, " ") ; strcat (cmd, more) ; }
       in = dir;
     } }
+  /* the pointer where no window is: Windows tells a new window of a move
+     at the pointer's place, which was the last program's last step */
+  SetCursorPos (0, 0);
   if (!CreateProcessA (NULL, cmd, NULL, NULL, TRUE, 0, NULL, in, &si, &child)) { fprintf (stderr, "windrive: cannot start %s\n", argv[1]); return 1; }
   CloseHandle (si.hStdOutput);
   win = main_win = window (0);

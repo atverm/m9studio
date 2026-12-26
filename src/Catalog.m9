@@ -17,7 +17,7 @@ TYPE
            MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
            SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface,
            Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart,
-           PlotChart, DBComboBox, Card) ;
+           PlotChart, DBComboBox, Card, Alert, Badge) ;
   (* The order is Gui.Kind's, and the backends'. *)
 
   Kind = (Plain, Truth, Number, Choice, Lines, Numbers, Color, Style, File, Ref, Event) ;
@@ -69,7 +69,7 @@ IMPORT Layout ;
 IMPORT Text ;
 
 CONST
-  Classes = 52 ;
+  Classes = 54 ;
   (* what several controls have *)
   Look = ' Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain Color:Color Font.Color:Color'
          + ' Font.Height:Number=0 Font.Style:Style=[] PopupMenu:Ref(PopupMenu)' ;
@@ -78,7 +78,7 @@ CONST
   Focus = ' OnEnter:Event=Enter OnExit:Event=Exit OnKeyDown:Event=KeyDown' ;
   Inside = 'Label,Edit,Button,Panel,Memo,CheckBox,RadioButton,RadioGroup,ComboBox,ListBox,SpinEdit,DateEdit,'
            + 'ProgressBar,TrackBar,Image,GroupBox,ScrollBox,PageControl,Splitter,StringGrid,TreeView,PaintBox,Chart,'
-           + 'CodeEdit,ToolBar,StatusBar,Surface,DBGrid,DBEdit,DBMemo,DBCheckBox,DBText,DBNavigator,MapChart,PlotChart,DBComboBox,Card' ;
+           + 'CodeEdit,ToolBar,StatusBar,Surface,DBGrid,DBEdit,DBMemo,DBCheckBox,DBText,DBNavigator,MapChart,PlotChart,DBComboBox,Card,Alert,Badge' ;
 
 VAR
   pool : POOL ;
@@ -259,17 +259,17 @@ BEGIN
          + ' WordWrap:Truth=TRUE AutoSize:Truth' + Look + Mouse) ;
   Enter (Class.Edit, 80, 23, TRUE, '', 'Text',
          'Text:Plain ReadOnly:Truth MaxLength:Number=0 TextHint:Plain EchoMode:Choice(Normal,Password)'
-         + ' Alignment:Choice(Left,Center,Right)' + Look
+         + ' Alignment:Choice(Left,Center,Right) Size:Choice(Normal,Small,Large)' + Look
          + ' OnChange:Event=Change OnEditingDone:Event=EditingDone' + Focus) ;
   Enter (Class.Button, 75, 25, TRUE, '', 'Caption',
          'Caption:Plain>Text Default:Truth Cancel:Truth AutoSize:Truth Action:Ref(Action)'
          + ' ModalResult:Choice(None,Ok,Cancel,Abort,Retry,Ignore,Yes,No,All,NoToAll,YesToAll,Close)'
-         + ' Variant:Choice(None,Primary,Secondary,Success,Danger,Warning,Info,Light,Dark,Link) Outline:Truth' + Look
+         + ' Variant:Choice(None,Primary,Secondary,Success,Danger,Warning,Info,Light,Dark,Link) Outline:Truth Size:Choice(Normal,Small,Large)' + Look
          + ' OnClick:Event=Click' + Focus) ;
   Enter (Class.Panel, 170, 50, TRUE, Inside, 'Caption',
          'Caption:Plain>Text BevelOuter:Choice(None,Lowered,Raised) Alignment:Choice(Center,Left,Right)' + Look + Mouse) ;
   Enter (Class.Memo, 185, 90, TRUE, '', 'Lines',
-         'Lines:Lines>Text ReadOnly:Truth WordWrap:Truth=TRUE MaxLength:Number=0' + Look
+         'Lines:Lines>Text ReadOnly:Truth WordWrap:Truth=TRUE MaxLength:Number=0 Size:Choice(Normal,Small,Large)' + Look
          + ' OnChange:Event=Change OnEditingDone:Event=EditingDone' + Focus) ;
   Enter (Class.CheckBox, 100, 19, TRUE, '', 'Caption',
          'Caption:Plain>Text Checked:Truth AutoSize:Truth Action:Ref(Action)' + Look
@@ -280,16 +280,16 @@ BEGIN
   Enter (Class.RadioGroup, 185, 105, TRUE, '', 'Caption',
          'Caption:Plain>Text Items:Lines ItemIndex:Number=-1 Columns:Number=1' + Look + ' OnClick:Event=Click') ;
   Enter (Class.ComboBox, 100, 23, TRUE, '', 'Text',
-         'Items:Lines ItemIndex:Number=-1 Text:Plain Style:Choice(DropDown,DropDownList)>ComboStyle' + Look
+         'Items:Lines ItemIndex:Number=-1 Text:Plain Style:Choice(DropDown,DropDownList)>ComboStyle Size:Choice(Normal,Small,Large)' + Look
          + ' OnChange:Event=Change OnSelect:Event=Selection OnEditingDone:Event=EditingDone' + Focus) ;
   Enter (Class.ListBox, 100, 80, TRUE, '', '',
          'Items:Lines ItemIndex:Number=-1' + Look
          + ' OnClick:Event=Click OnDblClick:Event=DblClick OnSelectionChange:Event=Selection' + Focus) ;
   Enter (Class.SpinEdit, 50, 23, TRUE, '', '',
-         'MinValue:Number=0 MaxValue:Number=100 Value:Number=0 Increment:Number=1 ReadOnly:Truth' + Look
+         'MinValue:Number=0 MaxValue:Number=100 Value:Number=0 Increment:Number=1 ReadOnly:Truth Size:Choice(Normal,Small,Large)' + Look
          + ' OnChange:Event=Change OnEditingDone:Event=EditingDone' + Focus) ;
   Enter (Class.DateEdit, 100, 23, TRUE, '', 'Date',
-         'Date:Plain>Text ReadOnly:Truth' + Look + ' OnChange:Event=Change' + Focus) ;
+         'Date:Plain>Text ReadOnly:Truth Size:Choice(Normal,Small,Large)' + Look + ' OnChange:Event=Change' + Focus) ;
   Enter (Class.ProgressBar, 100, 20, TRUE, '', '',
          'Min:Number=0>MinValue Max:Number=100>MaxValue Position:Number=0>Value' + Look) ;
   Enter (Class.TrackBar, 100, 25, TRUE, '', '',
@@ -301,6 +301,15 @@ BEGIN
      a border, its Caption a header 32 pixels high across the top ('' none);
      what stands in it is placed from its top left, so below the header *)
   Enter (Class.Card, 200, 120, TRUE, Inside, 'Caption', 'Caption:Plain>Text' + Look + Mouse) ;
+  (* Bootstrap's alert: a message in a variant's colours (None: Secondary's);
+     Dismissible puts a close button at its right, which hides it and sends
+     OnClose *)
+  Enter (Class.Alert, 300, 48, TRUE, '', 'Caption',
+         'Caption:Plain>Text Variant:Choice(None,Primary,Secondary,Success,Danger,Warning,Info,Light,Dark)'
+         + ' Dismissible:Truth' + Look + ' OnClose:Event=Closed') ;
+  (* Bootstrap's badge: a small bold label on a variant's colour *)
+  Enter (Class.Badge, 48, 20, TRUE, '', 'Caption',
+         'Caption:Plain>Text Variant:Choice(None,Primary,Secondary,Success,Danger,Warning,Info,Light,Dark)' + Look + Mouse) ;
   Enter (Class.ScrollBox, 185, 41, TRUE, Inside, '', Look) ;
   Enter (Class.PageControl, 200, 100, TRUE, 'TabSheet', '', 'ActivePage:Ref(TabSheet)' + Look + ' OnChange:Event=Change') ;
   Enter (Class.TabSheet, 192, 68, TRUE, Inside, 'Caption', 'Caption:Plain>Text') ;

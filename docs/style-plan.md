@@ -134,7 +134,9 @@ radius, padding and border are read.
    focused, every button variant filled and outlined at rest, under the
    mouse and pressed, a disabled one, the tabs and the progress bar.
    Sabotages: a variant's colour off by one, the focus ring left out, the
-   dark link colour left out, each red. Not yet: Size.
+   dark link colour left out, each red. *Size done*: Normal, Small,
+   Large on buttons and fields, the text at .875 and 1.25 and the radius
+   4 and 8, as -sm and -lg; gate 1 holds them (626 values now).
 2. *Done 2026-12-26*: a Bootstrap window's buttons are drawn
    (`TBootButton`): its variant's colours in each state, the ring when it
    has the keyboard, Space and Enter, Default and Cancel as the form's.
@@ -152,8 +154,20 @@ radius, padding and border are read.
    strip draws Bootstrap's tabs over the system's row of tabs, at its
    size, so nothing in the pages moves (Curve's steps and lines are the
    same), and a click on it shows the page and sends Change; the progress
-   bar is drawn. Not yet: Alert, Badge, the navbar; the system's frame
-   around a desktop page control's pages stays.
+   bar is drawn. *Alert, Badge and the navbar done*: an Alert in a
+   variant, Dismissible with a close button that hides it and sends
+   OnClose; a Badge; a ToolBar of a Bootstrap window is the navbar (its
+   ground, its buttons as nav links). GTK's frame around the pages of a
+   page control is taken away by the Studio's GTK style sheet; Windows
+   keeps its own.
+3. *Done 2026-12-26* for the desktop: a field's border is Bootstrap's (on
+   GTK 3 by the Studio's GTK style sheet, as GTK keeps an entry's border;
+   elsewhere the field has none and its container draws it); check boxes
+   and radio buttons are drawn; the focus ring of a button, a field or a
+   check is painted outside it by its container (window, card, panel),
+   as a browser paints box-shadow. Boot's pictures hold them, light and
+   dark (GTK_THEME=Adwaita:dark), on Linux and in Chromium; Windows prints
+   the same lines.
 5. The palette and the inspector in the IDE.
 
 *Done when* a form with every control in every variant, light and dark,

@@ -5,7 +5,7 @@
 form Boot
   Caption = 'M9: Bootstrap'
   ClientWidth = 360
-  ClientHeight = 346
+  ClientHeight = 484
   Style = Bootstrap
   OnCreate = BootCreate
   Card Order
@@ -78,5 +78,81 @@ form Boot
     Width = 336
     Height = 16
     Position = 40
+  end
+  Alert Saved
+    Left = 12
+    Top = 342
+    Width = 336
+    Height = 40
+    Caption = 'Saved.'
+    Variant = Success
+    Dismissible = TRUE
+    OnClose = Gone
+  end
+  Badge Fresh
+    Left = 12
+    Top = 390
+    Width = 60
+    Height = 20
+    Caption = 'New'
+    Variant = Primary
+  end
+  ToolBar Nav
+    Align = None
+    Left = 12
+    Top = 418
+    Width = 336
+    Height = 28
+    ToolButton Home
+      Caption = 'Home'
+      Down = TRUE
+    end
+    ToolButton Orders
+      Caption = 'Orders'
+      OnClick = Saved
+    end
+  end
+  Button Less
+    Left = 84
+    Top = 388
+    Width = 60
+    Height = 24
+    Caption = 'Small'
+    Variant = Success
+    Size = Small
+  end
+  Button More
+    Left = 152
+    Top = 384
+    Width = 90
+    Height = 30
+    Caption = 'Large'
+    Variant = Danger
+    Size = Large
+  end
+  CheckBox Agree
+    Left = 12
+    Top = 456
+    Width = 100
+    Height = 20
+    Caption = 'Agree'
+    OnClick = Ticked
+  end
+  RadioButton One
+    Left = 140
+    Top = 456
+    Width = 70
+    Height = 20
+    Caption = 'One'
+    OnClick = Chosen
+  end
+  RadioButton Two
+    Left = 220
+    Top = 456
+    Width = 70
+    Height = 20
+    Caption = 'Two'
+    Checked = TRUE
+    OnClick = Chosen
   end
 end

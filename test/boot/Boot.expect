@@ -1,7 +1,11 @@
 cards Order||
-style 1 variants 1 2 outline 0 1
+style 1 variants 1 2 outline 0 1 sizes 1 2
 click Save Asa
 click Undo Asa
 click Save Asa
 click Undo Asa
 page Second
+ticked Agree 1
+chose One, One 1 Two 0
+closed Saved, gone
+click Orders Asa

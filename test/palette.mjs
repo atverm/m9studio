@@ -72,6 +72,7 @@ try {
   await draws ('PageControl', 384, 160, 240, 200) ; await set ('Align', 'Client')
   await adds ('TabSheet')
   await draws ('ScrollBox', 400, 200, 160, 120)
+  await draws ('Alert', 392, 330, 200, 24) ; await draws ('Badge', 72, 168, 56, 20)
   // each stands in what was under the mouse, or was chosen
   const depth = await page.locator ('#tree button').evaluateAll ((l) => Object.fromEntries (l.map ((b) => [b.dataset.name, parseInt (b.style.paddingLeft)])))
   same ([depth.Panel1, depth.GroupBox1, depth.Splitter1, depth.PageControl1, depth.TabSheet1, depth.ScrollBox1].join (' '), '24 40 40 40 56 72', 'the containers hold each other')

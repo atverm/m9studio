@@ -184,3 +184,65 @@ dialog.m9-window::backdrop { background: #0003; }
 /* .progress: its track, its bar */
 .m9-bootstrap .m9-progressbar { background: var(--bs-secondary-bg); border: 0; border-radius: var(--bs-radius); }
 .m9-bootstrap .m9-progressbar > div { background: #0d6efd; }
+/* .alert: a message in its variant's colours (--bs-*-text-emphasis, -bg-subtle, -border-subtle); under
+   .m9-client, above its rule that every control inherits its colour and font */
+.m9-client .m9-alert { display: flex; align-items: center; padding: 0 0 0 16px; border: 1px solid var(--a-line); border-radius: 6px;
+            background: var(--a-bg); color: var(--a-ink); overflow: hidden; }
+.m9-alert > span { flex: 1; white-space: nowrap; overflow: hidden; }
+.m9-alert-close { flex: none; width: 40px; align-self: stretch; border: 0; background: none; cursor: pointer; padding: 0;
+                  color: color-mix(in srgb, var(--a-ink) 50%, var(--a-bg)); font: 20px/1 system-ui, sans-serif; }
+.m9-alert-close::before { content: '\00d7'; }
+.m9-alert[data-variant=primary]   { --a-ink: #052c65; --a-bg: #cfe2ff; --a-line: #9ec5fe; }
+.m9-alert[data-variant=secondary] { --a-ink: #2b2f32; --a-bg: #e2e3e5; --a-line: #c4c8cb; }
+.m9-alert[data-variant=success]   { --a-ink: #0a3622; --a-bg: #d1e7dd; --a-line: #a3cfbb; }
+.m9-alert[data-variant=danger]    { --a-ink: #58151c; --a-bg: #f8d7da; --a-line: #f1aeb5; }
+.m9-alert[data-variant=warning]   { --a-ink: #664d03; --a-bg: #fff3cd; --a-line: #ffe69c; }
+.m9-alert[data-variant=info]      { --a-ink: #055160; --a-bg: #cff4fc; --a-line: #9eeaf9; }
+.m9-alert[data-variant=light]     { --a-ink: #495057; --a-bg: #fcfcfd; --a-line: #e9ecef; }
+.m9-alert[data-variant=dark]      { --a-ink: #495057; --a-bg: #ced4da; --a-line: #adb5bd; }
+@media (prefers-color-scheme: dark) {
+  .m9-alert[data-variant=primary]   { --a-ink: #6ea8fe; --a-bg: #031633; --a-line: #084298; }
+  .m9-alert[data-variant=secondary] { --a-ink: #a7acb1; --a-bg: #161719; --a-line: #41464b; }
+  .m9-alert[data-variant=success]   { --a-ink: #75b798; --a-bg: #051b11; --a-line: #0f5132; }
+  .m9-alert[data-variant=danger]    { --a-ink: #ea868f; --a-bg: #2c0b0e; --a-line: #842029; }
+  .m9-alert[data-variant=warning]   { --a-ink: #ffda6a; --a-bg: #332701; --a-line: #997404; }
+  .m9-alert[data-variant=info]      { --a-ink: #6edff6; --a-bg: #032830; --a-line: #087990; }
+  .m9-alert[data-variant=light]     { --a-ink: #f8f9fa; --a-bg: #343a40; --a-line: #495057; }
+  .m9-alert[data-variant=dark]      { --a-ink: #dee2e6; --a-bg: #1a1d20; --a-line: #343a40; }
+}
+/* .badge: a small bold label on its variant's colour (.text-bg-*) */
+.m9-client .m9-badge { display: flex; align-items: center; justify-content: center; border-radius: 6px; font-size: .75em; font-weight: 700;
+            line-height: 1; white-space: nowrap; overflow: hidden; background: var(--g-bg); color: var(--g-ink, #fff); }
+.m9-badge[data-variant=primary] { --g-bg: #0d6efd; } .m9-badge[data-variant=secondary] { --g-bg: #6c757d; }
+.m9-badge[data-variant=success] { --g-bg: #198754; } .m9-badge[data-variant=danger] { --g-bg: #dc3545; }
+.m9-badge[data-variant=warning] { --g-bg: #ffc107; --g-ink: #000; } .m9-badge[data-variant=info] { --g-bg: #0dcaf0; --g-ink: #000; }
+.m9-badge[data-variant=light] { --g-bg: #f8f9fa; --g-ink: #000; } .m9-badge[data-variant=dark] { --g-bg: #212529; }
+/* Size: .btn-sm, .btn-lg, .form-control-sm, -lg: the text at .875 and 1.25, the radius 4 and 8 */
+.m9-bootstrap [data-control][data-size=small], .m9-bootstrap [data-size=small] :is(input, select) { font-size: .875em; border-radius: 4px; }
+.m9-bootstrap [data-control][data-size=large], .m9-bootstrap [data-size=large] :is(input, select) { font-size: 1.25em; border-radius: 8px; }
+/* the navbar: .navbar.bg-body-tertiary, its buttons .nav-link (the emphasis colour at .65, .8 under the mouse, 1 active) */
+.m9-bootstrap { --bs-nav-bg: #f8f9fa; --bs-nav-ink: rgba(0, 0, 0, .65); --bs-nav-hover: rgba(0, 0, 0, .8); }
+@media (prefers-color-scheme: dark) { .m9-bootstrap { --bs-nav-bg: #2b3035; --bs-nav-ink: rgba(255, 255, 255, .65); --bs-nav-hover: rgba(255, 255, 255, .8); } }
+.m9-bootstrap .m9-toolbar { background: var(--bs-nav-bg); }
+.m9-bootstrap .m9-toolbutton { color: var(--bs-nav-ink); border-color: transparent; background: none; }
+.m9-bootstrap .m9-toolbutton:hover { color: var(--bs-nav-hover); background: none; border-color: transparent; }
+.m9-bootstrap .m9-toolbutton[aria-pressed=true] { color: var(--bs-emphasis); background: none; border-color: transparent; }
+/* an outlined button's ring is its variant's own colour, at .5 */
+.m9-bootstrap .m9-button.m9-outline[data-variant=primary]   { --b-focus: 13, 110, 253; }
+.m9-bootstrap .m9-button.m9-outline[data-variant=secondary] { --b-focus: 108, 117, 125; }
+.m9-bootstrap .m9-button.m9-outline[data-variant=success]   { --b-focus: 25, 135, 84; }
+.m9-bootstrap .m9-button.m9-outline[data-variant=danger]    { --b-focus: 220, 53, 69; }
+.m9-bootstrap .m9-button.m9-outline[data-variant=warning]   { --b-focus: 255, 193, 7; }
+.m9-bootstrap .m9-button.m9-outline[data-variant=info]      { --b-focus: 13, 202, 240; }
+.m9-bootstrap .m9-button.m9-outline[data-variant=light]     { --b-focus: 248, 249, 250; }
+.m9-bootstrap .m9-button.m9-outline[data-variant=dark]      { --b-focus: 33, 37, 41; }
+/* .form-check-input: the box and the circle, on in the primary colour with Bootstrap's white tick and dot */
+.m9-bootstrap :is(.m9-checkbox, .m9-radiobutton) input { appearance: none; flex: none; width: 1em; height: 1em; margin: 0;
+  border: 1px solid var(--bs-field-border); background: var(--bs-body-bg) no-repeat center / contain; }
+.m9-bootstrap .m9-checkbox input { border-radius: .25em; }
+.m9-bootstrap .m9-radiobutton input { border-radius: 50%; }
+.m9-bootstrap :is(.m9-checkbox, .m9-radiobutton) input:checked { background-color: #0d6efd; border-color: #0d6efd; }
+.m9-bootstrap .m9-checkbox input:checked { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3e%3cpath fill='none' stroke='%23fff' stroke-linecap='round' stroke-linejoin='round' stroke-width='3' d='m6 10 3 3 6-6'/%3e%3c/svg%3e"); }
+.m9-bootstrap .m9-radiobutton input:checked { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='2' fill='%23fff'/%3e%3c/svg%3e"); }
+.m9-bootstrap :is(.m9-checkbox, .m9-radiobutton) input:focus { outline: 0; border-color: #86b7fe; box-shadow: 0 0 0 4px rgba(13, 110, 253, .25); }
+.m9-bootstrap :is(.m9-checkbox, .m9-radiobutton) input:checked:focus { border-color: #0d6efd; }

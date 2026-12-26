@@ -11,6 +11,9 @@ TYPE
 PROCEDURE BootCreate (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError ;
 PROCEDURE Saved (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError ;
 PROCEDURE Paged (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Gone (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Ticked (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Chosen (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError ;
 
 END BootForm.
 
@@ -34,7 +37,8 @@ BEGIN
        + ' variants ' + Fmt.I64Str (Gui.GetNumber (f.ui.Save, Gui.Prop.Variant))
        + ' ' + Fmt.I64Str (Gui.GetNumber (f.ui.Undo, Gui.Prop.Variant))
        + ' outline ' + Fmt.I64Str (Gui.GetNumber (f.ui.Save, Gui.Prop.Outline))
-       + ' ' + Fmt.I64Str (Gui.GetNumber (f.ui.Undo, Gui.Prop.Outline)))
+       + ' ' + Fmt.I64Str (Gui.GetNumber (f.ui.Undo, Gui.Prop.Outline))
+       + ' sizes ' + Fmt.I64Str (Gui.GetNumber (f.ui.Less, Gui.Prop.Size)) + ' ' + Fmt.I64Str (Gui.GetNumber (f.ui.More, Gui.Prop.Size)))
 END BootCreate ;
 
 PROCEDURE Saved (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError =
@@ -47,5 +51,25 @@ PROCEDURE Paged (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError =
 BEGIN
   IF Gui.GetNumber (f.ui.Pages, Gui.Prop.ActivePage) = f.ui.Second THEN Say ('page Second') ELSE Say ('page First') END
 END Paged ;
+
+(* the alert's close button: it is gone, and says so *)
+PROCEDURE Gone (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF Gui.GetOn (f.ui.Saved, Gui.Prop.Visible) THEN Say ('closed ' + NAME (sender) + ', still seen')
+  ELSE Say ('closed ' + NAME (sender) + ', gone') END
+END Gone ;
+
+(* the check box, clicked: whether it is ticked *)
+PROCEDURE Ticked (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Say ('ticked ' + NAME (sender) + ' ' + Fmt.I64Str (Gui.GetNumber (f.ui.Agree, Gui.Prop.Checked)))
+END Ticked ;
+
+(* a radio button, chosen: the other is off *)
+PROCEDURE Chosen (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Say ('chose ' + NAME (sender) + ', One ' + Fmt.I64Str (Gui.GetNumber (f.ui.One, Gui.Prop.Checked))
+       + ' Two ' + Fmt.I64Str (Gui.GetNumber (f.ui.Two, Gui.Prop.Checked)))
+END Chosen ;
 
 END BootForm.

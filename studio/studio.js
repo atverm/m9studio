@@ -529,7 +529,7 @@ function add (cls, place) {
   return edit ({ op: 'add', class: cls, name: picked || root ().name, ...place })
 }
 const Tabs = {
-  Standard: ['Label', 'Edit', 'Button', 'Memo', 'CheckBox', 'RadioButton', 'RadioGroup', 'ComboBox', 'ListBox', 'SpinEdit', 'DateEdit', 'ProgressBar', 'TrackBar', 'Image'],
+  Standard: ['Label', 'Edit', 'Button', 'Memo', 'CheckBox', 'RadioButton', 'RadioGroup', 'ComboBox', 'ListBox', 'SpinEdit', 'DateEdit', 'ProgressBar', 'TrackBar', 'Image', 'Alert', 'Badge'],
   Containers: ['Panel', 'Card', 'GroupBox', 'PageControl', 'TabSheet', 'ScrollBox', 'Splitter', 'ToolBar', 'ToolButton', 'StatusBar'],
   Larger: ['StringGrid', 'TreeView', 'PaintBox', 'Chart', 'CodeEdit', 'Surface', 'MapChart', 'PlotChart'],
   'Not visible': ['MainMenu', 'PopupMenu', 'MenuItem', 'ActionList', 'Action', 'Timer', 'OpenDialog', 'SaveDialog', 'SelectDirectoryDialog', 'Process'],

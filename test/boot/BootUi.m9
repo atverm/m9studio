@@ -9,12 +9,13 @@ TYPE
   (* Control names the form and its controls, for a handler that serves
      several: it is told which one called. *)
   Control = (Boot, Order, Ask, Name, Save, Undo, Plain, Note, Pages, First,
-             Second, Bar) ;
+             Second, Bar, Saved, Fresh, Nav, Home, Orders, Less, More, Agree,
+             One, Two) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
     Boot, Order, Ask, Name, Save, Undo, Plain, Note, Pages, First, Second,
-    Bar : I64 ;
+    Bar, Saved, Fresh, Nav, Home, Orders, Less, More, Agree, One, Two : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -35,7 +36,7 @@ VAR
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError =
 BEGIN
-  ui.Boot := Gui.Form ('M9: Bootstrap', 360, 346) ;
+  ui.Boot := Gui.Form ('M9: Bootstrap', 360, 484) ;
   Gui.SetNumber (ui.Boot, Gui.Prop.Style, 1) ;   (* Bootstrap *)
   ui.Order := Gui.Add (Gui.Kind.Card, ui.Boot, 'Order', 12, 12, 336, 150) ;
   ui.Ask := Gui.Label (ui.Order, 'Name', 12, 42, 65, 17) ;
@@ -54,6 +55,25 @@ BEGIN
   ui.Second := Gui.Add (Gui.Kind.TabSheet, ui.Pages, 'Second', 0, 0, 0, 0) ;
   ui.Bar := Gui.Add (Gui.Kind.ProgressBar, ui.Boot, '', 12, 318, 336, 16) ;
   Gui.SetNumber (ui.Bar, Gui.Prop.Value, 40) ;
+  ui.Saved := Gui.Add (Gui.Kind.Alert, ui.Boot, 'Saved.', 12, 342, 336, 40) ;
+  Gui.SetNumber (ui.Saved, Gui.Prop.Variant, 3) ;   (* Success *)
+  Gui.SetOn (ui.Saved, Gui.Prop.Dismissible, TRUE) ;
+  ui.Fresh := Gui.Add (Gui.Kind.Badge, ui.Boot, 'New', 12, 390, 60, 20) ;
+  Gui.SetNumber (ui.Fresh, Gui.Prop.Variant, 1) ;   (* Primary *)
+  ui.Nav := Gui.Add (Gui.Kind.ToolBar, ui.Boot, '', 12, 418, 336, 28) ;
+  ui.Home := Gui.Add (Gui.Kind.ToolButton, ui.Nav, 'Home', 0, 0, 0, 0) ;
+  Gui.SetOn (ui.Home, Gui.Prop.Checked, TRUE) ;
+  ui.Orders := Gui.Add (Gui.Kind.ToolButton, ui.Nav, 'Orders', 0, 0, 0, 0) ;
+  ui.Less := Gui.Button (ui.Boot, 'Small', 84, 388, 60, 24) ;
+  Gui.SetNumber (ui.Less, Gui.Prop.Variant, 3) ;   (* Success *)
+  Gui.SetNumber (ui.Less, Gui.Prop.Size, 1) ;   (* Small *)
+  ui.More := Gui.Button (ui.Boot, 'Large', 152, 384, 90, 30) ;
+  Gui.SetNumber (ui.More, Gui.Prop.Variant, 4) ;   (* Danger *)
+  Gui.SetNumber (ui.More, Gui.Prop.Size, 2) ;   (* Large *)
+  ui.Agree := Gui.Add (Gui.Kind.CheckBox, ui.Boot, 'Agree', 12, 456, 100, 20) ;
+  ui.One := Gui.Add (Gui.Kind.RadioButton, ui.Boot, 'One', 140, 456, 70, 20) ;
+  ui.Two := Gui.Add (Gui.Kind.RadioButton, ui.Boot, 'Two', 220, 456, 70, 20) ;
+  Gui.SetOn (ui.Two, Gui.Prop.Checked, TRUE) ;
   made := ui
 END Build ;
 

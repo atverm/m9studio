@@ -12,7 +12,7 @@ export const Kinds = ('Window Label Edit Button Panel Memo CheckBox RadioButton 
   'MainMenu PopupMenu MenuItem ActionList Action Timer OpenDialog SaveDialog Chart ' +
   'SelectDirectoryDialog CodeEdit ToolBar ToolButton StatusBar Process Surface ' +
   'Connection Query DBGrid DBEdit DBMemo DBCheckBox DBText DBNavigator ' +
-  'MapChart PlotChart DBComboBox Card').split (' ')   // Connection to DBNavigator are Gui's alone: it makes them as others
+  'MapChart PlotChart DBComboBox Card Alert Badge').split (' ')   // Connection to DBNavigator are Gui's alone: it makes them as others
 const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint PopupMenu ' +
   'Alignment VerticalAlign WordWrap AutoSize ReadOnly MaxLength TextHint EchoMode ' +
   'Default Cancel Action BevelOuter Checked Items ItemIndex Columns ComboStyle ' +
@@ -21,7 +21,7 @@ const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint P
   'ShortCut Interval Title Filter DefaultExt ChartStyle BottomTitle LeftTitle ' +
   'ModalResult Modified SelText Executable Parameters CurrentDirectory Environment ExitCode ' +
   'Projection West East South North Graticule Backdrop Detail Borders Lakes Zoom ' +
-  'Style Variant Outline').split (' ')   // the last are Gui's alone, of a MapChart
+  'Style Variant Outline Dismissible Size').split (' ')   // the last are Gui's alone, of a MapChart
 const Events = ('Click DblClick Change EditingDone Selection Enter Exit MouseDown MouseMove ' +
   'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed Answer Wheel').split (' ')   // Scroll to Answer are Data's
 // Gui's own
@@ -101,6 +101,21 @@ export function control (kindName) {
     c.prop.Outline = [(v) => { c.el.classList.toggle ('m9-outline', v !== 0) }, () => +c.el.classList.contains ('m9-outline')]
     c.el.addEventListener ('click', () => say ('Click'))
     break
+  case 'Alert': case 'Badge': {                 // Bootstrap's alert and badge, in a variant (none: secondary)
+    const shades = ['secondary', 'primary', 'secondary', 'success', 'danger', 'warning', 'info', 'light', 'dark']
+    c.el = make ('div', name) ; c.el.dataset.variant = 'secondary'
+    const words = make ('span') ; c.el.append (words)
+    c.prop.Text = text (words)
+    c.variant = 0
+    c.prop.Variant = [(v) => { c.variant = v ; c.el.dataset.variant = shades[v] ?? 'secondary' }, () => c.variant]
+    if (kindName === 'Alert') {
+      const x = make ('button', 'm9-alert-close') ; x.type = 'button' ; x.setAttribute ('aria-label', 'Close') ; x.hidden = true
+      c.el.setAttribute ('role', 'alert') ; c.el.append (x)
+      x.addEventListener ('click', () => say ('Closed'))
+      c.prop.Dismissible = [(v) => { x.hidden = v === 0 }, () => +!x.hidden]
+    }
+    break
+  }
   case 'Card': {                                // Bootstrap's card: a header ('' none) over what stands in it
     c.el = c.inside = make ('div', name)
     const head = make ('div', 'm9-card-header') ; c.el.append (head)
@@ -359,6 +374,10 @@ export function control (kindName) {
     }, () => c.off ? 0 : 1]
     c.prop.Visible = [(v) => { c.unseen = v === 0 ; c.el.style.display = c.unseen ? 'none' : c.display || '' }, () => c.unseen ? 0 : 1]
     c.prop.Hint = [(s) => { c.el.title = s }, () => c.el.title]
+    if (kindName === 'Button' || field) {      // Bootstrap's -sm and -lg (gui.css)
+      c.size = 0
+      c.prop.Size = [(v) => { c.size = v ; c.el.dataset.size = ['', 'small', 'large'][v] ?? '' }, () => c.size]
+    }
     c.prop.Color = [(s) => { c.el.style.background = s }]
     c.prop.FontColor = [(s) => { c.el.style.color = s }]
     c.prop.FontHeight = [(v) => { c.el.style.fontSize = v ? Math.abs (v) + 'px' : '' }]

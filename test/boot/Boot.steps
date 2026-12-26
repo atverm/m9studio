@@ -12,6 +12,19 @@ key space
 lines 6
 click 100 252
 lines 7
+click 18 466
+lines 8
+click 146 466
+lines 9
+click 60 88
+key Tab
 move 300 200
 wait 0.3
 shot
+click 328 362
+lines 10
+move 300 200
+wait 0.3
+shot
+click 90 432
+lines 11

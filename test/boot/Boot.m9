@@ -16,7 +16,12 @@ BEGIN
   CASE c OF
   | Save : BootForm.Saved (form, c)
   | Undo : BootForm.Saved (form, c)
-  | Boot, Order, Ask, Name, Plain, Note, Pages, First, Second, Bar :
+  | Orders : BootForm.Saved (form, c)
+  | Agree : BootForm.Ticked (form, c)
+  | One : BootForm.Chosen (form, c)
+  | Two : BootForm.Chosen (form, c)
+  | Boot, Order, Ask, Name, Plain, Note, Pages, First, Second, Bar, Saved,
+    Fresh, Nav, Home, Less, More :
   END
 END OnClick ;
 
@@ -24,9 +29,19 @@ PROCEDURE OnChange (c: BootUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
   | Pages : BootForm.Paged (form, c)
-  | Boot, Order, Ask, Name, Save, Undo, Plain, Note, First, Second, Bar :
+  | Boot, Order, Ask, Name, Save, Undo, Plain, Note, First, Second, Bar,
+    Saved, Fresh, Nav, Home, Orders, Less, More, Agree, One, Two :
   END
 END OnChange ;
+
+PROCEDURE OnClosed (c: BootUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE c OF
+  | Saved : BootForm.Gone (form, c)
+  | Boot, Order, Ask, Name, Save, Undo, Plain, Note, Pages, First, Second,
+    Bar, Fresh, Nav, Home, Orders, Less, More, Agree, One, Two :
+  END
+END OnClosed ;
 
 PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =
 VAR
@@ -36,6 +51,7 @@ BEGIN
   CASE event OF
   | Click : OnClick (c)
   | Change : OnChange (c)
+  | Closed : OnClosed (c)
   ELSE
   END
 EXCEPT

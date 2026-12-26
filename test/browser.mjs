@@ -27,7 +27,8 @@ let bad = 0
 const saved = []
 const need = (ok, what) => { if (!ok) { console.error ('browser: FAIL: ' + what) ; bad = 1 } }
 try {
-  const page = await browser.newPage ({ viewport: { width: 760, height: 600 }, deviceScaleFactor: 2 })
+  // M9_DARK=1: the page in the browser's dark scheme
+  const page = await browser.newPage ({ viewport: { width: 760, height: 600 }, deviceScaleFactor: 2, colorScheme: process.env.M9_DARK ? 'dark' : 'light' })
   page.setDefaultTimeout (10000)
   let printed = 0
   const lines = []
