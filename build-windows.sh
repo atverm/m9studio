@@ -75,6 +75,8 @@ cp "$M9RUNTIME/m9rt.c" "$HERE/native/m9gui_win64.c" .
 # sockets for a program that names Tcp or Http (Zip does, under MapChart):
 # the runtime's, which Windows has, and no TLS (native/notls_win64.c)
 if [ -f ./Tcp.h ] || [ -f ./Http.h ]; then cp "$M9RUNTIME/tcpshim.c" "$HERE/native/notls_win64.c" . ; fi
+# no Blosc on Windows: ZarrStore refuses a chunk packed with it (native/noblosc_win64.c)
+[ ! -f ./ZarrStore.h ] || cp "$HERE/native/noblosc_win64.c" .
 export M9RUNTIME W64
 ls ./*.c | xargs -P "$J" -I{} sh -c '$W64-gcc -std=gnu11 -O2 -w -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
 echo "1 24 \"$HERE/native/m9gui.manifest\"" > manifest.rc

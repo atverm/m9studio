@@ -14,6 +14,8 @@
 #   window     Curve.form, driven by test/curve/Curve.steps, prints
 #              test/curve/Curve.expect, and for each request it shows
 #              the very summary and figure CurveLines gives for it
+#   windows    the same steps on Windows print the same lines: the cross
+#              build run on the machine M9_WINVM names
 #   page       the same steps in Chromium print the same lines, the
 #              numbers coming from the program's server (CurveServer,
 #              through m9serve.sh); the page carries none of m9curve's
@@ -127,4 +129,17 @@ grep -q '"stations":\[\["' "$W/r3" && grep -q '"stats":' "$W/r3" || fail "the re
 node test/browser.mjs "$URL" "$W/Curve.steps" ${SHOT:+${SHOT%.png}-page.png} > "$W/page.out" 2> "$W/page.err" || fail "driving the page" "$W/page.err"
 diff test/curve/Curve.expect "$W/page.out" > "$W/page.diff" || fail "the page did not print test/curve/Curve.expect" "$W/page.diff"
 echo "curve: the page printed Curve.expect, $(wc -l < "$W/page.out") lines, from CurveServer; it refused 2 requests and carries none of m9curve's modules"
+
+# ---- Windows: the cross build on the Windows M9_WINVM names (test/winvm.sh),
+# with the fixture beside it and its arguments in args.txt (test/windrive.c)
+if [ -z "${M9_WINVM:-}" ] || ! command -v x86_64-w64-mingw32-gcc > /dev/null; then
+  echo "curve: Windows skipped: no M9_WINVM or no MinGW here"; echo "curve: ok"; exit 0
+fi
+M9PATH=$D/src sh build-windows.sh examples/Curve/Curve.form > "$W/windows.log" 2>&1 || fail "building Curve for Windows" "$W/windows.log"
+B=build/windows/Curve; mkdir -p "$B/data" "$B/web"
+cp -R "$FIX/." "$B/data/"; cp "$D/web/index.html" "$B/web/"
+echo "data $TODAY web" > "$B/args.txt"
+sh test/winrun.sh Curve "$W/Curve.steps" > "$W/windows.out" 2> "$W/windows.err" || fail "driving Curve on $M9_WINVM" "$W/windows.err"
+diff test/curve/Curve.expect "$W/windows.out" > "$W/windows.diff" || fail "Curve on Windows did not print test/curve/Curve.expect" "$W/windows.diff"
+echo "curve: Windows printed Curve.expect, $(wc -l < "$W/windows.out") lines, on $M9_WINVM"
 echo "curve: ok"

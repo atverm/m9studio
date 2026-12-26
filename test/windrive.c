@@ -6,6 +6,8 @@
    Places are of the window's inside, which begins below the menu here, so
    that `offset' says nothing.
 
+   UNTIL TEXT and WHEEL X Y N are native.sh's.
+
    ARGS.TXT beside STEPS, when there is one, is the program's command line
    after its name, and the program starts in that folder: so a program that
    reads files named by its arguments (examples/Curve) finds them there.
@@ -21,6 +23,7 @@ static char out[MAX_PATH], dir[MAX_PATH], saved[MAX_PATH], shot[MAX_PATH];
 static HWND win, main_win, found;
 static const char *titled;            /* the window `window NAME' looks for */
 static int shots;
+static int since;                     /* where the next `until' looks from */
 
 static char *slurp (const char *name, DWORD *n)
 {
@@ -120,7 +123,7 @@ static void type (const char *s) { for (; *s; s++) press (VkKeyScanA (*s)); }
 static void named (const char *s)
 {
   static const struct { const char *name; int vk; } names[] = {
-    {"Tab", VK_TAB}, {"Enter", VK_RETURN}, {"space", VK_SPACE}, {"End", VK_END}, {"Home", VK_HOME},
+    {"Tab", VK_TAB}, {"Enter", VK_RETURN}, {"Return", VK_RETURN}, {"space", VK_SPACE}, {"End", VK_END}, {"Home", VK_HOME},
     {"ArrowUp", VK_UP}, {"ArrowDown", VK_DOWN}, {"ArrowLeft", VK_LEFT}, {"ArrowRight", VK_RIGHT},
     {"Escape", VK_ESCAPE}, {"Delete", VK_DELETE}, {"Backspace", VK_BACK}};
   int held = 0;
@@ -146,6 +149,32 @@ static void dialog (const char *folder, const char *file)
   if (IsWindow (d) && IsWindowVisible (d)) { SetForegroundWindow (d); Sleep (300); press (VK_RETURN); }
   for (int i = 0; IsWindow (d) && IsWindowVisible (d); i++) { if (i == 100) fail ("the dialog stays:", path); Sleep (50); }
   Sleep (300); SetForegroundWindow (win);
+}
+
+/* the line `want' among those printed, from line `from' on: its place, or -1 */
+static int seen (const char *want, int from)
+{
+  DWORD size; int n = 0, at = -1; char *b = slurp (out, &size), *l;
+  if (!b) return -1;
+  l = b;
+  for (DWORD i = 0; i <= size && at < 0; i++)
+    if (i == size || b[i] == '\n') {
+      int len = (int) (b + i - l); if (len > 0 && l[len - 1] == '\r') len--;
+      if (n >= from && len == (int) strlen (want) && !strncmp (l, want, len)) at = n;
+      n++; l = b + i + 1;
+    }
+  free (b); return at;
+}
+
+/* the wheel turned n times at x, y: away from the user for n > 0 */
+static void wheel (int x, int y, int n)
+{
+  INPUT in = {INPUT_MOUSE};
+  mouse (MOUSEEVENTF_MOVE, x, y);
+  for (int i = 0; i < abs (n); i++) {
+    in.mi.dwFlags = MOUSEEVENTF_WHEEL; in.mi.mouseData = (DWORD) (n > 0 ? WHEEL_DELTA : -WHEEL_DELTA);
+    SendInput (1, &in, sizeof in); Sleep (150);
+  }
 }
 
 static int lines (void)
@@ -233,6 +262,12 @@ int main (int argc, char **argv)
       SetWindowPos (win, NULL, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER); Sleep (300);
     }
     else if (!strcmp (step, "lines")) { for (int i = 0; lines () < a[0]; i++) { if (i == 100) fail ("no line", arg); Sleep (50); } }
+    else if (!strcmp (step, "until")) {           /* as native.sh: from the line after the last until's */
+      int at;
+      for (int i = 0; (at = seen (arg, since)) < 0; i++) { if (i == 900) fail ("it never said:", arg); Sleep (100); }
+      since = at + 1;
+    }
+    else if (!strcmp (step, "wheel")) wheel (a[0], a[1], a[2]);
     else if (!strcmp (step, "shot")) { if (*shot) { Sleep (300); sprintf (name, "%s%s.bmp", shot, shots++ ? "2" : ""); picture (name); } }
     else fail ("no such step:", line);
   }

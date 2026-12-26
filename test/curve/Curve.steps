@@ -1,56 +1,76 @@
 until query gas=co2&stations=&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
-desktop click 620 257
+linux click 620 257
+windows click 620 215
 page click 620 237
 until query gas=co2&stations=CBW207&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
-desktop click 620 234
+linux click 620 234
+windows click 620 200
 page click 620 217
 until query gas=co2&stations=CBW207,SSL12&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
-desktop click 620 211
+linux click 620 211
+windows click 620 185
 page click 620 197
 until query gas=co2&stations=CBW207,SSL12,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
-desktop click 620 234
+linux click 620 234
+windows click 620 200
 page click 620 217
 until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
 shot
-desktop click 127 124
+linux click 127 124
+windows click 86 117
 page click 97 119
 wait 0.5
-desktop wheel 374 386 2
+linux wheel 374 386 2
+windows wheel 375 371 2
 page wheel 377 376 2
 wait 0.5
-desktop click 374 412
+linux click 374 412
+windows click 377 398
 page click 377 402
 until map JFJ13
 until query gas=co2&stations=CBW207,HPB131,JFJ13&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
-desktop click 374 412
+linux click 374 412
+windows click 377 398
 page click 377 402
 until map JFJ13
 until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
-desktop click 374 386
+linux click 374 386
+windows click 375 371
 page click 377 376
 until map SSL12
 until query gas=co2&stations=CBW207,HPB131,SSL12&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
-desktop click 374 386
+linux click 374 386
+windows click 375 371
 page click 377 376
 until map SSL12
 until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
 shot
-desktop click 38 124
+linux click 38 124
+windows click 21 117
 page click 18 119
 wait 0.5
-desktop click 636 26
-desktop wait 0.5
-desktop click 636 85
+linux click 636 26
+windows click 633 20
+linux wait 0.5
+windows wait 0.5
+linux click 636 85
+windows click 633 70
 page select 625 22 2
 until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=30&hi=90
-desktop click 702 26
-desktop wait 0.5
-desktop click 702 57
+linux click 702 26
+windows click 700 20
+linux wait 0.5
+windows wait 0.5
+linux click 702 57
+windows click 700 55
 page select 690 22 1
 until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=30&hi=80
-desktop click 510 26
-desktop wait 0.5
-desktop click 510 58
+linux click 510 26
+windows click 508 20
+linux wait 0.5
+windows wait 0.5
+linux click 510 58
+windows click 508 55
 page select 500 22 1
 until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=gray&lo=30&hi=80
 click 230 26
@@ -59,12 +79,16 @@ type 2020-01-01
 key Return
 until query gas=co2&stations=CBW207,HPB131&start=2020-01-01&end=2025-06-16&band=gray&lo=30&hi=80
 shot
-desktop click 84 26
-desktop wait 0.5
-desktop click 84 58
+linux click 84 26
+windows click 81 20
+linux wait 0.5
+windows wait 0.5
+linux click 84 58
+windows click 81 55
 page select 75 22 1
 until query gas=ch4&stations=&start=2020-01-01&end=2025-06-16&band=gray&lo=30&hi=80
-desktop click 217 124
+linux click 217 124
+windows click 147 117
 page click 176 119
 wait 0.5
 shot

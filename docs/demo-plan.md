@@ -122,7 +122,15 @@ fourth tab (Animation), the globe and the finer pictures. See Limits.
 3. *Done 2026-12-26.* The page with its own server over m9serve's
    part; gate 2 in Chromium, the same 117 lines as the window.
 4. The Mac: native and page; then Windows: the cross build run on
-   win11, the page in Edge.
+   win11, the page in Edge. *Windows' program done 2026-12-26*: the
+   cross build on the win11 VM prints `Curve.expect` (171 lines) for the
+   same steps, with Windows' own places (`windows` lines), its arguments
+   in `args.txt` (test/windrive.c), and Blosc left out (no Windows build
+   of it: m9curve's hourly data cannot be read there).  *The Mac's
+   program builds and runs* (Cocoa, from the release's library in
+   ~/M9studio); its steps are not played, for macOS lets no program move
+   the mouse unasked.  Not yet: the page on the Mac (it needs wasi-libc,
+   wasi-runtimes and lld), the page in Edge.
 5. Mauna Loa; the map's globe and finer pictures; Bootstrap style and
    `PlotChart` as they land; gate 3.
 6. A short screen recording of the five, and a README section.
