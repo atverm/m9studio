@@ -14,7 +14,14 @@ STATEFUL DEFINITION MODULE PlotChart ;
    holds it with its own proportions (by its viewBox, else its width and
    height).  A figure of the control's size is drawn one unit a pixel:
    the control's OnResize says it has another size, and Gui.Bounds which,
-   for the program to ask for a figure of it. *)
+   for the program to ask for a figure of it.
+
+   A figure with Plot.Chart's hover layer (a hover table in its spec)
+   has a hint: over a position the control's Hint is its heading and,
+   a line each, every series' name with its value and the figure's
+   unit, as m9curve's page reads them out; Hovered says which position.
+   Off the positions the Hint is ''.  The program hears MouseMove after
+   the chart has set them. *)
 
 IMPORT Gui ;
 
@@ -30,6 +37,10 @@ PROCEDURE SetFigures (chart: I64 ; RO picture, page: STR) RAISES Gui.GuiError ;
 PROCEDURE Figure (chart: I64) : STR RAISES Gui.GuiError ;
   (* the document it shows, '' before any *)
 
+PROCEDURE Hovered (chart: I64) : I64 RAISES Gui.GuiError ;
+  (* the position of the hover layer under the mouse, from 0 in the
+     document's order; -1 none *)
+
 END PlotChart.
 
 
@@ -41,7 +52,16 @@ IMPORT Gui ;
 IMPORT Png ;
 IMPORT Text ;
 
+CONST
+  Nl = 0AC ;
+
 TYPE
+  Column = RECORD              (* a position of the hover layer, in the document's units *)
+    x, y, w, h : F64 ;
+    head : STR ;                 (* its heading, as the reader sees it *)
+    vals : STR ;                 (* its cells, '|' between them *)
+  END ;
+
   Held = RECORD
     control : I64 ;
     svg : STR ;
@@ -50,6 +70,11 @@ TYPE
     w, h : I64 ;                 (* its size; 0 when it is not made *)
     forW, forH : I64 ;           (* the control's size it was made for *)
     refused : STR ;              (* why Png.FromSvg would not, once *)
+    cols : SLICE OF Column ;     (* the hover layer *)
+    ncols : I64 ;
+    names : STR ;                (* the series' names, '|' between them *)
+    unit : STR ;
+    hovered : I64 ;              (* the column under the mouse, -1 none *)
   END ;
 
 VAR
@@ -78,6 +103,11 @@ BEGIN
   held[count].h := 0 ;
   held[count].forW := 0 ;
   held[count].forH := 0 ;
+  held[count].cols := NEW (pool, Column, 0) ;
+  held[count].ncols := 0 ;
+  held[count].names := '' ;
+  held[count].unit := '' ;
+  held[count].hovered := -1 ;
   held[count].refused := '' ;
   count := count + 1 ;
   RETURN count - 1
@@ -105,6 +135,8 @@ BEGIN
   held[p].page := Text.Keep (pool, page) ;
   held[p].w := 0 ;                         (* the picture is made again *)
   held[p].refused := '' ;
+  Hover (chart, p, -1) ;
+  Layer (p) ;
   Gui.Invalidate (chart)
 EXCEPT
 | IndexError : RAISE Gui.GuiError ('the figure has no place')
@@ -222,6 +254,106 @@ EXCEPT
 | ValueRange : RETURN svg
 END Sized ;
 
+(* the attribute's value in one tag, or '' *)
+PROCEDURE Value (RO tag, name: STR) : STR =
+VAR
+  v, n : I64 ;
+BEGIN
+  v := Text.Find (tag, ' ' + name + '="') ;
+  IF v < 0 THEN RETURN '' END ;
+  v := v + Text.BLen (name) + 3 ;
+  n := Text.FindChar (SLICE (tag, v, Text.BLen (tag) - v), '"') ;
+  IF n < 0 THEN RETURN '' END ;
+  RETURN SLICE (tag, v, n)
+END Value ;
+
+(* a number attribute of one tag; 0 when it is none *)
+PROCEDURE Num (RO tag, name: STR) : F64 =
+BEGIN
+  RETURN Fmt.ParseF64 (Value (tag, name))
+EXCEPT
+| ValueRange : RETURN 0.0
+END Num ;
+
+(* an attribute's text as the reader sees it: Plot's escapes undone *)
+PROCEDURE Plain (RO s: STR) : STR =
+BEGIN
+  RETURN Text.Replace (Text.Replace (Text.Replace (Text.Replace (Text.Replace (s, '&lt;', '<'), '&gt;', '>'), '&quot;', '"'), '&#39;', "'"), '&amp;', '&')
+END Plain ;
+
+(* the hover layer of held[p]'s document (Plot.Chart's: a rect of class
+   cv-hit for each position, its heading in data-h and its cells in
+   data-v; the names and the unit on the root) *)
+PROCEDURE Layer (p: I64) RAISES IndexError =
+VAR
+  at, end, i : I64 ;
+  rest, tag : STR ;
+  more : SLICE OF Column ;
+BEGIN
+  held[p].ncols := 0 ;
+  held[p].names := Text.Keep (pool, Plain (Attr (held[p].svg, 'data-names'))) ;
+  held[p].unit := Text.Keep (pool, Plain (Attr (held[p].svg, 'data-unit'))) ;
+  rest := held[p].svg ;
+  LOOP
+    at := Text.Find (rest, '<rect class="cv-hit"') ;
+    IF at < 0 THEN EXIT END ;
+    rest := SLICE (rest, at, Text.BLen (rest) - at) ;
+    end := Text.FindChar (rest, '>') ;
+    IF end < 0 THEN EXIT END ;
+    tag := SLICE (rest, 0, end) ;
+    rest := SLICE (rest, end, Text.BLen (rest) - end) ;
+    IF held[p].ncols = LEN (held[p].cols) THEN
+      more := NEW (pool, Column, 2 * held[p].ncols + 16) ;
+      FOR i := 0 TO held[p].ncols - 1 DO more[i] := held[p].cols[i] END ;
+      held[p].cols := more
+    END ;
+    held[p].cols[held[p].ncols] := Column (Num (tag, 'x'), Num (tag, 'y'), Num (tag, 'width'), Num (tag, 'height'),
+                                           Text.Keep (pool, Plain (Value (tag, 'data-h'))),
+                                           Text.Keep (pool, Plain (Value (tag, 'data-v')))) ;
+    held[p].ncols := held[p].ncols + 1
+  END
+END Layer ;
+
+(* what the Hint says over column k: its heading, then a line for each
+   cell that is not empty, with its series' name and the unit *)
+PROCEDURE HintOf (p, k: I64) : STR RAISES IndexError =
+VAR
+  names, vals : SLICE OF STR ;
+  out : STR ;
+  j : I64 ;
+BEGIN
+  out := held[p].cols[k].head ;
+  names := Text.Fields (held[p].names, '|') ;
+  vals := Text.Fields (held[p].cols[k].vals, '|') ;
+  FOR j := 0 TO LEN (vals) - 1 DO
+    IF Text.BLen (vals[j]) > 0 THEN
+      out := out + Nl ;
+      IF j < LEN (names) AND Text.BLen (names[j]) > 0 THEN out := out + names[j] + ': ' END ;
+      out := out + vals[j] ;
+      IF Text.BLen (held[p].unit) > 0 THEN out := out + ' ' + held[p].unit END
+    END
+  END ;
+  RETURN out
+END HintOf ;
+
+(* column k is under the mouse now (-1 none): the Hint says so, when it
+   is another than before *)
+PROCEDURE Hover (control, p, k: I64) RAISES Gui.GuiError, IndexError =
+BEGIN
+  IF k = held[p].hovered THEN RETURN END ;
+  held[p].hovered := k ;
+  IF k < 0 THEN Gui.SetString (control, Gui.Prop.Hint, '')
+  ELSE Gui.SetString (control, Gui.Prop.Hint, HintOf (p, k)) END
+END Hover ;
+
+PROCEDURE Hovered (chart: I64) : I64 RAISES Gui.GuiError =
+BEGIN
+  Only (chart) ;
+  RETURN held[Of (chart)].hovered
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the figure has no place')
+END Hovered ;
+
 PROCEDURE Paint (control, w, h: I64) RAISES Gui.GuiError =
 VAR
   p : I64 ;
@@ -251,8 +383,26 @@ EXCEPT
 END Paint ;
 
 PROCEDURE Hear (control: I64 ; event: Gui.Event ; x, y, w, h: I64) : I64 RAISES Gui.GuiError =
+VAR
+  p, i, at : I64 ;
+  k, fx, fy : F64 ;
+  c : Column ;
 BEGIN
+  IF event # Gui.Event.MouseMove THEN RETURN 0 END ;
+  p := Of (control) ;
+  IF held[p].ncols = 0 THEN RETURN 0 END ;
+  k := Scale (held[p].svg, w, h) ;
+  fx := F64 (x) / k ;
+  fy := F64 (y) / k ;
+  at := -1 ;
+  FOR i := 0 TO held[p].ncols - 1 DO
+    c := held[p].cols[i] ;
+    IF fx >= c.x AND fx < c.x + c.w AND fy >= c.y AND fy <= c.y + c.h THEN at := i END
+  END ;
+  Hover (control, p, at) ;
   RETURN 0
+EXCEPT
+| ValueRange, IndexError : RETURN 0
 END Hear ;
 
 PROCEDURE Set (control: I64 ; prop: Gui.Prop ; value: I64) : BOOL RAISES Gui.GuiError =

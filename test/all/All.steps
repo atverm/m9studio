@@ -86,8 +86,12 @@ move 295 386
 lines 83
 move 250 440
 lines 84
-click 295 386
+move 30 400
+lines 85
+move 80 400
 lines 86
+click 295 386
+lines 88
 resize 700 540
-lines 87
+lines 89
 shot

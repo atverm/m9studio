@@ -137,8 +137,14 @@ Both answer SVG.
    it, with its own proportions, and `OnResize` tells the program the
    layout gave the control another size, to ask for a figure of it (All:
    a figure of half the size drawn twice as large, and its Resize heard
-   once the window grows, on Linux, in Chromium and on Windows). Not
-   yet: series and axes as properties, zoom, hints.
+   once the window grows, on Linux, in Chromium and on Windows).
+   *A hint, 2026-12-26*: PlotChart reads Plot.Chart's hover layer from
+   the figure (a column per position, its heading and cells as
+   attributes) and over a column its Hint is the heading and a line per
+   series with its value and unit, as m9curve's page reads them out;
+   `PlotChart.Hovered` says which column.  Curve's figure has the layer,
+   so its plot has the hint as it is.  All moves over two columns on
+   all three sides. Not yet: series and axes as properties, zoom.
    The plan was: `PlotChart` with lines and bars, on the desktop by `Png.Raster` and in
    the page, held to `Plot`'s SVG: the desktop's pixels against the
    browser's own drawing of the same SVG, within a stated tolerance.

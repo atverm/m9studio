@@ -82,6 +82,8 @@ opened in.txt: one/two/
 saved
 hover Globe 0 Lund (55.70° N, 13.20° E)
 hover Globe none .
+hover Figure1 0 2020 / CO₂: 414.2 ppm
+hover Figure1 1 2021 & on / CO₂: 416.4 ppm / band: 410 – 420 ppm
 hover Globe 0 Lund (55.70° N, 13.20° E)
 select Globe 0
 resized Figure1 taller

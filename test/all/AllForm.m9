@@ -8,6 +8,7 @@ TYPE
     ui : AllUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
     ticks, value : I64 ;
     hovered : I64 ;       (* the map's marker under the mouse, as last said *)
+    column : I64 ;        (* the figure's position under it, as last said *)
   END ;
 
 PROCEDURE AllCreate (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
@@ -24,6 +25,7 @@ PROCEDURE Painted (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
 PROCEDURE Mouse (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
 PROCEDURE Resized (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
 PROCEDURE Hovered (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Pointed (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
 
 END AllForm.
 
@@ -145,11 +147,15 @@ BEGIN
   Gui.SetSeries (f.ui.Curve, 0, 'Lund', [2020.0, 2021.0, 2022.0, 2023.0, 2024.0], [414.2, 416.4, 418.5, 421.0, 424.6]) ;
   Gui.SetSeries (f.ui.Curve, 1, 'Pic du Midi', [2020.0, 2021.0, 2022.0, 2023.0, 2024.0], [412.0, 414.1, 416.9, 0.0 / 0.0, 422.1]) ;
   MapChart.SetMarker (f.ui.Globe, 0, 13.2, 55.7, 'Lund', '#e41c63', 6) ;
-  (* half the control's size: it is drawn twice as large *)
-  PlotChart.SetFigure (f.ui.Figure1, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 54" width="44" height="54">'
-                       + '<rect width="44" height="54" fill="#fcfcfb"/><path d="M4 45L15 30L26 35L40 10" fill="none" stroke="#00abc9" stroke-width="1.5"/></svg>') ;
+  (* half the control's size: it is drawn twice as large; a hover layer
+     of two positions, as Plot.Chart writes one *)
+  PlotChart.SetFigure (f.ui.Figure1, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 54" width="44" height="54" data-unit="ppm" data-names="CO₂|band">'
+                       + '<rect width="44" height="54" fill="#fcfcfb"/><path d="M4 45L15 30L26 35L40 10" fill="none" stroke="#00abc9" stroke-width="1.5"/>'
+                       + '<g class="cv-hits"><rect class="cv-hit" fill="transparent" x="0" y="0" width="22" height="54" data-x="11" data-h="2020" data-v="414.2|"/>'
+                       + '<rect class="cv-hit" fill="transparent" x="22" y="0" width="22" height="54" data-x="33" data-h="2021 &amp; on" data-v="416.4|410 – 420"/></g></svg>') ;
   f.value := Gui.GetNumber (f.ui.Track, Gui.Prop.Value) ;
   f.hovered := -1 ;
+  f.column := -1 ;
   Say ('made')
 EXCEPT
 | ValueRange : Say ('no such control')
@@ -295,5 +301,19 @@ BEGIN
   IF k < 0 THEN Say ('hover ' + NAME (sender) + ' none ' + Gui.GetString (f.ui.Globe, Gui.Prop.Hint) + '.')
   ELSE Say ('hover ' + NAME (sender) + ' ' + Num (k) + ' ' + Gui.GetString (f.ui.Globe, Gui.Prop.Hint)) END
 END Hovered ;
+
+(* the mouse moved on the figure: the position under it and its hint,
+   its lines joined by ' / ', when that is another than before *)
+PROCEDURE Pointed (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+  nl : STR ;
+BEGIN
+  nl := '' + 0AC ;
+  k := PlotChart.Hovered (f.ui.Figure1) ;
+  IF k = f.column THEN RETURN END ;
+  f.column := k ;
+  Say ('hover ' + NAME (sender) + ' ' + Num (k) + ' ' + Text.Replace (Gui.GetString (f.ui.Figure1, Gui.Prop.Hint), nl, ' / '))
+END Pointed ;
 
 END AllForm.
