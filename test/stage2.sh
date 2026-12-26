@@ -41,7 +41,7 @@ until [ -s "$W/display" ] && xdotool getdisplaygeometry > /dev/null 2>&1; do
   DISPLAY=:$(cat "$W/display"); export DISPLAY
 done
 exec 9>&-
-unset WAYLAND_DISPLAY
+unset WAYLAND_DISPLAY; export GDK_BACKEND=x11     # GTK 3 tries Wayland first, even unnamed: a desktop session would get the window
 mkdir "$W/new" "$W/mean" "$W/all"; cp test/all/check.png "$W/all"; cp examples/*.* "$W/mean"
 export M9STUDIO_BROWSER=none
 # started LOG: waits until a designer answers, and sets U to its address

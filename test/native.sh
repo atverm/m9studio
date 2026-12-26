@@ -62,7 +62,7 @@ DISPLAY=:$(head -1 "$W/display"); export DISPLAY
 # which server it was)
 kill -0 "$XP" 2> /dev/null || fail "the X server ended as it started"
 exec 9>&-
-unset WAYLAND_DISPLAY
+unset WAYLAND_DISPLAY; export GDK_BACKEND=x11     # GTK 3 tries Wayland first, even unnamed: a desktop session would get the window
 # One font on every machine: the places in the steps are measured with
 # DejaVu Sans (Ubuntu 24.04's sans), and Noto Sans moves them.  The
 # system's own fontconfig stays; DejaVu comes first where it is there.
