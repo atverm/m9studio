@@ -1,0 +1,134 @@
+# M9 Studio: Lazarus-style forms and IDE for M9, a Pascal-family language that compiles to C
+
+*A draft for the Lazarus forum. The links in brackets are filled in when
+the repository is public.*
+
+---
+
+Hello all,
+
+I'd like to introduce M9 Studio, a form designer and IDE in the Lazarus
+spirit. You use it with M9 (Modula-9), a new language in the Pascal and
+Modula family. M9 Studio is built on the LCL, so first of all: thank you to
+the Lazarus team. Without the LCL there would be no native desktop side to
+this project.
+
+## What M9 Studio is
+
+- **Lazarus' way of working.** You draw a form, set properties in an
+  inspector and write event handlers. The form is a text file in the
+  familiar shape (`Button Save / Caption = 'Save' / OnClick = SaveClick /
+  end`), with Lazarus' names for controls, properties and events.
+- **One form, three targets.** The same program runs as a native desktop
+  program (the LCL on GTK 3, Cocoa and Win32) and as a web page
+  (WebAssembly), with the same layout and the same behaviour. A web
+  program that needs a database or files gets a small server of its own.
+- **It imports your .lfm forms.** On a test set of 929 Lazarus forms,
+  every form imports and compiles. Of 142,470 properties, 100,247 are
+  brought over; the ones that can't be are listed, never dropped silently.
+- **Data controls** in the SQLdb style: Connection, Query, DBGrid, DBEdit,
+  DBMemo, DBCheckBox, DBComboBox, DBText and DBNavigator, on SQLite and
+  PostgreSQL. In a page, the same program gets its rows from its server.
+- **Charts and maps:** a chart control that shows a figure from M9's Plot
+  module, and a map control with coastlines, borders, a satellite
+  backdrop, zoom and markers.
+- **An optional Bootstrap look** for a form (buttons in variants, cards,
+  alerts, badges, tabs), drawn the same on the desktop and in the browser.
+- **An IDE written in M9 with M9 Studio itself.** It has an editor, a
+  designer, an inspector, building and running, and an optional assistant
+  pane for Claude Code.
+
+## Why M9 was made
+
+More and more code is written with an AI assistant, and the person
+responsible for it has to read it, judge it and keep it. M9 was designed
+for that situation: code that is easy for a human to review, written in a
+language where the compiler, not the reader, catches the mistakes that
+fluent but careless code makes.
+
+Pascal and Modula-2 were already good at being read. M9 keeps their shape,
+and moves into the compiler the checks that a reviewer otherwise has to do
+by eye: who owns a pointer, whether it can be nil, what a call can raise,
+whether a value fits. It then compiles to C, so the result runs as fast as
+the C it becomes, wherever there is a C compiler.
+
+## Why M9 suits AI-assisted, responsible development
+
+- **Code a person can review.** Wirth's syntax, explicit types, no
+  implicit conversions, no hidden control flow. A procedure's heading says
+  what it takes, what it may change, what it keeps and what it can raise.
+  A reviewer reads the contract, and the compiler holds the body to it.
+- **The compiler catches the typical AI mistakes before anything runs.**
+  Assistants write code that looks right: an unhandled error, a nil that
+  "cannot happen", a pointer kept past the life of what it points to, a
+  narrowing that silently truncates, a name borrowed from another
+  language. In M9 each of these is a compile-time refusal:
+  - there is no nil, and an optional value is used only after `IS SOME`;
+  - a procedure's `RAISES` list must be complete, and the compiler proves
+    it;
+  - parameter modes and pools are a borrow checker: storage kept past its
+    owner's life is refused;
+  - every conversion is named, and a narrowing that doesn't fit raises;
+  - a name that doesn't exist is refused, and the compiler says where the
+    real one is.
+- **Refusals that teach.** Under every refusal m9c prints the fix, and
+  `m9c --explain` gives the cause and the smallest program that shows it.
+  The assistant reads the message and corrects itself, and the human sees
+  the same message. `m9c --review` reports style issues for review:
+  over-long procedures, long `IF` chains.
+- **Tests against an independent oracle.** The standard library is tested
+  against reference implementations: the JPEG decoder byte-for-byte
+  against libjpeg-turbo, the plots against matplotlib's, the numeric
+  modules against numpy and similar references. You get the same
+  discipline for your own code: a test module, `NameTest.m9`, and gates
+  that must be seen to fail before they're trusted.
+- **C-like performance.** m9c writes plain C, and gcc or clang compiles it
+  with their full optimisers. There is no virtual machine and no garbage
+  collector; storage lives in pools and frames that the compiler checks.
+- **Portable wherever C goes.** The same source builds for Linux, macOS,
+  Windows and WebAssembly. M9 Studio's own programs run with the same
+  printed results on all of them, and that is checked by tests on each.
+
+## What M9 is, for a Pascal programmer
+
+M9 reads like Pascal and Modula-2. What it adds is mostly what the compiler
+checks for you:
+
+- `OPT PTR T` instead of nil; `IS SOME` to use it.
+- Checked exceptions: a complete `RAISES` list on every procedure.
+- Parameter modes value, `VAR`, `RO`, `OWN` and `KEPT`, and storage in
+  pools or the frame, checked by the compiler.
+- No implicit conversions, not even widening: `I64 (x)`.
+- UTF-8 strings throughout, string interpolation `$'... ${x:.2} ...'`,
+  record and array constants, `FOR x IN s`.
+- A tested standard library: JSON, HTTP client and server, TLS,
+  PostgreSQL, SQLite, CSV, data frames, Zarr, PNG and JPEG, plots and maps.
+
+M9 is not a Free Pascal replacement for existing code. It is a different
+language. But if you like Pascal's readability and want a compiler that
+catches more mistakes, your own and an assistant's, it may interest you.
+The tutorial is at https://tutorial.modula9.net, and the compiler's source
+is at https://github.com/atverm/m9c.
+
+## Status
+
+This is an early release (0.1.0).
+
+- Linux on x86_64 and arm64 is the most tested.
+- macOS (Cocoa) and Windows build and run programs; the IDE on both is
+  still being tested.
+- M9 Studio needs m9c 0.33, which is about to be released.
+- One script installs it on Linux and macOS and checks every download
+  against published SHA-256 sums. A Windows installer is in the works.
+- M9 Studio's licence is GPL 3 with a runtime library exception, so
+  programs you build with it can carry any licence. On the desktop it
+  links the LCL (modified LGPL).
+
+Install: `[the one-line install command, once the repository is public]`
+Source and documentation: `[link]`
+
+I'd welcome feedback from this forum above all: you know the LCL and the
+Lazarus way of working better than anyone. Questions, criticism, and forms
+that don't import well are all welcome.
+
+[your name]
