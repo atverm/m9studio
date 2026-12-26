@@ -15,6 +15,9 @@ dialog.m9-window::backdrop { background: #0003; }
 .m9-close { border: 0; background: none; font: inherit; font-size: 16px; line-height: 1; padding: 0 12px; color: inherit; cursor: pointer; } .m9-close:hover { background: #c0392b; color: #fff; }
 .m9-over { padding: 24px; }
 .m9-client { position: relative; overflow: hidden; resize: both; }   /* a corner to drag, as a window has */
+/* the main window fills the page: the browser's own is its frame */
+.m9-main { position: fixed; inset: 0; display: flex; flex-direction: column; width: auto; border: 0; border-radius: 0; }
+.m9-main > .m9-client { flex: 1; min-height: 0; resize: none; }
 .m9-client [data-control] { position: absolute; box-sizing: border-box; font: inherit; color: inherit; }
 .m9-client [hidden] { display: none !important; }
 .m9-client input, .m9-client select, .m9-client textarea, .m9-client button { font: inherit; color: inherit; }
@@ -72,7 +75,7 @@ dialog.m9-window::backdrop { background: #0003; }
 .m9-off { opacity: .55; }
 .m9-client :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .m9-bar { display: flex; } .m9-bar:empty { display: none; }
-.m9-top { padding: 4px 10px; border: 0; background: none; font: inherit; color: inherit; }
+.m9-top { padding: 4px 10px; border: 0; background: none; font: inherit; line-height: 17px; color: inherit; }
 .m9-top:hover, .m9-down { background: var(--accent); color: #fff; }
 .m9-menu { background: var(--face); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 0; box-shadow: 0 4px 14px #0003; min-width: 140px; }
 .m9-drop { position: absolute; z-index: 10; }

@@ -772,18 +772,21 @@ export async function start (url, root) {
   function newWindow (text, w, h) {
     const id = items.length, win = control ('Window')
     win.id = id ; win.wide = w ; win.high = h
-    win.el = make (id === 0 ? 'section' : 'dialog', 'm9-window')
+    // the main window is the whole page: no frame and no title bar, its
+    // title the tab's; the others are dialogs, with a title to drag
+    win.el = make (id === 0 ? 'section' : 'dialog', id === 0 ? 'm9-window m9-main' : 'm9-window')
+    win.el.dataset.width = w ; win.el.dataset.height = h            // as the form says: the drivers ask
     const title = make ('h1', 'm9-title') ; title.id = 'm9w' + ++serial
     win.bar = make ('div', 'm9-bar') ; win.bar.setAttribute ('role', 'menubar')
     const client = win.client = win.inside = make ('div', 'm9-client')
-    client.style.width = w + 'px' ; client.style.height = h + 'px'
+    if (id > 0) { client.style.width = w + 'px' ; client.style.height = h + 'px' }
     win.prop.Text = [(s) => { title.textContent = s ; if (id === 0) document.title = s }, () => title.textContent]
     win.prop.Color = [(s) => { client.style.background = s }]
     win.prop.FontColor = [(s) => { client.style.color = s }]
     win.prop.FontHeight = [(v) => { client.style.fontSize = v ? Math.abs (v) + 'px' : '' }]
     win.prop.FontStyle = [(v) => { client.style.fontWeight = v & 1 ? 'bold' : '' ; client.style.fontStyle = v & 2 ? 'italic' : '' }]
     win.prop.Visible = [null, () => shown.includes (win) ? 1 : 0]
-    if (id === 0) win.el.append (title, win.bar, client)
+    if (id === 0) win.el.append (win.bar, client)
     else {
       win.el.setAttribute ('aria-labelledby', title.id) ; win.el.inert = true
       const top = make ('div', 'm9-head'), x = make ('button', 'm9-close', '\u00d7') ; x.type = 'button' ; x.setAttribute ('aria-label', 'Close')

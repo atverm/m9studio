@@ -32,11 +32,28 @@ try {
   let printed = 0
   const lines = []
   let since = 0                                  // where the next `until' looks from
+  let ready = false                              // what a first run says is not heard
   page.on ('console', (m) => {
+    if (!ready) return
     if (m.type () === 'log') { printed++ ; lines.push (m.text ()) ; console.log (m.text ()) } else console.error (m.text ())
   })
-  page.on ('pageerror', (e) => need (false, 'page error: ' + e))
+  page.on ('pageerror', (e) => { if (ready) need (false, 'page error: ' + e) })
+  // The main window fills the page.  A first run says how large the form
+  // is and how high its menu bar; the page is made that size, the menu
+  // bar above, as a window is on the desktop, and the program starts again
+  // in it: so it lays itself out as there, and hears no Resize of the start.
+  const fit = async (w, h) => {
+    const bar = await page.locator ('.m9-main > .m9-bar').evaluate ((el) => Math.ceil (el.getBoundingClientRect ().height))
+    await page.setViewportSize ({ width: Number (w), height: Number (h) + bar }) ; await page.waitForTimeout (100)
+  }
+  const drawn = () => page.waitForFunction (() => document.querySelector ('.m9-main .m9-client [data-control]'))
   await page.goto (dir.startsWith ('http') ? dir : `http://127.0.0.1:${server.address ().port}/`)
+  await drawn ()
+  const [w0, h0] = await page.locator ('.m9-main').evaluate ((el) => [el.dataset.width, el.dataset.height])
+  await fit (w0, h0)
+  await page.reload ({ waitUntil: 'commit' })     // the first run's last words (a CloseQuery) are not heard
+  ready = true
+  await drawn ()
   const chooser = page.waitForEvent ('filechooser') ; chooser.catch (() => {})
   let win = page.locator ('.m9-window').first ()
   let inside = await win.locator ('.m9-client').boundingBox ()
@@ -104,9 +121,10 @@ try {
     else if (step === 'key') await page.keyboard.press ({ space: 'Space', Return: 'Enter' }[arg] ?? arg)
     else if (step === 'all') await page.keyboard.press ('Control+a')
     else if (step === 'resize') {
-      // what dragging the window's corner does
-      await win.locator ('.m9-client').evaluate ((el, [w, h]) => { el.style.width = w + 'px' ; el.style.height = h + 'px' }, arg.split (' '))
-      await page.waitForTimeout (100)
+      // the main window: the page made that size; a dialog: what dragging its corner does
+      const [w, h] = arg.split (' ')
+      if (await win.evaluate ((el) => el.classList.contains ('m9-main'))) await fit (w, h)
+      else { await win.locator ('.m9-client').evaluate ((el, [w, h]) => { el.style.width = w + 'px' ; el.style.height = h + 'px' }, [w, h]) ; await page.waitForTimeout (100) }
       inside = await win.locator ('.m9-client').boundingBox ()
     } else if (step === 'lines') {
       for (let i = 0 ; printed < Number (arg) && i < 100 ; i++) await page.waitForTimeout (50)

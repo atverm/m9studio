@@ -144,6 +144,10 @@ try {
   const client = web.locator ('.m9-client')
   await client.locator ('.m9-button').waitFor ()
   need (await web.evaluate (() => window.opener === null), 'the program cannot reach the designer')
+  // the program fills its page: at the form's size, the menu bar above, it is as drawn
+  const [fw, fh] = await web.locator ('.m9-main').evaluate ((el) => [Number (el.dataset.width), Number (el.dataset.height)])
+  const bar = await web.locator ('.m9-main > .m9-bar').evaluate ((el) => Math.ceil (el.getBoundingClientRect ().height))
+  await web.setViewportSize ({ width: fw, height: fh + bar }) ; await web.waitForTimeout (300)
   same (await looks (web, '.m9-client'), surface, 'the program looks as it was drawn')
   await client.locator ('.m9-edit').click () ; await web.keyboard.type ('Åsa')
   await web.getByRole ('button', { name: 'Größe' }).click ()

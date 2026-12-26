@@ -138,6 +138,10 @@ try {
   web.on ('pageerror', (e) => wrong.push (e.message))
   await web.waitForURL ('**/web/Many/index.html', { timeout: 60000 })
   await web.locator ('.m9-client .m9-button').first ().waitFor () ; await web.waitForTimeout (200)
+  // the program fills its page: at the form's size, the menu bar above, it is as drawn
+  const [fw, fh] = await web.locator ('.m9-main').evaluate ((el) => [Number (el.dataset.width), Number (el.dataset.height)])
+  const bar = await web.locator ('.m9-main > .m9-bar').evaluate ((el) => Math.ceil (el.getBoundingClientRect ().height))
+  await web.setViewportSize ({ width: fw, height: fh + bar }) ; await web.waitForTimeout (300)
   same (await looks (web, '.m9-client'), surface, 'the program looks as it was drawn')
   await shot (web, 'palette-web')
   need (errors.length + wrong.length === 0, 'errors in the pages: ' + errors + wrong)
