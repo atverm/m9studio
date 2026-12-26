@@ -23,6 +23,8 @@ say () { echo "ci: $*"; }
 fail () { echo "ci: FAIL: $1"; [ ! -f "${2:-}" ] || tail -20 "$2"; exit 1; }
 git diff --quiet HEAD -- . ':!build' || fail "the tree has changes not committed: a release is of HEAD"
 L=$(mktemp -d)
+# only what this run makes: an earlier release folder is moved aside, never deleted
+if [ -e "$R" ]; then n=1; while [ -e "$R.old$n" ]; do n=$((n+1)); done; mv "$R" "$R.old$n"; say "the earlier build/release/$V is now $V.old$n"; fi
 
 # ---- the Mac
 say "the Mac: the source tarball of $C and the macOS libraries"
@@ -48,6 +50,6 @@ sh test/install.sh "$R" > "$L/inst" 2>&1 || fail "test/install.sh on the Mac" "$
 ssh "$VM" "mkdir -p $D/build/release/$V" && scp -q "$R"/* "$VM:$D/build/release/$V/" || fail "the files to $VM"
 ssh "$VM" "cd $D && export M9C=\$HOME/w/m9c/out/m9c LAZARUS=\$HOME/w/m9studio/build/lazarus && sh test/release.sh build/release/$V && sh test/install.sh build/release/$V" > "$L/vmgates" 2>&1 ||
   fail "the gates on $VM" "$L/vmgates"
-grep -h "^release:\|^install:" "$L/rel" "$L/inst" | sed 's/^/ci:   mac /'
-grep -h "^release:\|^install:" "$L/vmgates" | sed "s/^/ci:   $VM /"
+grep -h "release:\|^install:" "$L/rel" "$L/inst" | sed 's/^/ci:   mac /'
+grep -h "release:\|^install:" "$L/vmgates" | sed "s/^/ci:   $VM /"
 say "ok: M9 Studio $V of $C in build/release/$V, not published"
