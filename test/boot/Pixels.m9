@@ -1,0 +1,39 @@
+MODULE Pixels ;
+
+(* Pixels FILE SCALE X Y ... prints the colour of the PNG picture FILE at
+   each point X Y, given in the window's pixels and scaled by SCALE (a
+   page's picture is taken at two device pixels a pixel), as `R G B', a
+   line each.  test/boot.sh holds them to Bootstrap's colours. *)
+
+IMPORT Io ;
+IMPORT Png ;
+IMPORT Zip ;
+
+VAR
+  pool : POOL ;
+  rgb : SLICE OF BYTE ;
+  w, h, scale, i, x, y, at : I64 ;
+
+BEGIN
+  IF Io.ArgCount () < 5 OR Io.ArgCount () MOD 2 = 0 THEN
+    Io.WriteLine ('usage: Pixels FILE SCALE X Y ...') ; Io.Halt (2)
+  END ;
+  rgb := Png.Decode (pool, Io.ReadFileBytes (pool, Io.Arg (pool, 1)), w, h) ;
+  scale := Io.ParseI64 (Io.Arg (pool, 2)) ;
+  i := 3 ;
+  WHILE i + 1 < Io.ArgCount () DO
+    x := Io.ParseI64 (Io.Arg (pool, i)) * scale ;
+    y := Io.ParseI64 (Io.Arg (pool, i + 1)) * scale ;
+    IF x < 0 OR x >= w OR y < 0 OR y >= h THEN
+      Io.WriteLine ($'off the picture: ${x} ${y} of ${w} by ${h}') ; Io.Halt (1)
+    END ;
+    at := 3 * (y * w + x) ;
+    Io.WriteLine ($'${I64 (rgb[at])} ${I64 (rgb[at + 1])} ${I64 (rgb[at + 2])}') ;
+    i := i + 2
+  END
+EXCEPT
+| Png.Error (why) : Io.WriteLine ('not a picture Png reads: ' + why) ; Io.Halt (1)
+| Zip.Error (why) : Io.WriteLine ('not a picture Png reads: ' + why) ; Io.Halt (1)
+| IOError (why) : Io.WriteLine ('cannot read the picture: ' + why) ; Io.Halt (1)
+| ValueRange, IndexError : Io.WriteLine ('a number that is not one, or off the picture') ; Io.Halt (1)
+END Pixels.

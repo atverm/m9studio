@@ -1,0 +1,44 @@
+STATEFUL DEFINITION MODULE BootForm ;
+
+IMPORT Gui ;
+IMPORT BootUi ;
+
+TYPE
+  Form = RECORD
+    ui : BootUi.Ui ;      (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE BootCreate (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Saved (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError ;
+
+END BootForm.
+
+
+IMPLEMENTATION MODULE BootForm ;
+
+IMPORT Fmt ;
+IMPORT Io ;
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine (line) ;
+  Io.Flush ()
+END Say ;
+
+(* what the form says, read back: the cards' headers, the style, the variants *)
+PROCEDURE BootCreate (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Say ('cards ' + Gui.GetText (f.ui.Order) + '|' + Gui.GetText (f.ui.Plain) + '|') ;
+  Say ('style ' + Fmt.I64Str (Gui.GetNumber (Gui.Window, Gui.Prop.Style))
+       + ' variants ' + Fmt.I64Str (Gui.GetNumber (f.ui.Save, Gui.Prop.Variant))
+       + ' ' + Fmt.I64Str (Gui.GetNumber (f.ui.Undo, Gui.Prop.Variant))
+       + ' outline ' + Fmt.I64Str (Gui.GetNumber (f.ui.Save, Gui.Prop.Outline))
+       + ' ' + Fmt.I64Str (Gui.GetNumber (f.ui.Undo, Gui.Prop.Outline)))
+END BootCreate ;
+
+PROCEDURE Saved (VAR f: Form ; sender: BootUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Say ('click ' + NAME (sender) + ' ' + Gui.GetText (f.ui.Name))
+END Saved ;
+
+END BootForm.

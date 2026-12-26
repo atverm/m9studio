@@ -65,7 +65,7 @@ try {
   await draws ('TrackBar', 8, 232, 120, 32) ; await draws ('Image', 248, 96, 48, 48) ; await draws ('Surface', 304, 96, 48, 48)
   await draws ('StringGrid', 8, 272, 232, 88) ; await draws ('TreeView', 248, 152, 104, 88)
   await draws ('CodeEdit', 136, 228, 104, 36) ; await draws ('PaintBox', 248, 248, 104, 40) ; await draws ('Chart', 8, 368, 168, 104)
-  await draws ('MapChart', 184, 368, 84, 104) ; await draws ('PlotChart', 272, 368, 80, 104)
+  await draws ('MapChart', 184, 368, 84, 104) ; await draws ('PlotChart', 272, 368, 80, 104) ; await draws ('Card', 248, 296, 104, 64)
   await draws ('Panel', 368, 8, 264, 464) ; await set ('Align', 'Right') ; await propIs ('Left', '376')
   await draws ('GroupBox', 384, 16, 240, 80) ; await set ('Align', 'Top')
   await draws ('Splitter', 384, 120, 240, 8) ; await set ('Align', 'Top')

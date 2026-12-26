@@ -31,7 +31,7 @@ sh m9form.sh test/all/All.form > "$W/gen" 2>&1 || fail "m9form on All.form" "$W/
 [ ! -s "$W/gen" ] || fail "test/all: what m9form writes is not what is committed" "$W/gen"
 for c in $(sed -n '/^  Class = (/,/)/p' src/Catalog.m9 | sed 's/.*(//; s/).*//' | tr -d ' \n' | tr ',' ' '); do
   # the bars, the code editor and the like have a program of their own, in stage5
-  [ "$c" = Window ] || grep -q "^ *$c " test/all/All.form test/data/Notes.form || grep -q "Gui\.Kind\.$c," test/Tools.m9 test/Draw.m9 ||
+  [ "$c" = Window ] || grep -q "^ *$c " test/all/All.form test/data/Notes.form test/boot/Boot.form || grep -q "Gui\.Kind\.$c," test/Tools.m9 test/Draw.m9 ||
     fail "neither All.form, Notes.form, Tools.m9 nor Draw.m9 has a $c"
 done
 sh build-native.sh test/all/All.form > "$W/b1" 2>&1 & A=$!
@@ -45,6 +45,10 @@ node test/browser.mjs build/web/All test/all/All.steps $w1 > "$W/web" 2> "$W/wer
 wait $A || fail "All on the desktop" "$W/nerr"
 wait $B || fail "All in the browser" "$W/werr"
 for side in native web; do diff test/all/All.expect "$W/$side" || fail "All, $side: not what All.expect says"; done
+
+rc=0; sh test/boot.sh > "$W/boot" 2>&1 || rc=$?
+[ $rc -eq 0 ] || fail "Bootstrap's look" "$W/boot"
+cat "$W/boot"
 
 sh m9form.sh test/data/Notes.form > "$W/gen" 2>&1 || fail "m9form on Notes.form" "$W/gen"
 [ ! -s "$W/gen" ] || fail "test/data: what m9form writes is not what is committed" "$W/gen"

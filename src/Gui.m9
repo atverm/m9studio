@@ -38,7 +38,7 @@ TYPE
           MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
           SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface,
           Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart,
-          PlotChart, DBComboBox) ;
+          PlotChart, DBComboBox, Card) ;
   (* A Kind is a kind of control, as in Lazarus without the T.  Catalog
      has the properties and events of each. *)
 
@@ -83,7 +83,8 @@ TYPE
           ColCount, RowCount, FixedCols, FixedRows, DefaultColWidth, Titles, Editing, Row, Col,
           ShortCut, Interval, Title, Filter, DefaultExt, ChartStyle, BottomTitle, LeftTitle,
           ModalResult, Modified, SelText, Executable, Parameters, CurrentDirectory, Environment, ExitCode,
-          Projection, West, East, South, North, Graticule, Backdrop, Detail, Borders, Lakes, Zoom) ;
+          Projection, West, East, South, North, Graticule, Backdrop, Detail, Borders, Lakes, Zoom,
+          Style, Variant, Outline) ;
   (* A Prop is a property that SetString, SetNumber or SetOn sets.  Those
      Catalog has are as there; Row and Col are the chosen cell of a
      StringGrid.  Items are lines, each but the last with a line end; in
@@ -672,7 +673,7 @@ BEGIN
   | ToolButton : RETURN in = Kind.ToolBar
   ELSE
     RETURN in = Kind.Window OR in = Kind.Panel OR in = Kind.GroupBox OR in = Kind.ScrollBox OR in = Kind.TabSheet
-           OR in = Kind.Surface
+           OR in = Kind.Surface OR in = Kind.Card
   END
 END Fits ;
 

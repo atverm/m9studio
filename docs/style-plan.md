@@ -114,6 +114,21 @@ radius, padding and border are read.
 ## Steps
 
 1. The properties in `Catalog`; the page's style sheet; gate 1.
+   *Begun 2026-12-26*: `Style` on the form, `Variant` and `Outline` on a
+   button (read back on both sides), and `Card` (Kind 52), Bootstrap's
+   card: rounded corners, a border, its Caption a header 32 pixels high.
+   A page of a Bootstrap form takes 5.3's values from `gui.css` (the body,
+   fields with the focus ring, buttons in every variant, cards); the
+   desktop draws the card itself (`TCard`) and paints a Bootstrap
+   window's body (GTK 3 draws no colour given to a form); its buttons are
+   still the system's (step 2). `test/boot.sh` (in stage3): Boot prints
+   the same lines on Linux, in Chromium and on Windows, and in pictures
+   of the desktop and the page the cards' corners show the body (round),
+   their edges the border, the header its ground and line, the window
+   Bootstrap's body, and the page's primary button 5.3's primary; square
+   corners on either side turn it red. Curve's form is a Bootstrap form,
+   its three summary tiles cards. Not yet: gate 1 against Bootstrap's
+   own CSS, dark mode in the gate, Size.
 2. Buttons drawn on the desktop; gates 2 and 3 for them.
 3. Fields, check boxes and radio buttons.
 4. Alert, Badge, Card, and the tabs, the navbar and the progress bar.

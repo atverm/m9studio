@@ -1,0 +1,60 @@
+(* Bootstrap's look (docs/style-plan.md): a form of Style = Bootstrap, two
+   cards, one with a header, and buttons in variants.  test/boot.sh runs
+   it on the desktop, in a page and on Windows, and holds the cards'
+   corners, edges and header to Bootstrap 5.3's colours in pictures. *)
+form Boot
+  Caption = 'M9: Bootstrap'
+  ClientWidth = 360
+  ClientHeight = 240
+  Style = Bootstrap
+  OnCreate = BootCreate
+  Card Order
+    Left = 12
+    Top = 12
+    Width = 336
+    Height = 150
+    Caption = 'Order'
+    Label Ask
+      Left = 12
+      Top = 42
+      Caption = 'Name'
+    end
+    Edit Name
+      Left = 12
+      Top = 62
+      Width = 200
+      Height = 28
+    end
+    Button Save
+      Left = 12
+      Top = 104
+      Width = 80
+      Height = 30
+      Caption = 'Save'
+      Variant = Primary
+      OnClick = Saved
+    end
+    Button Undo
+      Left = 100
+      Top = 104
+      Width = 80
+      Height = 30
+      Caption = 'Undo'
+      Variant = Secondary
+      Outline = TRUE
+      OnClick = Saved
+    end
+  end
+  Card Plain
+    Left = 12
+    Top = 174
+    Width = 336
+    Height = 54
+    Label Note
+      Left = 12
+      Top = 18
+      Width = 200
+      Caption = 'A card without a header'
+    end
+  end
+end

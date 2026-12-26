@@ -2,12 +2,12 @@
 1:6: BEGIN is a word of M9, so it cannot be the form's name|form BEGIN end
 2:1: expected a property, a control or the end of F, not the end of the file|form F
 1:12: the form has ended, and here is "end"|form F end end
-1:8: no control is called Buton: there are Label, Edit, Button, Panel, Memo, CheckBox, RadioButton, RadioGroup, ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox, ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox, MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart, SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface, Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart, PlotChart, DBComboBox|form F Buton B end end
+1:8: no control is called Buton: there are Label, Edit, Button, Panel, Memo, CheckBox, RadioButton, RadioGroup, ComboBox, ListBox, SpinEdit, DateEdit, ProgressBar, TrackBar, Image, GroupBox, ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox, MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart, SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface, Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart, PlotChart, DBComboBox, Card|form F Buton B end end
 1:15: there is a F already|form F Button F end end
 1:28: there is a B already|form F Button B end Button B end end
 1:17: B is a Button, and a Label cannot stand in it|form F Button B Label L end end end
-1:17: B has no property Captoin; it has Caption, Default, Cancel, AutoSize, Action, ModalResult, Enabled, Visible, Hint, Color, Font.Color, Font.Height, Font.Style, PopupMenu, OnClick, OnEnter, OnExit, OnKeyDown, Left, Top, Width, Height, Align, Anchors, AnchorSideX.Control, AnchorSideX.Side, BorderSpacing.X, Constraints.X|form F Button B Captoin = 'x' end end
-1:8: F has no property Width; it has Caption, Color, Font.Color, Font.Height, Font.Style, OnCreate, OnShow, OnClose, OnResize, OnReturn, OnCloseQuery, OnKeyDown, OnAnswer, ClientWidth, ClientHeight|form F Width = 3 end
+1:17: B has no property Captoin; it has Caption, Default, Cancel, AutoSize, Action, ModalResult, Variant, Outline, Enabled, Visible, Hint, Color, Font.Color, Font.Height, Font.Style, PopupMenu, OnClick, OnEnter, OnExit, OnKeyDown, Left, Top, Width, Height, Align, Anchors, AnchorSideX.Control, AnchorSideX.Side, BorderSpacing.X, Constraints.X|form F Button B Captoin = 'x' end end
+1:8: F has no property Width; it has Caption, Color, Font.Color, Font.Height, Font.Style, Style, OnCreate, OnShow, OnClose, OnResize, OnReturn, OnCloseQuery, OnKeyDown, OnAnswer, ClientWidth, ClientHeight|form F Width = 3 end
 1:25: expected = after Caption, not the string 'x'|form F Button B Caption 'x' end end
 1:27: expected a string in quotes, not "x"|form F Button B Caption = x end end
 1:25: expected a number from 0 to 32767|form F Button B Width = -1 end end

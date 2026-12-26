@@ -45,6 +45,7 @@ VAR
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError =
 BEGIN
   ui.Curve := Gui.Form ('M9: the ICOS Curve', 780, 560) ;
+  Gui.SetNumber (ui.Curve, Gui.Prop.Style, 1) ;   (* Bootstrap *)
   ui.Bar := Gui.Panel (ui.Curve, 0, 0, 170, 44) ;
   Gui.Dock (ui.Bar, Layout.Align.Top) ;
   ui.GasLabel := Gui.Label (ui.Bar, 'Gas', 12, 13, 30, 17) ;
@@ -64,17 +65,17 @@ BEGIN
   Gui.SetNumber (ui.Hi, Gui.Prop.ComboStyle, 1) ;   (* DropDownList *)
   ui.Cards := Gui.Panel (ui.Curve, 0, 44, 170, 62) ;
   Gui.Dock (ui.Cards, Layout.Align.Top) ;
-  ui.MedianCard := Gui.Panel (ui.Cards, 8, 4, 250, 54) ;
+  ui.MedianCard := Gui.Add (Gui.Kind.Card, ui.Cards, '', 8, 4, 250, 54) ;
   ui.MedianTitle := Gui.Label (ui.MedianCard, 'Selected dates median', 8, 4, 234, 17) ;
   ui.MedianValue := Gui.Label (ui.MedianCard, '', 8, 22, 234, 28) ;
   Gui.SetNumber (ui.MedianValue, Gui.Prop.FontHeight, 22) ;
   Gui.SetNumber (ui.MedianValue, Gui.Prop.FontStyle, 1) ;   (* Bold *)
-  ui.LastCard := Gui.Panel (ui.Cards, 265, 4, 250, 54) ;
+  ui.LastCard := Gui.Add (Gui.Kind.Card, ui.Cards, '', 265, 4, 250, 54) ;
   ui.LastTitle := Gui.Label (ui.LastCard, 'Last month median', 8, 4, 234, 17) ;
   ui.LastValue := Gui.Label (ui.LastCard, '', 8, 22, 234, 28) ;
   Gui.SetNumber (ui.LastValue, Gui.Prop.FontHeight, 22) ;
   Gui.SetNumber (ui.LastValue, Gui.Prop.FontStyle, 1) ;   (* Bold *)
-  ui.TrendCard := Gui.Panel (ui.Cards, 522, 4, 250, 54) ;
+  ui.TrendCard := Gui.Add (Gui.Kind.Card, ui.Cards, '', 522, 4, 250, 54) ;
   ui.TrendTitle := Gui.Label (ui.TrendCard, 'Network annual trend', 8, 4, 234, 17) ;
   ui.TrendValue := Gui.Label (ui.TrendCard, '', 8, 22, 234, 28) ;
   Gui.SetNumber (ui.TrendValue, Gui.Prop.FontHeight, 22) ;

@@ -2,6 +2,7 @@ form Curve
   Caption = 'M9: the ICOS Curve'
   ClientWidth = 780
   ClientHeight = 560
+  Style = Bootstrap
   OnShow = CurveShow
   OnAnswer = CurveAnswer
   Panel Bar
@@ -89,13 +90,14 @@ form Curve
       OnChange = BandChange
     end
   end
-  (* the three cards: m9curve's summary over the dates chosen *)
+  (* the three cards: m9curve's summary over the dates chosen, as its
+     page's tiles, in Bootstrap's cards (docs/style-plan.md) *)
   Panel Cards
     Top = 44
     Align = Top
     Height = 62
     BevelOuter = None
-    Panel MedianCard
+    Card MedianCard
       Left = 8
       Top = 4
       Width = 250
@@ -116,7 +118,7 @@ form Curve
         Font.Style = [Bold]
       end
     end
-    Panel LastCard
+    Card LastCard
       Left = 265
       Top = 4
       Width = 250
@@ -137,7 +139,7 @@ form Curve
         Font.Style = [Bold]
       end
     end
-    Panel TrendCard
+    Card TrendCard
       Left = 522
       Top = 4
       Width = 250

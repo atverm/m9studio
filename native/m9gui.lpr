@@ -40,7 +40,7 @@ type
     kMainMenu, kPopupMenu, kMenuItem, kActionList, kAction, kTimer, kOpenDialog, kSaveDialog, kChart,
     kSelectDirectoryDialog, kCodeEdit, kToolBar, kToolButton, kStatusBar, kProcess, kSurface,
     kConnection, kQuery, kDBGrid, kDBEdit, kDBMemo, kDBCheckBox, kDBText, kDBNavigator,
-    kMapChart, kPlotChart, kDBComboBox);   { Connection to DBNavigator are Gui's alone: it makes them as others }
+    kMapChart, kPlotChart, kDBComboBox, kCard);   { Connection to DBNavigator are Gui's alone: it makes them as others }
 
   TProp = (pText, pColor, pFontColor, pFontHeight, pFontStyle, pEnabled, pVisible, pHint, pPopupMenu,
     pAlignment, pVerticalAlign, pWordWrap, pAutoSize, pReadOnly, pMaxLength, pTextHint, pEchoMode,
@@ -49,7 +49,8 @@ type
     pColCount, pRowCount, pFixedCols, pFixedRows, pDefaultColWidth, pTitles, pEditing, pRow, pCol,
     pShortCut, pInterval, pTitle, pFilter, pDefaultExt, pChartStyle, pBottomTitle, pLeftTitle,
     pModalResult, pModified, pSelText, pExecutable, pParameters, pCurrentDirectory, pEnvironment, pExitCode,
-    pProjection, pWest, pEast, pSouth, pNorth, pGraticule, pBackdrop, pDetail, pBorders, pLakes, pZoom);   { the last are Gui's alone, of a MapChart }
+    pProjection, pWest, pEast, pSouth, pNorth, pGraticule, pBackdrop, pDetail, pBorders, pLakes, pZoom,
+    pStyle, pVariant, pOutline);   { the last are Gui's alone, of a MapChart }
 
   TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
     eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn,
@@ -156,6 +157,9 @@ type
     Quiet: Boolean;              { of a list: the program is setting it, and nothing it does is the user's }
     Wanted: TWinControl;         { of a window: what is to have the keyboard when it is seen }
     Sheet: TItem;                { the Surface it stands on, where it is only seen }
+    Boot: Boolean;               { of a window: Style = Bootstrap (docs/style-plan.md) }
+    Variant: Integer;            { of a button: Bootstrap's variant, 0 none; drawn in a later step }
+    Outline: Boolean;
     function Control: TControl;
     procedure Click(Sender: TObject);
     procedure DblClick(Sender: TObject);
@@ -177,6 +181,7 @@ type
     procedure Dragged;
     procedure DragDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure Paint(Sender: TObject);
+    procedure Body(Sender: TObject);
     procedure Tick(Sender: TObject);
     procedure Resize(Sender: TObject);
     procedure Close(Sender: TObject; var Action: TCloseAction);
@@ -235,6 +240,15 @@ type
   TWatch = class
     WasDark: Boolean;
     procedure Tick(Sender: TObject);
+  end;
+
+  { Bootstrap's card: a panel with rounded corners and a border, and its
+    Caption a header 32 pixels high across the top; Bootstrap 5.3's
+    colours, light and dark (docs/style-plan.md) }
+  TCard = class(TCustomControl)
+  protected
+    procedure Paint; override;
+    procedure TextChanged; override;
   end;
 
   TPlot = class(TPaintBox)
@@ -623,6 +637,75 @@ begin
   Result := Red(C) + Green(C) + Blue(C) < 380;
 end;
 
+{ Bootstrap 5.3's body, light and dark: a window of Style = Bootstrap }
+function BootBody: TColor;
+begin
+  if Dark then Result := RGBToColor(33, 37, 41) else Result := RGBToColor(255, 255, 255);
+end;
+
+procedure TCard.Paint;
+const
+  Head = 32;
+  Round = 12;                    { the corner's diameter: Bootstrap's radius .375rem, 6 pixels }
+var
+  Fill, Line, Cap, Ink: TColor;
+  Y: Integer;
+begin
+  { Bootstrap's card: its background the body's, its border and its
+    header's ground the body's colour over it, translucent (5.3's
+    --bs-border-color-translucent and --bs-card-cap-bg), flattened }
+  if Dark then
+  begin
+    Fill := RGBToColor(33, 37, 41); Line := RGBToColor(66, 70, 73);
+    Cap := RGBToColor(39, 43, 47); Ink := RGBToColor(222, 226, 230);
+  end
+  else
+  begin
+    Fill := RGBToColor(255, 255, 255); Line := RGBToColor(210, 210, 211);
+    Cap := RGBToColor(248, 248, 249); Ink := RGBToColor(33, 37, 41);
+  end;
+  { outside the corners: what it stands on }
+  if Parent <> nil then Canvas.Brush.Color := Parent.GetRGBColorResolvingParent
+  else Canvas.Brush.Color := clBtnFace;
+  Canvas.FillRect(ClientRect);
+  Canvas.Pen.Color := Line;
+  Canvas.Brush.Color := Fill;
+  Canvas.RoundRect(0, 0, Width, Height, Round, Round);
+  if Caption <> '' then
+  begin
+    { the header's ground inside the border, rounded above, square below }
+    Canvas.Pen.Color := Cap;
+    Canvas.Brush.Color := Cap;
+    Canvas.RoundRect(1, 1, Width - 1, Head, Round - 2, Round - 2);
+    Canvas.FillRect(1, Head div 2, Width - 1, Head - 1);
+    Canvas.Pen.Color := Line;
+    Canvas.Line(0, Head - 1, Width, Head - 1);
+    Canvas.Font.Assign(Font);
+    Canvas.Font.Color := Ink;
+    Canvas.Brush.Style := bsClear;
+    Y := (Head - 1 - Canvas.TextHeight('Ag')) div 2;
+    Canvas.TextOut(12, Y, Caption);
+    Canvas.Brush.Style := bsSolid;
+  end;
+end;
+
+{ a window of Style = Bootstrap paints its surface itself: GTK 3 draws no
+  colour given to a form }
+procedure TItem.Body(Sender: TObject);
+begin
+  with TForm(C).Canvas do
+  begin
+    Brush.Color := BootBody;
+    FillRect(TForm(C).ClientRect);
+  end;
+end;
+
+procedure TCard.TextChanged;
+begin
+  inherited TextChanged;
+  Invalidate;
+end;
+
 procedure TWatch.Tick(Sender: TObject);
 var
   D: Boolean;
@@ -636,6 +719,8 @@ begin
   begin
     T := TItem(Items[I]);
     if (T <> nil) and (T.Kind in [kPaintBox, kChart, kMapChart, kPlotChart]) then PushOnce(T.Id, Ord(ePaint));
+    if (T <> nil) and (T.Kind = kCard) then TCard(T.C).Invalidate;
+    if (T <> nil) and (T.Kind = kWindow) and T.Boot then TForm(T.C).Color := BootBody;
   end;
   if Form <> nil then Form.Invalidate;
 end;
@@ -1632,6 +1717,7 @@ begin
     kMemo: TMemo(T.C).Text := S;
     kLabel: TLabel(T.C).Caption := S;
     kPanel: TPanel(T.C).Caption := S;
+    kCard: TCard(T.C).Caption := S;
     kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox: TOpen(T.C).Caption := Marked(S);
     kTabSheet: TTabSheet(T.C).Caption := S;
     kComboBox: TComboBox(T.C).Text := S;
@@ -1665,7 +1751,7 @@ end;
 
 function HasText(K: TKind): Boolean;
 begin
-  Result := K in [kWindow, kEdit, kMemo, kLabel, kPanel, kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox,
+  Result := K in [kWindow, kEdit, kMemo, kLabel, kPanel, kCard, kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox,
                   kTabSheet, kComboBox, kDateEdit, kMenuItem, kAction, kOpenDialog, kSaveDialog,
                   kSelectDirectoryDialog, kCodeEdit, kToolButton, kStatusBar];
 end;
@@ -1678,6 +1764,7 @@ begin
     kMemo: Result := StringReplace(TMemo(T.C).Text, #13#10, #10, [rfReplaceAll]);
     kLabel: Result := TLabel(T.C).Caption;
     kPanel: Result := TPanel(T.C).Caption;
+    kCard: Result := TCard(T.C).Caption;
     kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox: Result := Unmarked(TOpen(T.C).Caption);
     kTabSheet: Result := TTabSheet(T.C).Caption;
     kComboBox: Result := TComboBox(T.C).Text;
@@ -1824,6 +1911,11 @@ begin
       begin
         T.C := TPanel.Create(F);
         TPanel(T.C).BevelOuter := bvNone;   { its inside is all of it, as in a page }
+        Mouses(T);
+      end;
+    kCard:
+      begin
+        T.C := TCard.Create(F);
         Mouses(T);
       end;
     kMemo:
@@ -2524,6 +2616,16 @@ begin
     pCancel: if T.Kind = kButton then TButton(T.C).Cancel := V <> 0 else Exit(False);
     pBevelOuter:
       if (T.Kind = kPanel) and (V >= 0) and (V <= 2) then TPanel(T.C).BevelOuter := Bevels[V] else Exit(False);
+    pStyle:
+      if T.Kind <> kWindow then Exit(False)
+      else
+      begin
+        T.Boot := V = 1;
+        if T.Boot then TForm(T.C).Color := BootBody else TForm(T.C).Color := clDefault;
+        if T.Boot then TForm(T.C).OnPaint := @T.Body else TForm(T.C).OnPaint := nil;
+      end;
+    pVariant: if T.Kind = kButton then T.Variant := V else Exit(False);
+    pOutline: if T.Kind = kButton then T.Outline := V <> 0 else Exit(False);
     pChecked:
       case T.Kind of
         kCheckBox: TCheckBox(T.C).Checked := V <> 0;
@@ -2667,6 +2769,9 @@ begin
   end;
   if (Prop < 0) or (Prop > Ord(High(TProp))) then Exit;
   case TProp(Prop) of
+    pStyle: if T.Kind = kWindow then Result := Ord(T.Boot);
+    pVariant: if T.Kind = kButton then Result := T.Variant;
+    pOutline: if T.Kind = kButton then Result := Ord(T.Outline);
     pEnabled:
       case T.Kind of
         kMenuItem: Result := Ord(TMenuItem(T.C).Enabled);
@@ -3059,6 +3164,9 @@ begin
         Form.Height + ItemAt(0).High - Inside.Bottom);
     {$ENDIF}
     Form.Show;
+    { a colour given before there was a widget is not drawn by GTK 3: the
+      Bootstrap body is given again to the window that is seen }
+    if ItemAt(0).Boot then begin Form.Color := clDefault; Form.Color := BootBody; end;
     {$IFDEF LCLcocoa}
     { started by its name and not from a bundle, it would stay behind }
     NSApp.setActivationPolicy(NSApplicationActivationPolicyRegular);

@@ -17,7 +17,7 @@ TYPE
            MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
            SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface,
            Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart,
-           PlotChart, DBComboBox) ;
+           PlotChart, DBComboBox, Card) ;
   (* The order is Gui.Kind's, and the backends'. *)
 
   Kind = (Plain, Truth, Number, Choice, Lines, Numbers, Color, Style, File, Ref, Event) ;
@@ -69,7 +69,7 @@ IMPORT Layout ;
 IMPORT Text ;
 
 CONST
-  Classes = 51 ;
+  Classes = 52 ;
   (* what several controls have *)
   Look = ' Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain Color:Color Font.Color:Color'
          + ' Font.Height:Number=0 Font.Style:Style=[] PopupMenu:Ref(PopupMenu)' ;
@@ -78,7 +78,7 @@ CONST
   Focus = ' OnEnter:Event=Enter OnExit:Event=Exit OnKeyDown:Event=KeyDown' ;
   Inside = 'Label,Edit,Button,Panel,Memo,CheckBox,RadioButton,RadioGroup,ComboBox,ListBox,SpinEdit,DateEdit,'
            + 'ProgressBar,TrackBar,Image,GroupBox,ScrollBox,PageControl,Splitter,StringGrid,TreeView,PaintBox,Chart,'
-           + 'CodeEdit,ToolBar,StatusBar,Surface,DBGrid,DBEdit,DBMemo,DBCheckBox,DBText,DBNavigator,MapChart,PlotChart,DBComboBox' ;
+           + 'CodeEdit,ToolBar,StatusBar,Surface,DBGrid,DBEdit,DBMemo,DBCheckBox,DBText,DBNavigator,MapChart,PlotChart,DBComboBox,Card' ;
 
 VAR
   pool : POOL ;
@@ -251,6 +251,7 @@ BEGIN
   Enter (Class.Window, 320, 240, TRUE,
          Inside + ',MainMenu,PopupMenu,ActionList,Timer,OpenDialog,SaveDialog,SelectDirectoryDialog,Process,Connection,Query', 'Caption',
          'Caption:Plain>Text Color:Color Font.Color:Color Font.Height:Number=0 Font.Style:Style=[]'
+         + ' Style:Choice(Native,Bootstrap)'
          + ' OnCreate:Event=Create OnShow:Event=Show OnClose:Event=Closed OnResize:Event=Resize'
          + ' OnReturn:Event=Return OnCloseQuery:Event=CloseQuery OnKeyDown:Event=KeyDown OnAnswer:Event=Answer') ;
   Enter (Class.Label, 65, 17, TRUE, '', 'Caption',
@@ -262,7 +263,8 @@ BEGIN
          + ' OnChange:Event=Change OnEditingDone:Event=EditingDone' + Focus) ;
   Enter (Class.Button, 75, 25, TRUE, '', 'Caption',
          'Caption:Plain>Text Default:Truth Cancel:Truth AutoSize:Truth Action:Ref(Action)'
-         + ' ModalResult:Choice(None,Ok,Cancel,Abort,Retry,Ignore,Yes,No,All,NoToAll,YesToAll,Close)' + Look
+         + ' ModalResult:Choice(None,Ok,Cancel,Abort,Retry,Ignore,Yes,No,All,NoToAll,YesToAll,Close)'
+         + ' Variant:Choice(None,Primary,Secondary,Success,Danger,Warning,Info,Light,Dark,Link) Outline:Truth' + Look
          + ' OnClick:Event=Click' + Focus) ;
   Enter (Class.Panel, 170, 50, TRUE, Inside, 'Caption',
          'Caption:Plain>Text BevelOuter:Choice(None,Lowered,Raised) Alignment:Choice(Center,Left,Right)' + Look + Mouse) ;
@@ -295,6 +297,10 @@ BEGIN
   Enter (Class.Image, 90, 90, TRUE, '', '',
          'Picture:File Stretch:Truth Proportional:Truth Center:Truth' + Look + Mouse) ;
   Enter (Class.GroupBox, 185, 105, TRUE, Inside, 'Caption', 'Caption:Plain>Text' + Look) ;
+  (* Bootstrap's card, docs/style-plan.md: a panel with rounded corners and
+     a border, its Caption a header 32 pixels high across the top ('' none);
+     what stands in it is placed from its top left, so below the header *)
+  Enter (Class.Card, 200, 120, TRUE, Inside, 'Caption', 'Caption:Plain>Text' + Look + Mouse) ;
   Enter (Class.ScrollBox, 185, 41, TRUE, Inside, '', Look) ;
   Enter (Class.PageControl, 200, 100, TRUE, 'TabSheet', '', 'ActivePage:Ref(TabSheet)' + Look + ' OnChange:Event=Change') ;
   Enter (Class.TabSheet, 192, 68, TRUE, Inside, 'Caption', 'Caption:Plain>Text') ;

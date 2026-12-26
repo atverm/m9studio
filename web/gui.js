@@ -12,7 +12,7 @@ export const Kinds = ('Window Label Edit Button Panel Memo CheckBox RadioButton 
   'MainMenu PopupMenu MenuItem ActionList Action Timer OpenDialog SaveDialog Chart ' +
   'SelectDirectoryDialog CodeEdit ToolBar ToolButton StatusBar Process Surface ' +
   'Connection Query DBGrid DBEdit DBMemo DBCheckBox DBText DBNavigator ' +
-  'MapChart PlotChart DBComboBox').split (' ')   // Connection to DBNavigator are Gui's alone: it makes them as others
+  'MapChart PlotChart DBComboBox Card').split (' ')   // Connection to DBNavigator are Gui's alone: it makes them as others
 const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint PopupMenu ' +
   'Alignment VerticalAlign WordWrap AutoSize ReadOnly MaxLength TextHint EchoMode ' +
   'Default Cancel Action BevelOuter Checked Items ItemIndex Columns ComboStyle ' +
@@ -20,7 +20,8 @@ const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint P
   'ColCount RowCount FixedCols FixedRows DefaultColWidth Titles Editing Row Col ' +
   'ShortCut Interval Title Filter DefaultExt ChartStyle BottomTitle LeftTitle ' +
   'ModalResult Modified SelText Executable Parameters CurrentDirectory Environment ExitCode ' +
-  'Projection West East South North Graticule Backdrop Detail Borders Lakes Zoom').split (' ')   // the last are Gui's alone, of a MapChart
+  'Projection West East South North Graticule Backdrop Detail Borders Lakes Zoom ' +
+  'Style Variant Outline').split (' ')   // the last are Gui's alone, of a MapChart
 const Events = ('Click DblClick Change EditingDone Selection Enter Exit MouseDown MouseMove ' +
   'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed Answer Wheel').split (' ')   // Scroll to Answer are Data's
 // Gui's own
@@ -94,8 +95,19 @@ export function control (kindName) {
     c.prop.Text = text (c.el)
     c.prop.Default = [(v) => { c.isDefault = v !== 0 ; c.el.classList.toggle ('m9-default', v !== 0) }]
     c.prop.Cancel = [(v) => { c.isCancel = v !== 0 }]
+    // Bootstrap's variants, which a form of Style = Bootstrap shows (gui.css)
+    const variants = ['', 'primary', 'secondary', 'success', 'danger', 'warning', 'info', 'light', 'dark', 'link']
+    c.prop.Variant = [(v) => { c.el.dataset.variant = variants[v] ?? '' }, () => Math.max (variants.indexOf (c.el.dataset.variant ?? ''), 0)]
+    c.prop.Outline = [(v) => { c.el.classList.toggle ('m9-outline', v !== 0) }, () => +c.el.classList.contains ('m9-outline')]
     c.el.addEventListener ('click', () => say ('Click'))
     break
+  case 'Card': {                                // Bootstrap's card: a header ('' none) over what stands in it
+    c.el = c.inside = make ('div', name)
+    const head = make ('div', 'm9-card-header') ; c.el.append (head)
+    c.prop.Text = [(s) => { head.textContent = s ; head.hidden = s === '' }, () => head.textContent]
+    head.hidden = true
+    break
+  }
   case 'Panel': {
     c.el = c.inside = make ('div', name)
     const label = make ('span', 'm9-panel-text') ; c.el.append (label)
@@ -668,7 +680,7 @@ export async function start (url, root) {
         glass.addEventListener (dom, at (name))
       return
     }
-    if (!['Label', 'Panel', 'Image', 'PaintBox', 'Chart', 'MapChart', 'PlotChart'].includes (c.kind)) return
+    if (!['Label', 'Panel', 'Card', 'Image', 'PaintBox', 'Chart', 'MapChart', 'PlotChart'].includes (c.kind)) return
     const at = (e) => {
       const r = c.el.getBoundingClientRect ()
       mouse.x = Math.round (e.clientX - r.left) ; mouse.y = Math.round (e.clientY - r.top) ; mouse.button = [0, 2, 1][e.button] ?? 0
@@ -782,6 +794,7 @@ export async function start (url, root) {
     if (id > 0) { client.style.width = w + 'px' ; client.style.height = h + 'px' }
     win.prop.Text = [(s) => { title.textContent = s ; if (id === 0) document.title = s }, () => title.textContent]
     win.prop.Color = [(s) => { client.style.background = s }]
+    win.prop.Style = [(v) => { win.el.classList.toggle ('m9-bootstrap', v === 1) }, () => +win.el.classList.contains ('m9-bootstrap')]
     win.prop.FontColor = [(s) => { client.style.color = s }]
     win.prop.FontHeight = [(v) => { client.style.fontSize = v ? Math.abs (v) + 'px' : '' }]
     win.prop.FontStyle = [(v) => { client.style.fontWeight = v & 1 ? 'bold' : '' ; client.style.fontStyle = v & 2 ? 'italic' : '' }]
