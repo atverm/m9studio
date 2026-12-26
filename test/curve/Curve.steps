@@ -15,6 +15,17 @@ shot
 desktop click 127 124
 page click 97 119
 wait 0.5
+desktop wheel 374 386 2
+page wheel 377 376 2
+wait 0.5
+desktop click 374 412
+page click 377 402
+until map JFJ13
+until query gas=co2&stations=CBW207,HPB131,JFJ13&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
+desktop click 374 412
+page click 377 402
+until map JFJ13
+until query gas=co2&stations=CBW207,HPB131&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
 desktop click 374 386
 page click 377 376
 until map SSL12

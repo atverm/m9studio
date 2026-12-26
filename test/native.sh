@@ -5,6 +5,7 @@
 # stderr.  browser.mjs reads the same STEPS:
 #   click X Y    in the window's inside     type TEXT
 #   rclick X Y   with the right button      drag X Y X2 Y2
+#   wheel X Y N  the wheel turned N times there, away from the user (N < 0: towards)
 #   sclick X Y   with Shift held
 #   dblclick X Y twice
 #   key NAME     Tab, space, End, Control+Q all          select all
@@ -146,6 +147,8 @@ while read -r step arg; do
   sclick) to $arg; xdotool keydown shift; press 1; xdotool keyup shift ;;
   dblclick) to $arg; press 1; sleep 0.05; press 1; sleep 0.2 ;;
   rclick) to $arg; press 3; sleep 0.2 ;;
+  wheel) set -- $arg; to $1 $2; b=4; n=$3; [ "$n" -ge 0 ] || { b=5; n=$((-n)); }
+         while [ "$n" -gt 0 ]; do xdotool click $b; sleep 0.15; n=$((n-1)); done ;;
   drag)  set -- $arg; to $1 $2; xdotool mousedown 1; sleep 0.05
          to $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 0.1; to $3 $4; sleep 0.1; xdotool mouseup 1; sleep 0.1 ;;
   wait)  sleep "$arg" ;;

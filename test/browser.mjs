@@ -82,6 +82,11 @@ try {
       need (seen () >= 0, 'no line ' + arg)
       if (bad) break
       since = seen () + 1
+    } else if (step === 'wheel') {
+      // a turn away from the user is a negative deltaY, as a browser has it
+      const [x, y, n] = arg.split (' ').map (Number)
+      await page.mouse.move (inside.x + x, inside.y + y)
+      for (let i = 0 ; i < Math.abs (n) ; i++) { await page.mouse.wheel (0, n > 0 ? -100 : 100) ; await page.waitForTimeout (150) }
     } else if (step === 'wait') await page.waitForTimeout (1000 * Number (arg))
     else if (step === 'choose') await (await chooser).setFiles (path.join (path.dirname (steps), arg))
     else if (step === 'save') {

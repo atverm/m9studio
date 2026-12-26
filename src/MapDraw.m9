@@ -1,28 +1,42 @@
 DEFINITION MODULE MapDraw ;
 
 (* MapDraw is what the control MapChart draws: a window of the world in
-   a projection, Natural Earth's coastlines (1:110m) and a graticule in
-   it, and markers on top, each a dot with a label beside it.  The
-   coastlines and the projections are m9c's Map, not copied: Map draws
-   them as an SVG document, this draws them as the Studio's marks
-   (Chart.Mark), which Gui strokes on the desktop and in a page alike.
+   a projection, Natural Earth's coastlines and a graticule in it, if
+   asked the countries' borders, the lakes' shores and NASA's Blue
+   Marble underneath, and markers on top, each a dot with a label
+   beside it.  The projections, the coarsest coastlines and the warp of
+   the picture are m9c's Map, not copied; the finer lines and the
+   picture are the viewer kit's files (tools/mapdata.sh), which the
+   program reads and hands in.  The marks are the Studio's (Chart.Mark),
+   which Gui strokes on the desktop and in a page alike.
 
    The window is fitted into the control: its edges, projected about
    their middle meridian, make a box, and the box is scaled the same
-   both ways to fill the control less a margin, centred.  A point is
-   then where Locate says, and the same rule places the markers and
-   finds the one under the mouse (Hit).  MapChart is the control that
-   holds a view and markers and draws them so. *)
+   both ways to fill the control less a margin, centred.  A zoom
+   multiplies that scale, and a pan moves the middle, in projected
+   units.  A point is then where Locate says, and the same rule places
+   the markers, finds the one under the mouse (Hit), and warps the
+   picture (Backdrop).  MapChart is the control that holds a view and
+   markers and draws them so. *)
 
 IMPORT Chart ;
 
 TYPE
   Projection = (NaturalEarth, PlateCarree) ;
+  Detail = (Coarse, Fine, Finest) ;
+    (* the lines: Natural Earth's 1:110m coast (m9c's Map), its 1:50m
+       coast, borders and lakes (the kit's lines.txt), its 1:10m ones
+       (the kit's lines10.csv.gz) *)
 
   View = RECORD
     proj : Projection ;
     west, east, south, north : F64 ;   (* degrees; east past west *)
     graticule : F64 ;                  (* degrees between lines; 0 draws none *)
+    detail : Detail ;
+    borders, lakes : BOOL ;            (* drawn from the lines handed in *)
+    dark : BOOL ;                      (* a picture is under it: light lines *)
+    zoom : F64 ;                       (* 1: the window fills the control *)
+    panX, panY : F64 ;                 (* the middle's move, projected units *)
   END ;
 
   Marker = RECORD
@@ -32,27 +46,66 @@ TYPE
     size : I64 ;               (* the dot's radius in pixels; 0 is 4 *)
   END ;
 
+  Lines = RECORD               (* polylines: line i is points start[i] .. start[i+1] - 1 *)
+    pts : SLICE OF F64 ;       (* longitude, latitude pairs *)
+    start : SLICE OF I64 ;
+    kind : SLICE OF BYTE ;     (* each line's letter: c coast, b border, l lake *)
+  END ;
+
+  Picture = RECORD             (* the whole globe, plate carree, row 0 at 90 N, column 0 at 180 W *)
+    rgb : SLICE OF BYTE ;      (* three bytes a pixel, rows from the top *)
+    w, h : I64 ;               (* 0 by 0: none *)
+  END ;
+
 CONST
   Margin = 6 ;                 (* pixels round the window *)
-  Sea = '#eef4f7' ;
+  MaxZoom = 64.0 ;
+  Sea = '#eef4f7' ;            (* under the lines, without a picture *)
+  Sky = '#0b1524' ;            (* round the world's shape, with one *)
   Coast = '#6f8591' ;
-  Lines = '#d3dde3' ;
+  Graticules = '#d3dde3' ;
 
 PROCEDURE World () : View ;
-  (* Natural Earth, the whole globe, a graticule every 30 degrees *)
+  (* Natural Earth, the whole globe, a graticule every 30 degrees, the
+     coarse coast and nothing else, not zoomed *)
+
+PROCEDURE NoLines (VAR pool: POOL) : Lines ;
+
+PROCEDURE ReadLines (VAR pool: POOL ; RO text: STR) : Lines ;
+  (* the kit's lines.txt: a line a polyline, its kind's letter and then
+     longitude, latitude pairs.  What cannot be read answers no lines. *)
+
+PROCEDURE ReadCsv (VAR pool: POOL ; RO text: STR) : Lines ;
+  (* the kit's lines10.csv, unpacked: kind,line,lon,lat under a head
+     line, a polyline's points in a run of the same kind and line *)
 
 PROCEDURE Locate (RO v: View ; w, h: I64 ; lon, lat: F64 ; VAR x, y: F64) RAISES ValueRange ;
   (* where lon, lat falls in a control w by h pixels, from its top left *)
 
-PROCEDURE Draw (VAR pool: POOL ; RO v: View ; RO markers: SLICE OF Marker ; w, h: I64) : SLICE OF Chart.Mark
+PROCEDURE Draw (VAR pool: POOL ; RO v: View ; RO lines: Lines ; RO markers: SLICE OF Marker ; w, h: I64)
+  : SLICE OF Chart.Mark RAISES ValueRange ;
+  (* the marks, in pool, in the order to draw them: the sea (none when
+     v.dark: the picture is there), the graticule, the coastlines (m9c's
+     when v.detail is Coarse, else the c lines of lines), the borders
+     and the lakes when asked, then the markers in their order and
+     their labels.  Only what falls near the control is drawn. *)
+
+PROCEDURE Backdrop (VAR pool: POOL ; RO v: View ; RO earth: Picture ; w, h: I64) : SLICE OF BYTE
   RAISES ValueRange ;
-  (* the marks, in pool, in the order to draw them: the sea, the
-     graticule, the coastlines, then the markers in their order and
-     their labels *)
+  (* the picture warped under the view, w by h pixels, three bytes each,
+     rows from the top; Sky round the world's shape *)
 
 PROCEDURE Hit (RO v: View ; RO markers: SLICE OF Marker ; w, h, x, y: I64) : I64 RAISES ValueRange ;
   (* the marker under x, y, the one drawn last when several are: within
      its radius and two pixels more; -1 when none is *)
+
+PROCEDURE ZoomAt (VAR v: View ; w, h, x, y: I64 ; factor: F64) RAISES ValueRange ;
+  (* the zoom times factor, from 1 to MaxZoom, the point under x, y
+     staying where it is; at 1 the pan is none again *)
+
+PROCEDURE PanBy (VAR v: View ; w, h, dx, dy: I64) RAISES ValueRange ;
+  (* the map moved dx pixels right and dy down, as a drag moves it; not
+     when it is not zoomed *)
 
 END MapDraw.
 
@@ -60,17 +113,29 @@ END MapDraw.
 IMPLEMENTATION MODULE MapDraw ;
 
 IMPORT Chart ;
+IMPORT Faults ;
+IMPORT Fmt ;
 IMPORT Map ;
 IMPORT Math ;
 IMPORT Text ;
 
 CONST
   Steps = 48 ;                 (* points along an edge of the window, and along a graticule line *)
-  Reach = 12.0 ;               (* degrees past the window a coastline is still drawn from *)
+  Beyond = 40 ;                (* pixels past the control a line is still followed *)
+  Nl = 0AC ;
+  (* the lines' colours, without a picture and with one *)
+  BorderInk = '#a3b1ba' ;
+  LakeInk = '#7fa7c0' ;
+  DarkCoast = '#d8e3f4' ;
+  DarkBorder = '#9fb3cc' ;
+  DarkLake = '#b8d4f0' ;
+  DarkLines = '#34465e' ;
 
 TYPE
+  Which = (Shore, Border, Lake) ;
+
   Fit = RECORD
-    lon0, cx, cy, s : F64 ;    (* the middle meridian; the box's centre; pixels to a unit *)
+    lon0, cx, cy, s : F64 ;    (* the middle meridian; the view's centre; pixels to a unit *)
     w, h : F64 ;
   END ;
 
@@ -81,8 +146,129 @@ BEGIN
   v.proj := Projection.NaturalEarth ;
   v.west := -180.0 ; v.east := 180.0 ; v.south := -90.0 ; v.north := 90.0 ;
   v.graticule := 30.0 ;
+  v.detail := Detail.Coarse ;
+  v.borders := FALSE ; v.lakes := FALSE ; v.dark := FALSE ;
+  v.zoom := 1.0 ; v.panX := 0.0 ; v.panY := 0.0 ;
   RETURN v
 END World ;
+
+PROCEDURE NoLines (VAR pool: POOL) : Lines =
+VAR
+  l : Lines ;
+BEGIN
+  l.pts := NEW (pool, F64, 0) ;
+  l.start := NEW (pool, I64, 1) ;
+  l.start[0] := 0 ;
+  l.kind := NEW (pool, BYTE, 0) ;
+  RETURN l
+EXCEPT
+| IndexError : RETURN l
+END NoLines ;
+
+PROCEDURE ReadLines (VAR pool: POOL ; RO text: STR) : Lines =
+VAR
+  scratch : POOL ;
+  l : Lines ;
+  rows, f : SLICE OF STR ;
+  i, k, nl, np : I64 ;
+BEGIN
+  rows := Text.Split (text, Nl) ;
+  nl := 0 ;
+  np := 0 ;
+  FOR i := 0 TO LEN (rows) - 1 DO
+    IF Text.BLen (rows[i]) > 2 AND Text.BIs (rows[i], 1, ' ') THEN
+      f := Text.Fields (rows[i], ' ') ;
+      nl := nl + 1 ;
+      np := np + (LEN (f) - 1) DIV 2
+    END
+  END ;
+  l.pts := NEW (pool, F64, 2 * np) ;
+  l.start := NEW (pool, I64, nl + 1) ;
+  l.kind := NEW (pool, BYTE, nl) ;
+  nl := 0 ;
+  np := 0 ;
+  FOR i := 0 TO LEN (rows) - 1 DO
+    IF Text.BLen (rows[i]) > 2 AND Text.BIs (rows[i], 1, ' ') THEN
+      f := Text.Fields (rows[i], ' ') ;
+      l.start[nl] := np ;
+      l.kind[nl] := Text.BAt (rows[i], 0) ;
+      nl := nl + 1 ;
+      FOR k := 0 TO (LEN (f) - 1) DIV 2 - 1 DO
+        l.pts[2 * np] := Fmt.ParseF64 (f[1 + 2 * k]) ;
+        l.pts[2 * np + 1] := Fmt.ParseF64 (f[2 + 2 * k]) ;
+        np := np + 1
+      END
+    END
+  END ;
+  l.start[nl] := np ;
+  RETURN l
+EXCEPT
+| ValueRange, IndexError : RETURN NoLines (pool)
+END ReadLines ;
+
+PROCEDURE ReadCsv (VAR pool: POOL ; RO text: STR) : Lines =
+VAR
+  rows, f : SLICE OF STR ;
+  l : Lines ;
+  i, nl, np : I64 ;
+  key, was : STR ;
+BEGIN
+  rows := Text.Split (text, Nl) ;
+  nl := 0 ;
+  np := 0 ;
+  was := '' ;
+  FOR i := 1 TO LEN (rows) - 1 DO           (* past the head line *)
+    IF Text.BLen (rows[i]) > 0 THEN
+      f := Text.Split (rows[i], ',') ;
+      key := f[0] + ',' + f[1] ;
+      IF NOT Text.Eq (key, was) THEN nl := nl + 1 ; was := key END ;
+      np := np + 1
+    END
+  END ;
+  l.pts := NEW (pool, F64, 2 * np) ;
+  l.start := NEW (pool, I64, nl + 1) ;
+  l.kind := NEW (pool, BYTE, nl) ;
+  nl := 0 ;
+  np := 0 ;
+  was := '' ;
+  FOR i := 1 TO LEN (rows) - 1 DO
+    IF Text.BLen (rows[i]) > 0 THEN
+      f := Text.Split (rows[i], ',') ;
+      key := f[0] + ',' + f[1] ;
+      IF NOT Text.Eq (key, was) THEN
+        l.start[nl] := np ;
+        l.kind[nl] := Text.BAt (f[0], 0) ;
+        nl := nl + 1 ;
+        was := key
+      END ;
+      l.pts[2 * np] := Fmt.ParseF64 (f[2]) ;
+      l.pts[2 * np + 1] := Fmt.ParseF64 (f[3]) ;
+      np := np + 1
+    END
+  END ;
+  l.start[nl] := np ;
+  RETURN l
+EXCEPT
+| ValueRange, IndexError : RETURN NoLines (pool)
+END ReadCsv ;
+
+(* m9c's coarse coast as lines *)
+PROCEDURE CoarseLines (VAR pool: POOL) : Lines =
+VAR
+  l : Lines ;
+  i, n : I64 ;
+BEGIN
+  n := Map.CoastPoints () ;
+  l.pts := NEW (pool, F64, 2 * n) ;
+  l.start := NEW (pool, I64, Map.CoastLines () + 1) ;
+  l.kind := NEW (pool, BYTE, Map.CoastLines ()) ;
+  FOR i := 0 TO n - 1 DO Map.CoastPoint (i, l.pts[2 * i], l.pts[2 * i + 1]) END ;
+  FOR i := 0 TO Map.CoastLines () DO l.start[i] := Map.CoastFirst (i) END ;
+  FOR i := 0 TO Map.CoastLines () - 1 DO l.kind[i] := BYTE (ORD ('c')) END ;
+  RETURN l
+EXCEPT
+| IndexError, ValueRange : RETURN NoLines (pool)
+END CoarseLines ;
 
 (* the window's longitudes as a span from west, 0 .. 360 *)
 PROCEDURE Span (RO v: View) : F64 =
@@ -138,11 +324,11 @@ BEGIN
   END ;
   f.w := F64 (w) ;
   f.h := F64 (h) ;
-  f.cx := (x0 + x1) / 2.0 ;
-  f.cy := (y0 + y1) / 2.0 ;
+  f.cx := (x0 + x1) / 2.0 + v.panX ;
+  f.cy := (y0 + y1) / 2.0 + v.panY ;
   sx := (f.w - 2.0 * F64 (Margin)) / Math.Max (x1 - x0, 1.0e-9) ;
   sy := (f.h - 2.0 * F64 (Margin)) / Math.Max (y1 - y0, 1.0e-9) ;
-  f.s := Math.Max (Math.Min (sx, sy), 0.0) ;
+  f.s := Math.Max (Math.Min (sx, sy), 0.0) * Math.Max (v.zoom, 1.0) ;
   RETURN f
 END Fitted ;
 
@@ -159,6 +345,33 @@ PROCEDURE Locate (RO v: View ; w, h: I64 ; lon, lat: F64 ; VAR x, y: F64) RAISES
 BEGIN
   Place (v, Fitted (v, w, h), lon, lat, x, y)
 END Locate ;
+
+PROCEDURE ZoomAt (VAR v: View ; w, h, x, y: I64 ; factor: F64) RAISES ValueRange =
+VAR
+  f : Fit ;
+  qx, qy, z, s2 : F64 ;
+BEGIN
+  f := Fitted (v, w, h) ;
+  qx := f.cx + (F64 (x) - f.w / 2.0) / f.s ;     (* the projected point under the mouse *)
+  qy := f.cy - (F64 (y) - f.h / 2.0) / f.s ;
+  z := Math.Min (Math.Max (Math.Max (v.zoom, 1.0) * factor, 1.0), MaxZoom) ;
+  IF z <= 1.0 THEN v.zoom := 1.0 ; v.panX := 0.0 ; v.panY := 0.0 ; RETURN END ;
+  s2 := f.s / Math.Max (v.zoom, 1.0) * z ;
+  (* the new centre puts qx, qy under the mouse again *)
+  v.panX := v.panX + (qx - (F64 (x) - f.w / 2.0) / s2) - f.cx ;
+  v.panY := v.panY + (qy + (F64 (y) - f.h / 2.0) / s2) - f.cy ;
+  v.zoom := z
+END ZoomAt ;
+
+PROCEDURE PanBy (VAR v: View ; w, h, dx, dy: I64) RAISES ValueRange =
+VAR
+  f : Fit ;
+BEGIN
+  IF v.zoom <= 1.0 THEN RETURN END ;
+  f := Fitted (v, w, h) ;
+  v.panX := v.panX - F64 (dx) / f.s ;
+  v.panY := v.panY + F64 (dy) / f.s
+END PanBy ;
 
 PROCEDURE Px (v: F64) : I64 RAISES ValueRange =
 BEGIN
@@ -191,47 +404,66 @@ END Point ;
 
 PROCEDURE Path (VAR pool: POOL ; VAR marks: SLICE OF Chart.Mark ; VAR n: I64 ; RO color, pts: STR ; points: I64) =
 BEGIN
-  IF points >= 2 THEN Add (pool, marks, n, Chart.Mark (Chart.Shape.Path, color, 0, 0, 0, 0, Text.Keep (pool, pts), 1)) END
+  IF points >= 2 THEN Add (pool, marks, n, Chart.Mark (Chart.Shape.Path, color, 0, 0, 0, 0, pts, 1)) END
 END Path ;
 
-(* the window, wider by Reach, holds the longitude and latitude *)
-PROCEDURE Near (RO v: View ; RO f: Fit ; lon, lat: F64) : BOOL RAISES ValueRange =
+(* the control, wider by Beyond, holds x, y *)
+PROCEDURE Near (RO f: Fit ; x, y: F64) : BOOL =
 BEGIN
-  IF lat < v.south - Reach OR lat > v.north + Reach THEN RETURN FALSE END ;
-  RETURN Math.Abs (Rel (lon, f.lon0)) <= Span (v) / 2.0 + Reach
+  RETURN x >= -F64 (Beyond) AND x <= f.w + F64 (Beyond) AND y >= -F64 (Beyond) AND y <= f.h + F64 (Beyond)
 END Near ;
 
-PROCEDURE Coastlines (VAR pool: POOL ; VAR marks: SLICE OF Chart.Mark ; VAR n: I64 ; RO v: View ; RO f: Fit)
-  RAISES ValueRange =
+(* a line's letter is of which kind *)
+PROCEDURE Is (b: BYTE ; which: Which) : BOOL =
+BEGIN
+  CASE which OF
+  | Shore : RETURN b = 'c'
+  | Border : RETURN b = 'b'
+  | Lake : RETURN b = 'l'
+  END
+END Is ;
+
+(* the lines of a kind, as paths in color: a path follows a line while
+   it is near the control, from the point before to the point after,
+   and breaks where it crosses the map's cut *)
+PROCEDURE Follow (VAR pool: POOL ; VAR marks: SLICE OF Chart.Mark ; VAR n: I64 ; RO v: View ; RO f: Fit ;
+                  RO l: Lines ; which: Which ; RO color: STR) RAISES ValueRange =
 VAR
   line, i, points : I64 ;
-  lon, lat, x, y, rel, was : F64 ;
+  lon, lat, x, y, rel, was, px, py : F64 ;
   pts : STR ;
-  near : BOOL ;
+  near, wasNear, have : BOOL ;
 BEGIN
-  FOR line := 0 TO Map.CoastLines () - 1 DO
-    pts := '' ; points := 0 ; was := 0.0 ;
-    FOR i := Map.CoastFirst (line) TO Map.CoastFirst (line + 1) - 1 DO
-      Map.CoastPoint (i, lon, lat) ;
-      rel := Rel (lon, f.lon0) ;
-      near := Near (v, f, lon, lat) ;
-      (* a break where the line leaves the window, or crosses the map's cut *)
-      IF NOT near OR (points > 0 AND Math.Abs (rel - was) > 180.0) THEN
-        Path (pool, marks, n, Coast, pts, points) ; pts := '' ; points := 0
-      END ;
-      IF near THEN
+  FOR line := 0 TO LEN (l.kind) - 1 DO
+    IF Is (l.kind[line], which) THEN
+      pts := '' ; points := 0 ; was := 0.0 ; wasNear := FALSE ; have := FALSE ; px := 0.0 ; py := 0.0 ;
+      FOR i := l.start[line] TO l.start[line + 1] - 1 DO
+        lon := l.pts[2 * i] ;
+        lat := l.pts[2 * i + 1] ;
+        rel := Rel (lon, f.lon0) ;
         Place (v, f, lon, lat, x, y) ;
-        pts := Point (pts, x, y) ; points := points + 1 ; was := rel
-      END
-    END ;
-    Path (pool, marks, n, Coast, pts, points)
+        near := Near (f, x, y) ;
+        IF have AND Math.Abs (rel - was) > 180.0 THEN        (* the cut *)
+          Path (pool, marks, n, color, pts, points) ; pts := '' ; points := 0 ; wasNear := FALSE ; have := FALSE
+        END ;
+        IF near THEN
+          IF points = 0 AND have THEN pts := Point (pts, px, py) ; points := 1 END ;   (* from the point before *)
+          pts := Point (pts, x, y) ; points := points + 1
+        ELSIF wasNear THEN                                    (* to the point after, then a break *)
+          pts := Point (pts, x, y) ; points := points + 1 ;
+          Path (pool, marks, n, color, pts, points) ; pts := '' ; points := 0
+        END ;
+        wasNear := near ; have := TRUE ; was := rel ; px := x ; py := y
+      END ;
+      Path (pool, marks, n, color, pts, points)
+    END
   END
 EXCEPT
 | IndexError : n := n
-END Coastlines ;
+END Follow ;
 
-PROCEDURE Graticule (VAR pool: POOL ; VAR marks: SLICE OF Chart.Mark ; VAR n: I64 ; RO v: View ; RO f: Fit)
-  RAISES ValueRange =
+PROCEDURE Graticule (VAR pool: POOL ; VAR marks: SLICE OF Chart.Mark ; VAR n: I64 ; RO v: View ; RO f: Fit ;
+                     RO color: STR) RAISES ValueRange =
 VAR
   g, a, x, y, half, lon : F64 ;
   i : I64 ;
@@ -247,7 +479,7 @@ BEGIN
       Place (v, f, a, v.south + (v.north - v.south) * F64 (i) / F64 (Steps), x, y) ;
       pts := Point (pts, x, y)
     END ;
-    Path (pool, marks, n, Lines, pts, Steps + 1) ;
+    Path (pool, marks, n, color, pts, Steps + 1) ;
     a := a + g
   END ;
   a := Math.Ceil (v.south / g) * g ;                       (* parallels *)
@@ -258,7 +490,7 @@ BEGIN
       Place (v, f, lon, a, x, y) ;
       pts := Point (pts, x, y)
     END ;
-    Path (pool, marks, n, Lines, pts, Steps + 1) ;
+    Path (pool, marks, n, color, pts, Steps + 1) ;
     a := a + g
   END
 END Graticule ;
@@ -269,36 +501,87 @@ BEGIN
   RETURN 4
 END Radius ;
 
-PROCEDURE Draw (VAR pool: POOL ; RO v: View ; RO markers: SLICE OF Marker ; w, h: I64) : SLICE OF Chart.Mark
-  RAISES ValueRange =
+PROCEDURE Draw (VAR pool: POOL ; RO v: View ; RO lines: Lines ; RO markers: SLICE OF Marker ; w, h: I64)
+  : SLICE OF Chart.Mark RAISES ValueRange =
 VAR
+  scratch : POOL ;
   marks : SLICE OF Chart.Mark ;
-  n, k, r : I64 ;
+  n, k, r, x0, y0 : I64 ;
   f : Fit ;
   x, y : F64 ;
 BEGIN
   marks := NEW (pool, Chart.Mark, 64) ;
   n := 0 ;
   f := Fitted (v, w, h) ;
-  Add (pool, marks, n, Chart.Mark (Chart.Shape.Box, Sea, 0, 0, w, h, '', 1)) ;
-  Graticule (pool, marks, n, v, f) ;
-  Coastlines (pool, marks, n, v, f) ;
+  IF v.dark THEN
+    Graticule (pool, marks, n, v, f, DarkLines)
+  ELSE
+    Add (pool, marks, n, Chart.Mark (Chart.Shape.Box, Sea, 0, 0, w, h, '', 1)) ;
+    Graticule (pool, marks, n, v, f, Graticules)
+  END ;
+  IF v.detail = Detail.Coarse THEN
+    Follow (pool, marks, n, v, f, CoarseLines (scratch), Which.Shore, Shade (v, Coast, DarkCoast))
+  ELSE
+    Follow (pool, marks, n, v, f, lines, Which.Shore, Shade (v, Coast, DarkCoast))
+  END ;
+  IF v.lakes THEN Follow (pool, marks, n, v, f, lines, Which.Lake, Shade (v, LakeInk, DarkLake)) END ;
+  IF v.borders THEN Follow (pool, marks, n, v, f, lines, Which.Border, Shade (v, BorderInk, DarkBorder)) END ;
   FOR k := 0 TO LEN (markers) - 1 DO
     Place (v, f, markers[k].lon, markers[k].lat, x, y) ;
     r := Radius (markers[k]) ;
-    Add (pool, marks, n, Chart.Mark (Chart.Shape.Dot, Text.Keep (pool, markers[k].color), Px (x), Px (y), r, 0, '', 1))
+    Add (pool, marks, n, Chart.Mark (Chart.Shape.Dot, markers[k].color, Px (x), Px (y), r, 0, '', 1))
   END ;
   FOR k := 0 TO LEN (markers) - 1 DO
     IF Text.BLen (markers[k].label) > 0 THEN
       Place (v, f, markers[k].lon, markers[k].lat, x, y) ;
-      Add (pool, marks, n, Chart.Mark (Chart.Shape.Word, '', Px (x) + Radius (markers[k]) + 3, Px (y) - 8, 0, 0,
-                                       Text.Keep (pool, markers[k].label), 1))
+      x0 := Px (x) + Radius (markers[k]) + 3 ;
+      y0 := Px (y) - 8 ;
+      (* over a picture, the label on a ground of its own *)
+      IF v.dark THEN
+        Add (pool, marks, n, Chart.Mark (Chart.Shape.Box, '#ffffff', x0 - 3, y0 - 1,
+                                         x0 + 8 * Text.CpCount (markers[k].label) + 3, y0 + 17, '', 1))
+      END ;
+      Add (pool, marks, n, Chart.Mark (Chart.Shape.Word, '', x0, y0, 0, 0, markers[k].label, 1))
     END
   END ;
   RETURN SLICE (marks, 0, n)
 EXCEPT
 | IndexError : RETURN SLICE (marks, 0, n)
 END Draw ;
+
+PROCEDURE Shade (RO v: View ; RO light, dark: STR) : STR =
+BEGIN
+  IF v.dark THEN RETURN dark END ;
+  RETURN light
+END Shade ;
+
+PROCEDURE Backdrop (VAR pool: POOL ; RO v: View ; RO earth: Picture ; w, h: I64) : SLICE OF BYTE
+  RAISES ValueRange =
+VAR
+  f : Fit ;
+  out : SLICE OF BYTE ;
+  i : I64 ;
+BEGIN
+  f := Fitted (v, w, h) ;
+  CASE v.proj OF
+  | NaturalEarth :
+    out := Map.Warp (pool, earth.rgb, earth.w, earth.h, Map.NaturalEarthInverse, f.lon0,
+                     f.cx - f.w / 2.0 / f.s, f.cx + f.w / 2.0 / f.s, f.cy - f.h / 2.0 / f.s, f.cy + f.h / 2.0 / f.s, w, h)
+  | PlateCarree :
+    out := Map.Warp (pool, earth.rgb, earth.w, earth.h, Map.PlateCarreeInverse, f.lon0,
+                     f.cx - f.w / 2.0 / f.s, f.cx + f.w / 2.0 / f.s, f.cy - f.h / 2.0 / f.s, f.cy + f.h / 2.0 / f.s, w, h)
+  END ;
+  (* outside the world Warp leaves black: Sky there *)
+  FOR i := 0 TO w * h - 1 DO
+    IF out[3 * i] = 0C AND out[3 * i + 1] = 0C AND out[3 * i + 2] = 0C THEN
+      out[3 * i] := 11 ; out[3 * i + 1] := 21 ; out[3 * i + 2] := 36     (* Sky *)
+    END
+  END ;
+  RETURN out
+EXCEPT
+| Faults.SizeError (got, want) : RETURN NEW (pool, BYTE, w * h * 3)
+| IndexError : RETURN NEW (pool, BYTE, w * h * 3)
+END Backdrop ;
 
 PROCEDURE Hit (RO v: View ; RO markers: SLICE OF Marker ; w, h, x, y: I64) : I64 RAISES ValueRange =
 VAR

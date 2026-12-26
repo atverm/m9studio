@@ -49,6 +49,7 @@ $CC -mexec-model=reactor ./*.o -lwasi-emulated-signal -lwasi-emulated-process-cl
 cp "$HERE/web/gui.js" "$HERE/web/gui.css" "$HERE/web/cell.js" "$OUT/"
 sed "s/@NAME@/$NAME/g" "$HERE/web/page.html" > "$OUT/index.html"
 pictures "$SRC" "$OUT"
+mapfiles "$SRC" "$OUT"
 # the program's own server, for this machine
 SERVER=$(dirname "$SRC")/${NAME}Server.m9
 if [ -f "$SERVER" ]; then

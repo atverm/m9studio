@@ -43,7 +43,7 @@ TYPE
 
   Event = (Click, DblClick, Change, EditingDone, Selection, Enter, Exit, MouseDown, MouseMove,
            MouseUp, Paint, Timer, Accept, Resize, Closed, Show, Return,
-           CloseQuery, KeyDown, Output, Ended, Scroll, Posted, Failed, Answer) ;
+           CloseQuery, KeyDown, Output, Ended, Scroll, Posted, Failed, Answer, Wheel) ;
   (* What the USER did; a program's own SetText or SetNumber sends
      nothing.
        Click        pressed, by mouse or keyboard; an Action executed
@@ -69,6 +69,8 @@ TYPE
        Posted       a Query's row is written to the database
        Failed       a Query could not do what it was asked: Data.Error says why
        Answer       the server answered what Fetch asked for this control
+       Wheel        the mouse's wheel turned over it: MouseButton is 1
+                    for a turn away from the user (in), -1 towards
      Of a CodeEdit, Selection says that the cursor is elsewhere.
      Resize, Closed, Show, Return and CloseQuery are a Window's. *)
 
@@ -79,7 +81,7 @@ TYPE
           ColCount, RowCount, FixedCols, FixedRows, DefaultColWidth, Titles, Editing, Row, Col,
           ShortCut, Interval, Title, Filter, DefaultExt, ChartStyle, BottomTitle, LeftTitle,
           ModalResult, Modified, SelText, Executable, Parameters, CurrentDirectory, Environment, ExitCode,
-          Projection, West, East, South, North, Graticule) ;
+          Projection, West, East, South, North, Graticule, Backdrop, Detail, Borders, Lakes, Zoom) ;
   (* A Prop is a property that SetString, SetNumber or SetOn sets.  Those
      Catalog has are as there; Row and Col are the chosen cell of a
      StringGrid.  Items are lines, each but the last with a line end; in
@@ -324,6 +326,16 @@ PROCEDURE Answer (control: I64) : STR RAISES GuiError ;
      it said.  It is Data's, for a page that has no database.  On the
      desktop Fetch raises GuiError. *)
 
+PROCEDURE Get (control: I64 ; RO path: STR) RAISES GuiError ;
+  (* In a page, Get asks for the file at path, beside the page, and
+     returns at once; Answer comes to the control with its bytes, one
+     character for each (Bytes turns them back).  It is for a page's
+     own files, which any web server serves; on the desktop it raises
+     GuiError, and the program reads the file itself. *)
+
+PROCEDURE Bytes (VAR pool: POOL ; RO answer: STR) : SLICE OF BYTE ;
+  (* the bytes of an Answer to Get *)
+
 PROCEDURE SetClipboard (RO text: STR) RAISES GuiError ;
 PROCEDURE Clipboard () : STR RAISES GuiError ;
   (* The system's clipboard, as text.  A page may write it but not read
@@ -369,18 +381,29 @@ PROCEDURE DrawPath (box: I64 ; RO points: STR ; closed: BOOL) RAISES GuiError ;
 
 TYPE
   Painter = PROCEDURE (control, w, h: I64) RAISES GuiError ;
-  Presser = PROCEDURE (control, x, y, w, h: I64) : BOOL RAISES GuiError ;
+  Hearer = PROCEDURE (control: I64 ; event: Event ; x, y, w, h: I64) : I64 RAISES GuiError ;
+    (* what it does with the event, as the sum of Selects, Redraws and Keeps *)
   Setter = PROCEDURE (control: I64 ; prop: Prop ; value: I64) : BOOL RAISES GuiError ;
   Getter = PROCEDURE (control: I64 ; prop: Prop ; VAR value: I64) : BOOL RAISES GuiError ;
 
-PROCEDURE Adopt (kind: Kind ; paint: Painter ; press: Presser ; set: Setter ; get: Getter) ;
+CONST
+  Selects = 1 ;                  (* send the program Selection *)
+  Redraws = 2 ;                  (* draw the control again *)
+  Keeps = 4 ;                    (* the program does not hear the event *)
+
+PROCEDURE Adopt (kind: Kind ; paint: Painter ; hear: Hearer ; set: Setter ; get: Getter) ;
   (* Adopt is for a module that draws a kind of control itself, as
      MapChart does: a form with one imports it, and its module body
      adopts the kind.  Gui then has paint draw the control, w by h, in
-     its Paint event; tells press of a mouse button pressed in it, and
-     sends Selection when press answers TRUE; and asks set and get
-     first for the control's numbers, which are theirs when they answer
-     TRUE.  A kind nobody adopted is drawn empty. *)
+     its Paint event; tells hear first of the mouse in it (MouseDown,
+     MouseMove, MouseUp, Wheel, with MouseX and MouseY) and of an
+     Answer to it; and asks set and get first for the control's
+     numbers, which are theirs when they answer TRUE.  A kind nobody
+     adopted is drawn empty. *)
+
+PROCEDURE DrawPixels (box, x, y, w, h: I64 ; RO rgb: SLICE OF BYTE) RAISES GuiError ;
+  (* DrawPixels draws a picture of w by h pixels at x, y: rgb holds three
+     bytes a pixel, red, green and blue, rows from the top *)
 
 PROCEDURE Run (h: Handler) RAISES GuiError ;
   (* Run shows the window and calls h for each event, one at a time. *)
@@ -463,11 +486,11 @@ CONST
   PFocus = 115 ; PRemove = 116 ; PKey = 117 ; PCommand = 118 ; PSelect = 119 ;
   PGrip = 120 ; PInsideX = 121 ; PInsideY = 122 ; PTab = 123 ;     (* of a Surface *)
   PClip = 124 ;                                                       (* the window's: the clipboard *)
-  PFetch = 125 ; PAnswer = 126 ; PDark = 127 ;                                      (* the window's, for a control: Fetch *)
+  PFetch = 125 ; PAnswer = 126 ; PDark = 127 ; PGet = 128 ;                                      (* the window's, for a control: Fetch *)
   NoValue = -2147483647 - 1 ;
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
-  DClear = 7 ; DShow = 8 ; DFrame = 9 ; DMarks = 10 ; DPolygon = 11 ; DPolyline = 12 ;
+  DClear = 7 ; DShow = 8 ; DFrame = 9 ; DMarks = 10 ; DPolygon = 11 ; DPolyline = 12 ; DPixels = 13 ;
   (* what m9gui_window does with a window *)
   WShow = 1 ; WModal = 2 ; WClose = 3 ; WForce = 4 ;     (* WClose asks first *)
   Nowhere = -1 ;                 (* the parent of a window *)
@@ -476,7 +499,7 @@ CONST
 TYPE
   Adopted = RECORD               (* a kind another module draws *)
     paint : OPT Painter ;
-    press : OPT Presser ;
+    hear : OPT Hearer ;
     set : OPT Setter ;
     get : OPT Getter ;
   END ;
@@ -1560,6 +1583,28 @@ BEGIN
   RETURN Now (PDark) = 1
 END Dark ;
 
+PROCEDURE Get (control: I64 ; RO path: STR) RAISES GuiError =
+BEGIN
+  IF NOT HandText (Window, PGet, control, 0, path) THEN RAISE GuiError ('only a page gets a file from its server') END
+END Get ;
+
+PROCEDURE Bytes (VAR pool: POOL ; RO answer: STR) : SLICE OF BYTE =
+VAR
+  out : SLICE OF BYTE ;
+  n : I64 ;
+  c : CHAR ;
+BEGIN
+  out := NEW (pool, BYTE, Text.CpCount (answer)) ;
+  n := 0 ;
+  FOR c IN answer DO
+    out[n] := BYTE (ORD (c) MOD 256) ;
+    n := n + 1
+  END ;
+  RETURN out
+EXCEPT
+| ValueRange, IndexError : RETURN SLICE (out, 0, n)
+END Bytes ;
+
 PROCEDURE Fetch (control: I64 ; RO path, body: STR) RAISES GuiError =
 BEGIN
   IF NOT HandText (Window, PFetch, control, 0, path + 0AC + body) THEN RAISE GuiError ('only a page fetches from a server') END
@@ -1748,15 +1793,26 @@ BEGIN
   END
 END DrawChart ;
 
+PROCEDURE DrawPixels (box, x, y, w, h: I64 ; RO rgb: SLICE OF BYTE) RAISES GuiError =
+BEGIN
+  IF NOT Drawn (KindOf (box)) THEN RAISE GuiError ('control ' + Fmt.I64Str (box) + ' is no PaintBox') END ;
+  IF LEN (rgb) # 3 * w * h THEN RAISE GuiError ('a picture of ' + Fmt.I64Str (w) + ' by ' + Fmt.I64Str (h) + ' needs three bytes a pixel') END ;
+  IF I64 (CDraw (C.Int (box), C.Int (DPixels), C.Int (x), C.Int (y), C.Int (w), C.Int (h), ADR (rgb), C.Int (LEN (rgb)))) < 0 THEN
+    RAISE GuiError ('nothing could be drawn in control ' + Fmt.I64Str (box))
+  END
+EXCEPT
+| ValueRange : RAISE GuiError ('a picture out of range')
+END DrawPixels ;
+
 PROCEDURE DrawPath (box: I64 ; RO points: STR ; closed: BOOL) RAISES GuiError =
 BEGIN
   IF closed THEN Stroke (box, DPolygon, 0, 0, 0, 0, points) ELSE Stroke (box, DPolyline, 0, 0, 0, 0, points) END
 END DrawPath ;
 
-PROCEDURE Adopt (kind: Kind ; paint: Painter ; press: Presser ; set: Setter ; get: Getter) =
+PROCEDURE Adopt (kind: Kind ; paint: Painter ; hear: Hearer ; set: Setter ; get: Getter) =
 BEGIN
   adopted[ORD (kind)].paint := SOME (paint) ;
-  adopted[ORD (kind)].press := SOME (press) ;
+  adopted[ORD (kind)].hear := SOME (hear) ;
   adopted[ORD (kind)].set := SOME (set) ;
   adopted[ORD (kind)].get := SOME (get)
 EXCEPT
@@ -1780,7 +1836,7 @@ END Fault ;
 (* one event, to the program or to what Gui does itself *)
 PROCEDURE Send (h: Handler ; control, event: I64) RAISES ValueRange, GuiError =
 VAR
-  to : I64 ;
+  to, done : I64 ;
 BEGIN
   IF event = Resized THEN Fit (FALSE) ; h (control, Event.Resize) ; RETURN END ;
   IF event = Moved THEN Pull (control, Now (PMoved)) ; RETURN END ;
@@ -1803,11 +1859,15 @@ BEGIN
     RETURN
   END ;
   IF event = ORD (Event.CloseQuery) THEN stays := FALSE END ;
-  IF event = ORD (Event.MouseDown) AND control > 0 THEN
-    IF adopted[ORD (owns[control - 1].kind)].press IS SOME press THEN
-      IF press (control, MouseX (), MouseY (), items[control - 1].at.w, items[control - 1].at.h) THEN
+  IF control > 0 AND (event = ORD (Event.MouseDown) OR event = ORD (Event.MouseMove) OR event = ORD (Event.MouseUp)
+                       OR event = ORD (Event.Wheel) OR event = ORD (Event.Answer)) THEN
+    IF adopted[ORD (owns[control - 1].kind)].hear IS SOME hear THEN
+      done := hear (control, Event (event), MouseX (), MouseY (), items[control - 1].at.w, items[control - 1].at.h) ;
+      IF done DIV Redraws MOD 2 = 1 THEN Invalidate (control) END ;
+      IF done MOD 2 = 1 THEN
         IF owns[control - 1].listener IS SOME one THEN one (control, Event.Selection) ELSE h (control, Event.Selection) END
-      END
+      END ;
+      IF done DIV Keeps MOD 2 = 1 THEN RETURN END
     END
   END ;
   IF to > 0 THEN

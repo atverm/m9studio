@@ -7,10 +7,28 @@ STATEFUL DEFINITION MODULE MapChart ;
    A form with a MapChart imports this module (m9form writes the
    import), whose body has Gui draw the control with it (Gui.Adopt): so
    a program without a map carries neither this nor Map's coastlines.
-   The window and the graticule are the control's properties
-   (Gui.Prop.Projection, West, East, South, North, Graticule, whole
-   degrees); its markers are the program's, given with SetMarker.  A
-   click on one makes it the control's ItemIndex and sends Selection. *)
+   The control's properties (Gui.Prop):
+
+     Projection, West, East, South, North, Graticule
+                 the window, in whole degrees, and its lines
+     Backdrop    0 none, 1 NASA's Blue Marble under the map
+     Detail      0 Coarse (1:110m, in the program), 1 Fine (1:50m),
+                 2 Finest (1:10m): the lines' detail
+     Borders, Lakes
+                 the countries' borders, the lakes' shores (from the
+                 Fine or the Finest lines; the Fine ones for Coarse)
+     Zoom        the wheel zooms about the mouse, and a drag moves the
+                 map once it is zoomed
+
+   The picture and the finer lines are the viewer kit's files, which
+   tools/mapdata.sh fetches and the builds put in a folder map/ beside
+   the program or the page.  The desktop reads them from map/ where it
+   runs, else beside the program; a page asks its server for them
+   (Gui.Get), and draws what it has meanwhile.  A file that is not there
+   leaves its option out, and says so once on standard error.
+
+   The markers are the program's, given with SetMarker.  A click on one
+   makes it the control's ItemIndex and sends Selection. *)
 
 IMPORT Gui ;
 
@@ -34,64 +52,204 @@ IMPLEMENTATION MODULE MapChart ;
 IMPORT Chart ;
 IMPORT Fmt ;
 IMPORT Gui ;
+IMPORT Io ;
 IMPORT MapDraw ;
 IMPORT Math ;
+IMPORT Png ;
 IMPORT Text ;
+IMPORT Zip ;
+
+CONST
+  Folder = 'map/' ;
+  Files = ['bluemarble.png', 'lines.txt', 'lines10.csv.gz'] ;
+  Earth = 0 ; Fine = 1 ; Finest = 2 ;     (* places in Files *)
+  Step = 1.5 ;                            (* a turn of the wheel's zoom *)
 
 TYPE
+  State = (Wanted, Asked, Have, Missing) ;
+
   Held = RECORD                  (* what a MapChart control holds *)
     control : I64 ;
     view : MapDraw.View ;
+    backdrop, zoom : BOOL ;
     markers : SLICE OF MapDraw.Marker ;
     count : I64 ;
     picked : I64 ;               (* its ItemIndex *)
+    w, h : I64 ;                 (* its size when it was drawn last *)
+    asked : I64 ;                (* the file it asked a page's server for, -1 none *)
+    dragging : BOOL ;
+    lastX, lastY : I64 ;
+    warped : SLICE OF BYTE ;     (* the picture under the view of key *)
+    key : STR ;
   END ;
 
 VAR
   pool : POOL ;
   places : SLICE OF Held ;
   placeCount : I64 ;
-  sizes : SLICE OF I64 ;         (* each place's control's last w and h, for MarkerPlace *)
+  states : SLICE OF State ;      (* each file's, for all maps.  A slice: m9c 0.32 writes the C
+                                    of an ARRAY OF an enumeration before the enumeration *)
+  earth : MapDraw.Picture ;
+  fine, finest : MapDraw.Lines ;
 
 (* control's place, made when it is first asked for *)
 PROCEDURE Of (control: I64) : I64 =
 VAR
   i : I64 ;
   more : SLICE OF Held ;
-  wider : SLICE OF I64 ;
 BEGIN
   FOR i := 0 TO placeCount - 1 DO
     IF places[i].control = control THEN RETURN i END
   END ;
   IF placeCount = LEN (places) THEN
     more := NEW (pool, Held, 2 * placeCount + 2) ;
-    wider := NEW (pool, I64, 2 * LEN (more)) ;
-    FOR i := 0 TO placeCount - 1 DO more[i] := places[i] ; wider[2 * i] := sizes[2 * i] ; wider[2 * i + 1] := sizes[2 * i + 1] END ;
-    places := more ;
-    sizes := wider
+    FOR i := 0 TO placeCount - 1 DO more[i] := places[i] END ;
+    places := more
   END ;
   places[placeCount].control := control ;
   places[placeCount].view := MapDraw.World () ;
+  places[placeCount].backdrop := FALSE ;
+  places[placeCount].zoom := FALSE ;
   places[placeCount].markers := NEW (pool, MapDraw.Marker, 0) ;
   places[placeCount].count := 0 ;
   places[placeCount].picked := -1 ;
+  places[placeCount].w := 0 ;
+  places[placeCount].h := 0 ;
+  places[placeCount].asked := -1 ;
+  places[placeCount].dragging := FALSE ;
+  places[placeCount].warped := NEW (pool, BYTE, 0) ;
+  places[placeCount].key := '' ;
   placeCount := placeCount + 1 ;
   RETURN placeCount - 1
 EXCEPT
 | IndexError : RETURN 0
 END Of ;
 
+(* ---- the kit's files ---- *)
+
+(* file k's bytes taken in: the picture decoded, the lines read *)
+PROCEDURE Take (k: I64 ; RO b: SLICE OF BYTE) =
+VAR
+  scratch : POOL ;
+BEGIN
+  IF LEN (b) = 0 THEN Miss (k, 'is empty or not there') ; RETURN END ;
+  CASE k OF
+  | Earth : earth.rgb := Png.Decode (pool, b, earth.w, earth.h)
+  | Fine : fine := MapDraw.ReadLines (pool, UTF (scratch, b))
+  ELSE finest := MapDraw.ReadCsv (pool, UTF (scratch, Zip.GunzipBytes (scratch, b)))
+  END ;
+  states[k] := State.Have
+EXCEPT
+| Png.Error (m) : Miss (k, 'is not a PNG: ' + m)
+| Zip.Error (m2) : Miss (k, 'is not gzip: ' + m2)
+| ValueRange : Miss (k, 'is not text')
+| IndexError : Miss (k, 'has no place')
+END Take ;
+
+PROCEDURE Miss (k: I64 ; RO why: STR) =
+BEGIN
+  states[k] := State.Missing ;
+  Io.ErrLine ('MapChart: ' + Folder + Files[k] + ' ' + why + ': tools/mapdata.sh fetches it, and the builds put it beside the program')
+EXCEPT
+| IndexError : states[k] := State.Missing
+END Miss ;
+
+(* the folder of the running program, '' when it is not known *)
+PROCEDURE Beside () : STR =
+VAR
+  scratch : POOL ;
+  me : STR ;
+  i : I64 ;
+BEGIN
+  me := Io.Arg (scratch, 0) ;
+  i := Text.BLen (me) - 1 ;
+  WHILE i >= 0 AND NOT Text.BIs (me, i, '/') AND NOT Text.BIs (me, i, '\') DO i := i - 1 END ;
+  IF i < 0 THEN RETURN '' END ;
+  RETURN Text.Keep (pool, SLICE (me, 0, i + 1))
+EXCEPT
+| IndexError, ValueRange : RETURN ''
+END Beside ;
+
+(* file k for control p: read now on the desktop; asked for in a page,
+   one file at a time for a control, since an answer is the control's *)
+PROCEDURE Want (p, k: I64) =
+VAR
+  scratch : POOL ;
+  path : STR ;
+BEGIN
+  IF states[k] # State.Wanted THEN RETURN END ;
+  path := Folder + Files[k] ;
+  IF NOT Io.Exists (path) THEN path := Beside () + Folder + Files[k] END ;
+  IF Io.Exists (path) THEN Take (k, Io.ReadFileBytes (scratch, path)) ; RETURN END ;
+  IF places[p].asked >= 0 THEN RETURN END ;           (* the next, once this one is in *)
+  Gui.Get (places[p].control, Folder + Files[k]) ;
+  states[k] := State.Asked ;
+  places[p].asked := k
+EXCEPT
+| Gui.GuiError (m) : Miss (k, 'is not there')
+| Io.IOError (m2) : Miss (k, 'cannot be read')
+| ValueRange, IndexError : Miss (k, 'has a name that cannot be used')
+END Want ;
+
+(* the files control p's options need, asked for *)
+PROCEDURE Needs (p: I64) =
+BEGIN
+  IF places[p].backdrop THEN Want (p, Earth) END ;
+  IF places[p].view.detail = MapDraw.Detail.Finest THEN Want (p, Finest) END ;
+  IF places[p].view.detail = MapDraw.Detail.Fine OR places[p].view.borders OR places[p].view.lakes
+     OR (places[p].view.detail = MapDraw.Detail.Finest AND states[Finest] = State.Missing) THEN
+    Want (p, Fine)
+  END
+EXCEPT
+| IndexError : RETURN
+END Needs ;
+
+(* ---- drawing ---- *)
+
+(* the view as it can be drawn with the files there are *)
+PROCEDURE Drawable (p: I64 ; VAR lines: MapDraw.Lines) : MapDraw.View =
+VAR
+  v : MapDraw.View ;
+BEGIN
+  v := places[p].view ;
+  v.dark := places[p].backdrop AND states[Earth] = State.Have ;
+  IF v.detail = MapDraw.Detail.Finest AND states[Finest] = State.Have THEN lines := finest
+  ELSIF states[Fine] = State.Have THEN
+    lines := fine ;
+    IF v.detail = MapDraw.Detail.Finest THEN v.detail := MapDraw.Detail.Fine END
+  ELSE
+    lines := MapDraw.NoLines (pool) ;
+    v.detail := MapDraw.Detail.Coarse ; v.borders := FALSE ; v.lakes := FALSE
+  END ;
+  RETURN v
+EXCEPT
+| IndexError : RETURN v
+END Drawable ;
+
 PROCEDURE Paint (control, w, h: I64) RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
   marks : SLICE OF Chart.Mark ;
+  lines : MapDraw.Lines ;
+  v : MapDraw.View ;
   i, p : I64 ;
   m : Chart.Mark ;
+  key : STR ;
 BEGIN
   p := Of (control) ;
-  sizes[2 * p] := w ;
-  sizes[2 * p + 1] := h ;
-  marks := MapDraw.Draw (scratch, places[p].view, SLICE (places[p].markers, 0, places[p].count), w, h) ;
+  places[p].w := w ;
+  places[p].h := h ;
+  Needs (p) ;
+  v := Drawable (p, lines) ;
+  IF v.dark THEN
+    key := $'${ORD (v.proj)} ${v.west} ${v.east} ${v.south} ${v.north} ${v.zoom} ${v.panX} ${v.panY} ${w} ${h}' ;
+    IF NOT Text.Eq (key, places[p].key) THEN
+      places[p].warped := MapDraw.Backdrop (pool, v, earth, w, h) ;
+      places[p].key := Text.Keep (pool, key)
+    END ;
+    Gui.DrawPixels (control, 0, 0, w, h, places[p].warped)
+  END ;
+  marks := MapDraw.Draw (scratch, v, lines, SLICE (places[p].markers, 0, places[p].count), w, h) ;
   FOR i := 0 TO LEN (marks) - 1 DO
     m := marks[i] ;
     CASE m.shape OF
@@ -109,18 +267,45 @@ EXCEPT
 | IndexError : RAISE Gui.GuiError ('the map has no place')
 END Paint ;
 
-PROCEDURE Press (control, x, y, w, h: I64) : BOOL RAISES Gui.GuiError =
+(* ---- the mouse and the answers ---- *)
+
+PROCEDURE Hear (control: I64 ; event: Gui.Event ; x, y, w, h: I64) : I64 RAISES Gui.GuiError =
 VAR
-  p, hit : I64 ;
+  scratch : POOL ;
+  p, hit, k : I64 ;
 BEGIN
   p := Of (control) ;
-  hit := MapDraw.Hit (places[p].view, SLICE (places[p].markers, 0, places[p].count), w, h, x, y) ;
-  IF hit < 0 THEN RETURN FALSE END ;
-  places[p].picked := hit ;
-  RETURN TRUE
+  CASE event OF
+  | MouseDown :
+    hit := MapDraw.Hit (places[p].view, SLICE (places[p].markers, 0, places[p].count), w, h, x, y) ;
+    IF hit >= 0 THEN places[p].picked := hit ; RETURN Gui.Selects END ;
+    IF places[p].zoom THEN places[p].dragging := TRUE ; places[p].lastX := x ; places[p].lastY := y END ;
+    RETURN 0
+  | MouseMove :
+    IF NOT places[p].dragging OR NOT places[p].zoom THEN RETURN 0 END ;
+    MapDraw.PanBy (places[p].view, w, h, x - places[p].lastX, y - places[p].lastY) ;
+    places[p].lastX := x ;
+    places[p].lastY := y ;
+    RETURN Gui.Redraws + Gui.Keeps
+  | MouseUp :
+    places[p].dragging := FALSE ;
+    RETURN 0
+  | Wheel :
+    IF NOT places[p].zoom THEN RETURN 0 END ;
+    IF Gui.MouseButton () > 0 THEN MapDraw.ZoomAt (places[p].view, w, h, x, y, Step)
+    ELSE MapDraw.ZoomAt (places[p].view, w, h, x, y, 1.0 / Step) END ;
+    RETURN Gui.Redraws + Gui.Keeps
+  | Answer :
+    k := places[p].asked ;
+    IF k < 0 THEN RETURN 0 END ;                       (* the program's own *)
+    places[p].asked := -1 ;
+    Take (k, Gui.Bytes (scratch, Gui.Answer (control))) ;
+    RETURN Gui.Redraws + Gui.Keeps                   (* Paint asks for the next *)
+  ELSE RETURN 0
+  END
 EXCEPT
-| ValueRange, IndexError : RETURN FALSE
-END Press ;
+| ValueRange, IndexError : RETURN 0
+END Hear ;
 
 PROCEDURE Set (control: I64 ; prop: Gui.Prop ; value: I64) : BOOL RAISES Gui.GuiError =
 VAR
@@ -134,13 +319,19 @@ BEGIN
   | South : places[p].view.south := F64 (value)
   | North : places[p].view.north := F64 (value)
   | Graticule : places[p].view.graticule := F64 (value)
+  | Backdrop : places[p].backdrop := value # 0
+  | Detail : places[p].view.detail := MapDraw.Detail (value)
+  | Borders : places[p].view.borders := value # 0
+  | Lakes : places[p].view.lakes := value # 0
+  | Zoom : places[p].zoom := value # 0 ;
+           IF NOT places[p].zoom THEN places[p].view.zoom := 1.0 ; places[p].view.panX := 0.0 ; places[p].view.panY := 0.0 END
   | ItemIndex : IF value < -1 OR value >= places[p].count THEN RAISE Gui.GuiError ('the map has no marker ' + Fmt.I64Str (value)) END ;
                 places[p].picked := value
   ELSE RETURN FALSE
   END ;
   RETURN TRUE
 EXCEPT
-| ValueRange : RAISE Gui.GuiError ('a projection out of range')
+| ValueRange : RAISE Gui.GuiError ('a projection or a detail out of range')
 | IndexError : RETURN FALSE
 END Set ;
 
@@ -156,6 +347,11 @@ BEGIN
   | South : value := I64 (Math.Round (places[p].view.south))
   | North : value := I64 (Math.Round (places[p].view.north))
   | Graticule : value := I64 (Math.Round (places[p].view.graticule))
+  | Backdrop : value := ORD (places[p].backdrop)
+  | Detail : value := ORD (places[p].view.detail)
+  | Borders : value := ORD (places[p].view.borders)
+  | Lakes : value := ORD (places[p].view.lakes)
+  | Zoom : value := ORD (places[p].zoom)
   | ItemIndex : value := places[p].picked
   ELSE RETURN FALSE
   END ;
@@ -211,7 +407,7 @@ BEGIN
   Only (map) ;
   p := Of (map) ;
   IF k < 0 OR k >= places[p].count THEN RAISE Gui.GuiError ('the map has no marker ' + Fmt.I64Str (k)) END ;
-  MapDraw.Locate (places[p].view, sizes[2 * p], sizes[2 * p + 1], places[p].markers[k].lon, places[p].markers[k].lat, fx, fy) ;
+  MapDraw.Locate (places[p].view, places[p].w, places[p].h, places[p].markers[k].lon, places[p].markers[k].lat, fx, fy) ;
   x := I64 (Math.Round (fx)) ;
   y := I64 (Math.Round (fy))
 EXCEPT
@@ -221,6 +417,9 @@ END MarkerPlace ;
 
 BEGIN
   places := NEW (pool, Held, 0) ;
-  sizes := NEW (pool, I64, 0) ;
-  Gui.Adopt (Gui.Kind.MapChart, Paint, Press, Set, Get)
+  states := NEW (pool, State, 3) ;
+  earth.rgb := NEW (pool, BYTE, 0) ;
+  fine := MapDraw.NoLines (pool) ;
+  finest := MapDraw.NoLines (pool) ;
+  Gui.Adopt (Gui.Kind.MapChart, Paint, Hear, Set, Get)
 END MapChart.

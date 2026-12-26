@@ -11,7 +11,18 @@ MODULE MapDrawTest ;
    control's centre.  On the whole globe in Natural Earth the equator's
    middle is the control's centre and the map is symmetric about it.
    A marker is found within its radius and two pixels more, the one
-   drawn last first; a window of open sea has no coastline. *)
+   drawn last first; a window of open sea has no coastline.
+
+   A zoom keeps the point under the mouse where it is and multiplies
+   every distance from it; zoomed back to 1 the pan is none again; a
+   pan moves every point by the pixels dragged.  The kit's two line
+   formats read to the same polylines.  The backdrop under the plate
+   carree has, at each pixel, the colour of the picture at the pixel's
+   longitude and latitude, worked out from the scale above: a picture
+   whose red grows with the longitude and green with the latitude, two
+   steps a degree, which blend exactly, within one for the rounding;
+   and round the
+   world's shape it is the sky. *)
 
 IMPORT Chart ;
 IMPORT Check ;
@@ -36,6 +47,7 @@ PROCEDURE Europe () : MapDraw.View =
 VAR
   v : MapDraw.View ;
 BEGIN
+  v := MapDraw.World () ;
   v.proj := MapDraw.Projection.PlateCarree ;
   v.west := -25.0 ; v.east := 45.0 ; v.south := 30.0 ; v.north := 80.0 ;
   v.graticule := 10.0 ;
@@ -151,7 +163,7 @@ BEGIN
   v := Europe () ;
   m := NEW (MapDraw.Marker, 1) ;
   m[0] := MapDraw.Marker (10.0, 55.0, 'CBW', '#e41c63', 7) ;
-  marks := MapDraw.Draw (pool, v, m, W, H) ;
+  marks := MapDraw.Draw (pool, v, MapDraw.NoLines (pool), m, W, H) ;
   Check.That (t, 'marks: the first is the sea, the whole control',
               marks[0].shape = Chart.Shape.Box AND marks[0].x1 = 0 AND marks[0].y1 = 0 AND marks[0].x2 = W AND marks[0].y2 = H) ;
   coast := 0 ;
@@ -168,14 +180,117 @@ BEGIN
               Text.Eq (marks[LEN (marks) - 1].text, 'CBW') AND marks[LEN (marks) - 1].x1 = 150 + 7 + 3) ;
   (* open sea, far from any coast of 1:110m *)
   v.west := -30.0 ; v.east := -25.0 ; v.south := -40.0 ; v.north := -35.0 ; v.graticule := 0.0 ;
-  marks := MapDraw.Draw (pool, v, NEW (MapDraw.Marker, 0), W, H) ;
+  marks := MapDraw.Draw (pool, v, MapDraw.NoLines (pool), NEW (MapDraw.Marker, 0), W, H) ;
   Check.EqI64 (t, 'marks: open sea is the sea alone', LEN (marks), 1)
 END Marks ;
+
+PROCEDURE Zooms () RAISES ValueRange =
+VAR
+  v : MapDraw.View ;
+  x0, y0, x1, y1 : F64 ;
+BEGIN
+  v := Europe () ;
+  MapDraw.Locate (v, W, H, 20.0, 40.0, x0, y0) ;
+  MapDraw.ZoomAt (v, W, H, 100, 60, 2.0) ;
+  Check.Near (t, 'zoom: twice', v.zoom, 2.0, Exact, 0.0) ;
+  MapDraw.Locate (v, W, H, 20.0, 40.0, x1, y1) ;
+  Check.Near (t, 'zoom: a point twice as far from the mouse, x', x1 - 100.0, 2.0 * (x0 - 100.0), 1.0e-6, 0.0) ;
+  Check.Near (t, 'zoom: a point twice as far from the mouse, y', y1 - 60.0, 2.0 * (y0 - 60.0), 1.0e-6, 0.0) ;
+  MapDraw.PanBy (v, W, H, 15, -8) ;
+  MapDraw.Locate (v, W, H, 20.0, 40.0, x0, y0) ;
+  Check.Near (t, 'pan: every point moves with the drag, x', x0, x1 + 15.0, 1.0e-6, 0.0) ;
+  Check.Near (t, 'pan: every point moves with the drag, y', y0, y1 - 8.0, 1.0e-6, 0.0) ;
+  MapDraw.ZoomAt (v, W, H, 10, 10, 0.25) ;
+  Check.That (t, 'zoom: back to 1, and no pan', v.zoom = 1.0 AND v.panX = 0.0 AND v.panY = 0.0) ;
+  MapDraw.ZoomAt (v, W, H, 10, 10, 1000.0) ;
+  Check.Near (t, 'zoom: no closer than MaxZoom', v.zoom, MapDraw.MaxZoom, Exact, 0.0) ;
+  v := Europe () ;
+  MapDraw.PanBy (v, W, H, 15, -8) ;
+  Check.That (t, 'pan: none when not zoomed', v.panX = 0.0 AND v.panY = 0.0)
+END Zooms ;
+
+PROCEDURE Reads () =
+VAR
+  pool : POOL ;
+  a, b : MapDraw.Lines ;
+BEGIN
+  (* two coast lines one after the other, then a border *)
+  a := MapDraw.ReadLines (pool, 'c 1.5 2.5 3.5 4.5' + 0AC + 'c 5 6 5.5 6.5' + 0AC + 'b 7 8 9 10' + 0AC) ;
+  b := MapDraw.ReadCsv (pool, 'kind,line,lon,lat' + 0AC + 'c,1,1.5,2.5' + 0AC + 'c,1,3.5,4.5' + 0AC + 'c,2,5,6' + 0AC
+                              + 'c,2,5.5,6.5' + 0AC + 'b,7,7,8' + 0AC + 'b,7,9,10' + 0AC) ;
+  Check.EqI64 (t, 'lines.txt: three lines', LEN (a.kind), 3) ;
+  Check.EqI64s (t, 'lines.txt: where they start', a.start, [0, 2, 4, 6]) ;
+  Check.NearF64s (t, 'lines.txt: the points', a.pts, [1.5, 2.5, 3.5, 4.5, 5.0, 6.0, 5.5, 6.5, 7.0, 8.0, 9.0, 10.0], 0.0, 0.0) ;
+  Check.That (t, 'lines.txt: the kinds', a.kind[0] = 'c' AND a.kind[1] = 'c' AND a.kind[2] = 'b') ;
+  Check.EqI64s (t, 'csv: the same starts', b.start, a.start) ;
+  Check.NearF64s (t, 'csv: the same points', b.pts, a.pts, 0.0, 0.0) ;
+  Check.That (t, 'csv: the same kinds', b.kind[0] = 'c' AND b.kind[1] = 'c' AND b.kind[2] = 'b') ;
+  Check.EqI64 (t, 'lines.txt: what cannot be read is no line', LEN (MapDraw.ReadLines (pool, 'c 1 x').kind), 0)
+EXCEPT
+| IndexError : Check.That (t, 'the lines have their kinds', FALSE)
+END Reads ;
+
+PROCEDURE Backdrops () RAISES ValueRange =
+VAR
+  pool : POOL ;
+  v : MapDraw.View ;
+  e : MapDraw.Picture ;
+  out : SLICE OF BYTE ;
+  c, r, x, y, bad : I64 ;
+  s, lon, lat, wantR, wantG : F64 ;
+BEGIN
+  (* 720 by 360, two pixels a degree: red is the column (less 256 over
+     Europe's columns, 310 to 450), green the row *)
+  e.w := 720 ; e.h := 360 ;
+  e.rgb := NEW (pool, BYTE, 3 * e.w * e.h) ;
+  FOR r := 0 TO e.h - 1 DO
+    FOR c := 0 TO e.w - 1 DO
+      e.rgb[3 * (r * e.w + c)] := BYTE (c MOD 256) ;
+      e.rgb[3 * (r * e.w + c) + 1] := BYTE (r MOD 256) ;
+      e.rgb[3 * (r * e.w + c) + 2] := 7
+    END
+  END ;
+  v := Europe () ;
+  v.dark := TRUE ;
+  out := MapDraw.Backdrop (pool, v, e, W, H) ;
+  Check.EqI64 (t, 'backdrop: three bytes a pixel', LEN (out), 3 * W * H) ;
+  s := F64 (H - 2 * MapDraw.Margin) / Rad (50.0) ;
+  bad := 0 ;
+  y := 10 ;
+  WHILE y < H - 10 DO
+    x := 20 ;
+    WHILE x < W - 20 DO
+      lon := 10.0 + (F64 (x) + 0.5 - F64 (W) / 2.0) / s * 180.0 / Pi ;
+      lat := 55.0 - (F64 (y) + 0.5 - F64 (H) / 2.0) / s * 180.0 / Pi ;
+      (* the picture's columns and rows at their centres *)
+      wantG := 2.0 * (90.0 - lat) - 0.5 ;
+      wantR := 2.0 * (lon + 180.0) - 0.5 - 256.0 ;
+      IF ABS2 (F64 (out[3 * (y * W + x) + 1]) - wantG) > 1.0 OR ABS2 (F64 (out[3 * (y * W + x)]) - wantR) > 1.0 THEN bad := bad + 1 END ;
+      x := x + 37
+    END ;
+    y := y + 23
+  END ;
+  Check.EqI64 (t, "backdrop: each pixel the picture's at its longitude and latitude", bad, 0) ;
+  v := MapDraw.World () ;
+  v.dark := TRUE ;
+  out := MapDraw.Backdrop (pool, v, e, 600, 300) ;
+  Check.That (t, "backdrop: the sky round the world's shape", out[0] = 0BC AND out[1] = 15C AND out[2] = 24C)
+END Backdrops ;
+
+
+PROCEDURE ABS2 (v: F64) : F64 =
+BEGIN
+  IF v < 0.0 THEN RETURN -v END ;
+  RETURN v
+END ABS2 ;
 
 BEGIN
   Fit () ;
   Hits () ;
   Marks () ;
+  Zooms () ;
+  Reads () ;
+  Backdrops () ;
   Io.Halt (Check.Done (t, 'MapDraw'))
 EXCEPT
 | ValueRange : Io.ErrLine ('MapDrawTest: ValueRange') ; Io.Halt (1)

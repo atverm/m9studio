@@ -20,16 +20,16 @@ const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint P
   'ColCount RowCount FixedCols FixedRows DefaultColWidth Titles Editing Row Col ' +
   'ShortCut Interval Title Filter DefaultExt ChartStyle BottomTitle LeftTitle ' +
   'ModalResult Modified SelText Executable Parameters CurrentDirectory Environment ExitCode ' +
-  'Projection West East South North Graticule').split (' ')   // the last are Gui's alone, of a MapChart
+  'Projection West East South North Graticule Backdrop Detail Borders Lakes Zoom').split (' ')   // the last are Gui's alone, of a MapChart
 const Events = ('Click DblClick Change EditingDone Selection Enter Exit MouseDown MouseMove ' +
-  'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed Answer').split (' ')   // the last four are Data's
+  'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed Answer Wheel').split (' ')   // Scroll to Answer are Data's
 // Gui's own
 Props[100] = 'Cell' ; Props[101] = 'Width' ; Props[102] = 'Content' ; Props[103] = 'Run'
 Props[104] = 'WantW' ; Props[105] = 'WantH' ; Props[106] = 'Moved'
 Props[107] = 'MouseX' ; Props[108] = 'MouseY' ; Props[109] = 'MouseButton'
 Props[110] = 'Colors' ; Props[111] = 'Marks' ; Props[115] = 'Focus' ; Props[116] = 'Remove'
 Props[117] = 'Key' ; Props[118] = 'Command' ; Props[119] = 'Select'
-Props[120] = 'Grip' ; Props[121] = 'InsideX' ; Props[122] = 'InsideY' ; Props[123] = 'Tab' ; Props[124] = 'Clip' ; Props[125] = 'Fetch' ; Props[126] = 'Answer' ; Props[127] = 'Dark'
+Props[120] = 'Grip' ; Props[121] = 'InsideX' ; Props[122] = 'InsideY' ; Props[123] = 'Tab' ; Props[124] = 'Clip' ; Props[125] = 'Fetch' ; Props[126] = 'Answer' ; Props[127] = 'Dark' ; Props[128] = 'Get'
 const Inks = ['', 'kw', 'num', 'str', 'com', 'err']          // Gui.Ink, as cell.js calls them
 const Resized = 100, Moved = 101
 const NoValue = -2147483648
@@ -677,6 +677,9 @@ export async function start (url, root) {
     const own = (e) => !e.target.closest ('[data-control]') || e.target.closest ('[data-control]') === c.el
     for (const [dom, name] of [['mousedown', 'MouseDown'], ['mousemove', 'MouseMove'], ['mouseup', 'MouseUp'], ['click', 'Click'], ['dblclick', 'DblClick']])
       c.el.addEventListener (dom, (e) => { if (own (e)) { at (e) ; tell (id, name) } })
+    // the wheel over what is drawn: 1 away from the user, -1 towards; the page does not scroll
+    if (c.el.tagName === 'CANVAS')
+      c.el.addEventListener ('wheel', (e) => { e.preventDefault () ; at (e) ; mouse.button = e.deltaY < 0 ? 1 : -1 ; tell (id, 'Wheel') }, { passive: false })
   }
 
   // --- menus: the bar is made again whenever an item of it changed
@@ -984,6 +987,18 @@ export async function start (url, root) {
     return 0
   }
 
+  // a picture of w by h pixels, three bytes each, rows from the top, at x, y
+  function pixels (c, x, y, w, h, b) {
+    const g = c.pen2 ; if (!g) return 0
+    if (w <= 0 || h <= 0 || b.length < 3 * w * h) return -1
+    const img = new ImageData (w, h), d = img.data
+    for (let i = 0, j = 0 ; i < w * h ; i++, j += 3) { d[4 * i] = b[j] ; d[4 * i + 1] = b[j + 1] ; d[4 * i + 2] = b[j + 2] ; d[4 * i + 3] = 255 }
+    const off = document.createElement ('canvas') ; off.width = w ; off.height = h
+    off.getContext ('2d').putImageData (img, 0, 0)
+    g.drawImage (off, x, y)
+    return 0
+  }
+
   // the frame round what is chosen on a Surface, with no handles, a window's
   // or all eight; they stay inside the form
   function frame (c, x, y, w, h, how) {
@@ -1063,6 +1078,15 @@ export async function start (url, root) {
           .then ((r) => r.text ()).then (done, (e) => done (JSON.stringify ({ error: 'the server cannot be reached: ' + e.message })))
       }, null]
       win.prop.Answer = [null, (i) => answers.get (i) ?? '']
+      // a file beside the page, its bytes one character each, for Gui.Bytes; nothing when it is not there
+      win.prop.Get = [(s, i) => {
+        const done = (t) => { answers.set (i, t) ; tell (i, 'Answer') }
+        fetch (s).then ((r) => r.ok ? r.arrayBuffer () : new ArrayBuffer (0)).then ((b) => {
+          const u = new Uint8Array (b), part = []
+          for (let k = 0 ; k < u.length ; k += 32768) part.push (String.fromCharCode.apply (null, u.subarray (k, k + 32768)))
+          done (part.join (''))
+        }, () => done (''))
+      }, null]
       win.prop.Dark = [null, () => matchMedia ('(prefers-color-scheme: dark)').matches ? 1 : 0]
       document.addEventListener ('paste', (e) => { clip = e.clipboardData?.getData ('text') ?? clip })
       win.prop.MouseX = [null, () => mouse.x] ; win.prop.MouseY = [null, () => mouse.y]
@@ -1142,6 +1166,7 @@ export async function start (url, root) {
       if (what === 10 && items[c]?.kind === 'Surface') return marks (items[c], str (p, n))
       const it = items[c] ; if (it?.el?.tagName !== 'CANVAS') return -1
       if (what === 0) { if (asked.size === 0) requestAnimationFrame (repaint) ; asked.add (c) ; return 0 }
+      if (what === 13) return pixels (it, x1, y1, x2, y2, bytes (p, n))
       return draw (it, what, x1, y1, x2, y2, str (p, n))
     },
     window (c, what, by) {

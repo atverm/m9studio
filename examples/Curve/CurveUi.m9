@@ -101,6 +101,11 @@ BEGIN
   Gui.SetNumber (ui.Map, Gui.Prop.South, 30) ;
   Gui.SetNumber (ui.Map, Gui.Prop.North, 80) ;
   Gui.SetNumber (ui.Map, Gui.Prop.Graticule, 10) ;
+  Gui.SetNumber (ui.Map, Gui.Prop.Backdrop, 1) ;   (* BlueMarble *)
+  Gui.SetNumber (ui.Map, Gui.Prop.Detail, 1) ;   (* Fine *)
+  Gui.SetOn (ui.Map, Gui.Prop.Borders, TRUE) ;
+  Gui.SetOn (ui.Map, Gui.Prop.Lakes, TRUE) ;
+  Gui.SetOn (ui.Map, Gui.Prop.Zoom, TRUE) ;
   Gui.Dock (ui.Map, Layout.Align.Client) ;
   ui.AboutPage := Gui.Add (Gui.Kind.TabSheet, ui.Tabs, 'About', 0, 0, 0, 0) ;
   ui.AboutText := Gui.Add (Gui.Kind.Memo, ui.AboutPage, '', 0, 0, 185, 90) ;

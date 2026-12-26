@@ -355,11 +355,14 @@ BEGIN
   Enter (Class.DBText, 60, 17, TRUE, '', 'Field',
          'Query:Ref(Query)>- Field:Plain>Text Alignment:Choice(Left,Center,Right)' + Look + Mouse) ;
   Enter (Class.DBNavigator, 241, 25, TRUE, '', '', 'Query:Ref(Query)>-' + Look) ;
-  (* a map: the window in degrees, the markers from the program (Gui.SetMarker);
-     a click on a marker is its Selection, and ItemIndex says which *)
+  (* a map: the window in degrees, the picture under it, the lines'
+     detail, the borders and lakes, the wheel's zoom (src/MapChart.m9);
+     the markers from the program (MapChart.SetMarker); a click on a
+     marker is its Selection, and ItemIndex says which *)
   Enter (Class.MapChart, 300, 200, TRUE, '', '',
          'Projection:Choice(NaturalEarth,PlateCarree) West:Number=-180 East:Number=180 South:Number=-90'
-         + ' North:Number=90 Graticule:Number=30' + Look + Mouse + ' OnSelection:Event=Selection')
+         + ' North:Number=90 Graticule:Number=30 Backdrop:Choice(None,BlueMarble) Detail:Choice(Coarse,Fine,Finest)'
+         + ' Borders:Truth Lakes:Truth Zoom:Truth' + Look + Mouse + ' OnSelection:Event=Selection')
 END Fill ;
 
 BEGIN

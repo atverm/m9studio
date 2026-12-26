@@ -197,6 +197,11 @@ form Curve
         South = 30
         North = 80
         Graticule = 10
+        Backdrop = BlueMarble
+        Detail = Fine
+        Borders = TRUE
+        Lakes = TRUE
+        Zoom = TRUE
         OnSelection = MapSelection
       end
     end

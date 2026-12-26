@@ -74,6 +74,10 @@ echo "curve: the control (a median moved by 0.01) told apart"
 if ! command -v Xvfb > /dev/null || ! command -v xdotool > /dev/null; then
   echo "curve: the window skipped: no Xvfb or xdotool here"; echo "curve: ok"; exit 0
 fi
+# the map's picture and finer lines, from the viewer kit when there is one
+# (build/mapdata stays as it is when it holds the pin); without them the
+# map draws without them, and the steps are the same
+sh tools/mapdata.sh > "$W/mapdata.log" 2>&1 || echo "curve: no map files fetched: $(tail -1 "$W/mapdata.log")"
 M9PATH=$D/src sh build-native.sh examples/Curve/Curve.form > "$W/native.log" 2>&1 || fail "building Curve" "$W/native.log"
 printf '#!/bin/sh\nexec "%s/build/native/Curve" "%s" %s "%s"\n' "$HERE" "$FIX" "$TODAY" "$D/web" > "$W/start"; chmod +x "$W/start"
 cp test/curve/Curve.steps "$W/"

@@ -139,9 +139,18 @@ Both answer SVG.
    program's markers (`MapChart.SetMarker`), a click on one its
    Selection. A form with a map imports `MapChart`, whose body draws it
    through `Gui.Adopt`: a program without one carries no coastlines.
-   Gated by `test/MapDrawTest.m9` (stage 1), All's map (stage 3) and
-   Curve's station map (`test/curve.sh`), on the desktop and in a page.
-   Not yet: zoom, panning, hints, a backdrop, the SVG route.
+   Options as properties: `Backdrop` (NASA's Blue Marble, warped by
+   m9c's `Map.Warp`), `Detail` (Natural Earth 1:110m in the program,
+   1:50m or 1:10m from the viewer kit's files), `Borders`, `Lakes`, and
+   `Zoom` (the wheel about the mouse, a drag to move). The kit's files
+   come pinned (`tools/mapdata.pin`, `tools/mapdata.sh`) and the builds
+   copy what a form asks for into `map/` beside the program; a page
+   asks its server for them (`Gui.Get`). Gated by `test/MapDrawTest.m9`
+   (stage 1; 43 checks: fit, hit, zoom, pan, both line formats, the
+   backdrop's pixels), All's map (stage 3, the desktop, the page and
+   Windows) and Curve's station map (`test/curve.sh`: a zoom and clicks
+   only a zoom makes land). Not yet: hints, the globe, finer pictures,
+   the SVG route.
 4. Series from a query; the import of TAChart.
 
 *Done when* a program with a `PlotChart` and a `MapChart` takes the same

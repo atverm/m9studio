@@ -28,7 +28,8 @@ uses
   {$IFDEF CODEEDIT} SynEdit, SynEditTypes, SynEditHighlighter, SynEditMiscClasses, SynEditKeyCmds, SynGutter, {$ENDIF}
   Process, LazUTF8,
   InterfaceBase, WSForms, Classes, SysUtils, Math, LCLType, LCLPlatformDef, LCLProc, LazFileUtils, Graphics, Forms, Controls, StdCtrls,
-  ExtCtrls, ComCtrls, Spin, EditBtn, Grids, Menus, ActnList, Dialogs, LMessages, LCLIntf, Clipbrd;
+  ExtCtrls, ComCtrls, Spin, EditBtn, Grids, Menus, ActnList, Dialogs, LMessages, LCLIntf, Clipbrd,
+  IntfGraphics, FPImage, GraphType;
 
 type
   { Gui.Kind, Gui.Prop and Gui.Event, in their order: test/names.sh holds
@@ -48,11 +49,11 @@ type
     pColCount, pRowCount, pFixedCols, pFixedRows, pDefaultColWidth, pTitles, pEditing, pRow, pCol,
     pShortCut, pInterval, pTitle, pFilter, pDefaultExt, pChartStyle, pBottomTitle, pLeftTitle,
     pModalResult, pModified, pSelText, pExecutable, pParameters, pCurrentDirectory, pEnvironment, pExitCode,
-    pProjection, pWest, pEast, pSouth, pNorth, pGraticule);   { the last are Gui's alone, of a MapChart }
+    pProjection, pWest, pEast, pSouth, pNorth, pGraticule, pBackdrop, pDetail, pBorders, pLakes, pZoom);   { the last are Gui's alone, of a MapChart }
 
   TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
     eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn,
-    eCloseQuery, eKeyDown, eOutput, eEnded, eScroll, ePosted, eFailed, eAnswer);   { the last four are Data's }
+    eCloseQuery, eKeyDown, eOutput, eEnded, eScroll, ePosted, eFailed, eAnswer, eWheel);   { Scroll to Answer are Data's }
 
 const
   EvResized = 100;      { Gui's own }
@@ -85,7 +86,7 @@ const
   PDark = 127;
   NoValue = Low(LongInt);
   DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
-  DClear = 7; DShow = 8; DFrame = 9; DMarks = 10; DPolygon = 11; DPolyline = 12;
+  DClear = 7; DShow = 8; DFrame = 9; DMarks = 10; DPolygon = 11; DPolyline = 12; DPixels = 13;
   WShow = 1; WModal = 2; WClose = 3; WForce = 4;
   Enough = 1 shl 20;    { what a program wrote and nobody took: then it waits }
 
@@ -169,6 +170,7 @@ type
     procedure Down(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure Move(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure Up(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure Wheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure Drag(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure DragUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure Dragged;
@@ -440,6 +442,14 @@ end;
 procedure TItem.Move(Sender: TObject; Shift: TShiftState; X, Y: Integer);
 begin
   Push(Id, Ord(eMouseMove), X, Y);
+end;
+
+{ a turn of the wheel: 1 away from the user, -1 towards, as Gui says }
+procedure TItem.Wheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+begin
+  if WheelDelta > 0 then Push(Id, Ord(eWheel), MousePos.X, MousePos.Y, 1)
+  else Push(Id, Ord(eWheel), MousePos.X, MousePos.Y, -1);
+  Handled := True;
 end;
 
 procedure TItem.Up(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -1671,6 +1681,7 @@ begin
     OnMouseDown := @T.Down;
     OnMouseMove := @T.Move;
     OnMouseUp := @T.Up;
+    OnMouseWheel := @T.Wheel;
   end;
 end;
 
@@ -2779,6 +2790,34 @@ begin
   end;
 end;
 
+{ a picture of W by H pixels, three bytes each, rows from the top, at X, Y }
+procedure DrawPixels(C: TCanvas; X, Y, W, H: LongInt; P: PByte; N: LongInt);
+var
+  Img: TLazIntfImage;
+  B: TBitmap;
+  I, J: Integer;
+  F: TFPColor;
+begin
+  if (W <= 0) or (H <= 0) or (N < 3 * W * H) then Exit;
+  Img := TLazIntfImage.Create(W, H, [riqfRGB, riqfAlpha]);   { opaque: without alpha GTK 3 draws it washed out }
+  B := TBitmap.Create;
+  try
+    F.Alpha := $FFFF;
+    for J := 0 to H - 1 do
+      for I := 0 to W - 1 do
+      begin
+        F.Red := P[0] * 257; F.Green := P[1] * 257; F.Blue := P[2] * 257;
+        Img.Colors[I, J] := F;
+        Inc(P, 3);
+      end;
+    B.LoadFromIntfImage(Img);
+    C.Draw(X, Y, B);
+  finally
+    B.Free;
+    Img.Free;
+  end;
+end;
+
 function m9gui_draw(Control, What, X1, Y1, X2, Y2: LongInt; Text: PChar; N: LongInt): LongInt; cdecl;
 var
   T: TItem;
@@ -2827,6 +2866,11 @@ begin
       Exit;
     end;
     if T.Picture = nil then Exit;      { before the first Paint: it draws then }
+    if What = DPixels then
+    begin
+      DrawPixels(T.Picture.Canvas, X1, Y1, X2, Y2, PByte(Text), N);
+      Exit(0);
+    end;
     with T.Picture.Canvas do
       case What of
         DPen:

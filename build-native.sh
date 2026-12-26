@@ -76,4 +76,5 @@ cd "$OUT/$NAME.d"
 # shellcheck disable=SC2086
 "$CC" ./*.o $LINKS -iquote "$M9RUNTIME" -L"$OUT" -l$GUI -lpthread -lm "$RPATH" -o "$OUT/$NAME"
 pictures "$SRC" "$OUT"
+mapfiles "$SRC" "$OUT"
 echo "build-native.sh: built $OUT/$NAME"

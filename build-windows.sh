@@ -72,6 +72,9 @@ cp "$M9RUNTIME/m9rt.c" "$HERE/native/m9gui_win64.c" .
 # the runtime's number formatting, as m9env.sh's links adds it: Fmt and Plot
 # (which Map, under Gui's MapChart, imports) call it
 [ ! -f "$M9RUNTIME/fmtshim.c" ] || { [ ! -f ./Fmt.h ] && [ ! -f ./Plot.h ]; } || cp "$M9RUNTIME/fmtshim.c" .
+# sockets for a program that names Tcp or Http (Zip does, under MapChart):
+# the runtime's, which Windows has, and no TLS (native/notls_win64.c)
+if [ -f ./Tcp.h ] || [ -f ./Http.h ]; then cp "$M9RUNTIME/tcpshim.c" "$HERE/native/notls_win64.c" . ; fi
 export M9RUNTIME W64
 ls ./*.c | xargs -P "$J" -I{} sh -c '$W64-gcc -std=gnu11 -O2 -w -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
 echo "1 24 \"$HERE/native/m9gui.manifest\"" > manifest.rc
@@ -79,4 +82,5 @@ $W64-windres manifest.rc -o manifest.o
 $W64-gcc ./*.o "$LIB/$GUI.dll" -static -lpthread -lbcrypt -lws2_32 -lpsapi -s -mwindows -o "$OUT/$NAME.exe"
 cp "$LIB/$GUI.dll" "$OUT/"
 pictures "$SRC" "$OUT"
+mapfiles "$SRC" "$OUT"
 echo "build-windows.sh: built $OUT/$NAME.exe"
