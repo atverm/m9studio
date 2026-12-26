@@ -25,20 +25,24 @@ by mistake; its step 1 was rebuilt on m9curve on 2026-12-26.)
 
 One window, `Curve`:
 
-- A **bar** with the gas (CO2, CH4, N2O), the dates (from, to) and the
-  band (cyan, gray, off), as m9curve's page has them.
-- A **chart**: the band in two depths (the middle 90 % and 50 % of the
-  stations), the network median over it, NOAA's global mean, and the
-  station chosen. The bands are filled areas (`Gui.SetBand`).
-- A **list** of the stations measuring the gas: site, height, name,
-  country.
-- The **three numbers**: the network median over the dates, the last
-  month, the network's annual trend.
+- A **bar** with the gas (CO2, CH4, N2O), the dates (from, to), the
+  band (cyan, gray, off) and its two depths (inner 50/40/30/20 %, outer
+  90/80/70/60 %), as m9curve's page has them.
+- **Three cards**, as m9curve's tiles: the median over the dates chosen,
+  the last month's median, the network's annual trend.
+- **Three tabs**:
+  - *Trend*: the chart (the band in its two depths as filled areas, the
+    network median over it, NOAA's global mean, and up to six stations
+    in m9curve's six colours) and the list of the stations measuring
+    the gas, where a click adds a station or takes it away (a tick
+    marks the chosen).
+  - *Station map*: room for the map, which comes with `MapChart`.
+  - *About*: m9curve's own explanatory text, read from its page
+    (`web/index.html` at the pinned commit), never copied.
 - A **status bar** for what was read and for errors.
 
-Left out, for now: several stations at once (m9curve takes up to six),
-the band's depths as choices (fixed at 50 and 90), Mauna Loa, the hourly
-view, the map. See Limits.
+Left out, for now: Mauna Loa, the hourly view, the line width, m9curve's
+fourth tab (Animation), the map itself. See Limits.
 
 ## How
 
@@ -69,11 +73,14 @@ view, the map. See Limits.
    were written from the Python app's rules (m9curve's
    `gate/view_ref.py`). A control (a median moved by 0.01) must be told
    apart on every run.
-2. **Same steps, same lines**: `test/curve/Curve.steps` (choose a
-   station, the gray band, another start, another gas) prints
+2. **Same steps, same lines**: `test/curve/Curve.steps` (three
+   stations chosen and one taken away, the depths 30 and 80, the gray
+   band, another start, another gas, the About tab) prints
    `test/curve/Curve.expect`; and for each request the window shows, its
    lines equal what `CurveLines` prints for that request, so gate 1's
    numbers are the window's. On all five targets in the end.
+   The About text must equal what Python's own HTML parser reads from
+   the same panel of m9curve's page (`test/curve/about.py`).
 3. **The plot**: the window's chart against m9curve's SVG for the same
    request, within the tolerance of style-plan gate 2. To do.
 4. **The form was made in the IDE**: the IDE steps file builds
@@ -86,12 +93,14 @@ view, the map. See Limits.
    gate 1 on the Mac and arm64vm.
 2. *Done 2026-12-26 for GTK 3, but for gate 4.* The window, with filled
    bands in the Studio's `Chart` (`Gui.SetBand`, `Gui.SetLook`, a
-   polygon on the desktop and in the page); gate 2 on arm64vm. Next:
-   the IDE steps that draw the form (gate 4).
+   polygon on the desktop and in the page); gate 2 on arm64vm.
+   Then several stations, the band's depths, the three cards and the
+   three tabs (Trend, Station map, About). Next: the IDE steps that draw
+   the form (gate 4).
 3. The page with `m9serve`; gate 2 in Chromium.
 4. The Mac: native and page; then Windows: the cross build run on
    win11, the page in Edge.
-5. Several stations, the band's depths, Mauna Loa; Bootstrap style and
+5. Mauna Loa, the map; Bootstrap style and
    `PlotChart` as they land; gate 3.
 6. A short screen recording of the five, and a README section.
 
@@ -102,8 +111,11 @@ view, the map. See Limits.
 - **No dashes, no transparency** in the Studio's chart yet: NOAA's line
   is solid, and a band's colour is its wash over m9curve's page, worked
   out once (outer 20 %, inner 26 % on the outer).
-- **The legend runs off the right** when the names are long: it is one
-  row.
+- **GTK 3 lists**: a focused list crashed when its rows were cleared
+  and put in again (a click that changes its ticks), and GTK chose the
+  first row of rows put in as if the user had. `m9gui` now changes the
+  rows in place when their number stays, and what the program sets is
+  not reported as the user's.
 - **Windows runs on ARM.** The win11 VM is arm64, so the x86_64 build
   runs under Windows' emulation.
 - **No GitHub runs** for this: the Mac and its two VMs.

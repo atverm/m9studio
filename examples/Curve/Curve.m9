@@ -16,7 +16,10 @@ BEGIN
   CASE c OF
   | Curve : CurveForm.CurveShow (form, c)
   | Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel, Band,
-    Status, Side, StationsLabel, Numbers, Stations, Plot :
+    DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
+    LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
+    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
+    MapNote, AboutPage, AboutText :
   END
 END OnShow ;
 
@@ -25,8 +28,13 @@ BEGIN
   CASE c OF
   | Gas : CurveForm.GasChange (form, c)
   | Band : CurveForm.BandChange (form, c)
+  | Lo : CurveForm.BandChange (form, c)
+  | Hi : CurveForm.BandChange (form, c)
   | Curve, Bar, GasLabel, FromLabel, Start, ToLabel, Finish, BandLabel,
-    Status, Side, StationsLabel, Numbers, Stations, Plot :
+    DepthLabel, Cards, MedianCard, MedianTitle, MedianValue, LastCard,
+    LastTitle, LastValue, TrendCard, TrendTitle, TrendValue, Status, Tabs,
+    TrendPage, Side, StationsLabel, Stations, Plot, MapPage, MapNote,
+    AboutPage, AboutText :
   END
 END OnChange ;
 
@@ -35,8 +43,11 @@ BEGIN
   CASE c OF
   | Start : CurveForm.DatesDone (form, c)
   | Finish : CurveForm.DatesDone (form, c)
-  | Curve, Bar, GasLabel, Gas, FromLabel, ToLabel, BandLabel, Band, Status,
-    Side, StationsLabel, Numbers, Stations, Plot :
+  | Curve, Bar, GasLabel, Gas, FromLabel, ToLabel, BandLabel, Band,
+    DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
+    LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
+    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
+    MapNote, AboutPage, AboutText :
   END
 END OnEditingDone ;
 
@@ -45,7 +56,10 @@ BEGIN
   CASE c OF
   | Stations : CurveForm.StationsSelection (form, c)
   | Curve, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel,
-    Band, Status, Side, StationsLabel, Numbers, Plot :
+    Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
+    LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
+    Status, Tabs, TrendPage, Side, StationsLabel, Plot, MapPage, MapNote,
+    AboutPage, AboutText :
   END
 END OnSelection ;
 

@@ -7,6 +7,8 @@
 #              stats.tsv, as a string, through examples/Curve/Load
 #   tables     every number the figure draws, for each request of
 #              tables.txt, byte for byte
+#   about      the About tab's text equals what Python's own HTML parser
+#              reads from the panel of m9curve's page (test/curve/about.py)
 #   control    a reference with one number changed must be told apart,
 #              on every run, or the comparison is blind
 #   window     Curve.form, driven by test/curve/Curve.steps, prints
@@ -48,6 +50,12 @@ done < "$GOLD/tables.txt"
 [ "$t" -ge 4 ] || fail "only $t tables ran"
 echo "curve: $t tables, $rows lines, byte for byte"
 
+lines about "$D/web/index.html" > "$W/about.m9" || fail "CurveLines about"
+python3 -I test/curve/about.py "$D/web/index.html" > "$W/about.py" || fail "test/curve/about.py"
+cmp -s "$W/about.py" "$W/about.m9" || { diff "$W/about.py" "$W/about.m9" > "$W/about.diff" || :; fail "the About text" "$W/about.diff"; }
+grep -q '“' "$W/about.m9" || fail "the About text has no “: the entities were not exercised"
+echo "curve: the About text, $(grep -c . "$W/about.m9") paragraphs, as Python's HTML parser reads them"
+
 # the control: the first stats reference with its median one hundredth up
 want=$(head -1 "$GOLD/stats.tsv" | cut -f2); q=$(head -1 "$GOLD/stats.tsv" | cut -f1)
 moved=$(echo "$want" | sed 's/"median":"419.42/"median":"419.43/')
@@ -61,7 +69,7 @@ if ! command -v Xvfb > /dev/null || ! command -v xdotool > /dev/null; then
   echo "curve: the window skipped: no Xvfb or xdotool here"; echo "curve: ok"; exit 0
 fi
 M9PATH=$D/src sh build-native.sh examples/Curve/Curve.form > "$W/native.log" 2>&1 || fail "building Curve" "$W/native.log"
-printf '#!/bin/sh\nexec "%s/build/native/Curve" "%s" %s\n' "$HERE" "$FIX" "$TODAY" > "$W/start"; chmod +x "$W/start"
+printf '#!/bin/sh\nexec "%s/build/native/Curve" "%s" %s "%s"\n' "$HERE" "$FIX" "$TODAY" "$D/web" > "$W/start"; chmod +x "$W/start"
 cp test/curve/Curve.steps "$W/"
 sh test/native.sh "$W/start" "$W/Curve.steps" ${SHOT:-} > "$W/window.out" 2> "$W/window.err" || fail "driving the window" "$W/window.err"
 diff test/curve/Curve.expect "$W/window.out" > "$W/window.diff" || fail "the window did not print test/curve/Curve.expect" "$W/window.diff"

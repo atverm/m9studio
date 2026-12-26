@@ -149,6 +149,7 @@ type
     Last: Integer;               { of a SpinEdit: the value it told last }
     Touched: Boolean;            { of a grid: a cell was typed in }
     Leaving: Boolean;            { of a window: the program agreed to its closing }
+    Quiet: Boolean;              { of a list: the program is setting it, and nothing it does is the user's }
     Wanted: TWinControl;         { of a window: what is to have the keyboard when it is seen }
     Sheet: TItem;                { the Surface it stands on, where it is only seen }
     function Control: TControl;
@@ -401,9 +402,11 @@ begin
   Push(Id, Ord(eSelection));
 end;
 
+{ What the program sets is not the user's: GTK 3 chooses the first row
+  of rows put in a list, and the LCL called that the user's choice. }
 procedure TItem.SelectionChange(Sender: TObject; User: Boolean);
 begin
-  if User then Push(Id, Ord(eSelection));
+  if User and not Quiet then Push(Id, Ord(eSelection));
 end;
 
 procedure TItem.SelectCell(Sender: TObject; ACol, ARow: Integer);
@@ -1543,7 +1546,15 @@ begin
         end;
       New.Add(Copy(S, P, Length(S)));
     end;
-    L.Assign(New);
+    { As many lines as before: each changed in its place.  A GTK 3 list
+      with the focus crashed when its rows were cleared and put in
+      again (a list whose ticks change at a click). }
+    if (L.Count = New.Count) and (L.Count > 0) then
+    begin
+      for P := 0 to New.Count - 1 do
+        if L[P] <> New[P] then L[P] := New[P];
+    end
+    else L.Assign(New);
   finally
     New.Free;
   end;
@@ -2142,7 +2153,16 @@ begin
       if T.Kind = kEdit then TEdit(T.C).TextHint := S else Exit(False);
     pItems:
       if T.Kind = kTreeView then PutTree(TTreeView(T.C), S)
-      else if ListOf(T) <> nil then PutLines(ListOf(T), S)
+      else if ListOf(T) <> nil then
+      begin
+        T.Quiet := True;
+        try
+          PutLines(ListOf(T), S);
+          if T.Kind = kListBox then TListBox(T.C).ItemIndex := -1;     { nothing chosen, as before }
+        finally
+          T.Quiet := False;
+        end;
+      end
       else Exit(False);
     pPicture:
       begin
@@ -2454,7 +2474,15 @@ begin
     pItemIndex:
       case T.Kind of
         kComboBox: TComboBox(T.C).ItemIndex := Min(V, TComboBox(T.C).Items.Count - 1);
-        kListBox: TListBox(T.C).ItemIndex := Min(V, TListBox(T.C).Items.Count - 1);
+        kListBox:
+          begin
+            T.Quiet := True;
+            try
+              TListBox(T.C).ItemIndex := Min(V, TListBox(T.C).Items.Count - 1);
+            finally
+              T.Quiet := False;
+            end;
+          end;
         kRadioGroup: TRadioGroup(T.C).ItemIndex := Min(V, TRadioGroup(T.C).Items.Count - 1);
         kTreeView:
           if (V < 0) or (V >= TTreeView(T.C).Items.Count) then TTreeView(T.C).Selected := nil

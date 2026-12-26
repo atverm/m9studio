@@ -8,6 +8,8 @@ MODULE CurveLines ;
      figure   what the window takes from them: a line for each column
               of the chart, its name, its count of numbers and its
               first and last
+     about    the About tab's text, from m9curve's page: QUERY is the
+              page (its web/index.html)
 
    DIR holds m9curve's product files, TODAY is YYYY-MM-DD.
    test/curve.sh holds stats and table to m9curve's references. *)
@@ -64,6 +66,7 @@ BEGIN
   IF LEN (args) # 4 OR NOT View.ParseDay (args[1], today) THEN
     Io.ErrLine ('usage: CurveLines DIR YYYY-MM-DD stats|table|figure QUERY') ; Io.Halt (2)
   END ;
+  IF Text.Eq (args[2], 'about') THEN Io.WriteLine (Load.About (pool, args[3])) ; RETURN END ;
   f := Load.Of (pool, args[0], args[3], today) ;
   IF Text.Eq (args[2], 'stats') THEN Io.WriteLine (f.stats)
   ELSIF Text.Eq (args[2], 'table') THEN Io.Write (f.table)

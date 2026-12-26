@@ -10,5 +10,6 @@ src/View.m9
 src/Product.m9
 src/Obs.m9
 src/Chart.m9
+web/index.html
 gate/fixture
 gate/golden/view

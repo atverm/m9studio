@@ -217,6 +217,10 @@ BEGIN
     px := 56 ;
     FOR k := 0 TO LEN (bands) - 1 DO
      IF NOT Text.Eq (bands[k].name, '') THEN
+      IF px > 56 AND px + 14 + Text.CpCount (bands[k].name) * Letter > w - 8 THEN    (* on to the next row *)
+        px := 56 ;
+        top := top + Row + 2
+      END ;
       Put (marks, n, Mark (Shape.Box, bands[k].color, px, top + 3, px + 10, top + 13, '', 1)) ;
       Put (marks, n, Mark (Shape.Word, '', px + 14, top, 0, 0, Text.Keep (pool, bands[k].name), 1)) ;
       px := px + 28 + Text.CpCount (bands[k].name) * Letter
@@ -224,6 +228,10 @@ BEGIN
     END ;
     FOR k := 0 TO LEN (series) - 1 DO
      IF NOT Text.Eq (series[k].name, '') THEN
+      IF px > 56 AND px + 14 + Text.CpCount (series[k].name) * Letter > w - 8 THEN    (* on to the next row *)
+        px := 56 ;
+        top := top + Row + 2
+      END ;
       Put (marks, n, Mark (Shape.Box, series[k].color, px, top + 3, px + 10, top + 13, '', 1)) ;
       Put (marks, n, Mark (Shape.Word, '', px + 14, top, 0, 0, Text.Keep (pool, series[k].name), 1)) ;
       px := px + 28 + Text.CpCount (series[k].name) * Letter

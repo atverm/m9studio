@@ -1,7 +1,7 @@
 form Curve
   Caption = 'M9: the ICOS Curve'
   ClientWidth = 780
-  ClientHeight = 520
+  ClientHeight = 560
   OnShow = CurveShow
   Panel Bar
     Align = Top
@@ -64,33 +64,146 @@ form Curve
       Style = DropDownList
       OnChange = BandChange
     end
+    Label DepthLabel
+      Left = 560
+      Top = 13
+      Width = 46
+      Height = 17
+      Caption = 'Depths'
+    end
+    ComboBox Lo
+      Left = 606
+      Top = 10
+      Width = 60
+      Height = 23
+      Style = DropDownList
+      OnChange = BandChange
+    end
+    ComboBox Hi
+      Left = 672
+      Top = 10
+      Width = 60
+      Height = 23
+      Style = DropDownList
+      OnChange = BandChange
+    end
+  end
+  (* the three cards: m9curve's summary over the dates chosen *)
+  Panel Cards
+    Top = 44
+    Align = Top
+    Height = 62
+    BevelOuter = None
+    Panel MedianCard
+      Left = 8
+      Top = 4
+      Width = 250
+      Height = 54
+      Label MedianTitle
+        Left = 8
+        Top = 4
+        Width = 234
+        Height = 17
+        Caption = 'Selected dates median'
+      end
+      Label MedianValue
+        Left = 8
+        Top = 22
+        Width = 234
+        Height = 28
+        Font.Height = 22
+        Font.Style = [Bold]
+      end
+    end
+    Panel LastCard
+      Left = 265
+      Top = 4
+      Width = 250
+      Height = 54
+      Label LastTitle
+        Left = 8
+        Top = 4
+        Width = 234
+        Height = 17
+        Caption = 'Last month median'
+      end
+      Label LastValue
+        Left = 8
+        Top = 22
+        Width = 234
+        Height = 28
+        Font.Height = 22
+        Font.Style = [Bold]
+      end
+    end
+    Panel TrendCard
+      Left = 522
+      Top = 4
+      Width = 250
+      Height = 54
+      Label TrendTitle
+        Left = 8
+        Top = 4
+        Width = 234
+        Height = 17
+        Caption = 'Network annual trend'
+      end
+      Label TrendValue
+        Left = 8
+        Top = 22
+        Width = 234
+        Height = 28
+        Font.Height = 22
+        Font.Style = [Bold]
+      end
+    end
   end
   StatusBar Status
     Align = Bottom
     Height = 23
   end
-  Panel Side
-    Align = Right
-    Width = 230
-    Label StationsLabel
-      Align = Top
-      Height = 20
-      BorderSpacing.Around = 6
-      Caption = 'Station'
-    end
-    Label Numbers
-      Align = Bottom
-      Height = 110
-      BorderSpacing.Around = 6
-    end
-    ListBox Stations
-      Align = Client
-      BorderSpacing.Around = 6
-      OnSelectionChange = StationsSelection
-    end
-  end
-  Chart Plot
+  PageControl Tabs
     Align = Client
-    LeftTitle = 'mole fraction in dry air'
+    TabSheet TrendPage
+      Caption = 'Trend'
+      Panel Side
+        Align = Right
+        Width = 230
+        BevelOuter = None
+        Label StationsLabel
+          Align = Top
+          Height = 20
+          BorderSpacing.Around = 6
+          Caption = 'Stations: a click adds or removes'
+        end
+        ListBox Stations
+          Align = Client
+          BorderSpacing.Around = 6
+          OnSelectionChange = StationsSelection
+        end
+      end
+      Chart Plot
+        Align = Client
+        LeftTitle = 'mole fraction in dry air'
+      end
+    end
+    TabSheet MapPage
+      Caption = 'Station map'
+      Label MapNote
+        Align = Client
+        BorderSpacing.Around = 12
+        Alignment = Center
+        Layout = Center
+        Caption = 'The station map comes here, with MapChart.'
+      end
+    end
+    TabSheet AboutPage
+      Caption = 'About'
+      Memo AboutText
+        Align = Client
+        BorderSpacing.Around = 8
+        ReadOnly = TRUE
+      end
+    end
   end
 end

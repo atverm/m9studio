@@ -9,13 +9,19 @@ TYPE
   (* Control names the form and its controls, for a handler that serves
      several: it is told which one called. *)
   Control = (Curve, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish,
-             BandLabel, Band, Status, Side, StationsLabel, Numbers, Stations,
-             Plot) ;
+             BandLabel, Band, DepthLabel, Lo, Hi, Cards, MedianCard,
+             MedianTitle, MedianValue, LastCard, LastTitle, LastValue,
+             TrendCard, TrendTitle, TrendValue, Status, Tabs, TrendPage,
+             Side, StationsLabel, Stations, Plot, MapPage, MapNote,
+             AboutPage, AboutText) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
     Curve, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel,
-    Band, Status, Side, StationsLabel, Numbers, Stations, Plot : I64 ;
+    Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
+    LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
+    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
+    MapNote, AboutPage, AboutText : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -36,7 +42,7 @@ VAR
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError =
 BEGIN
-  ui.Curve := Gui.Form ('M9: the ICOS Curve', 780, 520) ;
+  ui.Curve := Gui.Form ('M9: the ICOS Curve', 780, 560) ;
   ui.Bar := Gui.Panel (ui.Curve, 0, 0, 170, 44) ;
   Gui.Dock (ui.Bar, Layout.Align.Top) ;
   ui.GasLabel := Gui.Label (ui.Bar, 'Gas', 12, 13, 30, 17) ;
@@ -49,22 +55,55 @@ BEGIN
   ui.BandLabel := Gui.Label (ui.Bar, 'Band', 430, 13, 40, 17) ;
   ui.Band := Gui.Add (Gui.Kind.ComboBox, ui.Bar, '', 470, 10, 80, 23) ;
   Gui.SetNumber (ui.Band, Gui.Prop.ComboStyle, 1) ;   (* DropDownList *)
+  ui.DepthLabel := Gui.Label (ui.Bar, 'Depths', 560, 13, 46, 17) ;
+  ui.Lo := Gui.Add (Gui.Kind.ComboBox, ui.Bar, '', 606, 10, 60, 23) ;
+  Gui.SetNumber (ui.Lo, Gui.Prop.ComboStyle, 1) ;   (* DropDownList *)
+  ui.Hi := Gui.Add (Gui.Kind.ComboBox, ui.Bar, '', 672, 10, 60, 23) ;
+  Gui.SetNumber (ui.Hi, Gui.Prop.ComboStyle, 1) ;   (* DropDownList *)
+  ui.Cards := Gui.Panel (ui.Curve, 0, 44, 170, 62) ;
+  Gui.Dock (ui.Cards, Layout.Align.Top) ;
+  ui.MedianCard := Gui.Panel (ui.Cards, 8, 4, 250, 54) ;
+  ui.MedianTitle := Gui.Label (ui.MedianCard, 'Selected dates median', 8, 4, 234, 17) ;
+  ui.MedianValue := Gui.Label (ui.MedianCard, '', 8, 22, 234, 28) ;
+  Gui.SetNumber (ui.MedianValue, Gui.Prop.FontHeight, 22) ;
+  Gui.SetNumber (ui.MedianValue, Gui.Prop.FontStyle, 1) ;   (* Bold *)
+  ui.LastCard := Gui.Panel (ui.Cards, 265, 4, 250, 54) ;
+  ui.LastTitle := Gui.Label (ui.LastCard, 'Last month median', 8, 4, 234, 17) ;
+  ui.LastValue := Gui.Label (ui.LastCard, '', 8, 22, 234, 28) ;
+  Gui.SetNumber (ui.LastValue, Gui.Prop.FontHeight, 22) ;
+  Gui.SetNumber (ui.LastValue, Gui.Prop.FontStyle, 1) ;   (* Bold *)
+  ui.TrendCard := Gui.Panel (ui.Cards, 522, 4, 250, 54) ;
+  ui.TrendTitle := Gui.Label (ui.TrendCard, 'Network annual trend', 8, 4, 234, 17) ;
+  ui.TrendValue := Gui.Label (ui.TrendCard, '', 8, 22, 234, 28) ;
+  Gui.SetNumber (ui.TrendValue, Gui.Prop.FontHeight, 22) ;
+  Gui.SetNumber (ui.TrendValue, Gui.Prop.FontStyle, 1) ;   (* Bold *)
   ui.Status := Gui.Add (Gui.Kind.StatusBar, ui.Curve, '', 0, 0, 150, 23) ;
   Gui.Dock (ui.Status, Layout.Align.Bottom) ;
-  ui.Side := Gui.Panel (ui.Curve, 0, 0, 230, 50) ;
+  ui.Tabs := Gui.Add (Gui.Kind.PageControl, ui.Curve, '', 0, 0, 200, 100) ;
+  Gui.Dock (ui.Tabs, Layout.Align.Client) ;
+  ui.TrendPage := Gui.Add (Gui.Kind.TabSheet, ui.Tabs, 'Trend', 0, 0, 0, 0) ;
+  ui.Side := Gui.Panel (ui.TrendPage, 0, 0, 230, 50) ;
   Gui.Dock (ui.Side, Layout.Align.Right) ;
-  ui.StationsLabel := Gui.Label (ui.Side, 'Station', 0, 0, 65, 20) ;
+  ui.StationsLabel := Gui.Label (ui.Side, 'Stations: a click adds or removes', 0, 0, 65, 20) ;
   Gui.Dock (ui.StationsLabel, Layout.Align.Top) ;
   Gui.Space (ui.StationsLabel, 6, 6, 6, 6) ;
-  ui.Numbers := Gui.Label (ui.Side, '', 0, 0, 65, 110) ;
-  Gui.Dock (ui.Numbers, Layout.Align.Bottom) ;
-  Gui.Space (ui.Numbers, 6, 6, 6, 6) ;
   ui.Stations := Gui.Add (Gui.Kind.ListBox, ui.Side, '', 0, 0, 100, 80) ;
   Gui.Dock (ui.Stations, Layout.Align.Client) ;
   Gui.Space (ui.Stations, 6, 6, 6, 6) ;
-  ui.Plot := Gui.Add (Gui.Kind.Chart, ui.Curve, '', 0, 0, 300, 200) ;
+  ui.Plot := Gui.Add (Gui.Kind.Chart, ui.TrendPage, '', 0, 0, 300, 200) ;
   Gui.SetString (ui.Plot, Gui.Prop.LeftTitle, 'mole fraction in dry air') ;
   Gui.Dock (ui.Plot, Layout.Align.Client) ;
+  ui.MapPage := Gui.Add (Gui.Kind.TabSheet, ui.Tabs, 'Station map', 0, 0, 0, 0) ;
+  ui.MapNote := Gui.Label (ui.MapPage, 'The station map comes here, with MapChart.', 0, 0, 65, 17) ;
+  Gui.SetNumber (ui.MapNote, Gui.Prop.Alignment, 1) ;   (* Center *)
+  Gui.SetNumber (ui.MapNote, Gui.Prop.VerticalAlign, 1) ;   (* Center *)
+  Gui.Dock (ui.MapNote, Layout.Align.Client) ;
+  Gui.Space (ui.MapNote, 12, 12, 12, 12) ;
+  ui.AboutPage := Gui.Add (Gui.Kind.TabSheet, ui.Tabs, 'About', 0, 0, 0, 0) ;
+  ui.AboutText := Gui.Add (Gui.Kind.Memo, ui.AboutPage, '', 0, 0, 185, 90) ;
+  Gui.SetOn (ui.AboutText, Gui.Prop.ReadOnly, TRUE) ;
+  Gui.Dock (ui.AboutText, Layout.Align.Client) ;
+  Gui.Space (ui.AboutText, 8, 8, 8, 8) ;
   made := ui
 END Build ;
 

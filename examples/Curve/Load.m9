@@ -33,12 +33,18 @@ PROCEDURE StationsOf (VAR pool: POOL ; RO dir: STR ; RO gas: STR) : SLICE OF Obs
 PROCEDURE Year (RO day: STR) : F64 RAISES ValueRange ;
   (* YYYY-MM-DD as a year and its fraction, for the chart's axis *)
 
+PROCEDURE About (VAR pool: POOL ; RO page: STR) : STR ;
+  (* the About text of m9curve's page (its web/index.html), as plain
+     text: its paragraphs, a blank line between two; a line that says
+     where it was looked for when the page is not there *)
+
 END Load.
 
 
 IMPLEMENTATION MODULE Load ;
 
 IMPORT Fmt ;
+IMPORT Io ;
 IMPORT Json ;
 IMPORT Obs ;
 IMPORT Product ;
@@ -47,6 +53,9 @@ IMPORT View ;
 
 CONST
   Nl = 0AC ;
+  Entities = ['&ldquo;', '&rdquo;', '&lsquo;', '&rsquo;', '&gt;', '&lt;', '&amp;', '&nbsp;',
+              '&middot;', '&hellip;', '&ndash;', '&mdash;', '&quot;'] ;
+  Chars = ['“', '”', '‘', '’', '>', '<', '&', ' ', '·', '…', '–', '—', '"'] ;
 
 PROCEDURE StationsOf (VAR pool: POOL ; RO dir: STR ; RO gas: STR) : SLICE OF Obs.Station
   RAISES Product.Error =
@@ -89,6 +98,64 @@ BEGIN
 EXCEPT
 | Json.TypeMismatch, ValueRange : RETURN ''
 END Member ;
+
+(* a byte that separates words in HTML *)
+PROCEDURE Blank (b: BYTE) : BOOL =
+BEGIN
+  CASE b OF
+  | ' ', 0AC, 0DC, 9C : RETURN TRUE
+  ELSE RETURN FALSE
+  END
+END Blank ;
+
+PROCEDURE About (VAR pool: POOL ; RO page: STR) : STR =
+VAR
+  text, sec, out : STR ;
+  a, b, i, j, k : I64 ;
+  c : BYTE ;
+  gap : BOOL ;
+BEGIN
+  IF NOT Io.Exists (page) THEN RETURN Text.Keep (pool, "The About text is m9curve's, in its page " + page + ', which is not there.') END ;
+  text := Io.ReadFile (page) ;
+  a := Text.Find (text, 'id="panel-about"') ;
+  IF a < 0 THEN RETURN Text.Keep (pool, page + ' has no About panel.') END ;
+  sec := SLICE (text, a, Text.BLen (text) - a) ;
+  b := Text.Find (sec, '</section>') ;
+  IF b < 0 THEN b := Text.BLen (sec) END ;
+  i := Text.Find (sec, '>') + 1 ;           (* past the section's own tag *)
+  out := '' ;
+  gap := FALSE ;
+  WHILE i < b DO
+    c := Text.BAt (sec, i) ;
+    IF c = '<' THEN                         (* a tag: only a paragraph's end says something *)
+      j := i ;
+      WHILE j < b AND NOT Text.BIs (sec, j, '>') DO j := j + 1 END ;
+      IF Text.StartsWith (SLICE (sec, i, j - i), '</p') THEN out := out + Nl + Nl ; gap := FALSE END ;
+      i := j + 1
+    ELSIF c = '&' THEN                      (* an entity, as its character *)
+      j := i ;
+      WHILE j < b AND j - i < 10 AND NOT Text.BIs (sec, j, ';') DO j := j + 1 END ;
+      IF gap THEN out := out + ' ' ; gap := FALSE END ;
+      k := Text.IndexOf (Entities, SLICE (sec, i, j - i + 1)) ;
+      IF k >= 0 THEN out := out + Chars[k] ELSE out := out + SLICE (sec, i, j - i + 1) END ;
+      i := j + 1
+    ELSIF Blank (c) THEN
+      IF Text.BLen (out) > 0 AND NOT Text.EndsWith (out, '' + Nl) THEN gap := TRUE END ;
+      i := i + 1
+    ELSE                                    (* a run of text: it ends at ASCII, so whole characters *)
+      j := i ;
+      WHILE j < b AND NOT Blank (Text.BAt (sec, j)) AND NOT Text.BIs (sec, j, '<') AND NOT Text.BIs (sec, j, '&') DO j := j + 1 END ;
+      IF gap THEN out := out + ' ' ; gap := FALSE END ;
+      out := out + SLICE (sec, i, j - i) ;
+      i := j
+    END
+  END ;
+  WHILE Text.EndsWith (out, '' + Nl) DO out := SLICE (out, 0, Text.BLen (out) - 1) END ;
+  RETURN Text.Keep (pool, out)
+EXCEPT
+| IOError (m) : RETURN Text.Keep (pool, page + ' could not be read')
+| ValueRange, IndexError : RETURN Text.Keep (pool, page + ' could not be read as m9curve writes it')
+END About ;
 
 PROCEDURE Of (VAR pool: POOL ; RO dir: STR ; RO query: STR ; today: I64) : Figure
   RAISES View.BadRequest, Product.Error, ValueRange =

@@ -5,8 +5,9 @@ STATEFUL DEFINITION MODULE CurveForm ;
    chosen.  The numbers are m9curve's (Load).
 
    The program's arguments: the folder of m9curve's product files (data
-   when there is none) and the day it is (YYYY-MM-DD; today when there
-   is none).  Each figure shown is also printed, in CurveLines' words,
+   when there is none), the day it is (YYYY-MM-DD; today when there is
+   none), and m9curve's web folder, whose page has the About text (web
+   when there is none).  Each figure shown is also printed, in CurveLines' words,
    so that a test can hold it to m9curve's references. *)
 
 IMPORT Gui ;
@@ -18,8 +19,15 @@ TYPE
     dir : STR ;             (* m9curve's product files *)
     today : I64 ;           (* days since the epoch *)
     ids : SLICE OF STR ;    (* the stations offered, in the list's order *)
+    sites : SLICE OF STR ;  (* their site codes, for the legend *)
+    rows : SLICE OF STR ;   (* their rows in the list, without the tick *)
+    chosen : SLICE OF I64 ; (* the stations chosen, as places in ids, in the order chosen *)
+    count : I64 ;           (* how many are chosen, at most Most *)
     shown : STR ;           (* the request the window shows *)
   END ;
+
+CONST
+  Most = 6 ;                (* stations at once, as m9curve draws them: s1 .. s6 *)
 
 PROCEDURE CurveShow (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
 PROCEDURE GasChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
@@ -52,7 +60,10 @@ CONST
   Net = '#00abc9' ;
   Muted = '#898781' ;
   Ink2 = '#52514e' ;
-  First = '#eb6834' ;
+  Slots = ['#eb6834', '#4a3aa7', '#eda100', '#e87ba4', '#008300', '#e34948'] ;   (* s1 .. s6 *)
+  Los = [50, 40, 30, 20] ;    (* the default first: the others open below it *)
+  His = [90, 80, 70, 60] ;
+  Tick = '✓ ' ;
   NetOuter = '#caecf1' ;
   NetInner = '#96dbe7' ;
   GrayOuter = '#e5e5e3' ;
@@ -102,18 +113,48 @@ VAR
 BEGIN
   st := Load.StationsOf (scratch, f.dir, Gases[Gui.GetNumber (f.ui.Gas, Gui.Prop.ItemIndex)]) ;
   f.ids := NEW (pool, STR, LEN (st)) ;
-  items := '' ;
+  f.sites := NEW (pool, STR, LEN (st)) ;
+  f.rows := NEW (pool, STR, LEN (st)) ;
+  f.chosen := NEW (pool, I64, Most) ;
+  f.count := 0 ;
   FOR i := 0 TO LEN (st) - 1 DO
     f.ids[i] := Text.Keep (pool, st[i].id) ;
-    IF i > 0 THEN items := items + Nl END ;
-    items := items + $'${st[i].site} ${st[i].height} m, ${st[i].name} (${st[i].country})'
+    f.sites[i] := Text.Keep (pool, $'${st[i].site} ${st[i].height} m') ;
+    f.rows[i] := Text.Keep (pool, $'${st[i].site} ${st[i].height} m, ${st[i].name} (${st[i].country})')
   END ;
-  Gui.SetString (f.ui.Stations, Gui.Prop.Items, items) ;
-  Gui.SetNumber (f.ui.Stations, Gui.Prop.ItemIndex, -1) ;
+  List (f) ;
   Say ($'stations ${LEN (st)}')
 EXCEPT
 | IndexError : RAISE Product.Error ('no gas is chosen')
 END Offer ;
+
+(* where station k stands among the chosen, -1 when it is not one *)
+PROCEDURE Among (RO f: Form ; k: I64) : I64 RAISES IndexError =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO f.count - 1 DO
+    IF f.chosen[i] = k THEN RETURN i END
+  END ;
+  RETURN -1
+END Among ;
+
+(* the list, a tick before each station chosen, and no row picked: a
+   click on any row is heard, the one clicked last too *)
+PROCEDURE List (VAR f: Form) RAISES Gui.GuiError, IndexError =
+VAR
+  items : STR ;
+  i : I64 ;
+BEGIN
+  items := '' ;
+  FOR i := 0 TO LEN (f.rows) - 1 DO
+    IF i > 0 THEN items := items + Nl END ;
+    IF Among (f, i) >= 0 THEN items := items + Tick END ;
+    items := items + f.rows[i]
+  END ;
+  Gui.SetNumber (f.ui.Stations, Gui.Prop.ItemIndex, -1) ;
+  Gui.SetString (f.ui.Stations, Gui.Prop.Items, items)
+END List ;
 
 (* the request the controls make, in m9curve's words *)
 PROCEDURE Query (VAR f: Form) : STR RAISES Gui.GuiError, IndexError =
@@ -121,12 +162,15 @@ VAR
   k : I64 ;
   station : STR ;
 BEGIN
-  k := Gui.GetNumber (f.ui.Stations, Gui.Prop.ItemIndex) ;
   station := '' ;
-  IF k >= 0 AND k < LEN (f.ids) THEN station := f.ids[k] END ;
+  FOR k := 0 TO f.count - 1 DO
+    IF k > 0 THEN station := station + ',' END ;
+    station := station + f.ids[f.chosen[k]]
+  END ;
   RETURN 'gas=' + Gases[Gui.GetNumber (f.ui.Gas, Gui.Prop.ItemIndex)] + '&stations=' + station
          + '&start=' + Gui.GetText (f.ui.Start) + '&end=' + Gui.GetText (f.ui.Finish)
-         + '&band=' + Bands[Gui.GetNumber (f.ui.Band, Gui.Prop.ItemIndex)] + '&lo=50&hi=90'
+         + '&band=' + Bands[Gui.GetNumber (f.ui.Band, Gui.Prop.ItemIndex)]
+         + $'&lo=${Los[Gui.GetNumber (f.ui.Lo, Gui.Prop.ItemIndex)]}&hi=${His[Gui.GetNumber (f.ui.Hi, Gui.Prop.ItemIndex)]}'
 END Query ;
 
 (* the figure and the numbers for what is chosen *)
@@ -135,7 +179,7 @@ VAR
   scratch : POOL ;
   q, band : STR ;
   fig : Load.Figure ;
-  j, nb : I64 ;
+  j, nb, lo, hi : I64 ;
   outer, inner, median : STR ;
 BEGIN
   q := Query (f) ;
@@ -152,9 +196,11 @@ BEGIN
   (* the columns: median, the band's inner lo and hi, its outer lo and
      hi, the stations, NOAA's global mean (and Mauna Loa's, for CO2) *)
   nb := 0 ;
+  lo := Los[Gui.GetNumber (f.ui.Lo, Gui.Prop.ItemIndex)] ;
+  hi := His[Gui.GetNumber (f.ui.Hi, Gui.Prop.ItemIndex)] ;
   IF NOT Text.Eq (band, 'off') THEN
-    Gui.SetBand (f.ui.Plot, 0, '90 % of stations', outer, fig.x, fig.cols[3], fig.cols[4]) ;
-    Gui.SetBand (f.ui.Plot, 1, '50 %', inner, fig.x, fig.cols[1], fig.cols[2]) ;
+    Gui.SetBand (f.ui.Plot, 0, $'${hi} % of stations', outer, fig.x, fig.cols[3], fig.cols[4]) ;
+    Gui.SetBand (f.ui.Plot, 1, $'${lo} %', inner, fig.x, fig.cols[1], fig.cols[2]) ;
     nb := 2
   ELSE
     Gui.SetBand (f.ui.Plot, 0, '', outer, NEW (scratch, F64, 0), NEW (scratch, F64, 0), NEW (scratch, F64, 0)) ;
@@ -164,14 +210,20 @@ BEGIN
   Gui.SetLook (f.ui.Plot, 0, median, 3) ;
   Gui.SetSeries (f.ui.Plot, 1, 'NOAA global', fig.x, fig.cols[Named (fig, 'noaa_global')]) ;
   Gui.SetLook (f.ui.Plot, 1, Ink2, 2) ;
-  IF LEN (fig.names) > 5 AND NOT Text.StartsWith (fig.names[5], 'noaa_') THEN
-    Gui.SetSeries (f.ui.Plot, 2, fig.names[5], fig.x, fig.cols[5])
-  ELSE
-    Gui.SetSeries (f.ui.Plot, 2, '', NEW (scratch, F64, 0), NEW (scratch, F64, 0))
+  (* the stations' columns follow the band's, in the order chosen *)
+  FOR j := 0 TO Most - 1 DO
+    IF j < f.count THEN
+      Gui.SetSeries (f.ui.Plot, 2 + j, f.sites[f.chosen[j]], fig.x, fig.cols[5 + j])
+    ELSE
+      Gui.SetSeries (f.ui.Plot, 2 + j, '', NEW (scratch, F64, 0), NEW (scratch, F64, 0))
+    END ;
+    Gui.SetLook (f.ui.Plot, 2 + j, Slots[j], 2)
   END ;
-  Gui.SetLook (f.ui.Plot, 2, First, 2) ;
-  Gui.SetText (f.ui.Numbers, 'median ' + fig.median + Nl + 'last month (' + fig.lastMonth + ') ' + fig.last
-               + Nl + fig.trendTitle + ':' + Nl + '  ' + fig.trend) ;
+  Gui.SetText (f.ui.MedianValue, fig.median) ;
+  Gui.SetText (f.ui.LastTitle, 'Last month median (' + fig.lastMonth + ')') ;
+  Gui.SetText (f.ui.LastValue, fig.last) ;
+  Gui.SetText (f.ui.TrendTitle, fig.trendTitle) ;
+  Gui.SetText (f.ui.TrendValue, fig.trend) ;
   f.shown := Text.Keep (pool, q) ;
   Gui.SetText (f.ui.Status, $'${LEN (fig.x)} months in ${f.dir}')
 EXCEPT
@@ -204,9 +256,11 @@ PROCEDURE CurveShow (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError 
 VAR
   scratch : POOL ;
   args : SLICE OF STR ;
+  web : STR ;
 BEGIN
   args := System.Positional (scratch) ;
   f.dir := 'data' ;
+  web := '' ;
   f.shown := '' ;
   IF LEN (args) > 0 THEN f.dir := Text.Keep (pool, args[0]) END ;
   f.today := View.Today () ;
@@ -217,8 +271,15 @@ BEGIN
   Gui.SetNumber (f.ui.Gas, Gui.Prop.ItemIndex, 0) ;
   Gui.SetString (f.ui.Band, Gui.Prop.Items, 'cyan' + Nl + 'gray' + Nl + 'off') ;
   Gui.SetNumber (f.ui.Band, Gui.Prop.ItemIndex, 0) ;
+  Gui.SetString (f.ui.Lo, Gui.Prop.Items, '50' + Nl + '40' + Nl + '30' + Nl + '20') ;
+  Gui.SetNumber (f.ui.Lo, Gui.Prop.ItemIndex, 0) ;
+  Gui.SetString (f.ui.Hi, Gui.Prop.Items, '90' + Nl + '80' + Nl + '70' + Nl + '60') ;
+  Gui.SetNumber (f.ui.Hi, Gui.Prop.ItemIndex, 0) ;
   Gui.SetText (f.ui.Start, '2017-01-01') ;
   Gui.SetText (f.ui.Finish, Day (f.today + 1)) ;
+  web := 'web' ;
+  IF LEN (args) > 2 THEN web := args[2] END ;
+  Gui.SetText (f.ui.AboutText, Load.About (scratch, web + '/index.html')) ;
   Offer (f) ;
   Show (f)
 EXCEPT
@@ -244,9 +305,28 @@ BEGIN
   Show (f)
 END BandChange ;
 
+(* a click on a station adds it, or takes it away when it is chosen *)
 PROCEDURE StationsSelection (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
+VAR
+  k, at, i : I64 ;
 BEGIN
+  k := Gui.GetNumber (f.ui.Stations, Gui.Prop.ItemIndex) ;
+  IF k < 0 OR k >= LEN (f.ids) THEN RETURN END ;
+  at := Among (f, k) ;
+  IF at >= 0 THEN
+    FOR i := at TO f.count - 2 DO f.chosen[i] := f.chosen[i + 1] END ;
+    f.count := f.count - 1
+  ELSIF f.count < Most THEN
+    f.chosen[f.count] := k ;
+    f.count := f.count + 1
+  ELSE
+    Gui.SetText (f.ui.Status, $'${Most} stations at most: take one away first')
+  END ;
+  List (f) ;
   Show (f)
+EXCEPT
+| IndexError : Gui.SetText (f.ui.Status, 'no such station')
 END StationsSelection ;
+
 
 END CurveForm.
