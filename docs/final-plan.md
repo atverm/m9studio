@@ -127,7 +127,14 @@ Both answer SVG.
 
 ### Steps
 
-1. `PlotChart` with lines and bars, on the desktop by `Png.Raster` and in
+1. *Begun 2026-12-26*: `PlotChart` shows an SVG document the program
+   gives (`PlotChart.SetFigure`): a page as the browser draws it
+   (`Gui.DrawSvg`), the desktop through `Png.Raster` (`Gui.DrawPixels`).
+   Curve shows m9curve's own figure in it, which m9curve now draws with
+   m9c's `Plot.Chart` (brought level with m9curve's chart, its stylesheet
+   on request). Not yet: series and axes as properties, zoom, hints,
+   the styled (dark) figure in a page.
+   The plan was: `PlotChart` with lines and bars, on the desktop by `Png.Raster` and in
    the page, held to `Plot`'s SVG: the desktop's pixels against the
    browser's own drawing of the same SVG, within a stated tolerance.
 2. Zoom, panning and hints.

@@ -54,8 +54,9 @@ fourth tab (Animation), the globe and the finer pictures. See Limits.
 ## How
 
 - **The computation is not copied.** The program uses m9curve's own
-  `View`, `Product`, `Obs` and its `Chart` (renamed `CurveChart` in the
-  copy, beside the Studio's `Chart`), from the commit in
+  `View`, `Product`, `Obs`, and its figure through `View.Figure` (which
+  m9curve draws with m9c's `Plot.Chart` since its branch plot-chart; its
+  own `Chart` was copied in as `CurveChart` until then), from the commit in
   `examples/Curve/curve.pin`, taken by `fetch.sh`. Only the form, its
   handlers and a small `Load` module are new: `Load` asks `View.Stats`
   and `View.Table` (every number m9curve's figure draws) and takes them
@@ -103,8 +104,11 @@ fourth tab (Animation), the globe and the finer pictures. See Limits.
    end.
    The About text must equal what Python's own HTML parser reads from
    the same panel of m9curve's page (`test/curve/about.py`).
-3. **The plot**: the window's chart against m9curve's SVG for the same
-   request, within the tolerance of style-plan gate 2. To do.
+3. **The plot**: the window's chart is m9curve's own figure for the same
+   request (`View.Figure`, drawn by m9c's `Plot.Chart`, without its
+   stylesheet, 540 by 380), held by its SHA-256 on every side: the
+   window prints the digest the computing half sends with the figure,
+   and `test/curve.sh` holds it to `CurveLines svg`. *Done 2026-12-26.*
 4. **The form was made in the IDE**: the IDE steps file builds
    `Curve.form`, and it must equal the committed one. To do.
 5. **Sabotages**: each must turn the gate red for its reason.

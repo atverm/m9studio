@@ -40,7 +40,7 @@ type
     kMainMenu, kPopupMenu, kMenuItem, kActionList, kAction, kTimer, kOpenDialog, kSaveDialog, kChart,
     kSelectDirectoryDialog, kCodeEdit, kToolBar, kToolButton, kStatusBar, kProcess, kSurface,
     kConnection, kQuery, kDBGrid, kDBEdit, kDBMemo, kDBCheckBox, kDBText, kDBNavigator,
-    kMapChart);   { Connection to DBNavigator are Gui's alone: it makes them as others }
+    kMapChart, kPlotChart);   { Connection to DBNavigator are Gui's alone: it makes them as others }
 
   TProp = (pText, pColor, pFontColor, pFontHeight, pFontStyle, pEnabled, pVisible, pHint, pPopupMenu,
     pAlignment, pVerticalAlign, pWordWrap, pAutoSize, pReadOnly, pMaxLength, pTextHint, pEchoMode,
@@ -87,6 +87,7 @@ const
   NoValue = Low(LongInt);
   DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
   DClear = 7; DShow = 8; DFrame = 9; DMarks = 10; DPolygon = 11; DPolyline = 12; DPixels = 13;
+  DSvg = 14;                   { a page's: here Gui makes the pixels }
   WShow = 1; WModal = 2; WClose = 3; WForce = 4;
   Enough = 1 shl 20;    { what a program wrote and nobody took: then it waits }
 
@@ -634,7 +635,7 @@ begin
   for I := 0 to Items.Count - 1 do
   begin
     T := TItem(Items[I]);
-    if (T <> nil) and (T.Kind in [kPaintBox, kChart, kMapChart]) then PushOnce(T.Id, Ord(ePaint));
+    if (T <> nil) and (T.Kind in [kPaintBox, kChart, kMapChart, kPlotChart]) then PushOnce(T.Id, Ord(ePaint));
   end;
   if Form <> nil then Form.Invalidate;
 end;
@@ -1939,9 +1940,9 @@ begin
         TTreeView(T.C).OnDblClick := @T.DblClick;
         Focuses(T);
       end;
-    kPaintBox, kChart, kMapChart:
+    kPaintBox, kChart, kMapChart, kPlotChart:
       begin
-        if T.Kind in [kChart, kMapChart] then
+        if T.Kind in [kChart, kMapChart, kPlotChart] then
         begin
           T.C := TPlot.Create(F);
           TPlot(T.C).Item := T;
@@ -2905,6 +2906,7 @@ begin
       Exit;
     end;
     if T.Picture = nil then Exit;      { before the first Paint: it draws then }
+    if What = DSvg then Exit(-1);      { no SVG here: Gui's PlotChart draws its pixels }
     if What = DPixels then
     begin
       DrawPixels(T.Picture.Canvas, X1, Y1, X2, Y2, PByte(Text), N);

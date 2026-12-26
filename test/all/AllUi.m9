@@ -11,17 +11,18 @@ TYPE
   Control = (All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions,
              OpenAction, Popup, PopItem, Clock, Opener, Saver, Title, Field,
              Go, Act, Check, One, Two, Spin, Notes, List, Group, Combo, Pick,
-             Day, Bar, Track, Picture1, Paint1, Grid, Curve, Globe, Right1,
-             Box, InBox, Tied, Hider, Upper, Tree, Split, Pages, First,
-             OnFirst, Second, Scroller, OnSecond, Deep) ;
+             Day, Bar, Track, Picture1, Paint1, Grid, Figure1, Curve, Globe,
+             Right1, Box, InBox, Tied, Hider, Upper, Tree, Split, Pages,
+             First, OnFirst, Second, Scroller, OnSecond, Deep) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
     All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Opener, Saver, Title, Field, Go, Act, Check, One,
     Two, Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
-    Paint1, Grid, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper, Tree,
-    Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep : I64 ;
+    Paint1, Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider,
+    Upper, Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond,
+    Deep : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -37,6 +38,7 @@ IMPLEMENTATION MODULE AllUi ;
 
 IMPORT Layout ;
 IMPORT MapChart ;
+IMPORT PlotChart ;
 
 VAR
   made : Ui ;
@@ -105,7 +107,8 @@ BEGIN
   Gui.SetString (ui.Grid, Gui.Prop.Titles, 'Station' + 0AC + 'ppm') ;
   Gui.SetWidths (ui.Grid, [30, 90, 60]) ;
   Gui.SetOn (ui.Grid, Gui.Prop.Editing, TRUE) ;
-  ui.Curve := Gui.Add (Gui.Kind.Chart, ui.All, 'CO₂', 12, 362, 180, 108) ;
+  ui.Figure1 := Gui.Add (Gui.Kind.PlotChart, ui.All, '', 12, 362, 88, 108) ;
+  ui.Curve := Gui.Add (Gui.Kind.Chart, ui.All, 'CO₂', 104, 362, 88, 108) ;
   Gui.SetString (ui.Curve, Gui.Prop.LeftTitle, 'ppm') ;
   ui.Globe := Gui.Add (Gui.Kind.MapChart, ui.All, '', 200, 362, 180, 108) ;
   ui.Right1 := Gui.Panel (ui.All, 390, 0, 230, 50) ;

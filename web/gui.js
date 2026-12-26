@@ -12,7 +12,7 @@ export const Kinds = ('Window Label Edit Button Panel Memo CheckBox RadioButton 
   'MainMenu PopupMenu MenuItem ActionList Action Timer OpenDialog SaveDialog Chart ' +
   'SelectDirectoryDialog CodeEdit ToolBar ToolButton StatusBar Process Surface ' +
   'Connection Query DBGrid DBEdit DBMemo DBCheckBox DBText DBNavigator ' +
-  'MapChart').split (' ')   // Connection to DBNavigator are Gui's alone: it makes them as others
+  'MapChart PlotChart').split (' ')   // Connection to DBNavigator are Gui's alone: it makes them as others
 const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint PopupMenu ' +
   'Alignment VerticalAlign WordWrap AutoSize ReadOnly MaxLength TextHint EchoMode ' +
   'Default Cancel Action BevelOuter Checked Items ItemIndex Columns ComboStyle ' +
@@ -316,7 +316,7 @@ export function control (kindName) {
     // for what is chosen, and not for the window's buttons
     c.el.addEventListener ('keydown', (e) => { if (/^(Arrow|Enter$|Escape$)/.test (e.key)) { e.preventDefault () ; e.stopPropagation () } })
     break
-  case 'PaintBox': case 'Chart': case 'MapChart':
+  case 'PaintBox': case 'Chart': case 'MapChart': case 'PlotChart':
     c.el = make ('canvas', name)
     if (kindName !== 'PaintBox') c.el.setAttribute ('role', 'img')
     break
@@ -668,7 +668,7 @@ export async function start (url, root) {
         glass.addEventListener (dom, at (name))
       return
     }
-    if (!['Label', 'Panel', 'Image', 'PaintBox', 'Chart', 'MapChart'].includes (c.kind)) return
+    if (!['Label', 'Panel', 'Image', 'PaintBox', 'Chart', 'MapChart', 'PlotChart'].includes (c.kind)) return
     const at = (e) => {
       const r = c.el.getBoundingClientRect ()
       mouse.x = Math.round (e.clientX - r.left) ; mouse.y = Math.round (e.clientY - r.top) ; mouse.button = [0, 2, 1][e.button] ?? 0
@@ -980,6 +980,11 @@ export async function start (url, root) {
     case 6: g.fillStyle = c.ink ; g.fillText (s, x1, y1) ; break
     case 11: { const p = s.trim ().split (/ +/).map (v => v.split (',').map (Number))   // x,y x,y ...
       g.beginPath () ; p.forEach (([x, y], i) => i ? g.lineTo (x, y) : g.moveTo (x, y)) ; g.closePath () ; paint () ; break }
+    case 14: {                                // an SVG document, as the browser draws it, at the top left
+      const img = new Image (), at = c.drawn = (c.drawn || 0) + 1
+      img.onload = () => { if (c.drawn === at) g.drawImage (img, 0, 0) }   // only the latest, once it is read
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent (s)
+      break }
     case 12: { const p = s.trim ().split (/ +/).map (v => v.split (',').map (Number))   // x,y x,y ..., a line
       g.beginPath () ; p.forEach (([x, y], i) => i ? g.lineTo (x + half, y + half) : g.moveTo (x + half, y + half)) ; if (c.line) g.stroke () ; break }
     default: return -1

@@ -10,6 +10,8 @@ MODULE CurveLines ;
               first and last
      about    the About tab's text, from m9curve's page: QUERY is the
               page (its web/index.html)
+     svg      m9curve's figure without its stylesheet (View.Figure),
+              QUERY with its w and h, as the window asks for it
      answer   the reply of the program's computing half (Load.Answer)
               to QUERY, a request of the window; m9curve's web folder
               is ./web
@@ -72,6 +74,7 @@ BEGIN
   END ;
   IF Text.Eq (args[2], 'about') THEN Io.WriteLine (Load.About (pool, args[3])) ; RETURN END ;
   IF Text.Eq (args[2], 'answer') THEN Io.WriteLine (Load.Answer (pool, args[0], 'web', today, args[3])) ; RETURN END ;
+  IF Text.Eq (args[2], 'svg') THEN Io.Write (View.Figure (args[0], View.Parse (pool, args[3], today), FALSE)) ; RETURN END ;
   f := Load.Of (pool, args[0], args[3], today) ;
   IF Text.Eq (args[2], 'stats') THEN Io.WriteLine (f.stats)
   ELSIF Text.Eq (args[2], 'table') THEN Io.Write (f.table)
@@ -79,5 +82,5 @@ BEGIN
 EXCEPT
 | View.BadRequest (m) : Io.ErrLine ('CurveLines: ' + m) ; Io.Halt (1)
 | Product.Error (m2) : Io.ErrLine ('CurveLines: ' + m2) ; Io.Halt (1)
-| ValueRange, IndexError : Io.ErrLine ('CurveLines: a value out of range') ; Io.Halt (1)
+| ValueRange, IndexError, Overflow : Io.ErrLine ('CurveLines: a value out of range') ; Io.Halt (1)
 END CurveLines.

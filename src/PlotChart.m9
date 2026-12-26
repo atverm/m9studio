@@ -1,0 +1,143 @@
+STATEFUL DEFINITION MODULE PlotChart ;
+
+(* PlotChart is the control PlotChart: a figure the program gives as an
+   SVG document, as m9c's Plot draws one (Plot.Chart, which m9curve's own
+   figure is).  It is the plan's way for charts (docs/final-plan.md B,
+   decision 3): one picture, shown two ways.  A page draws the document
+   as the browser draws it (Gui.DrawSvg); the desktop turns it into
+   pixels with m9c's Png.FromSvg, which draws what Plot writes in
+   attributes (no stylesheet), and draws those (Gui.DrawPixels).
+
+   A form with a PlotChart imports this module (m9form writes the
+   import), whose body has Gui draw the control with it (Gui.Adopt).  The
+   document is drawn at the control's top left, one unit a pixel: ask for
+   a figure of the control's size (Gui.Bounds). *)
+
+IMPORT Gui ;
+
+PROCEDURE SetFigure (chart: I64 ; RO svg: STR) RAISES Gui.GuiError ;
+  (* SetFigure gives the PlotChart its document, and draws it *)
+
+PROCEDURE Figure (chart: I64) : STR RAISES Gui.GuiError ;
+  (* the document it shows, '' before any *)
+
+END PlotChart.
+
+
+IMPLEMENTATION MODULE PlotChart ;
+
+IMPORT Faults ;
+IMPORT Fmt ;
+IMPORT Gui ;
+IMPORT Png ;
+IMPORT Text ;
+
+TYPE
+  Held = RECORD
+    control : I64 ;
+    svg : STR ;
+    pixels : SLICE OF BYTE ;     (* the desktop's picture of svg *)
+    w, h : I64 ;                 (* its size; 0 when it is not made *)
+    refused : STR ;              (* why Png.FromSvg would not, once *)
+  END ;
+
+VAR
+  pool : POOL ;
+  held : SLICE OF Held ;
+  count : I64 ;
+
+PROCEDURE Of (control: I64) : I64 =
+VAR
+  i : I64 ;
+  more : SLICE OF Held ;
+BEGIN
+  FOR i := 0 TO count - 1 DO
+    IF held[i].control = control THEN RETURN i END
+  END ;
+  IF count = LEN (held) THEN
+    more := NEW (pool, Held, 2 * count + 2) ;
+    FOR i := 0 TO count - 1 DO more[i] := held[i] END ;
+    held := more
+  END ;
+  held[count].control := control ;
+  held[count].svg := '' ;
+  held[count].pixels := NEW (pool, BYTE, 0) ;
+  held[count].w := 0 ;
+  held[count].h := 0 ;
+  held[count].refused := '' ;
+  count := count + 1 ;
+  RETURN count - 1
+EXCEPT
+| IndexError : RETURN 0
+END Of ;
+
+PROCEDURE Only (chart: I64) RAISES Gui.GuiError =
+BEGIN
+  IF Gui.KindOf (chart) # Gui.Kind.PlotChart THEN RAISE Gui.GuiError ('control ' + Fmt.I64Str (chart) + ' is no PlotChart') END
+END Only ;
+
+PROCEDURE SetFigure (chart: I64 ; RO svg: STR) RAISES Gui.GuiError =
+VAR
+  p : I64 ;
+BEGIN
+  Only (chart) ;
+  p := Of (chart) ;
+  held[p].svg := Text.Keep (pool, svg) ;
+  held[p].w := 0 ;                         (* the picture is made again *)
+  held[p].refused := '' ;
+  Gui.Invalidate (chart)
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the figure has no place')
+END SetFigure ;
+
+PROCEDURE Figure (chart: I64) : STR RAISES Gui.GuiError =
+BEGIN
+  Only (chart) ;
+  RETURN held[Of (chart)].svg
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the figure has no place')
+END Figure ;
+
+PROCEDURE Paint (control, w, h: I64) RAISES Gui.GuiError =
+VAR
+  p : I64 ;
+BEGIN
+  p := Of (control) ;
+  IF Text.BLen (held[p].svg) = 0 THEN RETURN END ;
+  BEGIN
+    Gui.DrawSvg (control, held[p].svg) ;          (* a page *)
+    RETURN
+  EXCEPT
+  | Gui.GuiError (no) :                           (* the desktop: pixels *)
+  END ;
+  IF held[p].w = 0 AND Text.BLen (held[p].refused) = 0 THEN
+    held[p].pixels := Png.Raster (pool, held[p].svg, 72.0, held[p].w, held[p].h)
+  END ;
+  IF held[p].w > 0 THEN Gui.DrawPixels (control, 0, 0, held[p].w, held[p].h, held[p].pixels) END
+EXCEPT
+| Faults.BadArg (why) : held[p].refused := Text.Keep (pool, why) ; held[p].w := 0 ;
+                        RAISE Gui.GuiError ('the figure cannot be drawn here: ' + why)
+| ValueRange : held[p].refused := 'a value out of range' ; held[p].w := 0 ;
+               RAISE Gui.GuiError ('the figure cannot be drawn here: a value out of range')
+| IndexError : RAISE Gui.GuiError ('the figure has no place')
+END Paint ;
+
+PROCEDURE Hear (control: I64 ; event: Gui.Event ; x, y, w, h: I64) : I64 RAISES Gui.GuiError =
+BEGIN
+  RETURN 0
+END Hear ;
+
+PROCEDURE Set (control: I64 ; prop: Gui.Prop ; value: I64) : BOOL RAISES Gui.GuiError =
+BEGIN
+  RETURN FALSE
+END Set ;
+
+PROCEDURE Get (control: I64 ; prop: Gui.Prop ; VAR value: I64) : BOOL RAISES Gui.GuiError =
+BEGIN
+  RETURN FALSE
+END Get ;
+
+BEGIN
+  held := NEW (pool, Held, 0) ;
+  Gui.Adopt (Gui.Kind.PlotChart, Paint, Hear, Set, Get)
+END PlotChart.

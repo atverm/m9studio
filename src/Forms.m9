@@ -1525,6 +1525,7 @@ BEGIN
   Line (o, 'IMPORT Layout ;') ;
   (* the map draws itself: its module's body tells Gui so *)
   IF Holds (f, Catalog.Class.MapChart) THEN Line (o, 'IMPORT MapChart ;') END ;
+  IF Holds (f, Catalog.Class.PlotChart) THEN Line (o, 'IMPORT PlotChart ;') END ;
   Line (o, '') ;
   Line (o, 'VAR') ;
   Line (o, '  made : Ui ;') ;

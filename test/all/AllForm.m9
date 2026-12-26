@@ -30,6 +30,7 @@ IMPLEMENTATION MODULE AllForm ;
 IMPORT Fmt ;
 IMPORT Io ;
 IMPORT MapChart ;
+IMPORT PlotChart ;
 IMPORT Text ;
 
 PROCEDURE Say (RO line: STR) =
@@ -141,6 +142,8 @@ BEGIN
   Gui.SetSeries (f.ui.Curve, 0, 'Lund', [2020.0, 2021.0, 2022.0, 2023.0, 2024.0], [414.2, 416.4, 418.5, 421.0, 424.6]) ;
   Gui.SetSeries (f.ui.Curve, 1, 'Pic du Midi', [2020.0, 2021.0, 2022.0, 2023.0, 2024.0], [412.0, 414.1, 416.9, 0.0 / 0.0, 422.1]) ;
   MapChart.SetMarker (f.ui.Globe, 0, 13.2, 55.7, 'Lund', '#e41c63', 6) ;
+  PlotChart.SetFigure (f.ui.Figure1, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 108" width="88" height="108">'
+                       + '<rect width="88" height="108" fill="#fcfcfb"/><path d="M8 90L30 60L52 70L80 20" fill="none" stroke="#00abc9" stroke-width="3"/></svg>') ;
   f.value := Gui.GetNumber (f.ui.Track, Gui.Prop.Value) ;
   Say ('made')
 EXCEPT

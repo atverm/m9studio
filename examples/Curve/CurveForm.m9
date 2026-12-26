@@ -52,6 +52,7 @@ IMPORT Fmt ;
 IMPORT Io ;
 IMPORT Json ;
 IMPORT MapChart ;
+IMPORT PlotChart ;
 IMPORT Math ;
 IMPORT Text ;
 
@@ -68,6 +69,7 @@ CONST
   Los = [50, 40, 30, 20] ;    (* the default first: the others open below it *)
   His = [90, 80, 70, 60] ;
   Tick = '✓ ' ;
+  FigureW = 540 ; FigureH = 380 ;   (* m9curve's figure, one size on every side *)
   Pink = '#e41c63' ;          (* m9curve's map: ICOS pink for the chosen, cyan for the rest *)
   NetOuter = '#caecf1' ;
   NetInner = '#96dbe7' ;
@@ -208,6 +210,7 @@ BEGIN
   request := '{"gas":' + Json.Quote (Gases[Gui.GetNumber (f.ui.Gas, Gui.Prop.ItemIndex)]) + ',"query":' + Json.Quote (q) ;
   IF offer THEN request := request + ',"offer":true' END ;
   IF about THEN request := request + ',"about":true' END ;
+  IF Text.BLen (q) > 0 THEN request := request + $',"w":${FigureW},"h":${FigureH}' END ;
   request := request + '}' ;
   f.busy := TRUE ;
   f.asking := offer ;
@@ -233,7 +236,7 @@ BEGIN
   IF r.hasStations THEN Took (f, r) END ;
   IF Text.BLen (r.refused) > 0 THEN Gui.SetText (f.ui.Status, r.refused) ; Say ('refused ' + r.refused)
   ELSIF Text.BLen (r.error) > 0 THEN Gui.SetText (f.ui.Status, r.error) ; Say ('error ' + r.error)
-  ELSIF r.hasFigure AND NOT f.again THEN Draw (f, r.query, r.fig)
+  ELSIF r.hasFigure AND NOT f.again THEN Draw (f, r.query, r.fig, r.svg, r.sha)
   ELSIF NOT r.hasFigure THEN Gui.SetText (f.ui.Status, '') END ;
   IF f.again THEN
     again := f.offer ;
@@ -247,44 +250,20 @@ EXCEPT
 END Got ;
 
 (* the figure and the numbers of request q *)
-PROCEDURE Draw (VAR f: Form ; RO q: STR ; RO fig: CurveReply.Figure) RAISES Gui.GuiError =
+PROCEDURE Draw (VAR f: Form ; RO q: STR ; RO fig: CurveReply.Figure ; RO svg, sha: STR) RAISES Gui.GuiError =
 VAR
-  scratch : POOL ;
-  band : STR ;
-  j, lo, hi : I64 ;
-  outer, inner, median : STR ;
+  j : I64 ;
 BEGIN
   Say ('query ' + q) ;
   Say (fig.stats) ;
   Say ($'rows ${LEN (fig.x)}') ;
   FOR j := 0 TO LEN (fig.names) - 1 DO SayColumn (fig.names[j], fig.cols[j]) END ;
-  band := Bands[Gui.GetNumber (f.ui.Band, Gui.Prop.ItemIndex)] ;
-  IF Text.Eq (band, 'gray') THEN outer := GrayOuter ; inner := GrayInner ; median := Muted
-  ELSE outer := NetOuter ; inner := NetInner ; median := Net END ;
-  (* the columns: median, the band's inner lo and hi, its outer lo and
-     hi, the stations, NOAA's global mean (and Mauna Loa's, for CO2) *)
-  lo := Los[Gui.GetNumber (f.ui.Lo, Gui.Prop.ItemIndex)] ;
-  hi := His[Gui.GetNumber (f.ui.Hi, Gui.Prop.ItemIndex)] ;
-  IF NOT Text.Eq (band, 'off') THEN
-    Gui.SetBand (f.ui.Plot, 0, $'${hi} % of stations', outer, fig.x, fig.cols[3], fig.cols[4]) ;
-    Gui.SetBand (f.ui.Plot, 1, $'${lo} %', inner, fig.x, fig.cols[1], fig.cols[2])
-  ELSE
-    Gui.SetBand (f.ui.Plot, 0, '', outer, NEW (scratch, F64, 0), NEW (scratch, F64, 0), NEW (scratch, F64, 0)) ;
-    Gui.SetBand (f.ui.Plot, 1, '', inner, NEW (scratch, F64, 0), NEW (scratch, F64, 0), NEW (scratch, F64, 0))
-  END ;
-  Gui.SetSeries (f.ui.Plot, 0, 'network median', fig.x, fig.cols[0]) ;
-  Gui.SetLook (f.ui.Plot, 0, median, 3) ;
-  Gui.SetSeries (f.ui.Plot, 1, 'NOAA global', fig.x, fig.cols[Named (fig, 'noaa_global')]) ;
-  Gui.SetLook (f.ui.Plot, 1, Ink2, 2) ;
-  (* the stations' columns follow the band's, in the order chosen *)
-  FOR j := 0 TO Most - 1 DO
-    IF j < f.count THEN
-      Gui.SetSeries (f.ui.Plot, 2 + j, f.sites[f.chosen[j]], fig.x, fig.cols[5 + j])
-    ELSE
-      Gui.SetSeries (f.ui.Plot, 2 + j, '', NEW (scratch, F64, 0), NEW (scratch, F64, 0))
-    END ;
-    Gui.SetLook (f.ui.Plot, 2 + j, Slots[j], 2)
-  END ;
+  (* the figure is m9curve's own (View.Figure, drawn by m9c's Plot.Chart):
+     the same document on every side, and its SHA-256 printed, as the
+     computing half sent it with the document, which a test holds to
+     m9curve's *)
+  PlotChart.SetFigure (f.ui.Plot, svg) ;
+  Say ('figure ' + sha) ;
   Gui.SetText (f.ui.MedianValue, fig.median) ;
   Gui.SetText (f.ui.LastTitle, 'Last month median (' + fig.lastMonth + ')') ;
   Gui.SetText (f.ui.LastValue, fig.last) ;

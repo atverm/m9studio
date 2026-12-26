@@ -37,7 +37,8 @@ TYPE
           ScrollBox, PageControl, TabSheet, Splitter, StringGrid, TreeView, PaintBox,
           MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
           SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface,
-          Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart) ;
+          Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart,
+          PlotChart) ;
   (* A Kind is a kind of control, as in Lazarus without the T.  Catalog
      has the properties and events of each. *)
 
@@ -375,6 +376,14 @@ PROCEDURE SetBand (chart, k: I64 ; RO name, color: STR ; RO x, lo, hi: SLICE OF 
 PROCEDURE KindOf (control: I64) : Kind RAISES GuiError ;
   (* the kind of control it is *)
 
+PROCEDURE Bounds (control: I64 ; VAR x, y, width, height: I64) RAISES GuiError ;
+  (* where the control is in its parent, and its size, as laid out now *)
+
+PROCEDURE DrawSvg (box: I64 ; RO svg: STR) RAISES GuiError ;
+  (* DrawSvg has a page draw an SVG document in the box, at its top left,
+     as the browser draws it.  The desktop draws none and raises
+     GuiError: there PlotChart turns the document into pixels itself. *)
+
 PROCEDURE DrawPath (box: I64 ; RO points: STR ; closed: BOOL) RAISES GuiError ;
   (* DrawPath draws a line through points, x,y x,y ..., with the pen;
      closed, it fills the shape with the brush and draws its edge *)
@@ -491,6 +500,7 @@ CONST
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
   DClear = 7 ; DShow = 8 ; DFrame = 9 ; DMarks = 10 ; DPolygon = 11 ; DPolyline = 12 ; DPixels = 13 ;
+  DSvg = 14 ;
   (* what m9gui_window does with a window *)
   WShow = 1 ; WModal = 2 ; WClose = 3 ; WForce = 4 ;     (* WClose asks first *)
   Nowhere = -1 ;                 (* the parent of a window *)
@@ -586,7 +596,7 @@ END Form ;
 PROCEDURE Seen (kind: Kind) : BOOL =
 BEGIN
   RETURN kind # Kind.Window AND ORD (kind) <= ORD (Kind.PaintBox) OR kind = Kind.Chart
-         OR kind = Kind.MapChart OR kind = Kind.CodeEdit OR kind = Kind.ToolBar OR kind = Kind.StatusBar
+         OR kind = Kind.MapChart OR kind = Kind.PlotChart OR kind = Kind.CodeEdit OR kind = Kind.ToolBar OR kind = Kind.StatusBar
          OR kind = Kind.Surface
 END Seen ;
 
@@ -646,7 +656,7 @@ END Keep ;
 (* Drawn: Gui draws it, in its Paint event *)
 PROCEDURE Drawn (kind: Kind) : BOOL =
 BEGIN
-  RETURN kind = Kind.PaintBox OR kind = Kind.Chart OR kind = Kind.MapChart
+  RETURN kind = Kind.PaintBox OR kind = Kind.Chart OR kind = Kind.MapChart OR kind = Kind.PlotChart
 END Drawn ;
 
 (* whether a control of kind may stand in one of kind `in' *)
@@ -1792,6 +1802,22 @@ BEGIN
     END
   END
 END DrawChart ;
+
+PROCEDURE Bounds (control: I64 ; VAR x, y, width, height: I64) RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := At (control) ;
+  x := items[k].at.x ;
+  y := items[k].at.y ;
+  width := items[k].at.w ;
+  height := items[k].at.h
+END Bounds ;
+
+PROCEDURE DrawSvg (box: I64 ; RO svg: STR) RAISES GuiError =
+BEGIN
+  Stroke (box, DSvg, 0, 0, 0, 0, svg)
+END DrawSvg ;
 
 PROCEDURE DrawPixels (box, x, y, w, h: I64 ; RO rgb: SLICE OF BYTE) RAISES GuiError =
 BEGIN

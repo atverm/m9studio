@@ -183,9 +183,8 @@ form Curve
           OnSelectionChange = StationsSelection
         end
       end
-      Chart Plot
+      PlotChart Plot
         Align = Client
-        LeftTitle = 'mole fraction in dry air'
       end
     end
     TabSheet MapPage

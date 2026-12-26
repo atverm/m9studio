@@ -13,7 +13,9 @@
 #              on every run, or the comparison is blind
 #   window     Curve.form, driven by test/curve/Curve.steps, prints
 #              test/curve/Curve.expect, and for each request it shows
-#              the very summary and figure CurveLines gives for it
+#              the very summary and figure CurveLines gives for it, and
+#              m9curve's own figure (View.Figure, drawn by m9c's
+#              Plot.Chart), held by its SHA-256 (demo-plan gate 3)
 #   windows    the same steps on Windows print the same lines: the cross
 #              build run on the machine M9_WINVM names
 #   page       the same steps in Chromium print the same lines, the
@@ -38,6 +40,7 @@ W=$HERE/build/curve/run; mkdir -p "$W"
 ( cd "$W" && "$M9C" --make -I "$HERE/examples/Curve" -I "$D/src" -o CurveLines "$HERE/examples/Curve/CurveLines.m9" ) \
   > "$W/build.log" 2>&1 || fail "building CurveLines" "$W/build.log"
 lines () { "$W/CurveLines" "$FIX" "$TODAY" "$@"; }
+sha () { if command -v sha256sum > /dev/null; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
 
 n=0
 while IFS="$(printf '\t')" read -r q want; do
@@ -90,12 +93,14 @@ diff test/curve/Curve.expect "$W/window.out" > "$W/window.diff" || fail "the win
 b=0
 grep -n '^query ' "$W/window.out" | while IFS=: read -r at line; do
   q=${line#query }
-  { lines stats "$q"; lines figure "$q"; } > "$W/want.$at"
+  # and the figure it showed is m9curve's own for the request, at the
+  # window's size: View.Figure without its stylesheet, by its SHA-256
+  { lines stats "$q"; lines figure "$q"; echo "figure $(lines svg "$q&w=540&h=380" | sha)"; } > "$W/want.$at"
   tail -n +$((at + 1)) "$W/window.out" | awk '/^(query|stations|map) /{exit} {print}' > "$W/got.$at"
   cmp -s "$W/want.$at" "$W/got.$at" || { diff "$W/want.$at" "$W/got.$at" > "$W/block.diff" || :; fail "the window showed other numbers than CurveLines for $q" "$W/block.diff"; }
 done
 b=$(grep -c '^query ' "$W/window.out")
-echo "curve: the window printed Curve.expect; its $b requests show CurveLines' summary and figure"
+echo "curve: the window printed Curve.expect; its $b requests show CurveLines' summary and figure, and m9curve's own figure (View.Figure) by its SHA-256"
 
 # ---- the page: needs build-web.sh's compilers and Playwright; without
 # them this part is skipped, and says so
@@ -105,7 +110,7 @@ if [ ! -f "$M9RUNTIME/m9wasm.h" ] || ! command -v node > /dev/null || ! command 
 fi
 M9PATH=$D/src sh build-web.sh examples/Curve/Curve.form > "$W/web.log" 2>&1 || fail "building the page" "$W/web.log"
 [ -x build/web/Curve.server ] || fail "build-web.sh built no Curve.server"
-for m in Load View Product Obs CurveChart; do
+for m in Load View Product Obs; do
   [ ! -f "build/web.d/Curve/$m.h" ] || fail "the page carries $m: page/CurveAsk.m9 was not taken"
 done
 T=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')

@@ -20,7 +20,9 @@ PROCEDURE Answer (VAR pool: POOL ; RO dir, web: STR ; today: I64 ; RO request: S
   (* the reply to a request of the window, as CurveReply.Read takes it.
      The request is a JSON object: gas, the gas whose stations are
      offered when offer is true; about, true for the About text; query,
-     a request in m9curve's words, or '' for no figure.  web is
+     a request in m9curve's words, or '' for no figure; w and h, the
+     size of m9curve's own figure (View.Figure, without its stylesheet)
+     to send as svg.  web is
      m9curve's web folder, whose page has the About text. *)
 
 PROCEDURE Day (d: I64) : STR RAISES ValueRange ;
@@ -40,6 +42,7 @@ END Load.
 IMPLEMENTATION MODULE Load ;
 
 IMPORT CurveReply ;
+IMPORT Hash ;
 IMPORT Io ;
 IMPORT Json ;
 IMPORT Time ;
@@ -162,19 +165,39 @@ EXCEPT
 END Offered ;
 
 (* the figure for query, as the reply's members *)
-PROCEDURE Figured (RO dir, query: STR ; today: I64) : STR =
+PROCEDURE Figured (RO dir, query, size: STR ; today: I64) : STR =
 VAR
   scratch : POOL ;
-  q : View.Query ;
+  q, fq : View.Query ;
+  svg, figure : STR ;
 BEGIN
   q := View.Parse (scratch, query, today) ;
+  svg := '' ;
+  IF Text.BLen (size) > 0 THEN                   (* m9curve's figure, of that size, for a picture *)
+    fq := View.Parse (scratch, query + size, today) ;
+    figure := View.Figure (dir, fq, FALSE) ;
+    (* and its SHA-256, which the window prints: a page cannot work one out *)
+    svg := ',"svg":' + Json.Quote (figure) + ',"sha":' + Json.Quote (Hash.Hex (Hash.Sha256Of (OCTETS (figure))))
+  END ;
   RETURN ',"query":' + Json.Quote (query) + ',"stats":' + Json.Quote (View.Stats (dir, q, today))
-         + ',"table":' + Json.Quote (View.Table (dir, q))
+         + ',"table":' + Json.Quote (View.Table (dir, q)) + svg
 EXCEPT
 | View.BadRequest (m) : RETURN ',"query":' + Json.Quote (query) + ',"refused":' + Json.Quote (m)
 | Product.Error (m2) : RETURN ',"query":' + Json.Quote (query) + ',"error":' + Json.Quote (m2)
-| ValueRange : RETURN ',"query":' + Json.Quote (query) + ',"error":"a value out of range"'
+| ValueRange, Overflow : RETURN ',"query":' + Json.Quote (query) + ',"error":"a value out of range"'
 END Figured ;
+
+(* the figure's size the request asks for, as m9curve's query has it
+   (&w=..&h=..), or '' for no figure *)
+PROCEDURE Size (doc: PTR Json.Node) : STR =
+BEGIN
+  IF Json.Field (doc, 'w') IS SOME w THEN
+    IF Json.Field (doc, 'h') IS SOME h THEN RETURN $'&w=${Json.AsI64 (w)}&h=${Json.AsI64 (h)}' END
+  END ;
+  RETURN ''
+EXCEPT
+| Json.TypeMismatch, ValueRange : RETURN ''
+END Size ;
 
 (* a member of the request: a string's text, '' when it is not one *)
 PROCEDURE Said (doc: PTR Json.Node ; RO name: STR) : STR =
@@ -205,7 +228,7 @@ BEGIN
   IF Asks (doc, 'about') THEN out := out + ',"about":' + Json.Quote (About (scratch, web + '/index.html')) END ;
   IF Asks (doc, 'offer') THEN out := out + Offered (dir, Said (doc, 'gas')) END ;
   query := Said (doc, 'query') ;
-  IF Text.BLen (query) > 0 THEN out := out + Figured (dir, query, today) END ;
+  IF Text.BLen (query) > 0 THEN out := out + Figured (dir, query, Size (doc), today) END ;
   RETURN Text.Keep (pool, out + '}')
 EXCEPT
 | Json.ParseError (m, l, c) : RETURN Text.Keep (pool, '{"error":"the request is not JSON"}')

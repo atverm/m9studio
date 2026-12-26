@@ -37,6 +37,7 @@ IMPLEMENTATION MODULE CurveUi ;
 
 IMPORT Layout ;
 IMPORT MapChart ;
+IMPORT PlotChart ;
 
 VAR
   made : Ui ;
@@ -91,8 +92,7 @@ BEGIN
   ui.Stations := Gui.Add (Gui.Kind.ListBox, ui.Side, '', 0, 0, 100, 80) ;
   Gui.Dock (ui.Stations, Layout.Align.Client) ;
   Gui.Space (ui.Stations, 6, 6, 6, 6) ;
-  ui.Plot := Gui.Add (Gui.Kind.Chart, ui.TrendPage, '', 0, 0, 300, 200) ;
-  Gui.SetString (ui.Plot, Gui.Prop.LeftTitle, 'mole fraction in dry air') ;
+  ui.Plot := Gui.Add (Gui.Kind.PlotChart, ui.TrendPage, '', 0, 0, 300, 200) ;
   Gui.Dock (ui.Plot, Layout.Align.Client) ;
   ui.MapPage := Gui.Add (Gui.Kind.TabSheet, ui.Tabs, 'Station map', 0, 0, 0, 0) ;
   ui.Map := Gui.Add (Gui.Kind.MapChart, ui.MapPage, '', 0, 0, 300, 200) ;

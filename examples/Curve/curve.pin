@@ -2,14 +2,13 @@
 # Curve in M9), from this commit: never copied into this repository.
 # fetch.sh takes the files named below out of a checkout of m9curve
 # ($M9CURVE, else ../../m9curve beside the m9 folder) by git archive.
-m9curve eb991c3e27c4c77561abe164eb2a6db9ca51012e
-# m9curve's Chart (its SVG figure) is called as the Studio's own Chart
-# is, which the window needs: in the copy it is CurveChart.
-rename Chart CurveChart
+# The commit is on m9curve's branch plot-chart: its figure is drawn by
+# m9c's Plot.Chart, and View.Figure gives it without its stylesheet for
+# the window (m9c's library from the branch claude/practical-brown-lypjgl).
+m9curve 6bacf020b67cc4fe66204cb3d4c8e4847de29260
 src/View.m9
 src/Product.m9
 src/Obs.m9
-src/Chart.m9
 web/index.html
 gate/fixture
 gate/golden/view
