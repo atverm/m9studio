@@ -61,7 +61,8 @@ ssh "$VM" "mkdir -p $D/build/release/$V" && scp -q "$R"/* "$VM:$D/build/release/
 ssh "$VM" "cd $D && export M9C=\$HOME/w/m9c/out/m9c LAZARUS=\$HOME/w/m9studio/build/lazarus && sh test/release.sh build/release/$V && sh test/install.sh build/release/$V" > "$L/vmgates" 2>&1 ||
   fail "the gates on $VM" "$L/vmgates"
 ssh "$X86" "mkdir -p $X/build/release/$V" && scp -q "$R"/* "$X86:$X/build/release/$V/" || fail "the files to $X86"
-ssh "$X86" "cd $X && export M9C=\$HOME/w/m9ci/m9/out/m9c LAZARUS=\$HOME/w/m9ci/m9studio/build/lazarus && sh test/release.sh build/release/$V && sh test/install.sh build/release/$V" > "$L/x86gates" 2>&1 ||
+# Windows is tried on win11 (test/winrun.sh), never under the Wine a host may have
+ssh "$X86" "cd $X && export M9C=\$HOME/w/m9ci/m9/out/m9c LAZARUS=\$HOME/w/m9ci/m9studio/build/lazarus RELEASE_WINE=no && sh test/release.sh build/release/$V && sh test/install.sh build/release/$V" > "$L/x86gates" 2>&1 ||
   fail "the gates on $X86" "$L/x86gates"
 grep -h "release:\|^install:" "$L/rel" "$L/inst" | sed 's/^/ci:   mac /'
 grep -h "release:\|^install:" "$L/vmgates" | sed "s/^/ci:   $VM /"
