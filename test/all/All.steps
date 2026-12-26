@@ -80,7 +80,14 @@ choose in.txt
 lines 81
 save out.txt
 lines 82
-click 295 386
+move 240 450
+wait 0.5
+move 295 386
 lines 83
+move 250 440
+lines 84
+click 295 386
+lines 86
 resize 700 540
+lines 87
 shot

@@ -7,6 +7,7 @@ TYPE
   Form = RECORD
     ui : AllUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
     ticks, value : I64 ;
+    hovered : I64 ;       (* the map's marker under the mouse, as last said *)
   END ;
 
 PROCEDURE AllCreate (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
@@ -21,6 +22,8 @@ PROCEDURE Left1 (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
 PROCEDURE Selected (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
 PROCEDURE Painted (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
 PROCEDURE Mouse (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Resized (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
+PROCEDURE Hovered (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError ;
 
 END AllForm.
 
@@ -142,9 +145,11 @@ BEGIN
   Gui.SetSeries (f.ui.Curve, 0, 'Lund', [2020.0, 2021.0, 2022.0, 2023.0, 2024.0], [414.2, 416.4, 418.5, 421.0, 424.6]) ;
   Gui.SetSeries (f.ui.Curve, 1, 'Pic du Midi', [2020.0, 2021.0, 2022.0, 2023.0, 2024.0], [412.0, 414.1, 416.9, 0.0 / 0.0, 422.1]) ;
   MapChart.SetMarker (f.ui.Globe, 0, 13.2, 55.7, 'Lund', '#e41c63', 6) ;
-  PlotChart.SetFigure (f.ui.Figure1, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 108" width="88" height="108">'
-                       + '<rect width="88" height="108" fill="#fcfcfb"/><path d="M8 90L30 60L52 70L80 20" fill="none" stroke="#00abc9" stroke-width="3"/></svg>') ;
+  (* half the control's size: it is drawn twice as large *)
+  PlotChart.SetFigure (f.ui.Figure1, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 54" width="44" height="54">'
+                       + '<rect width="44" height="54" fill="#fcfcfb"/><path d="M4 45L15 30L26 35L40 10" fill="none" stroke="#00abc9" stroke-width="1.5"/></svg>') ;
   f.value := Gui.GetNumber (f.ui.Track, Gui.Prop.Value) ;
+  f.hovered := -1 ;
   Say ('made')
 EXCEPT
 | ValueRange : Say ('no such control')
@@ -263,5 +268,32 @@ PROCEDURE Mouse (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
 BEGIN
   Say ('mouse ' + NAME (sender) + ' ' + Num (Gui.MouseX ()) + ' ' + Num (Gui.MouseY ()) + ' ' + Num (Gui.MouseButton ()))
 END Mouse ;
+
+(* the layout gave the figure another size: the window grew, and the
+   figure with its bottom (by how much differs: a menu bar is inside the
+   window on the desktop, above it in a page) *)
+PROCEDURE Resized (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+VAR
+  x, y, w, h : I64 ;
+  how : STR ;
+BEGIN
+  Gui.Bounds (f.ui.Figure1, x, y, w, h) ;
+  how := 'not taller' ;
+  IF w = 88 AND h > 108 THEN how := 'taller' END ;
+  Say ($'resized ${NAME (sender)} ${how}')
+END Resized ;
+
+(* the mouse moved on the map: which marker is under it, and its hint,
+   when that is another than before *)
+PROCEDURE Hovered (VAR f: Form ; sender: AllUi.Control) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := MapChart.Hovered (f.ui.Globe) ;
+  IF k = f.hovered THEN RETURN END ;
+  f.hovered := k ;
+  IF k < 0 THEN Say ('hover ' + NAME (sender) + ' none ' + Gui.GetString (f.ui.Globe, Gui.Prop.Hint) + '.')
+  ELSE Say ('hover ' + NAME (sender) + ' ' + Num (k) + ' ' + Gui.GetString (f.ui.Globe, Gui.Prop.Hint)) END
+END Hovered ;
 
 END AllForm.

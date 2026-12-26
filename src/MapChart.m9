@@ -31,9 +31,13 @@ STATEFUL DEFINITION MODULE MapChart ;
    leaves its option out, and says so once on standard error.
 
    The markers are the program's, given with SetMarker.  A click on one
-   makes it the control's ItemIndex and sends Selection. *)
+   makes it the control's ItemIndex and sends Selection.  The one under
+   the mouse is Hovered, and the control's Hint says its label and its
+   place, as `Lund (55.70° N, 13.20° E)'; off the markers the Hint is
+   ''.  The program hears MouseMove after the map has set them. *)
 
 IMPORT Gui ;
+IMPORT MapDraw ;
 
 PROCEDURE SetMarker (map, k: I64 ; lon, lat: F64 ; RO label, color: STR ; size: I64) RAISES Gui.GuiError ;
   (* SetMarker gives a MapChart its marker k, which counts from 0: a dot
@@ -46,6 +50,13 @@ PROCEDURE ClearMarkers (map: I64) RAISES Gui.GuiError ;
 
 PROCEDURE MarkerPlace (map, k: I64 ; VAR x, y: I64) RAISES Gui.GuiError ;
   (* MarkerPlace is where marker k is drawn now, in the map's pixels *)
+
+PROCEDURE Hovered (map: I64) : I64 RAISES Gui.GuiError ;
+  (* the marker under the mouse, -1 none *)
+
+PROCEDURE HintOf (RO m: MapDraw.Marker) : STR ;
+  (* what the Hint says over marker m: its label, and its place in
+     degrees with two decimals *)
 
 END MapChart.
 
@@ -80,6 +91,7 @@ TYPE
     markers : SLICE OF MapDraw.Marker ;
     count : I64 ;
     picked : I64 ;               (* its ItemIndex *)
+    hovered : I64 ;              (* the marker under the mouse, -1 none *)
     w, h : I64 ;                 (* its size when it was drawn last *)
     asked : I64 ;                (* the file it asked a page's server for, -1 none *)
     dragging : BOOL ;
@@ -118,6 +130,7 @@ BEGIN
   places[placeCount].markers := NEW (pool, MapDraw.Marker, 0) ;
   places[placeCount].count := 0 ;
   places[placeCount].picked := -1 ;
+  places[placeCount].hovered := -1 ;
   places[placeCount].w := 0 ;
   places[placeCount].h := 0 ;
   places[placeCount].asked := -1 ;
@@ -283,6 +296,36 @@ END Paint ;
 
 (* ---- the mouse and the answers ---- *)
 
+PROCEDURE HintOf (RO m: MapDraw.Marker) : STR =
+VAR
+  ns, ew : STR ;
+  lat, lon : F64 ;
+BEGIN
+  ns := 'N' ; ew := 'E' ;
+  lat := m.lat ; lon := m.lon ;
+  IF lat < 0.0 THEN ns := 'S' ; lat := -lat END ;
+  IF lon < 0.0 THEN ew := 'W' ; lon := -lon END ;
+  RETURN $'${m.label} (${lat:.2}° ${ns}, ${lon:.2}° ${ew})'
+END HintOf ;
+
+(* marker k is under the mouse now (-1 none): the Hint says so, when it
+   is another than before *)
+PROCEDURE Hover (control, p, k: I64) RAISES Gui.GuiError, IndexError =
+BEGIN
+  IF k = places[p].hovered THEN RETURN END ;
+  places[p].hovered := k ;
+  IF k < 0 THEN Gui.SetString (control, Gui.Prop.Hint, '')
+  ELSE Gui.SetString (control, Gui.Prop.Hint, HintOf (places[p].markers[k])) END
+END Hover ;
+
+PROCEDURE Hovered (map: I64) : I64 RAISES Gui.GuiError =
+BEGIN
+  Only (map) ;
+  RETURN places[Of (map)].hovered
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the map has no place')
+END Hovered ;
+
 PROCEDURE Hear (control: I64 ; event: Gui.Event ; x, y, w, h: I64) : I64 RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
@@ -296,7 +339,11 @@ BEGIN
     IF places[p].zoom THEN places[p].dragging := TRUE ; places[p].lastX := x ; places[p].lastY := y END ;
     RETURN 0
   | MouseMove :
-    IF NOT places[p].dragging OR NOT places[p].zoom THEN RETURN 0 END ;
+    IF NOT places[p].dragging OR NOT places[p].zoom THEN
+      hit := MapDraw.Hit (places[p].view, SLICE (places[p].markers, 0, places[p].count), w, h, x, y) ;
+      Hover (control, p, hit) ;
+      RETURN 0
+    END ;
     MapDraw.PanBy (places[p].view, w, h, x - places[p].lastX, y - places[p].lastY) ;
     places[p].lastX := x ;
     places[p].lastY := y ;
@@ -409,6 +456,7 @@ BEGIN
   p := Of (map) ;
   places[p].count := 0 ;
   places[p].picked := -1 ;
+  Hover (map, p, -1) ;
   Gui.Invalidate (map)
 EXCEPT
 | IndexError : RAISE Gui.GuiError ('the map has no place')

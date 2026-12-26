@@ -108,6 +108,7 @@ BEGIN
   Gui.SetWidths (ui.Grid, [30, 90, 60]) ;
   Gui.SetOn (ui.Grid, Gui.Prop.Editing, TRUE) ;
   ui.Figure1 := Gui.Add (Gui.Kind.PlotChart, ui.All, '', 12, 362, 88, 108) ;
+  Gui.Anchor (ui.Figure1, TRUE, TRUE, FALSE, TRUE) ;
   ui.Curve := Gui.Add (Gui.Kind.Chart, ui.All, 'CO₂', 104, 362, 88, 108) ;
   Gui.SetString (ui.Curve, Gui.Prop.LeftTitle, 'ppm') ;
   ui.Globe := Gui.Add (Gui.Kind.MapChart, ui.All, '', 200, 362, 180, 108) ;

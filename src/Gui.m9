@@ -73,7 +73,8 @@ TYPE
        Wheel        the mouse's wheel turned over it: MouseButton is 1
                     for a turn away from the user (in), -1 towards
      Of a CodeEdit, Selection says that the cursor is elsewhere.
-     Resize, Closed, Show, Return and CloseQuery are a Window's. *)
+     Resize, Closed, Show, Return and CloseQuery are a Window's; Resize
+     is a PlotChart's too, when the layout gave it another size. *)
 
   Prop = (Text, Color, FontColor, FontHeight, FontStyle, Enabled, Visible, Hint, PopupMenu,
           Alignment, VerticalAlign, WordWrap, AutoSize, ReadOnly, MaxLength, TextHint, EchoMode,
@@ -1003,6 +1004,10 @@ BEGIN
     END ;
     IF (first OR r.w # was[i].w OR r.h # was[i].h) AND Drawn (owns[i].kind) THEN
       Ask (i + 1)
+    END ;
+    (* a PlotChart hears its new size, to ask for a figure of it *)
+    IF (r.w # was[i].w OR r.h # was[i].h) AND owns[i].kind = Kind.PlotChart AND NOT items[i].hidden THEN
+      Post (i + 1, Event.Resize)
     END
   END
 END Fit ;

@@ -80,6 +80,10 @@ click QuietItem
 click OpenAction
 opened in.txt: one/two/
 saved
+hover Globe 0 Lund (55.70° N, 13.20° E)
+hover Globe none .
+hover Globe 0 Lund (55.70° N, 13.20° E)
 select Globe 0
+resized Figure1 taller
 closed
 file out.txt: saved by All

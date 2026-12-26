@@ -226,6 +226,7 @@ int main (int argc, char **argv)
       fail ("the program ended before", line);
     }
     if (!strcmp (step, "offset") || !*step) ;
+    else if (!strcmp (step, "move")) { mouse (MOUSEEVENTF_MOVE, a[0], a[1]); Sleep (200); }
     else if (!strcmp (step, "click")) { mouse (MOUSEEVENTF_MOVE, a[0], a[1]); mouse (MOUSEEVENTF_LEFTDOWN, 0, 0); mouse (MOUSEEVENTF_LEFTUP, 0, 0); }
     else if (!strcmp (step, "sclick")) { key (VK_SHIFT, 0); mouse (MOUSEEVENTF_MOVE, a[0], a[1]); mouse (MOUSEEVENTF_LEFTDOWN, 0, 0); mouse (MOUSEEVENTF_LEFTUP, 0, 0); key (VK_SHIFT, 1); }
     else if (!strcmp (step, "rclick")) { mouse (MOUSEEVENTF_MOVE, a[0], a[1]); mouse (MOUSEEVENTF_RIGHTDOWN, 0, 0); mouse (MOUSEEVENTF_RIGHTUP, 0, 0); Sleep (300); }

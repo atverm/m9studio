@@ -56,7 +56,10 @@ try {
       if (await win.locator ('.m9-close').count () > 0) await win.locator ('.m9-close').click ()
       else await page.evaluate (() => dispatchEvent (new Event ('beforeunload', { cancelable: true })))
     }
-    else if (step === 'click' || step === 'rclick') {
+    else if (step === 'move') {
+      const [x, y] = arg.split (' ').map (Number)
+      await page.mouse.move (inside.x + x, inside.y + y)
+    } else if (step === 'click' || step === 'rclick') {
       const [x, y] = arg.split (' ').map (Number)
       await page.mouse.click (inside.x + x, inside.y + y, { button: step === 'click' ? 'left' : 'right' })
     } else if (step === 'sclick') {

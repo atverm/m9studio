@@ -2203,7 +2203,14 @@ begin
       if T.Control = nil then Exit(False) else T.Control.Font.Color := ColorOf(S, clDefault);
     pHint:
       if T.Kind = kAction then TAction(T.C).Hint := S
-      else if T.Control <> nil then T.Control.Hint := S
+      else if T.Control <> nil then begin
+        T.Control.Hint := S;
+        { a hint that changes under the mouse (a map's marker) is shown anew }
+        if T.Control.MouseInClient then begin
+          Application.CancelHint;
+          if S <> '' then Application.ActivateHint(Mouse.CursorPos);
+        end;
+      end
       else Exit(False);
     pTextHint:
       if T.Kind = kEdit then TEdit(T.C).TextHint := S else Exit(False);

@@ -10,8 +10,11 @@ STATEFUL DEFINITION MODULE PlotChart ;
 
    A form with a PlotChart imports this module (m9form writes the
    import), whose body has Gui draw the control with it (Gui.Adopt).  The
-   document is drawn at the control's top left, one unit a pixel: ask for
-   a figure of the control's size (Gui.Bounds). *)
+   document is drawn at the control's top left, as large as the control
+   holds it with its own proportions (by its viewBox, else its width and
+   height).  A figure of the control's size is drawn one unit a pixel:
+   the control's OnResize says it has another size, and Gui.Bounds which,
+   for the program to ask for a figure of it. *)
 
 IMPORT Gui ;
 
@@ -45,6 +48,7 @@ TYPE
     page : STR ;                 (* a page's, '' when it draws svg *)
     pixels : SLICE OF BYTE ;     (* the desktop's picture of svg *)
     w, h : I64 ;                 (* its size; 0 when it is not made *)
+    forW, forH : I64 ;           (* the control's size it was made for *)
     refused : STR ;              (* why Png.FromSvg would not, once *)
   END ;
 
@@ -72,6 +76,8 @@ BEGIN
   held[count].pixels := NEW (pool, BYTE, 0) ;
   held[count].w := 0 ;
   held[count].h := 0 ;
+  held[count].forW := 0 ;
+  held[count].forH := 0 ;
   held[count].refused := '' ;
   count := count + 1 ;
   RETURN count - 1
@@ -112,6 +118,110 @@ EXCEPT
 | IndexError : RAISE Gui.GuiError ('the figure has no place')
 END Figure ;
 
+(* where the attribute's value is in the document's first tag, <svg ...>:
+   its byte offset and length; FALSE when the tag has no such attribute *)
+PROCEDURE Where (RO svg, name: STR ; VAR at, n: I64) : BOOL =
+VAR
+  tag, end, v : I64 ;
+  head : STR ;
+BEGIN
+  tag := Text.Find (svg, '<svg') ;
+  IF tag < 0 THEN RETURN FALSE END ;
+  head := SLICE (svg, tag, Text.BLen (svg) - tag) ;
+  end := Text.FindChar (head, '>') ;
+  IF end < 0 THEN RETURN FALSE END ;
+  head := SLICE (head, 0, end) ;
+  v := Text.Find (head, ' ' + name + '="') ;
+  IF v < 0 THEN RETURN FALSE END ;
+  v := v + Text.BLen (name) + 3 ;
+  n := Text.FindChar (SLICE (head, v, end - v), '"') ;
+  IF n < 0 THEN RETURN FALSE END ;
+  at := tag + v ;
+  RETURN TRUE
+END Where ;
+
+(* the attribute's value in the first tag, or '' *)
+PROCEDURE Attr (RO svg, name: STR) : STR =
+VAR
+  at, n : I64 ;
+BEGIN
+  IF Where (svg, name, at, n) THEN RETURN SLICE (svg, at, n) END ;
+  RETURN ''
+END Attr ;
+
+(* the document's own size, in its units: its viewBox's, else its width
+   and height; FALSE when it says none *)
+PROCEDURE Natural (RO svg: STR ; VAR vw, vh: F64) : BOOL =
+VAR
+  f : SLICE OF STR ;
+  vb : STR ;
+BEGIN
+  vb := Attr (svg, 'viewBox') ;
+  IF Text.BLen (vb) > 0 THEN
+    f := Text.Fields (Text.Replace (vb, ',', ' '), ' ') ;
+    IF LEN (f) # 4 THEN RETURN FALSE END ;
+    vw := Fmt.ParseF64 (f[2]) ;
+    vh := Fmt.ParseF64 (f[3])
+  ELSE
+    vw := Fmt.ParseF64 (Attr (svg, 'width')) ;
+    vh := Fmt.ParseF64 (Attr (svg, 'height'))
+  END ;
+  RETURN vw > 0.0 AND vh > 0.0
+EXCEPT
+| ValueRange, IndexError : RETURN FALSE
+END Natural ;
+
+(* how much larger than its own size the document is drawn in w by h *)
+PROCEDURE Scale (RO svg: STR ; w, h: I64) : F64 =
+VAR
+  vw, vh, k : F64 ;
+BEGIN
+  IF w <= 0 OR h <= 0 OR NOT Natural (svg, vw, vh) THEN RETURN 1.0 END ;
+  k := F64 (w) / vw ;
+  IF F64 (h) / vh < k THEN k := F64 (h) / vh END ;
+  RETURN k
+EXCEPT
+| ValueRange : RETURN 1.0
+END Scale ;
+
+(* the document with the attribute's value v: in the place of the one
+   there, or else just after <svg *)
+PROCEDURE With (RO svg, name, v: STR) : STR =
+VAR
+  at, n, tag : I64 ;
+BEGIN
+  IF Where (svg, name, at, n) THEN
+    RETURN SLICE (svg, 0, at) + v + SLICE (svg, at + n, Text.BLen (svg) - at - n)
+  END ;
+  tag := Text.Find (svg, '<svg') + 4 ;
+  IF tag < 4 THEN RETURN svg END ;
+  RETURN SLICE (svg, 0, tag) + ' ' + name + '="' + v + '"' + SLICE (svg, tag, Text.BLen (svg) - tag)
+END With ;
+
+(* the document as a browser draws it w by h: its width and height
+   those its viewBox fills there (one is given it from its width and
+   height when it has none); one without a size of its own as it is *)
+PROCEDURE Sized (RO svg: STR ; w, h: I64) : STR =
+VAR
+  vw, vh, k : F64 ;
+  pw, ph : I64 ;
+  doc, ww, hh : STR ;
+BEGIN
+  IF w <= 0 OR h <= 0 OR NOT Natural (svg, vw, vh) THEN RETURN svg END ;
+  doc := svg ;
+  IF Text.BLen (Attr (svg, 'viewBox')) = 0 THEN      (* the browser scales by a viewBox *)
+    ww := Attr (svg, 'width') ;
+    hh := Attr (svg, 'height') ;
+    doc := With (svg, 'viewBox', $'0 0 ${ww} ${hh}')
+  END ;
+  k := Scale (doc, w, h) ;
+  pw := I64 (vw * k + 0.5) ;
+  ph := I64 (vh * k + 0.5) ;
+  RETURN With (With (doc, 'width', Fmt.I64Str (pw)), 'height', Fmt.I64Str (ph))
+EXCEPT
+| ValueRange : RETURN svg
+END Sized ;
+
 PROCEDURE Paint (control, w, h: I64) RAISES Gui.GuiError =
 VAR
   p : I64 ;
@@ -119,14 +229,17 @@ BEGIN
   p := Of (control) ;
   IF Text.BLen (held[p].svg) = 0 THEN RETURN END ;
   BEGIN
-    IF Text.BLen (held[p].page) > 0 THEN Gui.DrawSvg (control, held[p].page)    (* a page *)
-    ELSE Gui.DrawSvg (control, held[p].svg) END ;
+    IF Text.BLen (held[p].page) > 0 THEN Gui.DrawSvg (control, Sized (held[p].page, w, h))    (* a page *)
+    ELSE Gui.DrawSvg (control, Sized (held[p].svg, w, h)) END ;
     RETURN
   EXCEPT
   | Gui.GuiError (no) :                           (* the desktop: pixels *)
   END ;
+  IF held[p].forW # w OR held[p].forH # h THEN held[p].w := 0 ; held[p].refused := '' END ;
   IF held[p].w = 0 AND Text.BLen (held[p].refused) = 0 THEN
-    held[p].pixels := Png.Raster (pool, held[p].svg, 72.0, held[p].w, held[p].h)
+    held[p].forW := w ;
+    held[p].forH := h ;
+    held[p].pixels := Png.Raster (pool, held[p].svg, 72.0 * Scale (held[p].svg, w, h), held[p].w, held[p].h)
   END ;
   IF held[p].w > 0 THEN Gui.DrawPixels (control, 0, 0, held[p].w, held[p].h, held[p].pixels) END
 EXCEPT

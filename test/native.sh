@@ -6,7 +6,7 @@
 #   click X Y    in the window's inside     type TEXT
 #   rclick X Y   with the right button      drag X Y X2 Y2
 #   wheel X Y N  the wheel turned N times there, away from the user (N < 0: towards)
-#   sclick X Y   with Shift held
+#   sclick X Y   with Shift held             move X Y     the mouse there, no button
 #   dblclick X Y twice
 #   key NAME     Tab, space, End, Control+Q all          select all
 #   choose FILE  in the dialog for opening: a file beside STEPS
@@ -158,6 +158,7 @@ while read -r step arg; do
             fail "window $WIN cannot be closed; there are: $(for x in $(xdotool search --name '.' 2>/dev/null); do echo "$x $(xdotool getwindowname "$x" 2>/dev/null),"; done | tr '\n' ' ')" ;;
   offset) OX=${arg% *}; OY=${arg#* }; [ "$WIN" != "$MAIN" ] || { MX=$OX; MY=$OY; } ;;
   click) to $arg; press 1 ;;
+  move)  to $arg; sleep 0.2 ;;
   sclick) to $arg; xdotool keydown shift; press 1; xdotool keyup shift ;;
   dblclick) to $arg; press 1; sleep 0.05; press 1; sleep 0.2 ;;
   rclick) to $arg; press 3; sleep 0.2 ;;

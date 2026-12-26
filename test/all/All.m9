@@ -168,6 +168,30 @@ BEGIN
   END
 END OnMouseDown ;
 
+PROCEDURE OnResize (c: AllUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE c OF
+  | Figure1 : AllForm.Resized (form, c)
+  | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
+    Popup, PopItem, Clock, Opener, Saver, Title, Field, Go, Act, Check, One,
+    Two, Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
+    Paint1, Grid, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper, Tree,
+    Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+  END
+END OnResize ;
+
+PROCEDURE OnMouseMove (c: AllUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE c OF
+  | Globe : AllForm.Hovered (form, c)
+  | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
+    Popup, PopItem, Clock, Opener, Saver, Title, Field, Go, Act, Check, One,
+    Two, Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
+    Paint1, Grid, Figure1, Curve, Right1, Box, InBox, Tied, Hider, Upper,
+    Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+  END
+END OnMouseMove ;
+
 PROCEDURE OnEvent (control: I64 ; event: Gui.Event) =
 VAR
   c : AllUi.Control ;
@@ -185,6 +209,8 @@ BEGIN
   | Selection : OnSelection (c)
   | Paint : OnPaint (c)
   | MouseDown : OnMouseDown (c)
+  | Resize : OnResize (c)
+  | MouseMove : OnMouseMove (c)
   ELSE
   END
 EXCEPT

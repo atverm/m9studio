@@ -132,8 +132,13 @@ Both answer SVG.
    (`Gui.DrawSvg`), the desktop through `Png.Raster` (`Gui.DrawPixels`).
    Curve shows m9curve's own figure in it, which m9curve now draws with
    m9c's `Plot.Chart` (brought level with m9curve's chart, its stylesheet
-   on request). Not yet: series and axes as properties, zoom, hints,
-   the styled (dark) figure in a page.
+   on request), and a page shows its styled figure, light or dark.
+   *Sized 2026-12-26*: the figure is drawn as large as the control holds
+   it, with its own proportions, and `OnResize` tells the program the
+   layout gave the control another size, to ask for a figure of it (All:
+   a figure of half the size drawn twice as large, and its Resize heard
+   once the window grows, on Linux, in Chromium and on Windows). Not
+   yet: series and axes as properties, zoom, hints.
    The plan was: `PlotChart` with lines and bars, on the desktop by `Png.Raster` and in
    the page, held to `Plot`'s SVG: the desktop's pixels against the
    browser's own drawing of the same SVG, within a stated tolerance.
@@ -157,8 +162,11 @@ Both answer SVG.
    (stage 1; 43 checks: fit, hit, zoom, pan, both line formats, the
    backdrop's pixels), All's map (stage 3, the desktop, the page and
    Windows) and Curve's station map (`test/curve.sh`: a zoom and clicks
-   only a zoom makes land). Not yet: hints, the globe, the full picture's tiles,
-   the SVG route.
+   only a zoom makes land). *A hint, 2026-12-26*: over a marker the
+   control's Hint gives its label and place (`Lund (55.70° N, 13.20° E)`),
+   and `MapChart.Hovered` which marker it is; All moves the mouse onto
+   Lund and off it on all three sides (the drivers' `move` step). Not
+   yet: the globe, the full picture's tiles, the SVG route.
 4. Series from a query; the import of TAChart.
 
 *Done when* a program with a `PlotChart` and a `MapChart` takes the same
