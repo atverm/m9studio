@@ -15,17 +15,22 @@
 #      PREFIX/VERSION/release keeps the files as fetched.  It deletes
 #      nothing: a refused download stays in a folder of mktemp's.
 #   4. the Studio compiles its own tools with m9c (the designer, m9form,
-#      m9serve), and builds the Draw test as a trial.
-#   5. a command m9studio in BIN (asked first; --yes says yes).
+#      m9serve), builds the Draw test as a trial, and builds the native
+#      IDE (ide.sh) from the release's libraries.
+#   5. the commands m9ide (the IDE) and m9studio (the designer in a
+#      browser) in BIN, each with the m9c it was installed with (asked
+#      first; --yes says yes).
+#   6. the IDE, started where there is a desktop: on a Mac, and on Linux
+#      when DISPLAY or WAYLAND_DISPLAY says there is one.
 #
 # Options: --from-source, --prefix DIR (~/.m9studio), --bin DIR
 # (~/.local/bin), --yes, --force (a version that is there already is
-# moved aside, never deleted).  M9STUDIO_FROM names where the release's
+# moved aside, never deleted), --no-start (the IDE is built, not started).  M9STUDIO_FROM names where the release's
 # files are, an address or a folder; else the latest release on GitHub.
 set -e
 M9C_NEEDS=0.32.0
 FROM=${M9STUDIO_FROM:-https://github.com/atverm/m9studio/releases/latest/download}
-PREFIX=$HOME/.m9studio; BIN=$HOME/.local/bin; SOURCE=; YES=; FORCE=
+PREFIX=$HOME/.m9studio; BIN=$HOME/.local/bin; SOURCE=; YES=; FORCE=; START=yes
 while [ $# -gt 0 ]; do
   case $1 in
   --from-source) SOURCE=yes ;;
@@ -33,7 +38,8 @@ while [ $# -gt 0 ]; do
   --bin) BIN=$2; shift ;;
   --yes) YES=yes ;;
   --force) FORCE=yes ;;
-  *) echo "usage: install.sh [--from-source] [--prefix DIR] [--bin DIR] [--yes] [--force]"; exit 2 ;;
+  --no-start) START= ;;
+  *) echo "usage: install.sh [--from-source] [--prefix DIR] [--bin DIR] [--yes] [--force] [--no-start]"; exit 2 ;;
   esac
   shift
 done
@@ -147,22 +153,44 @@ for t in m9studio m9form m9serve; do
 done
 FPC=false sh build-native.sh test/Draw.m9 > build-draw.log 2>&1 || die "the Draw test did not build: $D/build-draw.log"
 say "the Draw test builds: $D/build/native/Draw"
+FPC=false sh build-native.sh ide/Ide.project > build-ide.log 2>&1 || die "the IDE did not build: $D/build-ide.log"
+say "the IDE builds: $D/build/native/Ide"
 
-# ---- 5. the command
-step "5. a command m9studio in $BIN"
+# ---- 5. the commands
+step "5. the commands m9ide and m9studio in $BIN"
+M9C=$(cd "$(dirname "$M9C")" && pwd -P)/$(basename "$M9C")
 if [ -z "$YES" ]; then
-  if [ -r /dev/tty ] && printf 'install: put m9studio in %s? [y/N] ' "$BIN" > /dev/tty && read -r a < /dev/tty; then :
+  if [ -r /dev/tty ] && printf 'install: put m9ide and m9studio in %s? [y/N] ' "$BIN" > /dev/tty && read -r a < /dev/tty; then :
   else a=; fi
   case $a in y|Y|yes) YES=yes ;; esac
 fi
 if [ -n "$YES" ]; then
   mkdir -p "$BIN"
-  printf '#!/bin/sh\n# M9 Studio, as install.sh put it here\nexec sh "%s/current/m9studio.sh" "$@"\n' "$PREFIX" > "$BIN/m9studio"
-  chmod +x "$BIN/m9studio"
-  say "$BIN/m9studio"
-  case ":$PATH:" in *":$BIN:"*) ;; *) say "$BIN is not on your PATH: add it, or run $BIN/m9studio" ;; esac
+  for c in m9ide:ide.sh m9studio:m9studio.sh; do
+    printf '#!/bin/sh\n# M9 Studio, as install.sh put it here, with the m9c it was installed with\nM9C=${M9C:-%s}; export M9C\nexec sh "%s/current/%s" "$@"\n' \
+      "$M9C" "$PREFIX" "${c#*:}" > "$BIN/${c%%:*}"
+    chmod +x "$BIN/${c%%:*}"
+    say "$BIN/${c%%:*}"
+  done
+  case ":$PATH:" in *":$BIN:"*) ;; *) say "$BIN is not on your PATH: add it, or run $BIN/m9ide" ;; esac
+  IDE="$BIN/m9ide"
 else
-  say "none; the Studio is $PREFIX/current/m9studio.sh"
+  say "none; the IDE is $PREFIX/current/ide.sh, with M9C=$M9C"
+  IDE="$PREFIX/current/ide.sh"
+fi
+
+# ---- 6. the IDE
+step "6. the IDE"
+desk=
+[ "$OS" = macos ] && desk=yes
+[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || desk=yes
+if [ -n "$START" ] && [ -n "$desk" ]; then
+  ( cd "$HOME" && M9C=$M9C nohup sh "$IDE" > "$PREFIX/ide.log" 2>&1 & echo $! > "$PREFIX/ide.pid" )
+  say "started (its output in $PREFIX/ide.log)"
+elif [ -z "$START" ]; then
+  say "not started (--no-start): $IDE starts it"
+else
+  say "no desktop here: $IDE starts it where there is one"
 fi
 echo
-say "M9 Studio $VERSION is installed: m9studio NAME.form opens the designer on a form"
+say "M9 Studio $VERSION is installed: m9ide opens the IDE, m9studio NAME.form the designer in a browser"

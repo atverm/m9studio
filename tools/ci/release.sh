@@ -6,17 +6,21 @@
 #                (tools/release.sh source lib), with the m9c M9C names
 #   arm64vm      the Linux arm64 libraries and the Windows ones (cross),
 #                built from the same commit (git archive), with its m9c
+#   zoefii_home  the Linux x86_64 libraries, the same way (M9_CI_X86
+#                names another x86_64 host; its m9c and LCL are those in
+#                ~/w/m9ci, which tools/lcl.sh made)
 #   the sums     SHA256SUMS of them all, in build/release/VERSION
-#   the gates    test/release.sh and test/install.sh on the Mac and on
-#                arm64vm, against the files made here
+#   the gates    test/release.sh and test/install.sh on the Mac, on
+#                arm64vm and on the x86_64 host, against the files made here
 #
-# Linux x86_64 is not made: there is no such machine here.  Nothing is
+# Nothing is
 # published: tools/ci/publish.sh puts a release on GitHub, when asked.
 # The tree must be clean: the files are HEAD's.  M9C names an m9c whose
 # library has Sqlite (0.33, or develop's until it is out).
 set -e
 cd "$(dirname "$0")/../.."; HERE=$(pwd)
 VM=${M9_CI_VM:-arm64vm}
+X86=${M9_CI_X86:-zoefii_home}
 V=$(cat VERSION); C=$(git rev-parse --short HEAD)
 R=$HERE/build/release/$V
 say () { echo "ci: $*"; }
@@ -40,6 +44,12 @@ ssh "$VM" "cd $D && M9C=\$HOME/w/m9c/out/m9c LAZARUS=\$HOME/w/m9studio/build/laz
 for p in linux-arm64 windows-x86_64; do
   scp -q "$VM:$D/build/release/$V/m9studio-lib-$p-$V.tar.gz" "$R/" || fail "bringing the $p libraries from $VM"
 done
+say "$X86: the Linux x86_64 libraries of $C"
+X=w/m9ci/m9studio-$C
+git archive --format=tar HEAD | ssh "$X86" "mkdir -p $X && tar -C $X -xf -" || fail "copying $C to $X86"
+ssh "$X86" "cd $X && M9C=\$HOME/w/m9ci/m9/out/m9c LAZARUS=\$HOME/w/m9ci/m9studio/build/lazarus sh tools/release.sh lib" > "$L/x86" 2>&1 ||
+  fail "$X86's part" "$L/x86"
+scp -q "$X86:$X/build/release/$V/m9studio-lib-linux-x86_64-$V.tar.gz" "$R/" || fail "bringing the x86_64 libraries from $X86"
 sh tools/release.sh sums > "$L/sums" 2>&1 || fail "the sums" "$L/sums"
 say "build/release/$V: $(ls "$R" | tr '\n' ' ')"
 
@@ -50,6 +60,10 @@ sh test/install.sh "$R" > "$L/inst" 2>&1 || fail "test/install.sh on the Mac" "$
 ssh "$VM" "mkdir -p $D/build/release/$V" && scp -q "$R"/* "$VM:$D/build/release/$V/" || fail "the files to $VM"
 ssh "$VM" "cd $D && export M9C=\$HOME/w/m9c/out/m9c LAZARUS=\$HOME/w/m9studio/build/lazarus && sh test/release.sh build/release/$V && sh test/install.sh build/release/$V" > "$L/vmgates" 2>&1 ||
   fail "the gates on $VM" "$L/vmgates"
+ssh "$X86" "mkdir -p $X/build/release/$V" && scp -q "$R"/* "$X86:$X/build/release/$V/" || fail "the files to $X86"
+ssh "$X86" "cd $X && export M9C=\$HOME/w/m9ci/m9/out/m9c LAZARUS=\$HOME/w/m9ci/m9studio/build/lazarus && sh test/release.sh build/release/$V && sh test/install.sh build/release/$V" > "$L/x86gates" 2>&1 ||
+  fail "the gates on $X86" "$L/x86gates"
 grep -h "release:\|^install:" "$L/rel" "$L/inst" | sed 's/^/ci:   mac /'
 grep -h "release:\|^install:" "$L/vmgates" | sed "s/^/ci:   $VM /"
+grep -h "release:\|^install:" "$L/x86gates" | sed "s/^/ci:   $X86 /"
 say "ok: M9 Studio $V of $C in build/release/$V, not published"
