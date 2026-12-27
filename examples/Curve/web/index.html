@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ICOS Curve Atmosphere</title>
+<meta name="description" content="Greenhouse gases over Europe, measured by the ICOS atmosphere network: CO2, CH4 and N2O, updated daily.">
+<link rel="icon" href="assets/favicon.ico">
+<script>
+  // the reader's theme, before the first paint: 'light' or 'dark' pins it,
+  // anything else leaves the page following the system setting
+  try {
+    var t = localStorage.getItem("m9curve-theme");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="https://www.icos-cp.eu" target="_blank" rel="noopener noreferrer">
+    <img class="on-light" src="assets/ICOS_RI_logo_rgb.png" alt="ICOS: Integrated Carbon Observation System" width="150" height="54">
+    <img class="on-dark" src="assets/ICOS_RI_logo_dark.svg" alt="ICOS: Integrated Carbon Observation System" width="132" height="40">
+  </a>
+  <div class="heading">
+    <h1>ICOS Curve</h1>
+    <p>Greenhouse gases over Europe, measured by the ICOS atmosphere network</p>
+  </div>
+  <div class="segmented theme" id="theme" role="radiogroup" aria-label="Colour theme">
+    <label><input type="radio" name="theme" value="auto" checked><span>Auto</span></label>
+    <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+    <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+  </div>
+</header>
+
+<div class="layout">
+  <details class="controls" id="controls" open>
+    <summary>Settings</summary>
+    <form id="form" autocomplete="off">
+      <fieldset>
+        <legend>Gas</legend>
+        <div class="segmented" role="radiogroup" aria-label="Gas">
+          <label><input type="radio" name="gas" value="co2" checked><span>CO<sub>2</sub></span></label>
+          <label><input type="radio" name="gas" value="ch4"><span>CH<sub>4</sub></span></label>
+          <label><input type="radio" name="gas" value="n2o"><span>N<sub>2</sub>O</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Date range</legend>
+        <div class="presets" id="presets">
+          <button type="button" data-preset="2017">Since 2017</button>
+          <button type="button" data-preset="5y">5 years</button>
+          <button type="button" data-preset="1y">1 year</button>
+          <button type="button" data-preset="all">All</button>
+        </div>
+        <div class="dates">
+          <label>From <input type="date" id="start" min="1972-01-01"></label>
+          <label>To <input type="date" id="end" min="1972-01-01"></label>
+        </div>
+        <p class="hint">ICOS observations start in 1972 at Schauinsland and end yesterday.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Stations</legend>
+        <input type="search" id="filter" placeholder="Search name, code or country" aria-label="Search stations">
+        <div class="stations" id="stations" role="group" aria-label="Stations"></div>
+        <p class="hint" id="stations-hint"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Show</legend>
+        <label class="check"><input type="checkbox" id="hourly"> <span>Hourly data of the first station</span></label>
+        <label class="check"><input type="checkbox" id="global" checked> <span>Global average (NOAA)</span></label>
+        <label class="check"><input type="checkbox" id="mlo"> <span>Mauna Loa (CO<sub>2</sub>)</span></label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Network band</legend>
+        <div class="segmented" role="radiogroup" aria-label="Band colour">
+          <label><input type="radio" name="band" value="cyan" checked><span>Cyan</span></label>
+          <label><input type="radio" name="band" value="gray"><span>Gray</span></label>
+          <label><input type="radio" name="band" value="off"><span>Off</span></label>
+        </div>
+        <div class="pair">
+          <label>Inner (%)
+            <select id="lo"><option>20</option><option>30</option><option>40</option><option selected>50</option></select>
+          </label>
+          <label>Outer (%)
+            <select id="hi"><option>60</option><option>70</option><option>80</option><option selected>90</option></select>
+          </label>
+        </div>
+        <p class="hint">The band shows the share of stations around the network median: the darker part the inner share, the lighter part the outer.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Station line width</legend>
+        <label class="range"><input type="range" id="lw" min="0" max="3" step="0.5" value="2" aria-label="Station line width"> <output id="lw-out">2</output></label>
+      </fieldset>
+    </form>
+  </details>
+
+  <main class="content">
+    <section class="stats" aria-label="Network summary">
+      <div class="tile"><div class="tile-label">Selected dates median</div><div class="tile-value" id="stat-median">&hellip;</div></div>
+      <div class="tile"><div class="tile-label" id="stat-last-label">Last month median</div><div class="tile-value" id="stat-last">&hellip;</div></div>
+      <div class="tile"><div class="tile-label" id="stat-trend-label">Network annual trend</div><div class="tile-value" id="stat-trend">&hellip;</div></div>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button role="tab" id="tab-trend" aria-controls="panel-trend" aria-selected="true">Trend</button>
+      <button role="tab" id="tab-map" aria-controls="panel-map" aria-selected="false">Station map</button>
+      <button role="tab" id="tab-animation" aria-controls="panel-animation" aria-selected="false">Animation</button>
+      <button role="tab" id="tab-about" aria-controls="panel-about" aria-selected="false">About</button>
+    </nav>
+
+    <section class="panel" id="panel-trend" role="tabpanel" aria-labelledby="tab-trend">
+      <div class="figure" id="figure" tabindex="0" aria-label="Trend figure. Use the left and right arrow keys to read the values month by month. With a mouse, drag a box to zoom in time and value, drag with the right button to pan, double-click to reset the zoom.">
+        <p class="zoom-hint"><span class="zoom-how">Drag to zoom &middot; right-drag to pan &middot; double-click to reset</span>
+          <button type="button" class="link" id="zoom-reset" hidden>Reset zoom</button></p>
+        <button type="button" class="full-exit" id="full-exit">Exit full screen (Esc)</button>
+        <div class="plot" id="plot"></div>
+        <div class="tip" id="tip" hidden></div>
+      </div>
+      <p class="message" id="message" hidden></p>
+      <p class="links">
+        <button type="button" class="link" id="full-open">Full screen</button>
+        <a id="link-svg" href="#" download="icos-curve.svg">Save figure (SVG)</a>
+        <span class="export" id="export">Save PNG at
+          <button type="button" class="link" data-dpi="72">72</button>,
+          <button type="button" class="link" data-dpi="300">300</button> or
+          <button type="button" class="link" data-dpi="600">600</button> dpi</span>
+        <a id="link-csv" href="#">Download the values (CSV)</a>
+      </p>
+    </section>
+
+    <section class="panel" id="panel-map" role="tabpanel" aria-labelledby="tab-map" hidden>
+      <div class="mapbar">
+        <div class="segmented" role="radiogroup" aria-label="Projection">
+          <label><input type="radio" name="proj" value="natural" checked><span>Natural Earth</span></label>
+          <label><input type="radio" name="proj" value="flat"><span>Flat</span></label>
+          <label><input type="radio" name="proj" value="globe"><span>Globe</span></label>
+        </div>
+        <label class="mapback" id="back-ctrl" hidden>Backdrop
+          <select id="back"></select>
+        </label>
+        <div class="presets" role="group" aria-label="Zoom the map">
+          <button type="button" id="map-in">Zoom in</button>
+          <button type="button" id="map-out">Zoom out</button>
+          <button type="button" id="map-reset">Europe</button>
+        </div>
+      </div>
+      <div class="mapbox" id="mapbox">
+        <div class="map" id="map"></div>
+        <div class="maptip" id="maptip" hidden></div>
+        <div class="mappop" id="mappop" hidden></div>
+      </div>
+      <p class="hint">Stations measuring the selected gas. Drag to move the map or turn the globe, scroll or use the buttons to zoom; the map is drawn sharp where you stop. Around the ICOS stations the Sentinel-2 backdrop goes down to 10 m. Selected stations are the larger, pink markers; click a marker for details, the station page, and to add it to the figure.</p>
+      <p class="hint" id="map-credit"></p>
+    </section>
+
+    <section class="panel" id="panel-animation" role="tabpanel" aria-labelledby="tab-animation" hidden>
+      <h2 id="animation-title">CO2 from the ICOS network</h2>
+      <video id="video" controls controlslist="nodownload" preload="none"></video>
+    </section>
+
+    <section class="panel about" id="panel-about" role="tabpanel" aria-labelledby="tab-about" hidden>
+      <p>Below you will find a short explanatory text. If you want to know more on the background of this tool and its use, we have a <a href="https://www.icos-cp.eu/science-and-impact/icos-curve" target="_blank" rel="noopener noreferrer">special page</a> for this on the ICOS website.</p>
+      <p>This app uses live CO<sub>2</sub>, CH<sub>4</sub> and N<sub>2</sub>O observation data from the <a href="https://www.icos-ri.eu" target="_blank" rel="noopener noreferrer">ICOS</a> Atmosphere network, focusing on Europe. You can select up to six stations and visualize the change in the median of filtered concentration of the greenhouse gases as measured by these stations over time, together with the change in the monthly aggregated data over the whole network of Northern Hemisphere stations.</p>
+      <p>The aggregated network value is initially shown as the 50% and 90% bands of all station values within that month. You can see where each station is located using the &ldquo;Station map&rdquo; tab, with selected stations displayed as filled markers. For the first station you select, you can also show the hourly values up to yesterday, which shows you the variability measured at that station within the month. The hourly data from a single station initially looks like noise, but this data actually encloses information on all sources and sinks between background CO<sub>2</sub> and the measurement location. Scientists are using this to uncover valuable information on how human and natural sources and sinks contribute to increasing global warming.</p>
+      <p>Data is updated daily using ICOS's Near Real Time data, together with the calculation of monthly medians of the filtered data. This way ICOS can provide updated growth rates on a daily basis where this before was only possible once per year with a latency of 9 months. The figure also shows the global average background as updated monthly, with a latency of currently 3 months, by <a href="https://gml.noaa.gov/ccgg/trends/global.html" target="_blank" rel="noopener noreferrer">NOAA</a> from its collaborative global network. Global data shows the same underlying global trend in the greenhouse gases, as these all are long-lived gases. However, the variability in the global data is lower, especially with regards to seasonal variation, as this global network is located at remote background sites, reducing the influence of sources and sinks due to distance. For scientists to discover the influences of sources and sinks on a finer scale in space and time, a denser and more local network, like ICOS's network, is necessary.</p>
+      <p>Despite the higher variability, an unprecedented accuracy and precision of the observations is needed, as small biases (smaller than 0.1 ppm on CO<sub>2</sub> levels of &gt;420 ppm) will lead to erroneous estimates of sources and sinks. ICOS is the first large operational greenhouse gas observational network that achieves these demanding measurements at scale at the <a href="https://library.wmo.int/records/item/68925-twenty-first-wmo-iaea-meeting-on-carbon-dioxide-other-greenhouse-gases-and-related-measurement-techniques-ggmt-2022?offset=7" target="_blank" rel="noopener noreferrer">recommended WMO GAW compatibility goals</a>.</p>
+      <p>The monthly station values are the mean of a smooth curve fitted through the daily means of the accepted hourly observations, following Thoning et al. (1989) as NOAA applies it. The observations are read from the <a href="https://zarr.icos-cp.eu" target="_blank" rel="noopener noreferrer">ICOS zarr service</a> (ICOS ObsPack collection, <a href="https://doi.org/10.18160/JZ2X-GZGU" target="_blank" rel="noopener noreferrer">doi:10.18160/JZ2X-GZGU</a>, CC BY 4.0). You can browse more ICOS greenhouse gas measurement data at the <a href="https://data.icos-cp.eu/portal/#%7B%22filterCategories%22%3A%7B%22project%22%3A%5B%22icos%22%5D%2C%22theme%22%3A%5B%22atmosphere%22%5D%7D%7D" target="_blank" rel="noopener noreferrer">ICOS Carbon Portal</a>.</p>
+      <p>Our <a href="https://www.icos-cp.eu/fluxes/3" target="_blank" rel="noopener noreferrer">FLUXES Magazine volume 3</a> can help you understand how this data can be used to inform scientists, policy makers and the general public, paving the way for research, education, action and awareness.</p>
+      <p>Big thanks to all the ICOS atmosphere community (Station PI's, Thematic Centres and Calibration Lab) for all their meticulous work and operational production of all this valuable data. <a href="https://doi.org/10.18160/PP29-9CNZ" target="_blank" rel="noopener noreferrer">The latest final quality release of ICOS atmosphere data</a> is of course available through the ICOS Carbon Portal.</p>
+      <p class="hint">Tool authors: Alex Vermeulen, Andrew Debevec, Zhendong Wu. This version is written in Modula-9.</p>
+    </section>
+  </main>
+</div>
+
+<script src="page.js" defer></script>
+<script src="globe.js" defer></script>
+<script src="mapview.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>

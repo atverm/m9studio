@@ -38,6 +38,13 @@ PROCEDURE StopClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE AboutClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE FilesDblClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE ErrorsClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ErrorsDblClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE FileOpenClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE FileCloseClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE FileSaveClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE FileRenameClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE TabRenameClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE PaneKeyDown (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE PagesChange (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE OpeningAccept (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE MakingAccept (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
@@ -59,12 +66,14 @@ END MainForm.
 IMPLEMENTATION MODULE MainForm ;
 
 IMPORT Assist ;
+IMPORT Text ;
 IMPORT Work ;
 IMPORT AboutUi ;
 IMPORT AskUi ;
 IMPORT FindForm ;
 IMPORT FindUi ;
 IMPORT LineUi ;
+IMPORT RenameUi ;
 
 PROCEDURE MainCreate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
@@ -79,9 +88,14 @@ END MainClose ;
 PROCEDURE MainReturn (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 VAR
   line : LineUi.Ui ;
+  rename : RenameUi.Ui ;
 BEGIN
   IF Gui.Returned () = AskUi.Get ().Ask THEN Work.Answered () ; RETURN END ;
   line := LineUi.Get () ;
+  rename := RenameUi.Get () ;
+  IF Gui.Returned () = rename.Rename AND Gui.GetResult (rename.Rename) = Gui.Result.Ok THEN
+    Work.Rename (Gui.GetText (rename.NewName))
+  END ;
   IF Gui.Returned () = line.Line AND Gui.GetResult (line.Line) = Gui.Result.Ok THEN
     Work.GoToLine (Gui.GetText (line.Number))
   END
@@ -219,8 +233,56 @@ END FilesDblClick ;
 
 PROCEDURE ErrorsClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
-  Work.GoToChosen ()
+  Work.GoToChosen (FALSE)
 END ErrorsClick ;
+
+PROCEDURE ErrorsDblClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.GoToChosen (TRUE)
+END ErrorsDblClick ;
+
+(* the tree's popup menu: about the file chosen in it *)
+PROCEDURE FileOpenClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.OpenChosen ()
+END FileOpenClick ;
+
+PROCEDURE FileCloseClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF Work.TurnToChosen () THEN Work.CloseFile () END
+END FileCloseClick ;
+
+PROCEDURE FileSaveClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF Work.TurnToChosen () THEN Work.Save () END
+END FileSaveClick ;
+
+PROCEDURE FileRenameClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF Work.ToRename (TRUE) THEN Gui.ShowModal (RenameUi.Get ().Rename) END
+END FileRenameClick ;
+
+(* the editing keys in the errors or the tree, where the menu does not
+   have them (GTK and Windows: the library leaves them to the controls):
+   Copy copies from the pane, the rest is for the file in front, as the
+   Edit menu's are (Work.Perform) *)
+PROCEDURE PaneKeyDown (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+VAR
+  key : STR ;
+BEGIN
+  key := Gui.Key () ;
+  IF Text.Eq (key, 'Ctrl+C') THEN Work.Perform (Gui.Command.Copy)
+  ELSIF Text.Eq (key, 'Ctrl+Z') THEN Work.Perform (Gui.Command.Undo)
+  ELSIF Text.Eq (key, 'Shift+Ctrl+Z') OR Text.Eq (key, 'Ctrl+Y') THEN Work.Perform (Gui.Command.Redo)
+  ELSIF Text.Eq (key, 'Ctrl+X') THEN Work.Perform (Gui.Command.Cut)
+  ELSIF Text.Eq (key, 'Ctrl+V') THEN Work.Perform (Gui.Command.Paste) END
+END PaneKeyDown ;
+
+(* the tabs' popup menu: about the file in front, which the click turned to *)
+PROCEDURE TabRenameClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF Work.ToRename (FALSE) THEN Gui.ShowModal (RenameUi.Get ().Rename) END
+END TabRenameClick ;
 
 PROCEDURE PagesChange (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN

@@ -1,0 +1,26 @@
+STATEFUL DEFINITION MODULE RenameForm ;
+
+IMPORT Gui ;
+IMPORT RenameUi ;
+
+TYPE
+  Form = RECORD
+    ui : RenameUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE RenameShow (VAR f: Form ; sender: RenameUi.Control) RAISES Gui.GuiError ;
+
+END RenameForm.
+
+
+IMPLEMENTATION MODULE RenameForm ;
+
+IMPORT Work ;
+
+PROCEDURE RenameShow (VAR f: Form ; sender: RenameUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetText (f.ui.NewName, Work.Renaming ()) ;
+  Gui.Focus (f.ui.NewName)
+END RenameShow ;
+
+END RenameForm.

@@ -27,19 +27,17 @@
 #   edge       the page in Microsoft Edge on that Windows prints the same
 #              lines, from CurveServer.exe running there (test/winpage.sh)
 #
-# m9curve's files come from examples/Curve/fetch.sh, at curve.pin's
-# commit; without a checkout of m9curve the gate exits 77 (skipped).
-# The fixture's day is m9curve's gate's: 2025-06-15.
+# m9curve's modules are in examples/Curve, and its fixture and goldens in
+# test/curve, copied at one commit (examples/Curve/ORIGIN.md): no
+# checkout of m9curve is needed.  The fixture's day is m9curve's gate's:
+# 2025-06-15.
 set -e
 cd "$(dirname "$0")/.."; HERE=$(pwd)
 . ./m9env.sh
 fail () { echo "curve: FAIL: $1"; [ ! -f "${2:-}" ] || head -30 "$2"; exit 1; }
-r=0; sh examples/Curve/fetch.sh || r=$?
-[ $r != 77 ] || { echo "curve: skipped, no checkout of m9curve"; exit 77; }
-[ $r = 0 ] || fail "fetching m9curve's files"
-D=$HERE/build/curve/m9curve; FIX=$D/gate/fixture; GOLD=$D/gate/golden/view; TODAY=2025-06-15
+FIX=$HERE/test/curve/fixture; GOLD=$HERE/test/curve/golden/view; WEB=$HERE/examples/Curve/web; TODAY=2025-06-15
 W=$HERE/build/curve/run; mkdir -p "$W"
-( cd "$W" && "$M9C" --make -I "$HERE/examples/Curve" -I "$D/src" -o CurveLines "$HERE/examples/Curve/CurveLines.m9" ) \
+( cd "$W" && "$M9C" --make -I "$HERE/examples/Curve" -o CurveLines "$HERE/examples/Curve/CurveLines.m9" ) \
   > "$W/build.log" 2>&1 || fail "building CurveLines" "$W/build.log"
 lines () { "$W/CurveLines" "$FIX" "$TODAY" "$@"; }
 sha () { if command -v sha256sum > /dev/null; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
@@ -63,8 +61,8 @@ done < "$GOLD/tables.txt"
 [ "$t" -ge 4 ] || fail "only $t tables ran"
 echo "curve: $t tables, $rows lines, byte for byte"
 
-lines about "$D/web/index.html" > "$W/about.m9" || fail "CurveLines about"
-python3 -I test/curve/about.py "$D/web/index.html" > "$W/about.py" || fail "test/curve/about.py"
+lines about "$WEB/index.html" > "$W/about.m9" || fail "CurveLines about"
+python3 -I test/curve/about.py "$WEB/index.html" > "$W/about.py" || fail "test/curve/about.py"
 cmp -s "$W/about.py" "$W/about.m9" || { diff "$W/about.py" "$W/about.m9" > "$W/about.diff" || :; fail "the About text" "$W/about.diff"; }
 grep -q '“' "$W/about.m9" || fail "the About text has no “: the entities were not exercised"
 echo "curve: the About text, $(grep -c . "$W/about.m9") paragraphs, as Python's HTML parser reads them"
@@ -85,8 +83,8 @@ fi
 # (build/mapdata stays as it is when it holds the pin); without them the
 # map draws without them, and the steps are the same
 sh tools/mapdata.sh > "$W/mapdata.log" 2>&1 || echo "curve: no map files fetched: $(tail -1 "$W/mapdata.log")"
-M9PATH=$D/src sh build-native.sh examples/Curve/Curve.form > "$W/native.log" 2>&1 || fail "building Curve" "$W/native.log"
-printf '#!/bin/sh\nexec "%s/build/native/Curve" "%s" %s "%s"\n' "$HERE" "$FIX" "$TODAY" "$D/web" > "$W/start"; chmod +x "$W/start"
+sh build-native.sh examples/Curve/Curve.form > "$W/native.log" 2>&1 || fail "building Curve" "$W/native.log"
+printf '#!/bin/sh\nexec "%s/build/native/Curve" "%s" %s "%s"\n' "$HERE" "$FIX" "$TODAY" "$WEB" > "$W/start"; chmod +x "$W/start"
 cp test/curve/Curve.steps "$W/"
 sh test/native.sh "$W/start" "$W/Curve.steps" ${SHOT:-} > "$W/window.out" 2> "$W/window.err" || fail "driving the window" "$W/window.err"
 diff test/curve/Curve.expect "$W/window.out" > "$W/window.diff" || fail "the window did not print test/curve/Curve.expect" "$W/window.diff"
@@ -110,13 +108,13 @@ if [ ! -f "$M9RUNTIME/m9wasm.h" ] || ! command -v node > /dev/null || ! command 
    || ! node -e "require('${PLAYWRIGHT:-playwright}')" > /dev/null 2>&1; then
   echo "curve: the page skipped: no WebAssembly runtime, node, curl or Playwright here"; echo "curve: ok"; exit 0
 fi
-M9PATH=$D/src sh build-web.sh examples/Curve/Curve.form > "$W/web.log" 2>&1 || fail "building the page" "$W/web.log"
+sh build-web.sh examples/Curve/Curve.form > "$W/web.log" 2>&1 || fail "building the page" "$W/web.log"
 [ -x build/web/Curve.server ] || fail "build-web.sh built no Curve.server"
 for m in Load View Product Obs; do
   [ ! -f "build/web.d/Curve/$m.h" ] || fail "the page carries $m: page/CurveAsk.m9 was not taken"
 done
 T=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-( cd "$W" && CURVE_DATA=$FIX CURVE_TODAY=$TODAY CURVE_WEB=$D/web M9SERVE_TOKEN=$T M9STUDIO_BROWSER=none \
+( cd "$W" && CURVE_DATA=$FIX CURVE_TODAY=$TODAY CURVE_WEB=$WEB M9SERVE_TOKEN=$T M9STUDIO_BROWSER=none \
     exec sh "$HERE/m9serve.sh" "$HERE/build/web/Curve" ) > "$W/serve" 2>&1 & SP=$!
 trap 'kill $SP 2>/dev/null || :' EXIT
 i=0; until URL=$(sed -n 2p "$W/serve") && [ -n "$URL" ]; do
@@ -129,7 +127,7 @@ code=$(curl -s -o "$W/r2" -w '%{http_code}' -X POST -H "X-M9-Token: $T" -H 'Orig
 [ "$code" = 403 ] || fail "a request from another page was answered ($code)" "$W/r2"
 code=$(curl -s -o "$W/r3" -w '%{http_code}' -X POST -H "X-M9-Token: $T" --data-binary "$REQ" "$O/curve/ask")
 [ "$code" = 200 ] || fail "the page's request was not answered ($code)" "$W/r3"
-( cd "$D" && "$W/CurveLines" "$FIX" "$TODAY" answer "$REQ" ) > "$W/r3.want" || fail "CurveLines answer"
+( cd "$HERE/examples/Curve" && "$W/CurveLines" "$FIX" "$TODAY" answer "$REQ" ) > "$W/r3.want" || fail "CurveLines answer"
 printf '\n' >> "$W/r3"
 cmp -s "$W/r3.want" "$W/r3" || fail "the server answered otherwise than Load.Answer in CurveLines" "$W/r3"
 grep -q '"stations":\[\["' "$W/r3" && grep -q '"stats":' "$W/r3" || fail "the reply has no stations or no figure" "$W/r3"
@@ -146,18 +144,18 @@ echo "curve: the page printed Curve.expect, $(wc -l < "$W/page.out") lines, from
 if [ -z "${M9_WINVM:-}" ] || ! command -v x86_64-w64-mingw32-gcc > /dev/null; then
   echo "curve: Windows skipped: no M9_WINVM or no MinGW here"; echo "curve: ok"; exit 0
 fi
-M9PATH=$D/src sh build-windows.sh examples/Curve/Curve.form > "$W/windows.log" 2>&1 || fail "building Curve for Windows" "$W/windows.log"
+sh build-windows.sh examples/Curve/Curve.form > "$W/windows.log" 2>&1 || fail "building Curve for Windows" "$W/windows.log"
 B=build/windows/Curve; mkdir -p "$B/data" "$B/web"
-cp -R "$FIX/." "$B/data/"; cp "$D/web/index.html" "$B/web/"
+cp -R "$FIX/." "$B/data/"; cp "$WEB/index.html" "$B/web/"
 echo "data $TODAY web" > "$B/args.txt"
 sh test/winrun.sh Curve "$W/Curve.steps" > "$W/windows.out" 2> "$W/windows.err" || fail "driving Curve on $M9_WINVM" "$W/windows.err"
 diff test/curve/Curve.expect "$W/windows.out" > "$W/windows.diff" || fail "Curve on Windows did not print test/curve/Curve.expect" "$W/windows.diff"
 echo "curve: Windows printed Curve.expect, $(wc -l < "$W/windows.out") lines, on $M9_WINVM"
 # the page in Edge there, from CurveServer built for Windows (test/winpage.sh)
-M9PATH=$D/src sh build-windows.sh examples/Curve/CurveServer.m9 > "$W/winserver.log" 2>&1 || fail "building CurveServer for Windows" "$W/winserver.log"
+sh build-windows.sh examples/Curve/CurveServer.m9 > "$W/winserver.log" 2>&1 || fail "building CurveServer for Windows" "$W/winserver.log"
 E=build/winvm/CurvePage; mkdir -p "$E/page" "$E/data" "$E/web"
 cp build/windows/CurveServer/CurveServer.exe "$E/"; cp -R build/web/Curve/. "$E/page/"
-cp -R "$FIX/." "$E/data/"; cp "$D/web/index.html" "$E/web/"
+cp -R "$FIX/." "$E/data/"; cp "$WEB/index.html" "$E/web/"
 sh test/winpage.sh "$E" CurveServer.exe "$W/Curve.steps" CURVE_DATA=data CURVE_WEB=web CURVE_TODAY=$TODAY \
   > "$W/edge.out" 2> "$W/edge.err" || fail "driving the page in Edge on $M9_WINVM" "$W/edge.err"
 diff test/curve/Curve.expect "$W/edge.out" > "$W/edge.diff" || fail "the page in Edge did not print test/curve/Curve.expect" "$W/edge.diff"

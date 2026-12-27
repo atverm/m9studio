@@ -327,6 +327,9 @@ PROCEDURE Key () : STR ;
   (* Key is the key of a KeyDown event, written as in ShortCut: 'Ctrl+F9',
      'A', 'Shift+Tab'. *)
 
+PROCEDURE Focused () : I64 ;
+  (* Focused answers the control that has the keyboard, or the one it
+     stands in (a Surface for what is on it): 0 when none of ours has it. *)
 PROCEDURE Dark () : BOOL ;
   (* Dark: the window is light on dark, as the desktop or the browser
      shows itself (M9_THEME=dark or light says otherwise on the desktop).
@@ -1610,6 +1613,17 @@ PROCEDURE Dark () : BOOL =
 BEGIN
   RETURN Now (PDark) = 1
 END Dark ;
+
+PROCEDURE Focused () : I64 =
+BEGIN
+  RETURN Known (Now (PFocus))
+END Focused ;
+
+PROCEDURE Known (n: I64) : I64 =
+BEGIN
+  IF n < 0 OR n > count THEN RETURN 0 END ;
+  RETURN n
+END Known ;
 
 PROCEDURE Get (control: I64 ; RO path: STR) RAISES GuiError =
 BEGIN

@@ -4,6 +4,7 @@ project Ide
   form Main
   form Find      (* stays beside Main, with Show *)
   form Line      (* which line to go to *)
+  form Rename    (* a file's new name *)
   form Ask       (* a question before something is lost *)
   form About
 end

@@ -8,8 +8,8 @@ IMPORT Gui ;
 TYPE
   (* Control names the form and its controls, for a handler that serves
      several: it is told which one called. *)
-  Control = (Curve, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish,
-             BandLabel, Band, DepthLabel, Lo, Hi, Cards, MedianCard,
+  Control = (Curve, Again, Bar, GasLabel, Gas, FromLabel, Start, ToLabel,
+             Finish, BandLabel, Band, DepthLabel, Lo, Hi, Cards, MedianCard,
              MedianTitle, MedianValue, LastCard, LastTitle, LastValue,
              TrendCard, TrendTitle, TrendValue, Status, Tabs, TrendPage,
              Side, StationsLabel, Stations, Plot, MapPage, Map, AboutPage,
@@ -17,11 +17,11 @@ TYPE
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
-    Curve, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel,
-    Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
-    LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
-    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
-    Map, AboutPage, AboutText : I64 ;
+    Curve, Again, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish,
+    BandLabel, Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle,
+    MedianValue, LastCard, LastTitle, LastValue, TrendCard, TrendTitle,
+    TrendValue, Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot,
+    MapPage, Map, AboutPage, AboutText : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -46,6 +46,9 @@ PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError =
 BEGIN
   ui.Curve := Gui.Form ('M9: the ICOS Curve', 780, 560) ;
   Gui.SetNumber (ui.Curve, Gui.Prop.Style, 1) ;   (* Bootstrap *)
+  ui.Again := Gui.Add (Gui.Kind.Timer, ui.Curve, '', 0, 0, 0, 0) ;
+  Gui.SetOn (ui.Again, Gui.Prop.Enabled, FALSE) ;
+  Gui.SetNumber (ui.Again, Gui.Prop.Interval, 3000) ;
   ui.Bar := Gui.Panel (ui.Curve, 0, 0, 170, 44) ;
   Gui.Dock (ui.Bar, Layout.Align.Top) ;
   ui.GasLabel := Gui.Label (ui.Bar, 'Gas', 12, 13, 30, 17) ;

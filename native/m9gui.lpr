@@ -196,6 +196,8 @@ type
     procedure Resize(Sender: TObject);
     procedure Close(Sender: TObject; var Action: TCloseAction);
     procedure KeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure TabPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+    procedure TreePopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
     {$IFDEF CODEEDIT}
     procedure Status(Sender: TObject; Changes: TSynStatusChanges);
     procedure LineLook(Sender: TObject; Line: Integer; var Special: Boolean; Look: TSynSelectedColor);
@@ -465,6 +467,39 @@ var
   Shown: Boolean = False;
   Watch: TWatch = nil;
 
+{ the editing keys: Ctrl with Z, Shift+Z, X, C, V, A }
+function EditKey(K: TShortCut): Boolean;
+begin
+  Result := (K = ShortCut(VK_Z, [ssCtrl])) or (K = ShortCut(VK_Z, [ssCtrl, ssShift])) or (K = ShortCut(VK_X, [ssCtrl]))
+            or (K = ShortCut(VK_C, [ssCtrl])) or (K = ShortCut(VK_V, [ssCtrl])) or (K = ShortCut(VK_A, [ssCtrl]));
+end;
+
+{ the short cut a menu item takes.  On a Mac Ctrl is Cmd, as every Mac
+  program has it, and the menu has a key before the control does.  On GTK
+  and Windows the LCL gives a key to the control that has the keyboard
+  first, and then to a menu item that has it too: there an editing key
+  stays the control's alone, and the item has none, so that a field, the
+  code editor and the designer each do it once }
+function MenuKey(K: TShortCut): TShortCut;
+begin
+  Result := K;
+  {$IFDEF LCLcocoa}
+  if K and scCtrl <> 0 then Result := (K and not scCtrl) or scMeta;
+  {$ELSE}
+  if EditKey(K) then Result := 0;
+  {$ENDIF}
+end;
+
+{ On a Mac the short cuts a program writes with Ctrl are Cmd's, as every
+  Mac program has them }
+function MacKey(K: TShortCut): TShortCut;
+begin
+  Result := K;
+  {$IFDEF LCLcocoa}
+  if K and scCtrl <> 0 then Result := (K and not scCtrl) or scMeta;
+  {$ENDIF}
+end;
+
 function TItem.Control: TControl;
 begin
   if C is TControl then Result := TControl(C) else Result := nil;
@@ -518,8 +553,54 @@ begin
   Push(Id, E, X);
 end;
 
+{ A menu item of one of the editing keys (Ctrl or Cmd with Z, Shift+Z, X,
+  C, V, A) does its work at once in a text field or a code editor that has
+  the keyboard, as the key would there: by way of the program it would
+  come after the next keys were typed.  Elsewhere the program hears it. }
+function EditedHere(M: TMenuItem): Boolean;
+var
+  A: TWinControl;
+  K: TShortCut;
+  Cmd: Integer;
+  {$IFDEF CODEEDIT}
+const
+  Does: array[0..5] of TSynEditorCommand = (ecUndo, ecRedo, ecCut, ecCopy, ecPaste, ecSelectAll);
+  {$ENDIF}
+begin
+  Result := False;
+  K := M.ShortCut;
+  if K and scMeta <> 0 then K := (K and not scMeta) or scCtrl;
+  if K = ShortCut(VK_Z, [ssCtrl]) then Cmd := 0
+  else if K = ShortCut(VK_Z, [ssCtrl, ssShift]) then Cmd := 1
+  else if K = ShortCut(VK_X, [ssCtrl]) then Cmd := 2
+  else if K = ShortCut(VK_C, [ssCtrl]) then Cmd := 3
+  else if K = ShortCut(VK_V, [ssCtrl]) then Cmd := 4
+  else if K = ShortCut(VK_A, [ssCtrl]) then Cmd := 5
+  else Exit;
+  A := Screen.ActiveControl;
+  if A = nil then Exit;
+  {$IFDEF CODEEDIT}
+  if A is TSynEdit then
+  begin
+    TSynEdit(A).CommandProcessor(Does[Cmd], '', nil);
+    Exit(True);
+  end;
+  {$ENDIF}
+  if not (A is TCustomEdit) then Exit;
+  case Cmd of
+    0: TCustomEdit(A).Undo;
+    1: ;
+    2: TCustomEdit(A).CutToClipboard;
+    3: TCustomEdit(A).CopyToClipboard;
+    4: TCustomEdit(A).PasteFromClipboard;
+    5: TCustomEdit(A).SelectAll;
+  end;
+  Result := True;
+end;
+
 procedure TItem.Click(Sender: TObject);
 begin
+  if (Kind = kMenuItem) and EditedHere(TMenuItem(C)) then Exit;
   Push(Id, Ord(eClick));
 end;
 
@@ -1661,6 +1742,28 @@ begin
   if Form <> nil then Form.Invalidate;
 end;
 
+{ A popup menu over a tab is about that tab: it is turned to first, as the
+  user would, and the program hears the Change }
+procedure TItem.TabPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+var
+  K: Integer;
+begin
+  K := TPageControl(C).IndexOfTabAt(MousePos);
+  if (K >= 0) and (K <> TPageControl(C).ActivePageIndex) then
+  begin
+    TPageControl(C).ActivePageIndex := K;
+    Push(Id, Ord(eChange));
+  end;
+end;
+
+procedure TItem.TreePopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+var
+  N: TTreeNode;
+begin
+  N := TTreeView(C).GetNodeAt(MousePos.X, MousePos.Y);
+  if (N <> nil) and (N <> TTreeView(C).Selected) then TTreeView(C).Selected := N;
+end;
+
 { the key as a short cut is written; Shift alone is no key }
 procedure TItem.KeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
@@ -2717,6 +2820,16 @@ begin
   for I := E.Keystrokes.Count - 1 downto 0 do
     if (E.Keystrokes[I].ShortCut = ShortCut(VK_N, [ssCtrl])) or (E.Keystrokes[I].ShortCut = ShortCut(VK_F, [ssCtrl])) then
       E.Keystrokes[I].Free;
+  {$IFDEF LCLcocoa}
+  { a Mac's Cmd does what Ctrl does: copy, paste, undo, a word left }
+  for I := E.Keystrokes.Count - 1 downto 0 do
+    if (E.Keystrokes[I].ShortCut and scCtrl <> 0) and (E.Keystrokes.FindShortcut2(MacKey(E.Keystrokes[I].ShortCut), 0) < 0) then
+      with E.Keystrokes.Add do
+      begin
+        Command := E.Keystrokes[I].Command;
+        ShortCut := MacKey(E.Keystrokes[I].ShortCut);
+      end;
+  {$ENDIF}
   E.OnChange := @T.Change;
   E.OnStatusChange := @T.Status;
   E.OnSpecialLineMarkup := @T.LineLook;
@@ -3212,6 +3325,7 @@ begin
       begin
         T.C := TPageControl.Create(F);
         TPageControl(T.C).OnChange := @T.Change;
+        TPageControl(T.C).OnContextPopup := @T.TabPopup;
         if (T.Win <> nil) and T.Win.Boot then
         begin
           TPageControl(T.C).OnChangeBounds := @T.Bounded;
@@ -3248,6 +3362,8 @@ begin
       begin
         T.C := TTreeView.Create(F);
         TTreeView(T.C).ReadOnly := True;
+        { a popup menu is about the line under the mouse: it is chosen first }
+        TTreeView(T.C).OnContextPopup := @T.TreePopup;
         TTreeView(T.C).OnSelectionChanged := @T.Select;
         TTreeView(T.C).OnClick := @T.Click;
         TTreeView(T.C).OnDblClick := @T.DblClick;
@@ -3582,8 +3698,8 @@ begin
         end;
       end;
     pShortCut:
-      if T.Kind = kMenuItem then TMenuItem(T.C).ShortCut := TextToShortCut(S)
-      else if T.Kind = kAction then TAction(T.C).ShortCut := TextToShortCut(S)
+      if T.Kind = kMenuItem then TMenuItem(T.C).ShortCut := MenuKey(TextToShortCut(S))
+      else if T.Kind = kAction then TAction(T.C).ShortCut := MenuKey(TextToShortCut(S))
       else Exit(False);
     pTitle:
       if T.C is TOpenDialog then TOpenDialog(T.C).Title := S else Exit(False);
@@ -4009,12 +4125,30 @@ begin
   else TOpen(T.C).CalculatePreferredSize(W, H, False);
 end;
 
+{ the control of ours that has the keyboard, or one it stands in: 0 when
+  none has it }
+function Focused: LongInt;
+var
+  C: TControl;
+  K: Integer;
+begin
+  Result := 0;
+  C := Screen.ActiveControl;
+  while C <> nil do
+  begin
+    for K := 1 to Items.Count - 1 do
+      if (Items[K] <> nil) and (TItem(Items[K]).C = C) then Exit(K);
+    C := C.Parent;
+  end;
+end;
+
 function GetInt(T: TItem; Prop, I: LongInt): LongInt;
 var
   W, H: Integer;
 begin
   Result := NoValue;
   case Prop of
+    PFocus: Exit(Focused);
     PMoved, PMouseX: Exit(Current.X);
     PMouseY: Exit(Current.Y);
     PMouseButton: Exit(Current.Button);

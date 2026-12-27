@@ -51,10 +51,12 @@ form Main
       Caption = 'Edit'
       MenuItem UndoItem
         Caption = 'Undo'
+        ShortCut = 'Ctrl+Z'
         OnClick = EditClick
       end
       MenuItem RedoItem
         Caption = 'Redo'
+        ShortCut = 'Ctrl+Shift+Z'
         OnClick = EditClick
       end
       MenuItem Line3
@@ -62,18 +64,22 @@ form Main
       end
       MenuItem CutItem
         Caption = 'Cut'
+        ShortCut = 'Ctrl+X'
         OnClick = EditClick
       end
       MenuItem CopyItem
         Caption = 'Copy'
+        ShortCut = 'Ctrl+C'
         OnClick = EditClick
       end
       MenuItem PasteItem
         Caption = 'Paste'
+        ShortCut = 'Ctrl+V'
         OnClick = EditClick
       end
       MenuItem SelectItem
         Caption = 'Select all'
+        ShortCut = 'Ctrl+A'
         OnClick = EditClick
       end
       MenuItem Line4
@@ -169,6 +175,18 @@ form Main
       end
     end
   end
+  PopupMenu FilePopup
+    MenuItem FileOpenItem Caption = 'Open' OnClick = FileOpenClick end
+    MenuItem FileCloseItem Caption = 'Close' OnClick = FileCloseClick end
+    MenuItem FileSaveItem Caption = 'Save' OnClick = FileSaveClick end
+    MenuItem FileRenameItem Caption = 'Rename...' OnClick = FileRenameClick end
+  end
+  PopupMenu TabPopup
+    MenuItem TabOpenItem Caption = 'Open...' OnClick = OpenClick end
+    MenuItem TabCloseItem Caption = 'Close' OnClick = CloseClick end
+    MenuItem TabSaveItem Caption = 'Save' OnClick = SaveClick end
+    MenuItem TabRenameItem Caption = 'Rename...' OnClick = TabRenameClick end
+  end
   ToolBar Tools
     Align = Top
     Height = 28
@@ -226,7 +244,9 @@ form Main
   TreeView Files
     Width = 210
     Align = Left
+    PopupMenu = FilePopup
     OnDblClick = FilesDblClick
+    OnKeyDown = PaneKeyDown
   end
   Splitter Split1
     Left = 210
@@ -241,6 +261,8 @@ form Main
       ListBox Errors
         Align = Client
         OnClick = ErrorsClick
+        OnDblClick = ErrorsDblClick
+        OnKeyDown = PaneKeyDown
       end
     end
     TabSheet OutputPage
@@ -312,6 +334,7 @@ form Main
   end
   PageControl Pages
     Align = Client
+    PopupMenu = TabPopup
     OnChange = PagesChange
   end
   OpenDialog Opening

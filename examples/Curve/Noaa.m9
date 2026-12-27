@@ -1,0 +1,133 @@
+DEFINITION MODULE Noaa ;
+
+(* NOAA GML's monthly means, the two reference lines of the plot:
+   the global marine surface average for each gas, and Mauna Loa's
+   CO2.  Both are small text files under
+
+     https://gml.noaa.gov/webdata/ccgg/trends/GAS/GAS_mm_gl.txt
+     https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_mm_mlo.txt
+
+   with a commented header and then one row for each month, whose
+   third field is the month's middle as a decimal year and whose
+   fourth is the mean.  The Python app skipped a fixed number of
+   header lines, which breaks the day NOAA adds one; this reads
+   every line that is not a comment. *)
+
+IMPORT Product ;
+
+EXCEPTION
+  Error (RO msg: STR) ;
+
+PROCEDURE Parse (VAR pool: POOL ; RO text: STR) : Product.Line ;
+  (* the rows of one such file: the decimal year as days since the
+     epoch (the fraction of a year is a fraction of THAT year's
+     length), and the mean.  A row whose mean is negative is NOAA's
+     missing value and is left out; a row that is not numbers is
+     left out too. *)
+
+PROCEDURE Monthly (VAR pool: POOL ; RO gas: STR ; mlo: BOOL)
+  : Product.Line
+  RAISES Error ;
+  (* fetched and parsed.  mlo asks for Mauna Loa, which exists for
+     co2 only. *)
+
+END Noaa.
+
+
+IMPLEMENTATION MODULE Noaa ;
+
+IMPORT Fmt ;
+IMPORT Http ;
+IMPORT Math ;
+IMPORT Product ;
+IMPORT Text ;
+IMPORT Time ;
+
+CONST
+  Base = 'https://gml.noaa.gov/webdata/ccgg/trends/' ;
+  Cap = 4194304 ;              (* the files are 50 KB *)
+
+(* one row's two numbers; FALSE for a row that does not have them *)
+PROCEDURE Row (RO line: STR ; VAR day: F64 ; VAR v: F64) : BOOL =
+VAR
+  f : SLICE OF STR ;
+  dec, year : F64 ;
+  y : I64 ;
+BEGIN
+  f := Text.Fields (Text.Trim (line), ' ') ;
+  IF LEN (f) < 4 THEN RETURN FALSE END ;
+  dec := Fmt.ParseF64 (f[2]) ;
+  v := Fmt.ParseF64 (f[3]) ;
+  IF NOT (v >= 0.0) OR NOT (dec > 1900.0 AND dec < 2200.0) THEN
+    RETURN FALSE
+  END ;
+  year := Math.Floor (dec) ;
+  y := I64 (year) ;
+  IF Time.IsLeap (y) THEN
+    day := F64 (Time.DaysFromCivil (y, 1, 1)) + (dec - year) * 366.0
+  ELSE
+    day := F64 (Time.DaysFromCivil (y, 1, 1)) + (dec - year) * 365.0
+  END ;
+  RETURN TRUE
+EXCEPT
+| ValueRange : RETURN FALSE
+END Row ;
+
+PROCEDURE Parse (VAR pool: POOL ; RO text: STR) : Product.Line =
+VAR
+  lines : SLICE OF STR ;
+  l : Product.Line ;
+  day, v : SLICE OF F64 ;
+  i, n : I64 ;
+  d, x : F64 ;
+BEGIN
+  lines := Text.Split (text, 0AC) ;
+  day := NEW (pool, F64, LEN (lines)) ;
+  v := NEW (pool, F64, LEN (lines)) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    IF NOT Text.StartsWith (Text.TrimLeft (lines[i]), '#') THEN
+      d := 0.0 ;
+      x := 0.0 ;
+      IF Row (lines[i], d, x) THEN
+        day[n] := d ;
+        v[n] := x ;
+        n := n + 1
+      END
+    END
+  END ;
+  l.day := SLICE (day, 0, n) ;
+  l.v := SLICE (v, 0, n) ;
+  RETURN l
+END Parse ;
+
+PROCEDURE Monthly (VAR pool: POOL ; RO gas: STR ; mlo: BOOL)
+  : Product.Line
+  RAISES Error =
+VAR
+  scratch : POOL ;
+  text, url : STR ;
+  status : I64 ;
+  l : Product.Line ;
+BEGIN
+  IF mlo THEN
+    url := Base + gas + '/' + gas + '_mm_mlo.txt'
+  ELSE
+    url := Base + gas + '/' + gas + '_mm_gl.txt'
+  END ;
+  status := 0 ;
+  text := Http.GetText (scratch, url, 'text/plain', '', Cap, status) ;
+  IF status # 200 THEN
+    RAISE Error ('NOAA did not answer ' + url)
+  END ;
+  l := Parse (pool, text) ;
+  IF LEN (l.day) < 12 THEN
+    RAISE Error ('fewer than twelve months in ' + url)
+  END ;
+  RETURN l
+EXCEPT
+| Http.TransportError (msg) : RAISE Error ('NOAA could not be reached for ' + gas)
+| ValueRange : RAISE Error ('NOAA answered something that is not text for ' + gas)
+END Monthly ;
+
+END Noaa.

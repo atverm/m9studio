@@ -1,10 +1,11 @@
-# The Curve's computation is m9curve's own (atverm/m9curve, the ICOS
-# Curve in M9), from this commit: never copied into this repository.
-# fetch.sh takes the files named below out of a checkout of m9curve
-# ($M9CURVE, else ../../m9curve beside the m9 folder) by git archive.
-# The commit is on m9curve's branch plot-chart: its figure is drawn by
-# m9c's Plot.Chart, and View.Figure gives it without its stylesheet for
-# the window (m9c's library from the branch claude/practical-brown-lypjgl).
+# The commit of m9curve (atverm/m9curve, the ICOS Curve in M9) whose files
+# the Curve demo carries a copy of (ORIGIN.md), and the files: fetch.sh
+# refreshes the copy from a checkout, for a maintainer.  The commit is on
+# m9curve's branch plot-chart: its figure is drawn by m9c's Plot.Chart.
+src/Update.m9
+src/Noaa.m9
+src/Series.m9
+src/Ccg.m9
 m9curve 6bacf020b67cc4fe66204cb3d4c8e4847de29260
 src/View.m9
 src/Product.m9

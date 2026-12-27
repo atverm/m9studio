@@ -1,0 +1,173 @@
+STATEFUL DEFINITION MODULE CurveFetch ;
+
+(* CurveFetch keeps Curve's data: m9curve's products (Product.m9 says
+   what they are), read from the ICOS ObsPack zarr store and NOAA's
+   monthly means by m9curve's own update (Update.Run).  The folder is in
+   the user's cache, and is filled the first time Curve needs it, in a
+   thread of its own, while the window or the server goes on: that takes
+   a few minutes, CO2 first, then CH4 and N2O.  Nothing of the data is in
+   the Studio's repository.
+   STATEFUL for the one update a program runs. *)
+
+PROCEDURE Folder () : STR ;
+  (* the folder of the products: CURVE_DATA, else m9studio/curve in the
+     user's cache (XDG_CACHE_HOME, LOCALAPPDATA, or ~/.cache) *)
+
+PROCEDURE Have (RO dir: STR) : BOOL ;
+  (* every gas's monthly table is in dir *)
+
+PROCEDURE Start (RO dir: STR) ;
+  (* Start begins reading the products into dir, once: it does nothing
+     when they are being read already, or were. *)
+
+PROCEDURE Reading () : BOOL ;
+  (* the update is running *)
+
+PROCEDURE Failed () : BOOL ;
+  (* the update ended and some part of it could not be read *)
+
+PROCEDURE Need (RO dir: STR) ;
+  (* Need starts the update when dir is the folder in the user's cache and
+     does not have the products.  A folder that CURVE_DATA or Curve's
+     argument names is used as it is: it is never written. *)
+
+PROCEDURE Told (RO reply: STR) : STR ;
+  (* Told answers reply, Load.Answer's, or while the update runs and the
+     reply is an error, the message that the data is being read: it
+     begins with Wait, and the window asks again *)
+
+CONST
+  Wait = 'reading the ICOS ObsPack zarr store' ;
+
+END CurveFetch.
+
+
+IMPLEMENTATION MODULE CurveFetch ;
+
+IMPORT Io ;
+IMPORT Obs ;
+IMPORT Text ;
+IMPORT Update ;
+
+TYPE
+  Done = MONITOR RECORD
+    started, ended, bad : BOOL ;
+  END ;
+  (* written once by Start before the thread exists, only read after *)
+  Job = RECORD
+    dir : STR ;
+  END [SHARABLE] ;
+
+VAR
+  pool : POOL ;
+  done : Done ;
+
+PROCEDURE Begin (VAR d: Done) : BOOL =
+BEGIN
+  IF d.started THEN RETURN FALSE END ;
+  d.started := TRUE ;
+  RETURN TRUE
+END Begin ;
+
+PROCEDURE Ended (VAR d: Done ; bad: BOOL) =
+BEGIN
+  d.ended := TRUE ;
+  d.bad := bad
+END Ended ;
+
+PROCEDURE Running (VAR d: Done) : BOOL =
+BEGIN
+  RETURN d.started AND NOT d.ended
+END Running ;
+
+PROCEDURE WentBad (VAR d: Done) : BOOL =
+BEGIN
+  RETURN d.ended AND d.bad
+END WentBad ;
+
+PROCEDURE Folder () : STR =
+VAR
+  at : STR ;
+BEGIN
+  at := Io.Env (pool, 'CURVE_DATA') ;
+  IF NOT Text.Eq (at, '') THEN RETURN at END ;
+  RETURN Cache ()
+EXCEPT
+| ValueRange : RETURN 'data'
+END Folder ;
+
+(* the folder in the user's cache, the one Curve may fill *)
+PROCEDURE Cache () : STR =
+VAR
+  at : STR ;
+BEGIN
+  at := Io.Env (pool, 'XDG_CACHE_HOME') ;
+  IF Text.Eq (at, '') THEN at := Text.Replace (Io.Env (pool, 'LOCALAPPDATA'), '\', '/') END ;
+  IF Text.Eq (at, '') THEN at := Io.Env (pool, 'HOME') + '/.cache' END ;
+  RETURN Text.Keep (pool, at + '/m9studio/curve')
+EXCEPT
+| ValueRange : RETURN ''
+END Cache ;
+
+PROCEDURE Have (RO dir: STR) : BOOL =
+BEGIN
+  RETURN Io.Exists (dir + '/co2_monthly.csv') AND Io.Exists (dir + '/ch4_monthly.csv')
+         AND Io.Exists (dir + '/n2o_monthly.csv')
+EXCEPT
+| ValueRange : RETURN FALSE
+END Have ;
+
+(* the thread: every gas, CO2 first, which the window shows first *)
+PROCEDURE Run (VAR j: Job) =
+VAR
+  scratch : POOL ;
+  gases : SLICE OF STR ;
+  failed : I64 ;
+BEGIN
+  gases := NEW (scratch, STR, 3) ;
+  gases[0] := 'co2' ;
+  gases[1] := 'ch4' ;
+  gases[2] := 'n2o' ;
+  failed := Update.Run (Obs.StoreUrl, j.dir, gases) ;
+  Ended (done, failed > 0)
+END Run ;
+
+PROCEDURE Start (RO dir: STR) =
+VAR
+  j : PTR Job IN pool ;
+BEGIN
+  IF NOT Begin (done) THEN RETURN END ;
+  Io.MkDirs (dir) ;
+  j := NEW (pool, Job) ;
+  j.dir := Text.Keep (pool, dir) ;
+  Io.ErrLine ('Curve: reading the ICOS ObsPack zarr store into ' + dir + ' (a few minutes, once)') ;
+  THREAD (Run, j)
+EXCEPT
+| Io.IOError (p) : Ended (done, TRUE) ; Io.ErrLine ('Curve: cannot make ' + p)
+| ValueRange : Ended (done, TRUE)
+END Start ;
+
+PROCEDURE Reading () : BOOL =
+BEGIN
+  RETURN Running (done)
+END Reading ;
+
+PROCEDURE Failed () : BOOL =
+BEGIN
+  RETURN WentBad (done)
+END Failed ;
+
+PROCEDURE Need (RO dir: STR) =
+BEGIN
+  IF Text.Eq (dir, Cache ()) AND NOT Text.Eq (dir, '') AND NOT Have (dir) THEN Start (dir) END
+END Need ;
+
+PROCEDURE Told (RO reply: STR) : STR =
+BEGIN
+  IF NOT Text.Contains (reply, '"error"') THEN RETURN reply END ;
+  IF Reading () THEN RETURN '{"error":"' + Wait + ': a few minutes, the first time"}' END ;
+  IF Failed () THEN RETURN '{"error":"the ICOS ObsPack zarr store could not be read: the program says why"}' END ;
+  RETURN reply
+END Told ;
+
+END CurveFetch.

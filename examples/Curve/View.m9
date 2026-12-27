@@ -1,0 +1,933 @@
+DEFINITION MODULE View ;
+
+(* What the app answers, from a request's query string to a
+   document: the figure, the three numbers above it, the station
+   list and the table behind the figure.  This is the Python app's
+   app.py and core_plot, without the reactive framework: a request
+   says everything it wants, the answer is computed from the product
+   files, and nothing is remembered between two requests.
+
+   The clock is a PARAMETER (`today`, days since the epoch).  Two of
+   the app's rules depend on the date -- how far the date range may
+   reach, and which year is the last complete one -- and a procedure
+   that asks the clock itself cannot be held to a recorded answer.
+
+   The query, every member optional:
+
+     gas       co2 | ch4 | n2o                      (co2)
+     stations  ids separated by commas: CBW207,HPB131   (none)
+     start     YYYY-MM-DD                           (2017-01-01)
+     end       YYYY-MM-DD                           (tomorrow)
+     hourly    1 shows the first station's hours    (0)
+     global    1 shows NOAA's global mean           (1)
+     mlo       1 shows Mauna Loa, for co2           (0)
+     band      cyan | gray | off                    (cyan)
+     lw        station line width, 0 .. 3           (2)
+     lo, hi    the two depths of the band, in percent of the
+               stations around the median: lo 20 30 40 50, hi
+               60 70 80 90                          (50, 90)
+     w, h      the figure's size in pixels          (960, 560)
+     ymin, ymax  the value axis, both or neither: a zoom   (fitted) *)
+
+IMPORT Product ;
+
+CONST
+  MinDay = 730 ;               (* 1972-01-01: the first ICOS hour *)
+  DefaultStart = 17167 ;       (* 2017-01-01 *)
+
+TYPE
+  Query = RECORD
+    gas : STR ;
+    stations : SLICE OF STR ;
+    start, end : I64 ;         (* days since the epoch *)
+    hourly, global, mlo : BOOL ;
+    band : STR ;
+    lw : F64 ;
+    lo, hi : I64 ;
+    width, height : I64 ;
+    ymin, ymax : F64 ;         (* the value axis; equal (0, 0) when
+                                  the values decide it *)
+  END ;
+
+EXCEPTION
+  BadRequest (RO msg: STR) ;
+
+PROCEDURE Today () : I64 ;
+  (* the current UTC day *)
+
+PROCEDURE ParseDay (RO s: STR ; VAR day: I64) : BOOL ;
+  (* YYYY-MM-DD, a date that exists *)
+
+PROCEDURE Param (RO query: STR ; RO name: STR ; RO dflt: STR) : STR ;
+  (* the value of `name` in a query string, percent-decoded; dflt
+     when it is absent or empty *)
+
+PROCEDURE Parse (VAR pool: POOL ; RO query: STR ; today: I64) : Query
+  RAISES BadRequest ;
+  (* the dates are REPAIRED rather than refused, as the app always
+     did: swapped when reversed, held inside 1972 .. the first day of
+     next year, and pulled apart by a day when equal.  The value axis
+     is repaired the same way: swapped when reversed, and fitted when
+     only one end is given or the two are equal.  Everything else
+     that is not one of its listed values is refused by name. *)
+
+PROCEDURE Plot (RO dir: STR ; RO q: Query) : STR
+  RAISES Product.Error, ValueRange, Overflow ;
+  (* the figure, an SVG document: Figure (dir, q, TRUE) *)
+
+PROCEDURE Figure (RO dir: STR ; RO q: Query ; styled: BOOL) : STR
+  RAISES Product.Error, ValueRange, Overflow ;
+  (* the figure, drawn by m9c's Plot.Chart: with the page's stylesheet
+     (its light and dark) when styled, and without it for a picture
+     (Png.FromSvg refuses a <style>; M9 Studio's Curve draws it so) *)
+
+PROCEDURE Stats (RO dir: STR ; RO q: Query ; today: I64) : STR
+  RAISES Product.Error, ValueRange ;
+  (* the three boxes, a JSON object: the mean of the network median
+     over the range, its last month, and the network's annual trend
+     with the years it was taken over *)
+
+PROCEDURE Stations (RO dir: STR ; RO gas: STR) : STR
+  RAISES Product.Error, ValueRange ;
+  (* the stations measuring a gas, a JSON object *)
+
+PROCEDURE Table (RO dir: STR ; RO q: Query) : STR
+  RAISES Product.Error, ValueRange ;
+  (* every number the figure draws from the monthly table, as CSV:
+     the figure's twin for a reader who wants the values *)
+
+END View.
+
+
+IMPLEMENTATION MODULE View ;
+
+IMPORT Plot ;
+IMPORT DynStr ;
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Json ;
+IMPORT Math ;
+IMPORT Obs ;
+IMPORT Product ;
+IMPORT Text ;
+IMPORT Time ;
+
+CONST
+  Margin = 45 ;                (* days read beyond each end of the
+                                  window, so a line enters the plot
+                                  instead of starting inside it *)
+
+(* ---- the query ---- *)
+
+PROCEDURE Today () : I64 =
+VAR now : Time.Instant ;
+BEGIN
+  now := Time.Now () ;
+  RETURN I64 (Math.Floor (now.t / 86400.0))
+EXCEPT
+| ValueRange : RETURN 0
+END Today ;
+
+PROCEDURE Digits (RO s: STR ; from, n: I64 ; VAR v: I64) : BOOL =
+VAR i : I64 ;
+BEGIN
+  v := 0 ;
+  FOR i := from TO from + n - 1 DO
+    IF I64 (Text.BAt (s, i)) < ORD ('0') OR I64 (Text.BAt (s, i)) > ORD ('9') THEN RETURN FALSE END ;
+    v := v * 10 + I64 (Text.BAt (s, i)) - ORD ('0')
+  END ;
+  RETURN TRUE
+END Digits ;
+
+PROCEDURE ParseDay (RO s: STR ; VAR day: I64) : BOOL =
+VAR y, m, d : I64 ;
+BEGIN
+  day := 0 ;
+  IF Text.BLen (s) # 10 OR NOT Text.BIs (s, 4, '-') OR NOT Text.BIs (s, 7, '-') THEN RETURN FALSE END ;
+  y := 0 ;
+  m := 0 ;
+  d := 0 ;
+  IF NOT (Digits (s, 0, 4, y) AND Digits (s, 5, 2, m)
+          AND Digits (s, 8, 2, d)) THEN
+    RETURN FALSE
+  END ;
+  IF m < 1 OR m > 12 OR d < 1 THEN RETURN FALSE END ;
+  IF d > Time.DaysInMonth (y, m) THEN RETURN FALSE END ;
+  day := Time.DaysFromCivil (y, m, d) ;
+  RETURN TRUE
+EXCEPT
+| ValueRange : RETURN FALSE
+END ParseDay ;
+
+PROCEDURE Hex (c: CHAR) : I64 =
+BEGIN
+  IF c >= '0' AND c <= '9' THEN RETURN ORD (c) - ORD ('0') END ;
+  IF c >= 'a' AND c <= 'f' THEN RETURN ORD (c) - ORD ('a') + 10 END ;
+  IF c >= 'A' AND c <= 'F' THEN RETURN ORD (c) - ORD ('A') + 10 END ;
+  RETURN -1
+END Hex ;
+
+(* a query value percent-decoded.  The octets are collected and read
+   as UTF-8 once, so %C3%A9 is one character, e acute -- it used to be
+   two, each escape taken as a character of its own.  A value that
+   does not decode to UTF-8 is the empty string, which every caller
+   takes as "not given". *)
+PROCEDURE Decode (RO s: STR) : STR =
+VAR
+  b : SLICE OF BYTE ;
+  i, n : I64 ;
+BEGIN
+  b := NEW (BYTE, Text.BLen (s)) ;
+  n := 0 ;
+  i := 0 ;
+  WHILE i < Text.BLen (s) DO
+    IF Text.BIs (s, i, '+') THEN
+      b[n] := BYTE (32)
+    ELSIF Text.BIs (s, i, '%') AND i + 2 < Text.BLen (s) AND Hex (Text.BChar (s, i + 1)) >= 0
+          AND Hex (Text.BChar (s, i + 2)) >= 0 THEN
+      b[n] := BYTE (Hex (Text.BChar (s, i + 1)) * 16 + Hex (Text.BChar (s, i + 2))) ;
+      i := i + 2
+    ELSE
+      b[n] := Text.BAt (s, i)
+    END ;
+    n := n + 1 ;
+    i := i + 1
+  END ;
+  RETURN UTF (SLICE (b, 0, n))
+EXCEPT
+| ValueRange : RETURN ''
+END Decode ;
+
+PROCEDURE Param (RO query: STR ; RO name: STR ; RO dflt: STR) : STR =
+VAR
+  parts : SLICE OF STR ;
+  i, eq : I64 ;
+  v : STR ;
+BEGIN
+  parts := Text.Split (query, '&') ;
+  FOR i := 0 TO LEN (parts) - 1 DO
+    eq := Text.FindChar (parts[i], '=') ;
+    IF eq > 0 AND Text.Eq (SLICE (parts[i], 0, eq), name) THEN
+      v := Decode (SLICE (parts[i], eq + 1, Text.BLen (parts[i]) - eq - 1)) ;
+      IF Text.BLen (v) > 0 THEN RETURN v END
+    END
+  END ;
+  RETURN dflt
+END Param ;
+
+PROCEDURE Flag (RO query: STR ; RO name: STR ; dflt: BOOL) : BOOL =
+VAR v : STR ;
+BEGIN
+  v := Param (query, name, '') ;
+  IF Text.BLen (v) = 0 THEN RETURN dflt END ;
+  RETURN Text.Eq (v, '1') OR Text.Eq (v, 'true') OR Text.Eq (v, 'on')
+END Flag ;
+
+PROCEDURE Whole (RO query: STR ; RO name: STR ; dflt: I64) : I64
+  RAISES BadRequest =
+VAR v : STR ;
+BEGIN
+  v := Param (query, name, '') ;
+  IF Text.BLen (v) = 0 THEN RETURN dflt END ;
+  RETURN Io.ParseI64 (v)
+EXCEPT
+| ValueRange : RAISE BadRequest (name + ' is not a whole number')
+END Whole ;
+
+(* an end of the value axis: FALSE when it is absent.  A mole fraction
+   is far inside a million either way; past that, or not finite, it
+   is not a zoom but a mistake *)
+PROCEDURE AxisEnd (RO query: STR ; RO name: STR ; VAR v: F64) : BOOL
+  RAISES BadRequest =
+VAR s : STR ;
+BEGIN
+  v := 0.0 ;
+  s := Param (query, name, '') ;
+  IF Text.BLen (s) = 0 THEN RETURN FALSE END ;
+  v := Fmt.ParseF64 (s) ;
+  IF NOT (Math.Fabs (v) < 1000000.0) THEN
+    RAISE BadRequest (name + ' is a number between -1e6 and 1e6')
+  END ;
+  RETURN TRUE
+EXCEPT
+| ValueRange : RAISE BadRequest (name + ' is a number')
+END AxisEnd ;
+
+PROCEDURE Parse (VAR pool: POOL ; RO query: STR ; today: I64) : Query
+  RAISES BadRequest =
+VAR
+  q : Query ;
+  ids : SLICE OF STR ;
+  v : STR ;
+  i, n, t, maxDay, y, m, d : I64 ;
+  lowGiven, highGiven : BOOL ;
+  ft : F64 ;
+BEGIN
+  q.gas := Text.Keep (pool, Text.Lower (Param (query, 'gas', 'co2'))) ;
+  IF NOT (Text.Eq (q.gas, 'co2') OR Text.Eq (q.gas, 'ch4')
+          OR Text.Eq (q.gas, 'n2o')) THEN
+    RAISE BadRequest ('gas is one of co2, ch4, n2o')
+  END ;
+
+  ids := Text.Fields (Text.Upper (Param (query, 'stations', '')), ',') ;
+  q.stations := NEW (pool, STR, Plot.ChartSlots) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (ids) - 1 DO
+    IF NOT Product.SafeName (ids[i]) THEN
+      RAISE BadRequest ('a station id is letters and digits')
+    END ;
+    IF n < Plot.ChartSlots THEN
+      q.stations[n] := Text.Keep (pool, ids[i]) ;
+      n := n + 1
+    END
+  END ;
+  q.stations := SLICE (q.stations, 0, n) ;
+
+  (* the dates, repaired *)
+  Time.CivilFromDays (today, y, m, d) ;
+  maxDay := Time.DaysFromCivil (y + 1, 1, 1) ;
+  q.start := DefaultStart ;
+  q.end := today + 1 ;
+  v := Param (query, 'start', '') ;
+  IF Text.BLen (v) > 0 AND NOT ParseDay (v, q.start) THEN
+    RAISE BadRequest ('start is a date, YYYY-MM-DD')
+  END ;
+  v := Param (query, 'end', '') ;
+  IF Text.BLen (v) > 0 AND NOT ParseDay (v, q.end) THEN
+    RAISE BadRequest ('end is a date, YYYY-MM-DD')
+  END ;
+  IF q.start > q.end THEN
+    t := q.start ;
+    q.start := q.end ;
+    q.end := t
+  END ;
+  IF q.start < MinDay THEN q.start := MinDay END ;
+  IF q.start > maxDay THEN q.start := maxDay END ;
+  IF q.end > maxDay THEN q.end := maxDay END ;
+  IF q.end < MinDay THEN q.end := MinDay END ;
+  IF q.start = q.end THEN
+    IF q.start > MinDay THEN q.start := q.start - 1 ELSE q.end := q.end + 1 END
+  END ;
+
+  q.hourly := Flag (query, 'hourly', FALSE) ;
+  q.global := Flag (query, 'global', TRUE) ;
+  q.mlo := Flag (query, 'mlo', FALSE) AND Text.Eq (q.gas, 'co2') ;
+  q.band := Text.Keep (pool, Text.Lower (Param (query, 'band', 'cyan'))) ;
+  IF NOT (Text.Eq (q.band, 'cyan') OR Text.Eq (q.band, 'gray')
+          OR Text.Eq (q.band, 'off')) THEN
+    RAISE BadRequest ('band is one of cyan, gray, off')
+  END ;
+  v := Param (query, 'lw', '2') ;
+  BEGIN
+    q.lw := Fmt.ParseF64 (v)
+  EXCEPT
+  | ValueRange : RAISE BadRequest ('lw is a number')
+  END ;
+  IF NOT (q.lw >= 0.0 AND q.lw <= 3.0) THEN
+    RAISE BadRequest ('lw is between 0 and 3')
+  END ;
+  q.lo := Whole (query, 'lo', 50) ;
+  q.hi := Whole (query, 'hi', 90) ;
+  IF q.lo < 20 OR q.lo > 50 OR q.lo MOD 10 # 0 THEN
+    RAISE BadRequest ('lo is one of 20, 30, 40, 50')
+  END ;
+  IF q.hi < 60 OR q.hi > 90 OR q.hi MOD 10 # 0 THEN
+    RAISE BadRequest ('hi is one of 60, 70, 80, 90')
+  END ;
+  q.width := Math.ClampI64 (Whole (query, 'w', 960), 320, 2400) ;
+  q.height := Math.ClampI64 (Whole (query, 'h', 560), 240, 1600) ;
+
+  (* the value axis, repaired *)
+  lowGiven := AxisEnd (query, 'ymin', q.ymin) ;
+  highGiven := AxisEnd (query, 'ymax', q.ymax) ;
+  IF q.ymin > q.ymax THEN
+    ft := q.ymin ;
+    q.ymin := q.ymax ;
+    q.ymax := ft
+  END ;
+  IF NOT (lowGiven AND highGiven) OR NOT (q.ymax > q.ymin) THEN
+    q.ymin := 0.0 ;
+    q.ymax := 0.0
+  END ;
+  RETURN q
+END Parse ;
+
+(* ---- words ---- *)
+
+(* CO2 with its subscript: the generator takes no literal outside
+   ASCII, so the subscript digits join as scalars *)
+PROCEDURE GasText (RO gas: STR) : STR =
+BEGIN
+  IF Text.Eq (gas, 'ch4') THEN RETURN 'CH' + 2084C END ;
+  IF Text.Eq (gas, 'n2o') THEN RETURN 'N' + 2082C + 'O' END ;
+  RETURN 'CO' + 2082C
+END GasText ;
+
+PROCEDURE Unit (RO gas: STR) : STR =
+BEGIN
+  IF Text.Eq (gas, 'co2') THEN RETURN 'ppm' END ;
+  RETURN 'ppb'
+END Unit ;
+
+PROCEDURE IsoDay (day: I64) : STR =
+VAR y, m, d : I64 ;
+BEGIN
+  Time.CivilFromDays (day, y, m, d) ;
+  RETURN Fmt.I64Pad (y, 4, TRUE) + '-' + Fmt.I64Pad (m, 2, TRUE) + '-'
+         + Fmt.I64Pad (d, 2, TRUE)
+END IsoDay ;
+
+PROCEDURE YearOf (day: I64) : I64 =
+VAR y, m, d : I64 ;
+BEGIN
+  Time.CivilFromDays (day, y, m, d) ;
+  RETURN y
+END YearOf ;
+
+PROCEDURE MonthOf (day: I64) : I64 =
+VAR y, m, d : I64 ;
+BEGIN
+  Time.CivilFromDays (day, y, m, d) ;
+  RETURN y * 12 + m - 1
+END MonthOf ;
+
+PROCEDURE Pname (p: I64) : STR =
+BEGIN
+  RETURN 'p' + Fmt.I64Pad (p, 2, TRUE)
+END Pname ;
+
+(* a value with its unit, a no-break space between: '425.31 ppm' *)
+PROCEDURE Amount (v: F64 ; RO unit: STR) : STR
+  RAISES ValueRange =
+BEGIN
+  RETURN Fmt.Fixed (v, 2) + 0A0C + unit
+END Amount ;
+
+(* the station with this id, or -1 *)
+PROCEDURE Find (RO st: SLICE OF Obs.Station ; RO id: STR) : I64 =
+VAR i : I64 ;
+BEGIN
+  FOR i := 0 TO LEN (st) - 1 DO
+    IF Text.Eq (st[i].id, id) THEN RETURN i END
+  END ;
+  RETURN -1
+END Find ;
+
+(* the rows of a table whose stamp is in [lo, hi]: first index and
+   count *)
+PROCEDURE Rows (RO stamp: SLICE OF I64 ; lo, hi: I64 ; VAR a: I64) : I64 =
+VAR i, n : I64 ;
+BEGIN
+  a := 0 ;
+  n := 0 ;
+  FOR i := 0 TO LEN (stamp) - 1 DO
+    IF stamp[i] >= lo AND stamp[i] <= hi THEN
+      IF n = 0 THEN a := i END ;
+      n := n + 1
+    END
+  END ;
+  RETURN n
+END Rows ;
+
+(* column j of rows a .. a + n - 1 *)
+PROCEDURE Column (VAR pool: POOL ; RO m: Product.Monthly ; j, a, n: I64)
+  : SLICE OF F64 =
+VAR
+  out : SLICE OF F64 ;
+  k : I64 ;
+BEGIN
+  out := NEW (pool, F64, n) ;
+  FOR k := 0 TO n - 1 DO
+    out[k] := m.v[(a + k) * m.cols + j]
+  END ;
+  RETURN out
+END Column ;
+
+(* the part of a NOAA line inside [lo, hi] *)
+PROCEDURE Clip (VAR pool: POOL ; RO l: Product.Line ; lo, hi: F64)
+  : Product.Line =
+VAR
+  out : Product.Line ;
+  i, n : I64 ;
+BEGIN
+  out.day := NEW (pool, F64, LEN (l.day)) ;
+  out.v := NEW (pool, F64, LEN (l.day)) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (l.day) - 1 DO
+    IF l.day[i] >= lo AND l.day[i] <= hi THEN
+      out.day[n] := l.day[i] ;
+      out.v[n] := l.v[i] ;
+      n := n + 1
+    END
+  END ;
+  out.day := SLICE (out.day, 0, n) ;
+  out.v := SLICE (out.v, 0, n) ;
+  RETURN out
+END Clip ;
+
+(* a NOAA line's value in the month of `stamp`, NaN when it has
+   none *)
+PROCEDURE InMonth (RO l: Product.Line ; stamp: I64) : F64
+  RAISES ValueRange =
+VAR i, want : I64 ;
+BEGIN
+  want := MonthOf (stamp) ;
+  FOR i := 0 TO LEN (l.day) - 1 DO
+    IF MonthOf (I64 (Math.Floor (l.day[i]))) = want THEN RETURN l.v[i] END
+  END ;
+  RETURN 0.0 / 0.0
+END InMonth ;
+
+PROCEDURE Cell (v: F64 ; decimals: I64) : STR
+  RAISES ValueRange =
+BEGIN
+  IF v = v THEN RETURN Fmt.Fixed (v, decimals) END ;
+  RETURN ''
+END Cell ;
+
+(* the columns every document reads: the median, the band's four
+   edges, then the stations *)
+PROCEDURE Names (VAR pool: POOL ; RO q: Query) : SLICE OF STR =
+VAR
+  names : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  names := NEW (pool, STR, 5 + LEN (q.stations)) ;
+  names[0] := 'p50' ;
+  names[1] := Text.Keep (pool, Pname (50 - q.lo DIV 2)) ;
+  names[2] := Text.Keep (pool, Pname (50 + q.lo DIV 2)) ;
+  names[3] := Text.Keep (pool, Pname (50 - q.hi DIV 2 DIV 5 * 5)) ;
+  names[4] := Text.Keep (pool, Pname (50 + q.hi DIV 2 DIV 5 * 5)) ;
+  FOR i := 0 TO LEN (q.stations) - 1 DO
+    names[5 + i] := Text.Keep (pool, q.stations[i])
+  END ;
+  RETURN names
+END Names ;
+
+(* ---- the figure ---- *)
+
+PROCEDURE Plot (RO dir: STR ; RO q: Query) : STR
+  RAISES Product.Error, ValueRange, Overflow =
+BEGIN
+  RETURN Figure (dir, q, TRUE)
+END Plot ;
+
+PROCEDURE Figure (RO dir: STR ; RO q: Query ; styled: BOOL) : STR
+  RAISES Product.Error, ValueRange, Overflow =
+VAR
+  pool : POOL ;
+  m : Product.Monthly ;
+  st : SLICE OF Obs.Station ;
+  glob, mlo : Product.Line ;
+  hours : Product.Hourly ;
+  s : Plot.ChartSpec ;
+  lines : SLICE OF Plot.Trace ;
+  x : SLICE OF F64 ;
+  a, n, i, k, j, nl, at, cols, known, y, mo, dd : I64 ;
+  gasText, unit, longTitle : STR ;
+  dec : I64 ;
+BEGIN
+  gasText := GasText (q.gas) ;
+  unit := Unit (q.gas) ;
+  (* the readout's decimals: methane moves by tens of ppb, the other
+     two by tenths of their unit *)
+  IF Text.Eq (q.gas, 'ch4') THEN dec := 1 ELSE dec := 2 END ;
+  st := Product.Stations (pool, dir, q.gas) ;
+  m := Product.ReadMonthly (pool, dir, q.gas, Names (pool, q)) ;
+  a := 0 ;
+  n := Rows (m.stamp, q.start - Margin, q.end + Margin, a) ;
+  x := NEW (pool, F64, n) ;
+  FOR k := 0 TO n - 1 DO x[k] := F64 (m.stamp[a + k]) END ;
+
+  s.width := q.width ;
+  s.height := q.height ;
+  s.style := styled ;          (* the page's light and dark, by its stylesheet *)
+  s.x0 := F64 (q.start) ;
+  s.x1 := F64 (q.end) ;
+  s.y0 := q.ymin ;
+  s.y1 := q.ymax ;
+  s.unit := unit ;
+  s.ylabel := gasText + ' mole fraction in dry air [' + unit + ']' ;
+
+  s.band := NOT Text.Eq (q.band, 'off') ;
+  IF Text.Eq (q.band, 'gray') THEN s.bandKey := 'gray' ELSE s.bandKey := 'net' END ;
+  s.bandX := x ;
+  s.innerLo := Column (pool, m, 1, a, n) ;
+  s.innerHi := Column (pool, m, 2, a, n) ;
+  s.outerLo := Column (pool, m, 3, a, n) ;
+  s.outerHi := Column (pool, m, 4, a, n) ;
+  s.innerLabel := Fmt.I64Str (q.lo) + '% of variability at ICOS stations' ;
+  s.outerLabel := Fmt.I64Str (q.hi) + '% of variability at ICOS stations' ;
+
+  (* the lines: the network's median, the reference lines, then the
+     stations, which are what the reader chose and so go on top *)
+  lines := NEW (pool, Plot.Trace, 3 + LEN (q.stations)) ;
+  lines[0].label := 'ICOS network median' ;
+  lines[0].short := '' ;
+  lines[0].key := s.bandKey ;
+  lines[0].x := x ;
+  lines[0].y := Column (pool, m, 0, a, n) ;
+  lines[0].width := 3.0 ;
+  lines[0].dash := '' ;
+  lines[0].marks := FALSE ;
+  nl := 1 ;
+  glob.day := NEW (pool, F64, 0) ;
+  glob.v := NEW (pool, F64, 0) ;
+  mlo := glob ;
+  IF q.global THEN
+    glob := Clip (pool, Product.ReadLine (pool, dir, q.gas + '_global.csv'),
+                  F64 (q.start - Margin), F64 (q.end + Margin)) ;
+    lines[nl].label := 'Global average (NOAA)' ;
+    lines[nl].short := '' ;
+    lines[nl].key := 'ref' ;
+    lines[nl].x := glob.day ;
+    lines[nl].y := glob.v ;
+    lines[nl].width := 2.0 ;
+    lines[nl].dash := '7 5' ;
+    lines[nl].marks := FALSE ;
+    nl := nl + 1
+  END ;
+  IF q.mlo THEN
+    mlo := Clip (pool, Product.ReadLine (pool, dir, q.gas + '_mlo.csv'),
+                 F64 (q.start - Margin), F64 (q.end + Margin)) ;
+    lines[nl].label := 'Mauna Loa (NOAA)' ;
+    lines[nl].short := '' ;
+    lines[nl].key := 'ref' ;
+    lines[nl].x := mlo.day ;
+    lines[nl].y := mlo.v ;
+    lines[nl].width := 2.0 ;
+    lines[nl].dash := '1 5' ;
+    lines[nl].marks := FALSE ;
+    nl := nl + 1
+  END ;
+  known := 0 ;
+  FOR i := 0 TO LEN (q.stations) - 1 DO
+    at := Find (st, q.stations[i]) ;
+    IF at >= 0 THEN
+      lines[nl].label := Text.Keep (pool, st[at].site + ' level '
+                           + Fmt.I64Str (st[at].height) + 'm') ;
+      lines[nl].short := st[at].site ;
+      (* the slot follows the station's place in the request, so the
+         first station asked for is always s1 *)
+      lines[nl].key := Text.Keep (pool, 's' + Fmt.I64Str (i + 1)) ;
+      lines[nl].x := x ;
+      lines[nl].y := Column (pool, m, 5 + i, a, n) ;
+      lines[nl].width := q.lw ;
+      lines[nl].dash := '' ;
+      lines[nl].marks := TRUE ;
+      nl := nl + 1 ;
+      known := known + 1 ;
+      IF known = 1 THEN
+        longTitle := gasText + ' at ' + st[at].name + ' (' + st[at].site
+                     + ', ' + Fmt.I64Str (st[at].height)
+                     + ' m) and the ICOS atmosphere network' ;
+        s.title := gasText + ' at ' + st[at].site + ' level '
+                   + Fmt.I64Str (st[at].height)
+                   + 'm; measurements by ICOS RI atmosphere domain' ;
+        IF 8 * Text.CpCount (longTitle) < q.width - 80 THEN s.title := longTitle END ;
+        IF 8 * Text.CpCount (s.title) > q.width - 80 THEN
+          s.title := gasText + ' at ' + st[at].site + ' level '
+                     + Fmt.I64Str (st[at].height) + 'm'
+        END ;
+        (* the hours of the first station, behind everything *)
+        s.dots := FALSE ;
+        IF q.hourly THEN
+          hours := Product.ReadHourly (pool, dir, q.gas, st[at].id,
+                                       (q.start - 1) * 24, (q.end + 1) * 24) ;
+          s.dots := TRUE ;
+          s.dotsKey := lines[nl - 1].key ;
+          s.dotsLabel := Text.Keep (pool, st[at].site + ' hourly measurements') ;
+          s.dotsX := NEW (pool, F64, LEN (hours.v)) ;
+          s.dotsY := hours.v ;
+          FOR k := 0 TO LEN (hours.v) - 1 DO
+            s.dotsX[k] := (F64 (hours.hour0 + k) + 0.5) / 24.0
+          END
+        END
+      END
+    END
+  END ;
+  IF known # 1 THEN
+    s.title := gasText + ' at ICOS RI atmosphere stations'
+  END ;
+  IF known = 0 THEN s.dots := FALSE END ;
+  s.lines := SLICE (lines, 0, nl) ;
+
+  (* the readout: one column for each line, and one for each depth
+     of the band *)
+  cols := nl ;
+  IF s.band THEN cols := cols + 2 END ;
+  s.hoverX := x ;
+  s.hoverHead := NEW (pool, STR, n) ;
+  s.hoverNames := NEW (pool, STR, cols) ;
+  s.hoverKeys := NEW (pool, STR, cols) ;
+  s.hoverVals := NEW (pool, STR, n * cols) ;
+  FOR j := 0 TO nl - 1 DO
+    s.hoverNames[j] := s.lines[j].label ;
+    s.hoverKeys[j] := s.lines[j].key
+  END ;
+  IF s.band THEN
+    s.hoverNames[nl] := Text.Keep (pool, Fmt.I64Str (q.lo) + '% of stations') ;
+    s.hoverKeys[nl] := s.bandKey ;
+    s.hoverNames[nl + 1] := Text.Keep (pool, Fmt.I64Str (q.hi) + '% of stations') ;
+    s.hoverKeys[nl + 1] := s.bandKey
+  END ;
+  FOR k := 0 TO n - 1 DO
+    Time.CivilFromDays (m.stamp[a + k], y, mo, dd) ;
+    s.hoverHead[k] := Text.Keep (pool, Plot.MonthName (mo) + ' ' + Fmt.I64Str (y)) ;
+    FOR j := 0 TO nl - 1 DO
+      IF Text.Eq (s.lines[j].key, 'ref') THEN
+        IF Text.Eq (s.lines[j].dash, '7 5') THEN
+          s.hoverVals[k * cols + j] :=
+            Text.Keep (pool, Cell (InMonth (glob, m.stamp[a + k]), dec))
+        ELSE
+          s.hoverVals[k * cols + j] :=
+            Text.Keep (pool, Cell (InMonth (mlo, m.stamp[a + k]), dec))
+        END
+      ELSE
+        s.hoverVals[k * cols + j] := Text.Keep (pool, Cell (s.lines[j].y[k], dec))
+      END
+    END ;
+    IF s.band THEN
+      s.hoverVals[k * cols + nl] := '' ;
+      s.hoverVals[k * cols + nl + 1] := '' ;
+      IF s.innerLo[k] = s.innerLo[k] AND s.innerHi[k] = s.innerHi[k] THEN
+        s.hoverVals[k * cols + nl] :=
+          Text.Keep (pool, Fmt.Fixed (s.innerLo[k], dec) + ' ' + 2013C + ' '
+                           + Fmt.Fixed (s.innerHi[k], dec))
+      END ;
+      IF s.outerLo[k] = s.outerLo[k] AND s.outerHi[k] = s.outerHi[k] THEN
+        s.hoverVals[k * cols + nl + 1] :=
+          Text.Keep (pool, Fmt.Fixed (s.outerLo[k], dec) + ' ' + 2013C + ' '
+                           + Fmt.Fixed (s.outerHi[k], dec))
+      END
+    END
+  END ;
+  RETURN Plot.Chart (s)
+END Figure ;
+
+(* ---- the three boxes ---- *)
+
+(* the mean of the network median over one calendar year of the
+   WHOLE table; FALSE when the table has no value in that year *)
+PROCEDURE YearMean (RO m: Product.Monthly ; year: I64 ; VAR mean: F64) : BOOL =
+VAR
+  k, n : I64 ;
+  sum : F64 ;
+BEGIN
+  sum := 0.0 ;
+  n := 0 ;
+  FOR k := 0 TO LEN (m.stamp) - 1 DO
+    IF YearOf (m.stamp[k]) = year AND m.v[k * m.cols] = m.v[k * m.cols] THEN
+      sum := sum + m.v[k * m.cols] ;
+      n := n + 1
+    END
+  END ;
+  IF n = 0 THEN RETURN FALSE END ;
+  mean := sum / F64 (n) ;
+  RETURN TRUE
+END YearMean ;
+
+PROCEDURE Stats (RO dir: STR ; RO q: Query ; today: I64) : STR
+  RAISES Product.Error, ValueRange =
+VAR
+  pool : POOL ;
+  d : PTR DynStr.DString IN pool ;
+  m : Product.Monthly ;
+  names : SLICE OF STR ;
+  unit, median, last, lastMonth, trend, title : STR ;
+  k, n, y, mo, dd, lastStamp : I64 ;
+  startYear, endYear, thisYear, lastFull, span : I64 ;
+  sum, lastV, v0, v1 : F64 ;
+  have : BOOL ;
+BEGIN
+  unit := Unit (q.gas) ;
+  names := NEW (pool, STR, 1) ;
+  names[0] := 'p50' ;
+  m := Product.ReadMonthly (pool, dir, q.gas, names) ;
+
+  sum := 0.0 ;
+  n := 0 ;
+  lastV := 0.0 ;
+  lastStamp := 0 ;
+  FOR k := 0 TO LEN (m.stamp) - 1 DO
+    IF m.stamp[k] >= q.start AND m.stamp[k] <= q.end AND m.v[k] > 0.0 THEN
+      sum := sum + m.v[k] ;
+      n := n + 1 ;
+      lastV := m.v[k] ;
+      lastStamp := m.stamp[k]
+    END
+  END ;
+  median := 'Unavailable' ;
+  last := 'Unavailable' ;
+  lastMonth := '' ;
+  IF n > 0 THEN
+    median := Amount (sum / F64 (n), unit) ;
+    last := Amount (lastV, unit) ;
+    Time.CivilFromDays (lastStamp, y, mo, dd) ;
+    lastMonth := Plot.MonthName (mo) + ' ' + Fmt.I64Str (y)
+  END ;
+
+  (* the trend: the mean of the last complete year less the mean of
+     the year before the first, per year between them *)
+  startYear := YearOf (q.start) ;
+  endYear := YearOf (q.end) ;
+  thisYear := YearOf (today) ;
+  trend := 'Unavailable' ;
+  title := 'Network annual trend' ;
+  v0 := 0.0 ;
+  v1 := 0.0 ;
+  IF startYear = endYear THEN
+    title := title + ', ' + Fmt.I64Str (endYear) ;
+    IF endYear # thisYear AND n >= 2 AND YearMean (m, endYear, v1)
+       AND YearMean (m, endYear - 1, v0) THEN
+      trend := Amount (v1 - v0, unit)
+    END
+  ELSE
+    (* a year still running is not a year's mean.  The Python took
+       `end year - 1` whenever the end year was not in the past,
+       which for an end date in NEXT year named the current one;
+       here the last complete year is never later than last year. *)
+    lastFull := endYear ;
+    IF lastFull >= thisYear THEN lastFull := thisYear - 1 END ;
+    IF startYear >= lastFull THEN
+      title := title + ', ' + Fmt.I64Str (startYear)
+    ELSE
+      title := title + ', ' + Fmt.I64Str (startYear) + 2013C
+               + Fmt.I64Str (lastFull)
+    END ;
+    have := YearMean (m, startYear - 1, v0) ;
+    span := lastFull - startYear + 1 ;
+    IF NOT have THEN
+      have := YearMean (m, startYear, v0) ;
+      span := lastFull - startYear
+    END ;
+    IF have AND n >= 2 AND span >= 1 AND YearMean (m, lastFull, v1) THEN
+      trend := Amount ((v1 - v0) / F64 (span), unit)
+    END
+  END ;
+
+  d := DynStr.New (pool) ;
+  DynStr.Append (d, '{"median":') ;
+  Json.AppendJString (d, median) ;
+  DynStr.Append (d, ',"last":') ;
+  Json.AppendJString (d, last) ;
+  DynStr.Append (d, ',"lastMonth":') ;
+  Json.AppendJString (d, lastMonth) ;
+  DynStr.Append (d, ',"trendTitle":') ;
+  Json.AppendJString (d, title) ;
+  DynStr.Append (d, ',"trend":') ;
+  Json.AppendJString (d, trend) ;
+  DynStr.Append (d, ',"start":') ;
+  Json.AppendJString (d, IsoDay (q.start)) ;
+  DynStr.Append (d, ',"end":') ;
+  Json.AppendJString (d, IsoDay (q.end)) ;
+  DynStr.Append (d, '}') ;
+  RETURN DynStr.View (d)
+END Stats ;
+
+(* ---- the station list ---- *)
+
+PROCEDURE JNum (VAR d: PTR DynStr.DString ; v: F64 ; decimals: I64)
+  RAISES ValueRange =
+BEGIN
+  IF v = v THEN
+    DynStr.Append (d, Fmt.Fixed (v, decimals))
+  ELSE
+    DynStr.Append (d, 'null')
+  END
+END JNum ;
+
+PROCEDURE Stations (RO dir: STR ; RO gas: STR) : STR
+  RAISES Product.Error, ValueRange =
+VAR
+  pool : POOL ;
+  d : PTR DynStr.DString IN pool ;
+  st : SLICE OF Obs.Station ;
+  i : I64 ;
+BEGIN
+  st := Product.Stations (pool, dir, gas) ;
+  d := DynStr.New (pool) ;
+  DynStr.Append (d, '{"gas":') ;
+  Json.AppendJString (d, gas) ;
+  DynStr.Append (d, ',"label":') ;
+  Json.AppendJString (d, GasText (gas)) ;
+  DynStr.Append (d, ',"unit":') ;
+  Json.AppendJString (d, Unit (gas)) ;
+  DynStr.Append (d, ',"max":') ;
+  DynStr.AppendI64 (d, Plot.ChartSlots) ;
+  DynStr.Append (d, ',"stations":[') ;
+  FOR i := 0 TO LEN (st) - 1 DO
+    IF i > 0 THEN DynStr.AppendChar (d, ',') END ;
+    DynStr.Append (d, '{"id":') ;
+    Json.AppendJString (d, st[i].id) ;
+    DynStr.Append (d, ',"site":') ;
+    Json.AppendJString (d, st[i].site) ;
+    DynStr.Append (d, ',"height":') ;
+    DynStr.AppendI64 (d, st[i].height) ;
+    DynStr.Append (d, ',"name":') ;
+    Json.AppendJString (d, st[i].name) ;
+    DynStr.Append (d, ',"country":') ;
+    Json.AppendJString (d, st[i].country) ;
+    DynStr.Append (d, ',"lat":') ;
+    JNum (d, st[i].lat, 4) ;
+    DynStr.Append (d, ',"lon":') ;
+    JNum (d, st[i].lon, 4) ;
+    DynStr.Append (d, ',"elevation":') ;
+    JNum (d, st[i].elevation, 1) ;
+    DynStr.Append (d, ',"class":') ;
+    DynStr.AppendI64 (d, st[i].class) ;
+    DynStr.Append (d, ',"url":') ;
+    Json.AppendJString (d, st[i].url) ;
+    DynStr.AppendChar (d, '}')
+  END ;
+  DynStr.Append (d, ']}') ;
+  RETURN DynStr.View (d)
+END Stations ;
+
+(* ---- the table ---- *)
+
+PROCEDURE Table (RO dir: STR ; RO q: Query) : STR
+  RAISES Product.Error, ValueRange =
+VAR
+  pool : POOL ;
+  d : PTR DynStr.DString IN pool ;
+  m : Product.Monthly ;
+  names : SLICE OF STR ;
+  glob, mlo : Product.Line ;
+  k, j : I64 ;
+BEGIN
+  names := Names (pool, q) ;
+  m := Product.ReadMonthly (pool, dir, q.gas, names) ;
+  glob := Product.ReadLine (pool, dir, q.gas + '_global.csv') ;
+  mlo.day := NEW (pool, F64, 0) ;
+  mlo.v := NEW (pool, F64, 0) ;
+  IF Text.Eq (q.gas, 'co2') THEN
+    mlo := Product.ReadLine (pool, dir, q.gas + '_mlo.csv')
+  END ;
+  d := DynStr.New (pool) ;
+  DynStr.Append (d, 'date,network_median') ;
+  FOR j := 1 TO 4 DO DynStr.Append (d, ',network_' + names[j]) END ;
+  FOR j := 5 TO LEN (names) - 1 DO DynStr.Append (d, ',' + names[j]) END ;
+  DynStr.Append (d, ',noaa_global') ;
+  IF Text.Eq (q.gas, 'co2') THEN DynStr.Append (d, ',noaa_mauna_loa') END ;
+  DynStr.AppendChar (d, 0AC) ;
+  FOR k := 0 TO LEN (m.stamp) - 1 DO
+    IF m.stamp[k] >= q.start AND m.stamp[k] <= q.end THEN
+      DynStr.Append (d, IsoDay (m.stamp[k])) ;
+      FOR j := 0 TO m.cols - 1 DO
+        DynStr.AppendChar (d, ',') ;
+        DynStr.Append (d, Cell (m.v[k * m.cols + j], 4))
+      END ;
+      DynStr.AppendChar (d, ',') ;
+      DynStr.Append (d, Cell (InMonth (glob, m.stamp[k]), 2)) ;
+      IF Text.Eq (q.gas, 'co2') THEN
+        DynStr.AppendChar (d, ',') ;
+        DynStr.Append (d, Cell (InMonth (mlo, m.stamp[k]), 2))
+      END ;
+      DynStr.AppendChar (d, 0AC)
+    END
+  END ;
+  RETURN DynStr.View (d)
+END Table ;
+
+END View.

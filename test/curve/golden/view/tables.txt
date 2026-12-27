@@ -1,0 +1,4 @@
+table1.csv	gas=co2&stations=CBW207,HPB131&start=2023-01-01&end=2024-06-30&lo=50&hi=90
+table2.csv	gas=co2&stations=JFJ13,NOPE1&start=2015-01-01&end=2015-12-31&lo=20&hi=60
+table3.csv	gas=co2&stations=&start=2024-01-01&end=2025-06-16&lo=40&hi=80
+table4.csv	gas=ch4&stations=SSL12&start=2022-01-01&end=2023-01-01&lo=30&hi=70

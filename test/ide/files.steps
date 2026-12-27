@@ -1,0 +1,41 @@
+offset 0 27
+resize 780 560
+until checked Probe.m9
+key Control+g
+window Go to line
+type 14
+key Enter
+gone
+key End
+type  oops
+until checked Probe.m9
+click 100 440
+until at Probe.m9:15:3
+key Control+c
+until copied 1 errors
+dblclick 100 440
+key Control+z
+until checked Probe.m9
+rclick 60 91
+click 125 182
+window Rename
+all
+type Probe2.m9
+key Return
+gone
+until renamed Probe.m9 to Probe2.m9
+shell grep -q '^MODULE Probe2 ;' Probe2.m9
+shell grep -q '^END Probe2.' Probe2.m9
+shell test ! -e Probe.m9
+rclick 262 100
+click 327 191
+window Rename
+all
+type Probe3.m9
+key Return
+gone
+until renamed Probe2.m9 to Probe3.m9
+shell grep -q '^MODULE Probe3 ;' Probe3.m9
+rclick 60 91
+click 110 132
+until close Probe3.m9

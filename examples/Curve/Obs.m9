@@ -1,0 +1,392 @@
+DEFINITION MODULE Obs ;
+
+(* The ICOS ObsPack zarr store, as this app reads it.
+
+   The store (https://zarr.icos-cp.eu/icos-obspack.zarr) keeps one
+   group for each station AND intake height -- CBW207 is Cabauw at
+   207 m -- and in it, for each gas, three arrays on the gas's own
+   time axis: the mole fraction, the time in POSIX seconds at the
+   middle of the hour, and a one-byte quality flag.  Its
+   consolidated metadata names every group and carries each one's
+   attributes, so the list of stations is read from the store and
+   not kept beside it.
+
+   Two rules are the Python app's, restated:
+
+     which stations -- the LABELLED ICOS stations (the store marks
+     them with a station class) on the northern hemisphere, one
+     intake each: the highest that measures the gas, except at
+     Schauinsland, where the 12 m intake carries the record back to
+     1972.
+
+     which hours -- the ATC's own keep-rule, flag 'O' (correct after
+     manual quality control) or 'U' (correct before it: the
+     near-real-time tail), and a value that is a number. *)
+
+IMPORT Json ;
+
+CONST
+  StoreUrl = 'https://zarr.icos-cp.eu/icos-obspack.zarr' ;
+  MinLat = 0.0 ;               (* the network statistic is a
+                                  northern-hemisphere one: La
+                                  Reunion is left out, as it was *)
+  SurfaceMax = 30 ;            (* metres above ground: an intake at
+                                  most this high is a SURFACE
+                                  measurement, and only those are
+                                  filled from one another (Others).
+                                  Between the intakes of a tall tower
+                                  there is a gradient, and an hour at
+                                  50 m is not an hour at 200 m. *)
+
+TYPE
+  Station = RECORD
+    id      : STR ;            (* the group: site and height *)
+    site    : STR ;            (* the three-character station code *)
+    height  : I64 ;            (* intake, metres above ground *)
+    name    : STR ;
+    country : STR ;            (* ISO 3166 alpha-2 *)
+    url     : STR ;            (* the station's landing page *)
+    lat, lon, elevation : F64 ;
+    class   : I64 ;            (* ICOS station class, 1 or 2 *)
+    rows    : I64 ;            (* observations of this gas *)
+  END ;
+
+  Rows = RECORD
+    t : SLICE OF I64 ;         (* POSIX seconds *)
+    v : SLICE OF F64 ;         (* mole fraction, the gas's unit *)
+  END ;
+
+EXCEPTION
+  Error (RO msg: STR) ;
+
+PROCEDURE Catalog (VAR pool: POOL ; RO storeUrl: STR)
+  : PTR Json.Node IN pool
+  RAISES Error ;
+  (* the store's consolidated metadata, fetched once and parsed;
+     Roster reads it for each gas *)
+
+PROCEDURE Roster (VAR pool: POOL ; catalog: PTR Json.Node ;
+                  RO gas: STR) : SLICE OF Station
+  RAISES Error ;
+  (* the stations measuring `gas` ('co2', 'ch4', 'n2o'), one intake
+     each, ordered by country and then by station code -- the order
+     the station list is shown in *)
+
+PROCEDURE Others (VAR pool: POOL ; catalog: PTR Json.Node ;
+                  RO gas: STR ; RO site: STR ; height: I64) : SLICE OF STR
+  RAISES Error ;
+  (* the site's OTHER intakes measuring `gas`, highest first: the ids
+     a long gap in the chosen intake's record is filled from
+     (Update.m9 says when).  ONLY FOR SURFACE STATIONS: empty unless
+     the chosen intake is within SurfaceMax of the ground, and only
+     intakes within it are listed -- a tall tower's gradient is not
+     to be papered over (Alex, 2026-10-08).  Mace Head's 24 m intake
+     has no CO2 or CH4 from March 2023 to July 2026 and its 6.5 m
+     intake has exactly those years. *)
+
+PROCEDURE Hourly (VAR pool: POOL ; RO storeUrl: STR ; RO id: STR ;
+                  RO gas: STR) : Rows
+  RAISES Error ;
+  (* every accepted observation of `gas` in group `id`, in the
+     store's order, which is time order *)
+
+END Obs.
+
+
+IMPLEMENTATION MODULE Obs ;
+
+IMPORT Http ;
+IMPORT Json ;
+IMPORT Text ;
+IMPORT ZarrStore ;
+
+CONST
+  CatalogCap = 67108864 ;      (* the consolidated metadata is 11 MB
+                                  today; past 64 MB something else
+                                  has happened to it *)
+  MaxSites = 512 ;
+
+(* 'CBW207/.zattrs' -> 'CBW', 207.  FALSE for anything that is not a
+   station group's attribute key: the species panels, the meteo
+   groups, arrays inside a group. *)
+PROCEDURE GroupOf (RO key: STR ; VAR glen: I64 ; VAR height: I64) : BOOL =
+VAR i : I64 ;
+BEGIN
+  IF NOT Text.EndsWith (key, '/.zattrs') THEN RETURN FALSE END ;
+  glen := Text.BLen (key) - 8 ;
+  IF glen < 4 THEN RETURN FALSE END ;
+  FOR i := 0 TO 2 DO
+    IF NOT ((I64 (Text.BAt (key, i)) >= ORD ('A') AND I64 (Text.BAt (key, i)) <= ORD ('Z'))
+            OR (I64 (Text.BAt (key, i)) >= ORD ('0') AND I64 (Text.BAt (key, i)) <= ORD ('9'))) THEN
+      RETURN FALSE
+    END
+  END ;
+  height := 0 ;
+  FOR i := 3 TO glen - 1 DO
+    IF I64 (Text.BAt (key, i)) < ORD ('0') OR I64 (Text.BAt (key, i)) > ORD ('9') THEN RETURN FALSE END ;
+    height := height * 10 + I64 (Text.BAt (key, i)) - ORD ('0')
+  END ;
+  RETURN TRUE
+END GroupOf ;
+
+PROCEDURE StrAttr (attrs: PTR Json.Node ; RO name: STR) : STR =
+BEGIN
+  IF Json.Field (attrs, name) IS SOME n THEN
+    IF Json.IsNull (n) THEN RETURN '' END ;
+    RETURN Json.Text (n)
+  END ;
+  RETURN ''
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN ''
+| ValueRange : RETURN ''
+END StrAttr ;
+
+PROCEDURE NumAttr (attrs: PTR Json.Node ; RO name: STR) : F64 =
+BEGIN
+  IF Json.Field (attrs, name) IS SOME n THEN
+    IF Json.IsNull (n) THEN RETURN 0.0 / 0.0 END ;
+    RETURN Json.AsF64 (n)
+  END ;
+  RETURN 0.0 / 0.0
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN 0.0 / 0.0
+END NumAttr ;
+
+(* the length of the gas's array in a group, -1 when the group does
+   not measure it *)
+PROCEDURE GasRows (md: PTR Json.Node ; RO group: STR ; RO gas: STR) : I64 =
+BEGIN
+  IF Json.Field (md, group + '/' + gas + '/.zarray') IS SOME za THEN
+    IF Json.Field (za, 'shape') IS SOME sh THEN
+      RETURN Json.AsI64 (Json.Item (sh, 0))
+    END
+  END ;
+  RETURN -1
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN -1
+| ValueRange : RETURN -1
+END GasRows ;
+
+PROCEDURE Before (RO a, b: STR) : BOOL =
+VAR i : I64 ;
+BEGIN
+  i := 0 ;
+  WHILE i < Text.BLen (a) AND i < Text.BLen (b) DO
+    IF Text.BAt (a, i) < Text.BAt (b, i) THEN RETURN TRUE END ;
+    IF Text.BAt (a, i) > Text.BAt (b, i) THEN RETURN FALSE END ;
+    i := i + 1
+  END ;
+  RETURN Text.BLen (a) < Text.BLen (b)
+END Before ;
+
+PROCEDURE Catalog (VAR pool: POOL ; RO storeUrl: STR)
+  : PTR Json.Node IN pool
+  RAISES Error =
+VAR
+  src : STR ;
+  status : I64 ;
+BEGIN
+  status := 0 ;
+  src := Http.GetText (pool, storeUrl + '/.zmetadata', 'application/json',
+                       '', CatalogCap, status) ;
+  IF status # 200 THEN
+    RAISE Error ('the store did not answer its consolidated metadata')
+  END ;
+  RETURN Json.ParseIn (pool, src)
+EXCEPT
+| Http.TransportError (msg) :
+    RAISE Error ('the store could not be reached')
+| Json.ParseError (msg, line, col) :
+    RAISE Error ('the consolidated metadata is not JSON')
+| ValueRange :
+    RAISE Error ('the consolidated metadata is not text')
+END Catalog ;
+
+PROCEDURE Roster (VAR pool: POOL ; catalog: PTR Json.Node ;
+                  RO gas: STR) : SLICE OF Station
+  RAISES Error =
+VAR
+  all : SLICE OF Station ;
+  s : Station ;
+  key, group, site : STR ;
+  count, i, j, n, glen, height, rows : I64 ;
+  lat : F64 ;
+  take : BOOL ;
+BEGIN
+  all := NEW (pool, Station, MaxSites) ;
+  n := 0 ;
+  IF Json.Field (catalog, 'metadata') IS SOME md THEN
+    count := Json.MemberCount (md) ;
+    FOR i := 0 TO count - 1 DO
+      key := Json.NameAt (md, i) ;
+      glen := 0 ;
+      height := 0 ;
+      IF GroupOf (key, glen, height) THEN
+        group := SLICE (key, 0, glen) ;
+        site := SLICE (key, 0, 3) ;
+        lat := NumAttr (Json.MemberAt (md, i), 'latitude') ;
+        rows := GasRows (md, group, gas) ;
+        IF Text.BLen (StrAttr (Json.MemberAt (md, i), 'station_class')) > 0
+           AND lat >= MinLat AND rows > 0 THEN
+          j := 0 ;
+          WHILE j < n AND NOT Text.Eq (all[j].site, site) DO j := j + 1 END ;
+          IF j = n THEN
+            take := TRUE
+          ELSIF Text.Eq (site, 'SSL') THEN
+            take := height = 12
+                    OR (all[j].height # 12 AND height > all[j].height)
+          ELSE
+            take := height > all[j].height
+          END ;
+          IF take THEN
+            IF j = MaxSites THEN
+              RAISE Error ('more stations than this build holds')
+            END ;
+            s.id := Text.Keep (pool, group) ;
+            s.site := Text.Keep (pool, site) ;
+            s.height := height ;
+            s.name := Text.Keep (pool,
+                        StrAttr (Json.MemberAt (md, i), 'station_name')) ;
+            s.country := Text.Keep (pool,
+                        StrAttr (Json.MemberAt (md, i), 'country')) ;
+            s.url := Text.Keep (pool,
+                        StrAttr (Json.MemberAt (md, i),
+                                 'station_landing_page')) ;
+            s.lat := lat ;
+            s.lon := NumAttr (Json.MemberAt (md, i), 'longitude') ;
+            s.elevation := NumAttr (Json.MemberAt (md, i),
+                                    'site_elevation') ;
+            s.class := 0 ;
+            IF Text.Eq (StrAttr (Json.MemberAt (md, i), 'station_class'),
+                        '1') THEN
+              s.class := 1
+            ELSIF Text.Eq (StrAttr (Json.MemberAt (md, i),
+                                    'station_class'), '2') THEN
+              s.class := 2
+            END ;
+            s.rows := rows ;
+            all[j] := s ;
+            IF j = n THEN n := n + 1 END
+          END
+        END
+      END
+    END
+  ELSE
+    RAISE Error ('the consolidated metadata has no metadata member')
+  END ;
+  (* by country, then by station code: forty entries, so the plain
+     insertion is the whole sort *)
+  FOR i := 1 TO n - 1 DO
+    s := all[i] ;
+    j := i - 1 ;
+    WHILE j >= 0 AND (Before (s.country, all[j].country)
+                      OR (Text.Eq (s.country, all[j].country)
+                          AND Before (s.site, all[j].site))) DO
+      all[j + 1] := all[j] ;
+      j := j - 1
+    END ;
+    all[j + 1] := s
+  END ;
+  RETURN SLICE (all, 0, n)
+EXCEPT
+| Json.TypeMismatch (msg) :
+    RAISE Error ('the consolidated metadata is not the shape expected')
+END Roster ;
+
+PROCEDURE Others (VAR pool: POOL ; catalog: PTR Json.Node ;
+                  RO gas: STR ; RO site: STR ; height: I64) : SLICE OF STR
+  RAISES Error =
+VAR
+  ids : SLICE OF STR ;
+  hs : SLICE OF I64 ;
+  key, group : STR ;
+  count, i, j, n, glen, h : I64 ;
+BEGIN
+  ids := NEW (pool, STR, 16) ;
+  hs := NEW (I64, 16) ;
+  n := 0 ;
+  IF height > SurfaceMax THEN RETURN SLICE (ids, 0, 0) END ;
+  IF Json.Field (catalog, 'metadata') IS SOME md THEN
+    count := Json.MemberCount (md) ;
+    FOR i := 0 TO count - 1 DO
+      key := Json.NameAt (md, i) ;
+      glen := 0 ;
+      h := 0 ;
+      IF GroupOf (key, glen, h) AND Text.Eq (SLICE (key, 0, 3), site)
+         AND h # height AND h <= SurfaceMax AND n < 16 THEN
+        group := SLICE (key, 0, glen) ;
+        IF GasRows (md, group, gas) > 0 THEN
+          (* highest first *)
+          j := n ;
+          WHILE j > 0 AND hs[j - 1] < h DO
+            ids[j] := ids[j - 1] ;
+            hs[j] := hs[j - 1] ;
+            j := j - 1
+          END ;
+          ids[j] := Text.Keep (pool, group) ;
+          hs[j] := h ;
+          n := n + 1
+        END
+      END
+    END
+  ELSE
+    RAISE Error ('the consolidated metadata has no metadata member')
+  END ;
+  RETURN SLICE (ids, 0, n)
+EXCEPT
+| Json.TypeMismatch (msg) :
+    RAISE Error ('the consolidated metadata is not the shape expected')
+END Others ;
+
+PROCEDURE Hourly (VAR pool: POOL ; RO storeUrl: STR ; RO id: STR ;
+                  RO gas: STR) : Rows
+  RAISES Error =
+VAR
+  st : SHARED PTR ZarrStore.Store ;
+  av, at, aq : PTR ZarrStore.Array ;
+  ix : ARRAY 1 OF I64 ;
+  r : Rows ;
+  t : SLICE OF I64 ;
+  v : SLICE OF F64 ;
+  n, i, k, flag : I64 ;
+  x : F64 ;
+BEGIN
+  st := ZarrStore.Open (storeUrl) ;
+  av := ZarrStore.OpenArray (st, id + '/' + gas) ;
+  at := ZarrStore.OpenArray (st, id + '/time_' + gas) ;
+  aq := ZarrStore.OpenArray (st, id + '/' + gas + '_qc_flag') ;
+  n := ZarrStore.Extent (av, 0) ;
+  IF ZarrStore.Extent (at, 0) # n OR ZarrStore.Extent (aq, 0) # n THEN
+    RAISE Error ('the value, time and flag arrays differ in length')
+  END ;
+  t := NEW (pool, I64, n) ;
+  v := NEW (pool, F64, n) ;
+  k := 0 ;
+  FOR i := 0 TO n - 1 DO
+    ix[0] := i ;
+    flag := ZarrStore.GetI64 (aq, ix) ;
+    IF flag = ORD ('O') OR flag = ORD ('U') THEN
+      x := ZarrStore.GetF64 (av, ix) ;
+      IF x = x THEN
+        t[k] := ZarrStore.GetI64 (at, ix) ;
+        v[k] := x ;
+        k := k + 1
+      END
+    END
+  END ;
+  ZarrStore.CloseArray (av) ;
+  ZarrStore.CloseArray (at) ;
+  ZarrStore.CloseArray (aq) ;
+  r.t := SLICE (t, 0, k) ;
+  r.v := SLICE (v, 0, k) ;
+  RETURN r
+EXCEPT
+| ZarrStore.StoreError (msg) :
+    RAISE Error ('the store failed while reading a chunk')
+| ZarrStore.FormatError (msg) :
+    RAISE Error ('the store holds an array this reader does not read')
+| ValueRange :
+    RAISE Error ('the store holds a time or flag that is not a number')
+END Hourly ;
+
+END Obs.

@@ -1,0 +1,437 @@
+DEFINITION MODULE Ccg ;
+
+(* The curve fit and filter of Thoning et al. 1989, as NOAA GML's
+   ccg_filter.py computes it -- the reference this module is held to
+   (gate/ccg_ref.py runs that file over the same input and the two
+   agree to 1e-6 of the gas's own unit).
+
+   Four steps, in the reference's order:
+
+     1  a polynomial plus harmonics is fitted to the data by least
+        squares;
+     2  the residuals are detrended at the ends, interpolated to an
+        even spacing and zero-padded to a power of two;
+     3  their spectrum is multiplied by a low-pass filter, once with
+        the short cutoff and once with the long one;
+     4  the function is added back: function + short-term residuals
+        is the SMOOTH curve, polynomial + long-term residuals the
+        TREND.
+
+   Stated differences from the reference, none of which moves a
+   digit the gate can see:
+
+     the fit is solved, not iterated.  Without the amplitude gain
+     factor the function is linear in its parameters, so scipy's
+     Levenberg-Marquardt walks to the least-squares solution this
+     module computes directly by Householder QR.
+
+     the zero-padded length is the smallest power of two that holds
+     the series, by counting.  The reference takes ceil (log (n, 2)),
+     which for an n that IS a power of two can round up and double
+     the padding.
+
+     the reference lowers the number of harmonics when the sampling
+     interval is longer than half a year divided by it; this module
+     takes the caller's number, and the caller here samples daily. *)
+
+IMPORT Stats ;
+
+EXCEPTION
+  TooFew (got, need: I64) ;
+  (* fewer points than the fit has parameters, plus one *)
+  Singular ;
+  (* the design matrix has a column that is zero or dependent: the
+     times do not span enough to tell the terms apart *)
+
+PROCEDURE Filter (RO xp, yp: SLICE OF F64 ; RO xq: SLICE OF F64 ;
+                  interval, shortterm, longterm: F64 ;
+                  numpoly, numharm: I64 ;
+                  smooth, trend: SLICE OF F64)
+  RAISES TooFew, Singular, Stats.TooFew, ValueRange, Overflow ;
+  (* xp, yp    -- the data: times in DECIMAL YEARS, ascending, and
+                  the values.  No NaN in either.
+     xq        -- where the curves are wanted, decimal years.
+     interval  -- days between the evenly spaced points the filter
+                  works on; 1 for daily data.
+     shortterm -- cutoff in days for the smooth curve (NOAA: 80).
+     longterm  -- cutoff in days for the trend (NOAA: 667).
+     numpoly   -- polynomial terms, 3 = quadratic.
+     numharm   -- yearly harmonics, 4 at NOAA.
+     smooth, trend -- filled for every xq; NaN where xq lies outside
+                  the span of xp, as the reference answers.  Both
+                  must be as long as xq. *)
+
+END Ccg.
+
+
+IMPLEMENTATION MODULE Ccg ;
+
+IMPORT Math ;
+IMPORT Stats ;
+
+(* term k of the function at x: the polynomial terms first, then
+   sine and cosine of each harmonic *)
+PROCEDURE Basis (k: I64 ; x: F64 ; numpoly: I64) : F64
+  RAISES ValueRange =
+VAR
+  p : F64 ;
+  i, h : I64 ;
+BEGIN
+  IF k < numpoly THEN
+    p := 1.0 ;
+    FOR i := 1 TO k DO p := p * x END ;
+    RETURN p
+  END ;
+  h := (k - numpoly) DIV 2 + 1 ;
+  IF (k - numpoly) MOD 2 = 0 THEN
+    RETURN Math.Sin (F64 (h) * (2.0 * Math.Pi * x))
+  END ;
+  RETURN Math.Cos (F64 (h) * (2.0 * Math.Pi * x))
+END Basis ;
+
+PROCEDURE Poly (RO params: SLICE OF F64 ; x: F64 ; numpoly: I64) : F64 =
+VAR
+  p : F64 ;
+  j : I64 ;
+BEGIN
+  p := 0.0 ;
+  FOR j := numpoly - 1 TO 0 BY -1 DO
+    p := p * x + params[j]
+  END ;
+  RETURN p
+END Poly ;
+
+PROCEDURE Func (RO params: SLICE OF F64 ; x: F64 ;
+                numpoly, numharm: I64) : F64
+  RAISES ValueRange =
+VAR
+  s, pi2 : F64 ;
+  h, ix : I64 ;
+BEGIN
+  s := 0.0 ;
+  pi2 := 2.0 * Math.Pi * x ;
+  FOR h := 1 TO numharm DO
+    ix := numpoly + 2 * (h - 1) ;
+    s := s + params[ix] * Math.Sin (F64 (h) * pi2)
+           + params[ix + 1] * Math.Cos (F64 (h) * pi2)
+  END ;
+  RETURN Poly (params, x, numpoly) + s
+END Func ;
+
+(* least squares by Householder QR: a is n rows of m, row-major, and
+   is destroyed; b is the n right-hand sides, destroyed; x receives
+   the m coefficients *)
+PROCEDURE Solve (a, b: SLICE OF F64 ; n, m: I64 ; x: SLICE OF F64)
+  RAISES Singular, ValueRange =
+VAR
+  diag : SLICE OF F64 ;
+  i, j, k : I64 ;
+  s, norm, alpha, vv, dot, f, big : F64 ;
+BEGIN
+  diag := NEW (F64, m) ;
+  big := 0.0 ;
+  FOR k := 0 TO m - 1 DO
+    s := 0.0 ;
+    FOR i := k TO n - 1 DO
+      s := s + a[i * m + k] * a[i * m + k]
+    END ;
+    norm := Math.Sqrt (s) ;
+    IF norm > big THEN big := norm END ;
+    (* a column with nothing left below the diagonal is one the
+       earlier columns already explain *)
+    IF NOT (norm > big * 1.0E-13) THEN RAISE Singular END ;
+    IF a[k * m + k] > 0.0 THEN alpha := -norm ELSE alpha := norm END ;
+    a[k * m + k] := a[k * m + k] - alpha ;
+    vv := 0.0 ;
+    FOR i := k TO n - 1 DO
+      vv := vv + a[i * m + k] * a[i * m + k]
+    END ;
+    FOR j := k + 1 TO m - 1 DO
+      dot := 0.0 ;
+      FOR i := k TO n - 1 DO
+        dot := dot + a[i * m + k] * a[i * m + j]
+      END ;
+      f := 2.0 * dot / vv ;
+      FOR i := k TO n - 1 DO
+        a[i * m + j] := a[i * m + j] - f * a[i * m + k]
+      END
+    END ;
+    dot := 0.0 ;
+    FOR i := k TO n - 1 DO
+      dot := dot + a[i * m + k] * b[i]
+    END ;
+    f := 2.0 * dot / vv ;
+    FOR i := k TO n - 1 DO
+      b[i] := b[i] - f * a[i * m + k]
+    END ;
+    diag[k] := alpha
+  END ;
+  FOR k := m - 1 TO 0 BY -1 DO
+    s := b[k] ;
+    FOR j := k + 1 TO m - 1 DO
+      s := s - a[k * m + j] * x[j]
+    END ;
+    x[k] := s / diag[k]
+  END
+END Solve ;
+
+(* the complex FFT, radix two, in place; LEN (re) is a power of two.
+   The inverse divides by n, so Fft (Fft (x), inverse) = x. *)
+PROCEDURE Fft (re, im: SLICE OF F64 ; inverse: BOOL)
+  RAISES ValueRange =
+VAR
+  n, i, j, k, bit, len, half, step : I64 ;
+  cw, sw : SLICE OF F64 ;
+  ang, t, ur, ui, vr, vi : F64 ;
+BEGIN
+  n := LEN (re) ;
+  IF n < 2 THEN RETURN END ;
+  j := 0 ;
+  FOR i := 1 TO n - 1 DO
+    bit := n DIV 2 ;
+    WHILE bit > 0 AND (j DIV bit) MOD 2 = 1 DO
+      j := j - bit ;
+      bit := bit DIV 2
+    END ;
+    j := j + bit ;
+    IF i < j THEN
+      t := re[i] ; re[i] := re[j] ; re[j] := t ;
+      t := im[i] ; im[i] := im[j] ; im[j] := t
+    END
+  END ;
+  (* every twiddle from sin and cos directly: a rotation multiplied
+     up through 2^15 steps would carry its own rounding into the
+     top bins *)
+  half := n DIV 2 ;
+  cw := NEW (F64, half) ;
+  sw := NEW (F64, half) ;
+  FOR k := 0 TO half - 1 DO
+    ang := 2.0 * Math.Pi * F64 (k) / F64 (n) ;
+    cw[k] := Math.Cos (ang) ;
+    IF inverse THEN sw[k] := Math.Sin (ang) ELSE sw[k] := -Math.Sin (ang) END
+  END ;
+  len := 2 ;
+  WHILE len <= n DO
+    half := len DIV 2 ;
+    step := n DIV len ;
+    i := 0 ;
+    WHILE i < n DO
+      FOR k := 0 TO half - 1 DO
+        ur := re[i + k] ;
+        ui := im[i + k] ;
+        vr := re[i + k + half] * cw[k * step] - im[i + k + half] * sw[k * step] ;
+        vi := re[i + k + half] * sw[k * step] + im[i + k + half] * cw[k * step] ;
+        re[i + k] := ur + vr ;
+        im[i + k] := ui + vi ;
+        re[i + k + half] := ur - vr ;
+        im[i + k + half] := ui - vi
+      END ;
+      i := i + len
+    END ;
+    len := len * 2
+  END ;
+  IF inverse THEN
+    FOR i := 0 TO n - 1 DO
+      re[i] := re[i] / F64 (n) ;
+      im[i] := im[i] / F64 (n)
+    END
+  END
+END Fft ;
+
+(* the low-pass weight at frequency k of an n-point series sampled
+   every dint years: 1 / 2^((f/fc)^6), the exponent clipped at 20 *)
+PROCEDURE Weight (k, n: I64 ; dint, cutoff: F64) : F64
+  RAISES ValueRange, Overflow =
+VAR f, z : F64 ;
+BEGIN
+  f := F64 (k) / (F64 (n) * dint) ;
+  z := Math.Pow (f / (365.0 / cutoff), 6.0) ;
+  IF z > 20.0 THEN z := 20.0 END ;
+  RETURN 1.0 / Math.Pow (2.0, z)
+END Weight ;
+
+(* the padded series filtered at one cutoff: fr, fi is its spectrum
+   and stays untouched; the answer is the real part back in time *)
+PROCEDURE LowPass (RO fr, fi: SLICE OF F64 ; dint, cutoff: F64)
+  : SLICE OF F64
+  RAISES ValueRange, Overflow =
+VAR
+  re, im : SLICE OF F64 ;
+  n, k : I64 ;
+  w : F64 ;
+BEGIN
+  n := LEN (fr) ;
+  re := NEW (F64, n) ;
+  im := NEW (F64, n) ;
+  FOR k := 0 TO n DIV 2 DO
+    w := Weight (k, n, dint, cutoff) ;
+    re[k] := fr[k] * w ;
+    im[k] := fi[k] * w ;
+    IF k > 0 AND k < n - k THEN
+      re[n - k] := fr[n - k] * w ;
+      im[n - k] := fi[n - k] * w
+    END
+  END ;
+  Fft (re, im, TRUE) ;
+  RETURN re
+END LowPass ;
+
+(* scipy's interp1d, linear: the segment is the one ENDING at the
+   first x not below xq, and outside the span the answer is NaN *)
+PROCEDURE Interp (RO x, y: SLICE OF F64 ; xq: F64) : F64 =
+VAR
+  lo, hi, mid, n : I64 ;
+  slope : F64 ;
+BEGIN
+  n := LEN (x) ;
+  IF NOT (xq >= x[0] AND xq <= x[n - 1]) THEN RETURN 0.0 / 0.0 END ;
+  lo := 0 ;
+  hi := n ;
+  WHILE lo < hi DO
+    mid := (lo + hi) DIV 2 ;
+    IF x[mid] < xq THEN lo := mid + 1 ELSE hi := mid END
+  END ;
+  IF lo < 1 THEN lo := 1 END ;
+  IF lo > n - 1 THEN lo := n - 1 END ;
+  slope := (y[lo] - y[lo - 1]) / (x[lo] - x[lo - 1]) ;
+  RETURN slope * (xq - x[lo - 1]) + y[lo - 1]
+END Interp ;
+
+PROCEDURE Filter (RO xp, yp: SLICE OF F64 ; RO xq: SLICE OF F64 ;
+                  interval, shortterm, longterm: F64 ;
+                  numpoly, numharm: I64 ;
+                  smooth, trend: SLICE OF F64)
+  RAISES TooFew, Singular, Stats.TooFew, ValueRange, Overflow =
+VAR
+  n, m, i, k, ne, nx, ni, n2, nstart : I64 ;
+  tz, c, ca, cb, dint, ys, xt : F64 ;
+  ns : I64 ;
+  work, design, rhs, params, resid : SLICE OF F64 ;
+  ex, ey, xx, yy, xi, yi : SLICE OF F64 ;
+  fr, fi, sm, tr, ysm, ytr, xabs : SLICE OF F64 ;
+  reg : Stats.Reg ;
+BEGIN
+  n := LEN (xp) ;
+  m := numpoly + 2 * numharm ;
+  IF n < m + 1 THEN RAISE TooFew (n, m + 1) END ;
+
+  (* coefficients are relative to the first whole year *)
+  tz := Math.Floor (xp[0]) ;
+  work := NEW (F64, n) ;
+  FOR i := 0 TO n - 1 DO work[i] := xp[i] - tz END ;
+
+  (* 1: the function fit *)
+  design := NEW (F64, n * m) ;
+  rhs := NEW (F64, n) ;
+  FOR i := 0 TO n - 1 DO
+    FOR k := 0 TO m - 1 DO
+      design[i * m + k] := Basis (k, work[i], numpoly)
+    END ;
+    rhs[i] := yp[i]
+  END ;
+  params := NEW (F64, m) ;
+  Solve (design, rhs, n, m, params) ;
+  resid := NEW (F64, n) ;
+  FOR i := 0 TO n - 1 DO
+    resid[i] := yp[i] - Func (params, work[i], numpoly, numharm)
+  END ;
+
+  (* 2: a line through the two ends of the residuals -- a quarter of
+     the long cutoff at each -- is removed so the padded series
+     starts and stops near zero; too short a record keeps its ends *)
+  ca := 0.0 ;
+  cb := 0.0 ;
+  IF NOT (work[n - 1] - work[0] < longterm / 365.0) THEN
+    c := longterm / 365.0 / 4.0 ;
+    ne := 0 ;
+    FOR i := 0 TO n - 1 DO
+      IF work[i] <= work[0] + c OR work[i] >= work[n - 1] - c THEN
+        ne := ne + 1
+      END
+    END ;
+    ex := NEW (F64, ne) ;
+    ey := NEW (F64, ne) ;
+    ne := 0 ;
+    FOR i := 0 TO n - 1 DO
+      IF work[i] <= work[0] + c OR work[i] >= work[n - 1] - c THEN
+        ex[ne] := work[i] ;
+        ey[ne] := resid[i] ;
+        ne := ne + 1
+      END
+    END ;
+    reg := Stats.LinReg (ex, ey) ;
+    ca := reg.intercept ;
+    cb := reg.slope
+  END ;
+  FOR i := 0 TO n - 1 DO
+    resid[i] := resid[i] - (ca + cb * work[i])
+  END ;
+
+  (* values sharing one time are averaged, so the interpolation has
+     one y for each x *)
+  xx := NEW (F64, n) ;
+  yy := NEW (F64, n) ;
+  nx := 0 ;
+  xt := work[0] ;
+  ys := resid[0] ;
+  ns := 1 ;
+  FOR i := 1 TO n - 1 DO
+    IF work[i] = xt THEN
+      ys := ys + resid[i] ;
+      ns := ns + 1
+    ELSE
+      xx[nx] := xt ;
+      yy[nx] := ys / F64 (ns) ;
+      nx := nx + 1 ;
+      ys := resid[i] ;
+      ns := 1
+    END ;
+    xt := work[i]
+  END ;
+  xx[nx] := xt ;
+  yy[nx] := ys / F64 (ns) ;
+  nx := nx + 1 ;
+  IF nx < 2 THEN RAISE TooFew (nx, 2) END ;
+
+  (* evenly spaced, numpy.arange's count, the last point pinned to
+     the last datum *)
+  dint := interval / 365.0 ;
+  ni := I64 (Math.Ceil ((work[n - 1] + dint / 2.0 - work[0]) / dint)) ;
+  IF ni < 2 THEN RAISE TooFew (ni, 2) END ;
+  xi := NEW (F64, ni) ;
+  yi := NEW (F64, ni) ;
+  FOR i := 0 TO ni - 1 DO xi[i] := work[0] + F64 (i) * dint END ;
+  xi[ni - 1] := work[n - 1] ;
+  FOR i := 0 TO ni - 1 DO
+    yi[i] := Interp (SLICE (xx, 0, nx), SLICE (yy, 0, nx), xi[i])
+  END ;
+
+  (* 3: the spectrum of the series, centred in zeros *)
+  n2 := 1 ;
+  WHILE n2 < ni DO n2 := n2 * 2 END ;
+  nstart := (n2 - ni) DIV 2 ;
+  fr := NEW (F64, n2) ;
+  fi := NEW (F64, n2) ;
+  FOR i := 0 TO ni - 1 DO fr[nstart + i] := yi[i] END ;
+  Fft (fr, fi, FALSE) ;
+  sm := LowPass (fr, fi, dint, shortterm) ;
+  tr := LowPass (fr, fi, dint, longterm) ;
+
+  (* 4: the function and the end line go back on *)
+  ysm := NEW (F64, ni) ;
+  ytr := NEW (F64, ni) ;
+  xabs := NEW (F64, ni) ;
+  FOR i := 0 TO ni - 1 DO
+    ysm[i] := Func (params, xi[i], numpoly, numharm)
+              + sm[nstart + i] + ca + cb * xi[i] ;
+    ytr[i] := Poly (params, xi[i], numpoly)
+              + tr[nstart + i] + ca + cb * xi[i] ;
+    xabs[i] := xi[i] + tz
+  END ;
+  FOR i := 0 TO LEN (xq) - 1 DO
+    smooth[i] := Interp (xabs, ysm, xq[i]) ;
+    trend[i] := Interp (xabs, ytr, xq[i])
+  END
+END Filter ;
+
+END Ccg.

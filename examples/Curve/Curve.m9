@@ -15,8 +15,8 @@ PROCEDURE OnShow (c: CurveUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
   | Curve : CurveForm.CurveShow (form, c)
-  | Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel, Band,
-    DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
+  | Again, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel,
+    Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
     Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
     Map, AboutPage, AboutText :
@@ -27,13 +27,25 @@ PROCEDURE OnAnswer (c: CurveUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
   | Curve : CurveForm.CurveAnswer (form, c)
-  | Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel, Band,
-    DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
+  | Again, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel,
+    Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
     Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
     Map, AboutPage, AboutText :
   END
 END OnAnswer ;
+
+PROCEDURE OnTimer (c: CurveUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE c OF
+  | Again : CurveForm.AgainTimer (form, c)
+  | Curve, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel,
+    Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
+    LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
+    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
+    Map, AboutPage, AboutText :
+  END
+END OnTimer ;
 
 PROCEDURE OnChange (c: CurveUi.Control) RAISES Gui.GuiError =
 BEGIN
@@ -42,11 +54,11 @@ BEGIN
   | Band : CurveForm.BandChange (form, c)
   | Lo : CurveForm.BandChange (form, c)
   | Hi : CurveForm.BandChange (form, c)
-  | Curve, Bar, GasLabel, FromLabel, Start, ToLabel, Finish, BandLabel,
-    DepthLabel, Cards, MedianCard, MedianTitle, MedianValue, LastCard,
-    LastTitle, LastValue, TrendCard, TrendTitle, TrendValue, Status, Tabs,
-    TrendPage, Side, StationsLabel, Stations, Plot, MapPage, Map, AboutPage,
-    AboutText :
+  | Curve, Again, Bar, GasLabel, FromLabel, Start, ToLabel, Finish,
+    BandLabel, DepthLabel, Cards, MedianCard, MedianTitle, MedianValue,
+    LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
+    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
+    Map, AboutPage, AboutText :
   END
 END OnChange ;
 
@@ -55,7 +67,7 @@ BEGIN
   CASE c OF
   | Start : CurveForm.DatesDone (form, c)
   | Finish : CurveForm.DatesDone (form, c)
-  | Curve, Bar, GasLabel, Gas, FromLabel, ToLabel, BandLabel, Band,
+  | Curve, Again, Bar, GasLabel, Gas, FromLabel, ToLabel, BandLabel, Band,
     DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
     Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
@@ -68,11 +80,11 @@ BEGIN
   CASE c OF
   | Stations : CurveForm.StationsSelection (form, c)
   | Map : CurveForm.MapSelection (form, c)
-  | Curve, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel,
-    Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
-    LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
-    Status, Tabs, TrendPage, Side, StationsLabel, Plot, MapPage, AboutPage,
-    AboutText :
+  | Curve, Again, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish,
+    BandLabel, Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle,
+    MedianValue, LastCard, LastTitle, LastValue, TrendCard, TrendTitle,
+    TrendValue, Status, Tabs, TrendPage, Side, StationsLabel, Plot, MapPage,
+    AboutPage, AboutText :
   END
 END OnSelection ;
 
@@ -84,6 +96,7 @@ BEGIN
   CASE event OF
   | Show : OnShow (c)
   | Answer : OnAnswer (c)
+  | Timer : OnTimer (c)
   | Change : OnChange (c)
   | EditingDone : OnEditingDone (c)
   | Selection : OnSelection (c)

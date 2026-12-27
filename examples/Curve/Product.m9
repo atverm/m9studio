@@ -1,0 +1,455 @@
+DEFINITION MODULE Product ;
+
+(* The files between the updater and the server -- written by one,
+   read by the other, and the format of each lives here and nowhere
+   else.  For a gas `co2` in directory DIR:
+
+     DIR/co2_stations.tsv   the stations measuring it, one line each,
+                            tab separated, UTF-8
+     DIR/co2_monthly.csv    one row for each month: date, the day the
+                            month is plotted at, every station's
+                            monthly value, and the network's
+                            percentiles p05 .. p95 across them
+     DIR/co2_global.csv     NOAA's global monthly mean: day, value
+     DIR/co2_mlo.csv        Mauna Loa's (CO2 only)
+     DIR/co2_hourly/ID.bin  one station's hourly means on a regular
+                            grid: two little-endian F64 (the first
+                            hour, counted from the epoch, and the
+                            number of hours) and then that many F32,
+                            NaN where the hour has no observation
+
+   Every file is written beside its name and renamed over it, so the
+   server reads either the old document or the new one and never a
+   half of each.  The server keeps nothing in memory between
+   requests: a request reads what it needs, and the operating
+   system's page cache is the cache. *)
+
+IMPORT Obs ;
+
+CONST
+  Quantiles = 19 ;             (* p05, p10 .. p95 *)
+
+TYPE
+  Monthly = RECORD
+    stamp : SLICE OF I64 ;     (* the day each month is plotted at *)
+    cols  : I64 ;
+    v     : SLICE OF F64 ;     (* LEN (stamp) rows of `cols`, row
+                                  major; NaN where there is no value *)
+  END ;
+
+  Hourly = RECORD
+    hour0 : I64 ;              (* hours since the epoch of v[0] *)
+    v     : SLICE OF F64 ;
+  END ;
+
+  Line = RECORD
+    day : SLICE OF F64 ;       (* days since the epoch, fractional *)
+    v   : SLICE OF F64 ;
+  END ;
+
+EXCEPTION
+  Error (RO msg: STR) ;
+
+PROCEDURE SafeName (RO s: STR) : BOOL ;
+  (* letters and digits only, and at least one: what a gas or a
+     station id is, and what may be put into a path *)
+
+(* ---- the updater's half ---- *)
+
+PROCEDURE WriteStations (RO dir: STR ; RO gas: STR ;
+                         RO st: SLICE OF Obs.Station)
+  RAISES Error ;
+
+PROCEDURE WriteMonthly (RO dir: STR ; RO gas: STR ;
+                        RO st: SLICE OF Obs.Station ;
+                        month0: I64 ; months: I64 ;
+                        RO table: SLICE OF F64 ;
+                        RO pct: SLICE OF F64)
+  RAISES Error ;
+  (* table -- months rows of LEN (st) values, row major.
+     pct   -- months rows of Quantiles values. *)
+
+PROCEDURE WriteHourly (RO dir: STR ; RO gas: STR ; RO id: STR ;
+                       hour0: I64 ; RO v: SLICE OF F64)
+  RAISES Error ;
+
+PROCEDURE WriteLine (RO dir: STR ; RO name: STR ;
+                     RO day: SLICE OF F64 ; RO v: SLICE OF F64)
+  RAISES Error ;
+  (* name -- the file's, without its directory: 'co2_global.csv' *)
+
+(* ---- the server's half ---- *)
+
+PROCEDURE Stations (VAR pool: POOL ; RO dir: STR ; RO gas: STR)
+  : SLICE OF Obs.Station
+  RAISES Error ;
+
+PROCEDURE ReadMonthly (VAR pool: POOL ; RO dir: STR ; RO gas: STR ;
+                       RO names: SLICE OF STR) : Monthly
+  RAISES Error ;
+  (* names -- the columns wanted, in the order they come back:
+     'p50', 'CBW207'.  A name the file does not have gives a column
+     of NaN. *)
+
+PROCEDURE ReadHourly (VAR pool: POOL ; RO dir: STR ; RO gas: STR ;
+                      RO id: STR ; fromHour, toHour: I64) : Hourly
+  RAISES Error ;
+  (* the hours in [fromHour, toHour] the file holds; none is an
+     empty slice, and so is a station without a file *)
+
+PROCEDURE ReadLine (VAR pool: POOL ; RO dir: STR ; RO name: STR) : Line
+  RAISES Error ;
+  (* a line that was never written is two empty slices *)
+
+END Product.
+
+
+IMPLEMENTATION MODULE Product ;
+
+IMPORT Csv ;
+IMPORT DynStr ;
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Obs ;
+IMPORT Text ;
+IMPORT Time ;
+
+PROCEDURE SafeName (RO s: STR) : BOOL =
+VAR i : I64 ;
+BEGIN
+  IF Text.BLen (s) = 0 OR Text.BLen (s) > 32 THEN RETURN FALSE END ;
+  FOR i := 0 TO Text.BLen (s) - 1 DO
+    IF NOT ((I64 (Text.BAt (s, i)) >= ORD ('A') AND I64 (Text.BAt (s, i)) <= ORD ('Z')) OR (I64 (Text.BAt (s, i)) >= ORD ('a') AND I64 (Text.BAt (s, i)) <= ORD ('z'))
+            OR (I64 (Text.BAt (s, i)) >= ORD ('0') AND I64 (Text.BAt (s, i)) <= ORD ('9'))) THEN
+      RETURN FALSE
+    END
+  END ;
+  RETURN TRUE
+END SafeName ;
+
+(* the bytes land beside the name and are renamed over it *)
+PROCEDURE Put (RO path: STR ; RO bytes: SLICE OF BYTE)
+  RAISES Error =
+BEGIN
+  Io.WriteFileBytes (path + '.tmp', bytes) ;
+  Io.Rename (path + '.tmp', path)
+EXCEPT
+| Io.IOError (p) : RAISE Error ('cannot write ' + path)
+| ValueRange : RAISE Error ('not a path: ' + path)
+END Put ;
+
+PROCEDURE PutText (RO path: STR ; RO text: STR)
+  RAISES Error =
+VAR scratch : POOL ;
+BEGIN
+  Put (path, OCTETS (text))
+EXCEPT
+| ValueRange : RAISE Error ('cannot encode ' + path)
+END PutText ;
+
+(* a number for a table cell: empty when there is none *)
+PROCEDURE Cell (VAR d: PTR DynStr.DString ; v: F64 ; decimals: I64)
+  RAISES ValueRange =
+BEGIN
+  IF v = v THEN DynStr.Append (d, Fmt.Fixed (v, decimals)) END
+END Cell ;
+
+PROCEDURE Num (RO s: STR) : F64 =
+BEGIN
+  IF Text.BLen (s) = 0 THEN RETURN 0.0 / 0.0 END ;
+  RETURN Fmt.ParseF64 (s)
+EXCEPT
+| ValueRange : RETURN 0.0 / 0.0
+END Num ;
+
+PROCEDURE Int (RO s: STR) : I64 =
+BEGIN
+  RETURN Io.ParseI64 (s)
+EXCEPT
+| ValueRange : RETURN 0
+END Int ;
+
+PROCEDURE WriteStations (RO dir: STR ; RO gas: STR ;
+                         RO st: SLICE OF Obs.Station)
+  RAISES Error =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString IN scratch ;
+  i : I64 ;
+BEGIN
+  d := DynStr.New (scratch) ;
+  FOR i := 0 TO LEN (st) - 1 DO
+    DynStr.Append (d, st[i].id) ;
+    DynStr.AppendChar (d, 09C) ;
+    DynStr.Append (d, st[i].site) ;
+    DynStr.AppendChar (d, 09C) ;
+    DynStr.AppendI64 (d, st[i].height) ;
+    DynStr.AppendChar (d, 09C) ;
+    DynStr.Append (d, st[i].name) ;
+    DynStr.AppendChar (d, 09C) ;
+    DynStr.Append (d, st[i].country) ;
+    DynStr.AppendChar (d, 09C) ;
+    Cell (d, st[i].lat, 4) ;
+    DynStr.AppendChar (d, 09C) ;
+    Cell (d, st[i].lon, 4) ;
+    DynStr.AppendChar (d, 09C) ;
+    Cell (d, st[i].elevation, 1) ;
+    DynStr.AppendChar (d, 09C) ;
+    DynStr.AppendI64 (d, st[i].class) ;
+    DynStr.AppendChar (d, 09C) ;
+    DynStr.Append (d, st[i].url) ;
+    DynStr.AppendChar (d, 09C) ;
+    DynStr.AppendI64 (d, st[i].rows) ;
+    DynStr.AppendChar (d, 0AC)
+  END ;
+  PutText (dir + '/' + gas + '_stations.tsv', DynStr.View (d))
+EXCEPT
+| ValueRange : RAISE Error ('a station carries a number that cannot be written')
+END WriteStations ;
+
+PROCEDURE WriteMonthly (RO dir: STR ; RO gas: STR ;
+                        RO st: SLICE OF Obs.Station ;
+                        month0: I64 ; months: I64 ;
+                        RO table: SLICE OF F64 ;
+                        RO pct: SLICE OF F64)
+  RAISES Error =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString IN scratch ;
+  ns, k, j, y, m, dd, stamp : I64 ;
+BEGIN
+  ns := LEN (st) ;
+  d := DynStr.New (scratch) ;
+  DynStr.Append (d, 'date,stamp') ;
+  FOR j := 0 TO ns - 1 DO
+    DynStr.AppendChar (d, ',') ;
+    DynStr.Append (d, st[j].id)
+  END ;
+  FOR j := 1 TO Quantiles DO
+    DynStr.Append (d, ',p' + Fmt.I64Pad (5 * j, 2, TRUE))
+  END ;
+  DynStr.AppendChar (d, 0AC) ;
+  FOR k := 0 TO months - 1 DO
+    y := (month0 + k) DIV 12 ;
+    m := (month0 + k) MOD 12 + 1 ;
+    stamp := Time.DaysFromCivil (y, m, Time.DaysInMonth (y, m)) - 15 ;
+    Time.CivilFromDays (stamp, y, m, dd) ;
+    DynStr.Append (d, Fmt.I64Pad (y, 4, TRUE) + '-' + Fmt.I64Pad (m, 2, TRUE)
+                      + '-' + Fmt.I64Pad (dd, 2, TRUE)) ;
+    DynStr.AppendChar (d, ',') ;
+    DynStr.AppendI64 (d, stamp) ;
+    FOR j := 0 TO ns - 1 DO
+      DynStr.AppendChar (d, ',') ;
+      Cell (d, table[k * ns + j], 4)
+    END ;
+    FOR j := 0 TO Quantiles - 1 DO
+      DynStr.AppendChar (d, ',') ;
+      Cell (d, pct[k * Quantiles + j], 4)
+    END ;
+    DynStr.AppendChar (d, 0AC)
+  END ;
+  PutText (dir + '/' + gas + '_monthly.csv', DynStr.View (d))
+EXCEPT
+| ValueRange : RAISE Error ('a monthly value cannot be written')
+END WriteMonthly ;
+
+PROCEDURE WriteHourly (RO dir: STR ; RO gas: STR ; RO id: STR ;
+                       hour0: I64 ; RO v: SLICE OF F64)
+  RAISES Error =
+VAR
+  scratch : POOL ;
+  b : SLICE OF BYTE ;
+  i : I64 ;
+BEGIN
+  b := NEW (scratch, BYTE, 16 + 4 * LEN (v)) ;
+  F64.ToBytesLE (F64 (hour0), SLICE (b, 0, 8)) ;
+  F64.ToBytesLE (F64 (LEN (v)), SLICE (b, 8, 8)) ;
+  FOR i := 0 TO LEN (v) - 1 DO
+    F32.ToBytesLE (F32 (v[i]), SLICE (b, 16 + 4 * i, 4))
+  END ;
+  Io.MkDir (dir + '/' + gas + '_hourly') ;
+  Put (dir + '/' + gas + '_hourly/' + id + '.bin', b)
+EXCEPT
+| Io.IOError (p) : RAISE Error ('cannot make the hourly directory for ' + gas)
+| ValueRange : RAISE Error ('an hourly value of ' + id + ' does not fit a float')
+END WriteHourly ;
+
+PROCEDURE WriteLine (RO dir: STR ; RO name: STR ;
+                     RO day: SLICE OF F64 ; RO v: SLICE OF F64)
+  RAISES Error =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString IN scratch ;
+  i : I64 ;
+BEGIN
+  d := DynStr.New (scratch) ;
+  DynStr.Append (d, 'day,value') ;
+  DynStr.AppendChar (d, 0AC) ;
+  FOR i := 0 TO LEN (day) - 1 DO
+    Cell (d, day[i], 3) ;
+    DynStr.AppendChar (d, ',') ;
+    Cell (d, v[i], 4) ;
+    DynStr.AppendChar (d, 0AC)
+  END ;
+  PutText (dir + '/' + name, DynStr.View (d))
+EXCEPT
+| ValueRange : RAISE Error ('a value of ' + name + ' cannot be written')
+END WriteLine ;
+
+PROCEDURE Stations (VAR pool: POOL ; RO dir: STR ; RO gas: STR)
+  : SLICE OF Obs.Station
+  RAISES Error =
+VAR
+  scratch : POOL ;
+  text : STR ;
+  lines, f : SLICE OF STR ;
+  out : SLICE OF Obs.Station ;
+  i, n : I64 ;
+BEGIN
+  text := UTF (scratch,
+            Io.ReadFileBytes (scratch, dir + '/' + gas + '_stations.tsv')) ;
+  lines := Text.Split (text, 0AC) ;
+  out := NEW (pool, Obs.Station, LEN (lines)) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    f := Text.Split (lines[i], 09C) ;
+    IF LEN (f) >= 11 THEN
+      out[n].id := Text.Keep (pool, f[0]) ;
+      out[n].site := Text.Keep (pool, f[1]) ;
+      out[n].height := Int (f[2]) ;
+      out[n].name := Text.Keep (pool, f[3]) ;
+      out[n].country := Text.Keep (pool, f[4]) ;
+      out[n].lat := Num (f[5]) ;
+      out[n].lon := Num (f[6]) ;
+      out[n].elevation := Num (f[7]) ;
+      out[n].class := Int (f[8]) ;
+      out[n].url := Text.Keep (pool, f[9]) ;
+      out[n].rows := Int (f[10]) ;
+      n := n + 1
+    END
+  END ;
+  RETURN SLICE (out, 0, n)
+EXCEPT
+| Io.IOError (p) : RAISE Error ('no station list for ' + gas + ': run the update first')
+| ValueRange : RAISE Error ('the station list for ' + gas + ' is not UTF-8')
+END Stations ;
+
+PROCEDURE ReadMonthly (VAR pool: POOL ; RO dir: STR ; RO gas: STR ;
+                       RO names: SLICE OF STR) : Monthly
+  RAISES Error =
+VAR
+  scratch : POOL ;
+  t : PTR Csv.Table IN scratch ;
+  m : Monthly ;
+  at : SLICE OF I64 ;
+  col : SLICE OF F64 ;
+  src : SLICE OF I64 ;
+  rows, k, j, c : I64 ;
+BEGIN
+  t := Csv.Open (scratch, dir + '/' + gas + '_monthly.csv', Csv.Defaults ()) ;
+  c := Csv.Find (t, 'stamp') ;
+  IF c < 0 THEN RAISE Error ('the monthly table for ' + gas + ' has no stamp column') END ;
+  Csv.SetKind (t, c, Csv.Kind.Int) ;
+  at := NEW (I64, LEN (names)) ;
+  FOR j := 0 TO LEN (names) - 1 DO
+    at[j] := Csv.Find (t, names[j]) ;
+    IF at[j] >= 0 THEN Csv.SetKind (t, at[j], Csv.Kind.Real64) END
+  END ;
+  Csv.Parse (scratch, t) ;
+  rows := Csv.Rows (t) ;
+  m.cols := LEN (names) ;
+  m.stamp := NEW (pool, I64, rows) ;
+  m.v := NEW (pool, F64, rows * LEN (names)) ;
+  src := Csv.ColI64 (t, c) ;
+  FOR k := 0 TO rows - 1 DO m.stamp[k] := src[k] END ;
+  FOR j := 0 TO LEN (names) - 1 DO
+    IF at[j] >= 0 THEN
+      col := Csv.ColF64 (t, at[j]) ;
+      FOR k := 0 TO rows - 1 DO m.v[k * m.cols + j] := col[k] END
+    ELSE
+      FOR k := 0 TO rows - 1 DO m.v[k * m.cols + j] := 0.0 / 0.0 END
+    END
+  END ;
+  RETURN m
+EXCEPT
+| Io.IOError (p) : RAISE Error ('no monthly table for ' + gas + ': run the update first')
+| Csv.ParseError (what, line, col2) : RAISE Error ('the monthly table for ' + gas + ' does not parse')
+| Csv.RangeError (row, col3) : RAISE Error ('the monthly table for ' + gas + ' holds a value out of range')
+| ValueRange : RAISE Error ('the monthly table for ' + gas + ' cannot be read')
+END ReadMonthly ;
+
+PROCEDURE ReadHourly (VAR pool: POOL ; RO dir: STR ; RO gas: STR ;
+                      RO id: STR ; fromHour, toHour: I64) : Hourly
+  RAISES Error =
+VAR
+  scratch : POOL ;
+  h : Hourly ;
+  path : STR ;
+  head, body : SLICE OF BYTE ;
+  hour0, n, a, b, i : I64 ;
+BEGIN
+  h.hour0 := fromHour ;
+  h.v := NEW (pool, F64, 0) ;
+  IF NOT (SafeName (gas) AND SafeName (id)) THEN
+    RAISE Error ('not a station id')
+  END ;
+  path := dir + '/' + gas + '_hourly/' + id + '.bin' ;
+  IF NOT Io.Exists (path) THEN RETURN h END ;
+  head := Io.ReadFileAt (scratch, path, 0, 16) ;
+  IF LEN (head) < 16 THEN RAISE Error ('the hourly file of ' + id + ' is cut short') END ;
+  hour0 := I64 (F64.FromBytesLE (SLICE (head, 0, 8))) ;
+  n := I64 (F64.FromBytesLE (SLICE (head, 8, 8))) ;
+  a := fromHour ;
+  IF a < hour0 THEN a := hour0 END ;
+  b := toHour ;
+  IF b > hour0 + n - 1 THEN b := hour0 + n - 1 END ;
+  IF b < a THEN RETURN h END ;
+  body := Io.ReadFileAt (scratch, path, 16 + 4 * (a - hour0), 4 * (b - a + 1)) ;
+  IF LEN (body) < 4 * (b - a + 1) THEN
+    RAISE Error ('the hourly file of ' + id + ' is cut short')
+  END ;
+  h.hour0 := a ;
+  h.v := NEW (pool, F64, b - a + 1) ;
+  FOR i := 0 TO b - a DO
+    h.v[i] := F64 (F32.FromBytesLE (SLICE (body, 4 * i, 4)))
+  END ;
+  RETURN h
+EXCEPT
+| Io.IOError (p) : RAISE Error ('the hourly file of ' + id + ' cannot be read')
+| ValueRange : RAISE Error ('the hourly file of ' + id + ' has a broken header')
+END ReadHourly ;
+
+PROCEDURE ReadLine (VAR pool: POOL ; RO dir: STR ; RO name: STR) : Line
+  RAISES Error =
+VAR
+  scratch : POOL ;
+  t : PTR Csv.Table IN scratch ;
+  l : Line ;
+  a, b : SLICE OF F64 ;
+  i, rows : I64 ;
+BEGIN
+  l.day := NEW (pool, F64, 0) ;
+  l.v := NEW (pool, F64, 0) ;
+  IF NOT Io.Exists (dir + '/' + name) THEN RETURN l END ;
+  t := Csv.Open (scratch, dir + '/' + name, Csv.Defaults ()) ;
+  Csv.SetKind (t, 0, Csv.Kind.Real64) ;
+  Csv.SetKind (t, 1, Csv.Kind.Real64) ;
+  Csv.Parse (scratch, t) ;
+  rows := Csv.Rows (t) ;
+  a := Csv.ColF64 (t, 0) ;
+  b := Csv.ColF64 (t, 1) ;
+  l.day := NEW (pool, F64, rows) ;
+  l.v := NEW (pool, F64, rows) ;
+  FOR i := 0 TO rows - 1 DO
+    l.day[i] := a[i] ;
+    l.v[i] := b[i]
+  END ;
+  RETURN l
+EXCEPT
+| Io.IOError (p) : RAISE Error ('cannot read ' + name)
+| Csv.ParseError (what, line, col) : RAISE Error (name + ' does not parse')
+| Csv.RangeError (row, col2) : RAISE Error (name + ' holds a value out of range')
+| ValueRange : RAISE Error (name + ' cannot be read')
+END ReadLine ;
+
+END Product.

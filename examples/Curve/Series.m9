@@ -1,0 +1,233 @@
+DEFINITION MODULE Series ;
+
+(* One station's numbers, from hourly observations to the monthly
+   value the network statistics are made of -- the arithmetic of the
+   Python app's update_ghg.py (produceFile_mt, thoning_filter_daily,
+   get_filt_df), restated without pandas and held to it by
+   gate/series_ref.py:
+
+     hourly values  ->  daily means over UTC days
+     daily means    ->  the Thoning smooth curve, at every day from
+                        the first observation to the last
+     smooth curve   ->  its mean over each calendar month, kept only
+                        for months that have an observation
+
+   Days are counted from 1970-01-01, months as year * 12 + month - 1,
+   so both are plain integers a table can be indexed by.  Every time
+   here is at or after the epoch: the oldest ICOS record starts in
+   1972, and DIV on a negative count is not relied on. *)
+
+IMPORT Ccg ;
+IMPORT Stats ;
+IMPORT Faults ;
+
+CONST
+  MinDays = 550 ;              (* a record spanning fewer days than
+                                  this gets no curve.  A year and a
+                                  half: enough for four annual
+                                  harmonics to mean something.  The
+                                  reference's main branch had 240;
+                                  its zarr branch (2026-10-02) raised
+                                  it to 550, and this follows that *)
+  ShortTerm = 80.0 ;           (* days: the smooth curve's cutoff *)
+  LongTerm = 667.0 ;           (* days: the trend's *)
+  NumPoly = 3 ;
+  NumHarm = 4 ;                (* NOAA's settings for CO2, from
+                                  gml.noaa.gov/webdata/ccgg/trends/
+                                  co2_DEconfig.txt, used for all
+                                  three gases as the reference does *)
+
+PROCEDURE DecimalYear (day: I64) : F64 ;
+  (* the year plus the fraction of it gone by at the START of that
+     day: 1 January is the year exactly *)
+
+PROCEDURE MonthOf (day: I64) : I64 ;
+  (* the month index a day falls in *)
+
+PROCEDURE MonthStamp (month: I64) : I64 RAISES ValueRange ;
+  (* the day a month's value is plotted at: fifteen days before its
+     last, which is where the reference puts it (the 16th of a
+     31-day month) *)
+
+PROCEDURE DailyMeans (RO t: SLICE OF I64 ; RO v: SLICE OF F64 ;
+                      VAR day0: I64) : SLICE OF F64 ;
+  (* t      -- seconds since the epoch, in any order.
+     v      -- the values, one for each t, none of them NaN.
+     day0   -- answers the first day.
+     The result has one mean for every day from the first
+     observation to the last, NaN on a day without any; it is empty
+     when there are no observations at all. *)
+
+PROCEDURE ThoningMonthly (day0: I64 ; RO daily: SLICE OF F64 ;
+                          VAR month0: I64) : SLICE OF F64
+  RAISES ValueRange, Overflow ;
+  (* day0, daily -- DailyMeans's answer.
+     month0      -- answers the first month.
+     One value for every month the record touches: the mean of the
+     smooth curve over the month's days, NaN when the month holds no
+     observation.  EMPTY when the record is shorter than MinDays or
+     too thin to fit -- the reference writes a column of NaN there. *)
+
+PROCEDURE Quantile (RO vals: SLICE OF F64 ; q: F64) : F64
+  RAISES ValueRange, Faults.BadArg ;
+  (* q in 0 .. 1, linear between order statistics (pandas' and
+     numpy's default), over the values that are not NaN; NaN when
+     none is. *)
+
+END Series.
+
+
+IMPLEMENTATION MODULE Series ;
+
+IMPORT Ccg ;
+IMPORT Stats ;
+IMPORT Faults ;
+IMPORT Time ;
+
+PROCEDURE DecimalYear (day: I64) : F64 =
+VAR y, m, d : I64 ;
+BEGIN
+  Time.CivilFromDays (day, y, m, d) ;
+  IF Time.IsLeap (y) THEN
+    RETURN F64 (y) + F64 (day - Time.DaysFromCivil (y, 1, 1)) / 366.0
+  END ;
+  RETURN F64 (y) + F64 (day - Time.DaysFromCivil (y, 1, 1)) / 365.0
+END DecimalYear ;
+
+PROCEDURE MonthOf (day: I64) : I64 =
+VAR y, m, d : I64 ;
+BEGIN
+  Time.CivilFromDays (day, y, m, d) ;
+  RETURN y * 12 + m - 1
+END MonthOf ;
+
+PROCEDURE MonthStamp (month: I64) : I64 RAISES ValueRange =
+VAR y, m : I64 ;
+BEGIN
+  y := month DIV 12 ;
+  m := month MOD 12 + 1 ;
+  RETURN Time.DaysFromCivil (y, m, Time.DaysInMonth (y, m)) - 15
+END MonthStamp ;
+
+PROCEDURE DailyMeans (RO t: SLICE OF I64 ; RO v: SLICE OF F64 ;
+                      VAR day0: I64) : SLICE OF F64 =
+VAR
+  i, d, first, last : I64 ;
+  sum : SLICE OF F64 ;
+  cnt : SLICE OF I64 ;
+BEGIN
+  day0 := 0 ;
+  IF LEN (t) = 0 THEN RETURN NEW (F64, 0) END ;
+  first := t[0] DIV 86400 ;
+  last := first ;
+  FOR i := 1 TO LEN (t) - 1 DO
+    d := t[i] DIV 86400 ;
+    IF d < first THEN first := d END ;
+    IF d > last THEN last := d END
+  END ;
+  day0 := first ;
+  sum := NEW (F64, last - first + 1) ;
+  cnt := NEW (I64, last - first + 1) ;
+  FOR i := 0 TO LEN (t) - 1 DO
+    d := t[i] DIV 86400 - first ;
+    sum[d] := sum[d] + v[i] ;
+    cnt[d] := cnt[d] + 1
+  END ;
+  FOR d := 0 TO last - first DO
+    IF cnt[d] > 0 THEN
+      sum[d] := sum[d] / F64 (cnt[d])
+    ELSE
+      sum[d] := 0.0 / 0.0
+    END
+  END ;
+  RETURN sum
+END DailyMeans ;
+
+PROCEDURE ThoningMonthly (day0: I64 ; RO daily: SLICE OF F64 ;
+                          VAR month0: I64) : SLICE OF F64
+  RAISES ValueRange, Overflow =
+VAR
+  nd, nv, nm, i, k : I64 ;
+  xp, yp, xq, smooth, trend, out : SLICE OF F64 ;
+  days, seen : SLICE OF I64 ;
+BEGIN
+  nd := LEN (daily) ;
+  month0 := 0 ;
+  IF nd < MinDays THEN RETURN NEW (F64, 0) END ;
+  nv := 0 ;
+  FOR i := 0 TO nd - 1 DO
+    IF daily[i] = daily[i] THEN nv := nv + 1 END
+  END ;
+  xp := NEW (F64, nv) ;
+  yp := NEW (F64, nv) ;
+  xq := NEW (F64, nd) ;
+  nv := 0 ;
+  FOR i := 0 TO nd - 1 DO
+    xq[i] := DecimalYear (day0 + i) ;
+    IF daily[i] = daily[i] THEN
+      xp[nv] := xq[i] ;
+      yp[nv] := daily[i] ;
+      nv := nv + 1
+    END
+  END ;
+  smooth := NEW (F64, nd) ;
+  trend := NEW (F64, nd) ;
+  Ccg.Filter (xp, yp, xq, 1.0, ShortTerm, LongTerm, NumPoly, NumHarm,
+              smooth, trend) ;
+
+  month0 := MonthOf (day0) ;
+  nm := MonthOf (day0 + nd - 1) - month0 + 1 ;
+  out := NEW (F64, nm) ;
+  days := NEW (I64, nm) ;
+  seen := NEW (I64, nm) ;
+  FOR i := 0 TO nd - 1 DO
+    k := MonthOf (day0 + i) - month0 ;
+    IF smooth[i] = smooth[i] THEN
+      out[k] := out[k] + smooth[i] ;
+      days[k] := days[k] + 1
+    END ;
+    IF daily[i] = daily[i] THEN seen[k] := seen[k] + 1 END
+  END ;
+  FOR k := 0 TO nm - 1 DO
+    IF seen[k] > 0 AND days[k] > 0 THEN
+      out[k] := out[k] / F64 (days[k])
+    ELSE
+      out[k] := 0.0 / 0.0
+    END
+  END ;
+  RETURN out
+EXCEPT
+  (* a record long enough in days and still too thin to carry
+     eleven coefficients: no curve, as for a short one *)
+| Ccg.TooFew (got, need) :
+    month0 := 0 ;
+    RETURN NEW (F64, 0)
+| Ccg.Singular :
+    month0 := 0 ;
+    RETURN NEW (F64, 0)
+| Stats.TooFew (got, need) :
+    month0 := 0 ;
+    RETURN NEW (F64, 0)
+END ThoningMonthly ;
+
+PROCEDURE Quantile (RO vals: SLICE OF F64 ; q: F64) : F64
+  RAISES ValueRange, Faults.BadArg =
+VAR
+  keep : SLICE OF F64 ;
+  i, n : I64 ;
+BEGIN
+  keep := NEW (F64, LEN (vals)) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (vals) - 1 DO
+    IF vals[i] = vals[i] THEN
+      keep[n] := vals[i] ;
+      n := n + 1
+    END
+  END ;
+  IF n = 0 THEN RETURN 0.0 / 0.0 END ;
+  RETURN Stats.Percentile (SLICE (keep, 0, n), q * 100.0)
+EXCEPT
+| Stats.TooFew (got, need) : RETURN 0.0 / 0.0
+END Quantile ;
+
+END Series.

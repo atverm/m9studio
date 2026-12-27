@@ -28,6 +28,7 @@ END CurveAsk.
 
 IMPLEMENTATION MODULE CurveAsk ;
 
+IMPORT CurveFetch ;
 IMPORT Json ;
 IMPORT Load ;
 IMPORT System ;
@@ -47,7 +48,7 @@ VAR
 BEGIN
   read := TRUE ;
   args := System.Positional (scratch) ;
-  dir := 'data' ;
+  dir := CurveFetch.Folder () ;
   web := 'web' ;
   wrong := '' ;
   today := View.Today () ;
@@ -65,7 +66,10 @@ PROCEDURE Ask (VAR pool: POOL ; control: I64 ; RO request: STR ; VAR reply: STR)
 BEGIN
   IF NOT read THEN Start () END ;
   IF Text.BLen (wrong) > 0 THEN reply := Text.Keep (pool, '{"error":' + Json.Quote (wrong) + '}')
-  ELSE reply := Load.Answer (pool, dir, web, today, request) END ;
+  ELSE
+    CurveFetch.Need (dir) ;
+    reply := Text.Keep (pool, CurveFetch.Told (Load.Answer (pool, dir, web, today, request)))
+  END ;
   RETURN TRUE
 END Ask ;
 

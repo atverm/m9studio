@@ -14,13 +14,15 @@ TYPE
              Line4, FindItem, ReplaceItem, NextItem, PreviousItem, LineItem,
              Line5, ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem,
              Line6, ClassicItem, RunMenu, RunItem, BuildItem, PageItem,
-             StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
-             SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool,
-             Palette, Status, Files, Split1, Below, ErrorsPage, Errors,
-             OutputPage, Output, AssistPage, AskBar, SendButton, Question,
-             Talk, Split2, Inspector, Parts, Sides, PropsPage, Props,
-             EventsPage, Events, Pages, Opening, Making, CheckTimer,
-             DiskTimer, Checker, Builder, Runner, Claude) ;
+             StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+             FileCloseItem, FileSaveItem, FileRenameItem, TabPopup,
+             TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+             OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool,
+             PageTool, StopTool, Palette, Status, Files, Split1, Below,
+             ErrorsPage, Errors, OutputPage, Output, AssistPage, AskBar,
+             SendButton, Question, Talk, Split2, Inspector, Parts, Sides,
+             PropsPage, Props, EventsPage, Events, Pages, Opening, Making,
+             CheckTimer, DiskTimer, Checker, Builder, Runner, Claude) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
@@ -29,12 +31,14 @@ TYPE
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
     LiveItem, Line6, ClassicItem, RunMenu, RunItem, BuildItem, PageItem,
-    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
-    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
-    Split1, Below, ErrorsPage, Errors, OutputPage, Output, AssistPage,
-    AskBar, SendButton, Question, Talk, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
-    DiskTimer, Checker, Builder, Runner, Claude : I64 ;
+    StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem, FileCloseItem,
+    FileSaveItem, FileRenameItem, TabPopup, TabOpenItem, TabCloseItem,
+    TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool, SaveAllTool, Gap1,
+    BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files, Split1,
+    Below, ErrorsPage, Errors, OutputPage, Output, AssistPage, AskBar,
+    SendButton, Question, Talk, Split2, Inspector, Parts, Sides, PropsPage,
+    Props, EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
+    Checker, Builder, Runner, Claude : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -74,12 +78,18 @@ BEGIN
   Gui.SetString (ui.QuitItem, Gui.Prop.ShortCut, 'Ctrl+Q') ;
   ui.EditMenu := Gui.Add (Gui.Kind.MenuItem, ui.Menu, 'Edit', 0, 0, 0, 0) ;
   ui.UndoItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Undo', 0, 0, 0, 0) ;
+  Gui.SetString (ui.UndoItem, Gui.Prop.ShortCut, 'Ctrl+Z') ;
   ui.RedoItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Redo', 0, 0, 0, 0) ;
+  Gui.SetString (ui.RedoItem, Gui.Prop.ShortCut, 'Ctrl+Shift+Z') ;
   ui.Line3 := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, '-', 0, 0, 0, 0) ;
   ui.CutItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Cut', 0, 0, 0, 0) ;
+  Gui.SetString (ui.CutItem, Gui.Prop.ShortCut, 'Ctrl+X') ;
   ui.CopyItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Copy', 0, 0, 0, 0) ;
+  Gui.SetString (ui.CopyItem, Gui.Prop.ShortCut, 'Ctrl+C') ;
   ui.PasteItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Paste', 0, 0, 0, 0) ;
+  Gui.SetString (ui.PasteItem, Gui.Prop.ShortCut, 'Ctrl+V') ;
   ui.SelectItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Select all', 0, 0, 0, 0) ;
+  Gui.SetString (ui.SelectItem, Gui.Prop.ShortCut, 'Ctrl+A') ;
   ui.Line4 := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, '-', 0, 0, 0, 0) ;
   ui.FindItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Find...', 0, 0, 0, 0) ;
   Gui.SetString (ui.FindItem, Gui.Prop.ShortCut, 'Ctrl+F') ;
@@ -114,6 +124,16 @@ BEGIN
   Gui.SetString (ui.StopItem, Gui.Prop.ShortCut, 'Ctrl+F2') ;
   ui.HelpMenu := Gui.Add (Gui.Kind.MenuItem, ui.Menu, 'Help', 0, 0, 0, 0) ;
   ui.AboutItem := Gui.Add (Gui.Kind.MenuItem, ui.HelpMenu, 'About', 0, 0, 0, 0) ;
+  ui.FilePopup := Gui.Add (Gui.Kind.PopupMenu, ui.Main, '', 0, 0, 0, 0) ;
+  ui.FileOpenItem := Gui.Add (Gui.Kind.MenuItem, ui.FilePopup, 'Open', 0, 0, 0, 0) ;
+  ui.FileCloseItem := Gui.Add (Gui.Kind.MenuItem, ui.FilePopup, 'Close', 0, 0, 0, 0) ;
+  ui.FileSaveItem := Gui.Add (Gui.Kind.MenuItem, ui.FilePopup, 'Save', 0, 0, 0, 0) ;
+  ui.FileRenameItem := Gui.Add (Gui.Kind.MenuItem, ui.FilePopup, 'Rename...', 0, 0, 0, 0) ;
+  ui.TabPopup := Gui.Add (Gui.Kind.PopupMenu, ui.Main, '', 0, 0, 0, 0) ;
+  ui.TabOpenItem := Gui.Add (Gui.Kind.MenuItem, ui.TabPopup, 'Open...', 0, 0, 0, 0) ;
+  ui.TabCloseItem := Gui.Add (Gui.Kind.MenuItem, ui.TabPopup, 'Close', 0, 0, 0, 0) ;
+  ui.TabSaveItem := Gui.Add (Gui.Kind.MenuItem, ui.TabPopup, 'Save', 0, 0, 0, 0) ;
+  ui.TabRenameItem := Gui.Add (Gui.Kind.MenuItem, ui.TabPopup, 'Rename...', 0, 0, 0, 0) ;
   ui.Tools := Gui.Add (Gui.Kind.ToolBar, ui.Main, '', 0, 0, 150, 28) ;
   Gui.Dock (ui.Tools, Layout.Align.Top) ;
   ui.OpenTool := Gui.Add (Gui.Kind.ToolButton, ui.Tools, 'Open', 0, 0, 0, 0) ;
@@ -192,6 +212,8 @@ BEGIN
   ui.Builder := Gui.Add (Gui.Kind.Process, ui.Main, '', 0, 0, 0, 0) ;
   ui.Runner := Gui.Add (Gui.Kind.Process, ui.Main, '', 0, 0, 0, 0) ;
   ui.Claude := Gui.Add (Gui.Kind.Process, ui.Main, '', 0, 0, 0, 0) ;
+  Gui.SetNumber (ui.Files, Gui.Prop.PopupMenu, ui.FilePopup) ;
+  Gui.SetNumber (ui.Pages, Gui.Prop.PopupMenu, ui.TabPopup) ;
   made := ui
 END Build ;
 

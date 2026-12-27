@@ -28,9 +28,21 @@ done
 # that has sourced this sees the list with M9PATH in it already
 [ -f "${M9LIBRARY%%:*}/Io.m9" ] || { echo "no standard library: set M9LIBRARY"; exit 1; }
 # M9PATH names more folders of modules, separated as $PATH is: a program's
-# own that are not beside it (examples/Curve: the demo's, from fetch.sh).
+# own that are not beside it.
 if [ -n "${M9PATH:-}" ]; then
   case ":$M9LIBRARY:" in *":$M9PATH:"*) ;; *) M9LIBRARY=$M9LIBRARY:$M9PATH ;; esac
+fi
+# m9.path beside the program (SRC) names more folders of its modules, one a
+# line, relative to it; # begins a comment
+if [ -n "${SRC:-}" ] && [ -f "$(dirname "$SRC")/m9.path" ]; then
+  _pd=$(dirname "$SRC")
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    _l=${_l%%#*}; _l=$(echo "$_l" | sed 's/[[:space:]]*$//; s/^[[:space:]]*//')
+    [ -n "$_l" ] || continue
+    case $_l in /*) ;; *) _l=$_pd/$_l ;; esac
+    [ -d "$_l" ] && _l=$(cd "$_l" && pwd)
+    case ":$M9LIBRARY:" in *":$_l:"*) ;; *) M9LIBRARY=$M9LIBRARY:$_l ;; esac
+  done < "$_pd/m9.path"
 fi
 export M9RUNTIME M9LIBRARY
 # pictures SRC DIR copies the pictures the program's forms name to DIR.

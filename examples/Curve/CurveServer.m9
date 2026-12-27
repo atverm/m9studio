@@ -6,11 +6,12 @@ MODULE CurveServer ;
    program answers its own (CurveAsk).  build-web.sh builds it beside
    the page, as DIR.server, and m9serve.sh runs it in m9serve's place.
 
-   Where m9curve's files are is in its environment: CURVE_DATA, the
-   folder of the product files (data when it is not set), CURVE_WEB,
-   m9curve's web folder for the About text (web), and CURVE_TODAY, the
-   day it is (YYYY-MM-DD; today). *)
+   The products are in CurveFetch.Folder (CURVE_DATA, else the user's
+   cache), read from the ICOS ObsPack zarr store the first time they are
+   asked for; CURVE_WEB is the folder of the page with the About text
+   (web), and CURVE_TODAY the day it is (YYYY-MM-DD; today). *)
 
+IMPORT CurveFetch ;
 IMPORT HttpServer ;
 IMPORT Io ;
 IMPORT Load ;
@@ -42,7 +43,8 @@ VAR
   answer : STR ;
 BEGIN
   IF NOT Serve.Allowed (q) THEN RETURN Serve.Forbidden () END ;
-  answer := Load.Answer (scratch, data, web, today, Text.FromUtf8 (q.body)) ;
+  CurveFetch.Need (data) ;
+  answer := CurveFetch.Told (Load.Answer (scratch, data, web, today, Text.FromUtf8 (q.body))) ;
   RETURN HttpServer.WithHeader (HttpServer.Reply (200, 'application/json', answer), 'Cache-Control', 'no-store')
 EXCEPT
 | ValueRange : RETURN HttpServer.Reply (400, 'application/json', '{"error":"the request is not UTF-8"}')
@@ -50,7 +52,7 @@ END Asked ;
 
 BEGIN
   router := Serve.Open () ;
-  data := Env ('CURVE_DATA', 'data') ;
+  data := CurveFetch.Folder () ;
   web := Env ('CURVE_WEB', 'web') ;
   day := Env ('CURVE_TODAY', '') ;
   today := View.Today () ;

@@ -1,0 +1,429 @@
+DEFINITION MODULE Update ;
+
+(* The daily job: read the store, do the arithmetic, write the
+   products the server reads (Product.m9 says what they are).
+
+   For each gas, every station of the roster is read once.  Its
+   hourly means go to its own file as soon as they are computed; its
+   monthly values wait until every station has answered, because the
+   network's percentiles are taken across all of them and a table
+   missing a station would move the median without saying so.  So a
+   station that cannot be read FAILS THE GAS: the monthly table and
+   the station list on disk stay as they were, the failure is
+   printed, and the next run tries again.
+
+   The table runs from the first month any station has a value to
+   the month BEFORE the current one, which is not over yet -- the
+   reference's rule.
+
+   A LONG GAP IN AN INTAKE'S RECORD IS FILLED FROM THE SITE'S OTHER
+   INTAKES.  A station's record is one intake's (Obs.Roster: the
+   highest that measures the gas), and an intake can be silent for
+   years while another at the same mast keeps measuring -- Mace
+   Head's 24 m intake has no CO2 or CH4 from March 2023 to July 2026,
+   its 6.5 m intake exactly those years (Alex, 2026-10-08).  So every
+   gap longer than GapDays in the chosen intake's hours, and the time
+   after its last hour, is filled with the hours of whichever other
+   intake has the most in that span.  Short gaps are left: an hour at
+   6.5 m is not an hour at 24 m, and a day without data is a day
+   without data.  What was taken from where is printed. *)
+
+IMPORT Json ;
+
+PROCEDURE Gas (RO storeUrl: STR ; RO dir: STR ; RO gas: STR ;
+               catalog: PTR Json.Node) : BOOL ;
+  (* one gas's stations, hourly files and monthly table; FALSE, with
+     the reason on stderr, when it could not be completed *)
+
+PROCEDURE Lines (RO dir: STR ; RO gas: STR) : BOOL ;
+  (* NOAA's global line for the gas, and Mauna Loa's for co2; a line
+     that cannot be fetched keeps its previous file *)
+
+PROCEDURE Run (RO storeUrl: STR ; RO dir: STR ;
+               RO gases: SLICE OF STR) : I64 ;
+  (* everything, for each gas named; answers how many parts failed *)
+
+END Update.
+
+
+IMPLEMENTATION MODULE Update ;
+
+IMPORT Faults ;
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Json ;
+IMPORT Noaa ;
+IMPORT Obs ;
+IMPORT Product ;
+IMPORT Series ;
+IMPORT Text ;
+IMPORT Time ;
+
+CONST
+  Attempts = 3 ;               (* a chunk that fails to arrive is
+                                  usually a connection, not a store *)
+  GapDays = 30 ;               (* a gap this long or longer is filled
+                                  from another intake *)
+
+TYPE
+  Col = RECORD
+    month0 : I64 ;
+    v : SLICE OF F64 ;
+  END ;
+
+PROCEDURE Fetch (VAR pool: POOL ; RO storeUrl: STR ; RO id: STR ;
+                 RO gas: STR) : Obs.Rows
+  RAISES Obs.Error =
+VAR
+  attempt : I64 ;
+  why : STR ;
+BEGIN
+  attempt := 1 ;
+  LOOP
+    BEGIN
+      RETURN Obs.Hourly (pool, storeUrl, id, gas)
+    EXCEPT
+    | Obs.Error (msg) :
+        why := msg ;
+        IF attempt >= Attempts THEN
+          RAISE Obs.Error (id + ' ' + gas + ': ' + why)
+        END
+    END ;
+    Time.Sleep (2000 * attempt) ;
+    attempt := attempt + 1
+  END
+END Fetch ;
+
+PROCEDURE DayOf (t: I64) : STR RAISES ValueRange =
+VAR y, m, d : I64 ;
+BEGIN
+  Time.CivilFromDays (t DIV 86400, y, m, d) ;
+  RETURN Fmt.I64Pad (y, 4, TRUE) + '-' + Fmt.I64Pad (m, 2, TRUE) + '-'
+         + Fmt.I64Pad (d, 2, TRUE)
+END DayOf ;
+
+(* the primary's hours with every long gap -- and the time after its
+   last hour -- filled from the other intake that has the most hours
+   there.  The primary's hours come time-ordered from the store; the
+   answer is not ordered, and nothing downstream needs it to be. *)
+PROCEDURE Filled (VAR pool: POOL ; RO storeUrl: STR ; RO gas: STR ;
+                  RO id: STR ; RO rows: Obs.Rows ; RO others: SLICE OF STR)
+  : Obs.Rows
+  RAISES Obs.Error, ValueRange =
+VAR
+  scratch : POOL ;
+  from, upto : SLICE OF I64 ;
+  other : SLICE OF Obs.Rows ;
+  got : SLICE OF BOOL ;
+  out : Obs.Rows ;
+  now : Time.Instant ;
+  n, g, i, k, j, best, bestN, cnt, total : I64 ;
+BEGIN
+  n := LEN (rows.t) ;
+  IF n = 0 OR LEN (others) = 0 THEN RETURN rows END ;
+  (* the gaps: a span between two hours, or after the last one *)
+  from := NEW (scratch, I64, n + 1) ;
+  upto := NEW (scratch, I64, n + 1) ;
+  g := 0 ;
+  FOR i := 1 TO n - 1 DO
+    IF rows.t[i] - rows.t[i - 1] >= GapDays * 86400 THEN
+      from[g] := rows.t[i - 1] ;
+      upto[g] := rows.t[i] ;
+      g := g + 1
+    END
+  END ;
+  now := Time.Now () ;
+  IF I64 (now.t) - rows.t[n - 1] >= GapDays * 86400 THEN
+    from[g] := rows.t[n - 1] ;
+    upto[g] := I64 (now.t) ;
+    g := g + 1
+  END ;
+  IF g = 0 THEN RETURN rows END ;
+
+  other := NEW (scratch, Obs.Rows, LEN (others)) ;
+  got := NEW (scratch, BOOL, LEN (others)) ;
+  out.t := NEW (pool, I64, n) ;
+  out.v := NEW (pool, F64, n) ;
+  FOR i := 0 TO n - 1 DO
+    out.t[i] := rows.t[i] ;
+    out.v[i] := rows.v[i]
+  END ;
+  total := n ;
+  FOR k := 0 TO g - 1 DO
+    best := -1 ;
+    bestN := 0 ;
+    FOR j := 0 TO LEN (others) - 1 DO
+      IF NOT got[j] THEN
+        other[j] := Fetch (scratch, storeUrl, others[j], gas) ;
+        got[j] := TRUE
+      END ;
+      cnt := 0 ;
+      FOR i := 0 TO LEN (other[j].t) - 1 DO
+        IF other[j].t[i] > from[k] AND other[j].t[i] < upto[k] THEN
+          cnt := cnt + 1
+        END
+      END ;
+      IF cnt > bestN THEN
+        best := j ;
+        bestN := cnt
+      END
+    END ;
+    IF best >= 0 THEN
+      (* grown by what this gap takes: a copy, since a pool slice
+         has no append *)
+      out.t := Grown (pool, out.t, total, bestN) ;
+      out.v := GrownF (pool, out.v, total, bestN) ;
+      FOR i := 0 TO LEN (other[best].t) - 1 DO
+        IF other[best].t[i] > from[k] AND other[best].t[i] < upto[k] THEN
+          out.t[total] := other[best].t[i] ;
+          out.v[total] := other[best].v[i] ;
+          total := total + 1
+        END
+      END ;
+      Io.WriteLine (gas + ' ' + id + '  ' + DayOf (from[k]) + ' .. '
+                    + DayOf (upto[k]) + ' filled from ' + others[best]
+                    + ' (' + Fmt.I64Str (bestN) + ' hours)')
+    END
+  END ;
+  out.t := SLICE (out.t, 0, total) ;
+  out.v := SLICE (out.v, 0, total) ;
+  RETURN out
+END Filled ;
+
+PROCEDURE Grown (VAR pool: POOL ; RO a: SLICE OF I64 ; n, more: I64)
+  : SLICE OF I64 =
+VAR
+  b : SLICE OF I64 ;
+  i : I64 ;
+BEGIN
+  b := NEW (pool, I64, n + more) ;
+  FOR i := 0 TO n - 1 DO b[i] := a[i] END ;
+  RETURN b
+END Grown ;
+
+PROCEDURE GrownF (VAR pool: POOL ; RO a: SLICE OF F64 ; n, more: I64)
+  : SLICE OF F64 =
+VAR
+  b : SLICE OF F64 ;
+  i : I64 ;
+BEGIN
+  b := NEW (pool, F64, n + more) ;
+  FOR i := 0 TO n - 1 DO b[i] := a[i] END ;
+  RETURN b
+END GrownF ;
+
+(* one station: its hourly file written, its monthly values answered
+   in `pool`.  Everything else it needs dies with this frame. *)
+PROCEDURE Station (VAR pool: POOL ; RO storeUrl: STR ; RO dir: STR ;
+                   RO gas: STR ; catalog: PTR Json.Node ;
+                   RO st: Obs.Station) : Col
+  RAISES Obs.Error, Product.Error, ValueRange, Overflow =
+VAR
+  scratch : POOL ;
+  rows : Obs.Rows ;
+  c : Col ;
+  hv, daily, monthly : SLICE OF F64 ;
+  cnt : SLICE OF I64 ;
+  i, h, h0, h1, day0, month0 : I64 ;
+  id : STR ;
+BEGIN
+  id := st.id ;
+  c.month0 := 0 ;
+  c.v := NEW (pool, F64, 0) ;
+  rows := Fetch (scratch, storeUrl, id, gas) ;
+  rows := Filled (scratch, storeUrl, gas, id, rows,
+                  Obs.Others (scratch, catalog, gas, st.site, st.height)) ;
+  IF LEN (rows.t) = 0 THEN
+    Io.WriteLine (gas + ' ' + id + '  no accepted observations') ;
+    RETURN c
+  END ;
+
+  h0 := rows.t[0] DIV 3600 ;
+  h1 := h0 ;
+  FOR i := 1 TO LEN (rows.t) - 1 DO
+    h := rows.t[i] DIV 3600 ;
+    IF h < h0 THEN h0 := h END ;
+    IF h > h1 THEN h1 := h END
+  END ;
+  hv := NEW (scratch, F64, h1 - h0 + 1) ;
+  cnt := NEW (scratch, I64, h1 - h0 + 1) ;
+  FOR i := 0 TO LEN (rows.t) - 1 DO
+    h := rows.t[i] DIV 3600 - h0 ;
+    hv[h] := hv[h] + rows.v[i] ;
+    cnt[h] := cnt[h] + 1
+  END ;
+  FOR h := 0 TO h1 - h0 DO
+    IF cnt[h] > 0 THEN
+      hv[h] := hv[h] / F64 (cnt[h])
+    ELSE
+      hv[h] := 0.0 / 0.0
+    END
+  END ;
+  Product.WriteHourly (dir, gas, id, h0, hv) ;
+
+  day0 := 0 ;
+  month0 := 0 ;
+  daily := Series.DailyMeans (rows.t, rows.v, day0) ;
+  monthly := Series.ThoningMonthly (day0, daily, month0) ;
+  c.month0 := month0 ;
+  c.v := NEW (pool, F64, LEN (monthly)) ;
+  FOR i := 0 TO LEN (monthly) - 1 DO c.v[i] := monthly[i] END ;
+  Io.WriteLine (gas + ' ' + id + '  ' + Fmt.I64Str (LEN (rows.t))
+                + ' hours, ' + Fmt.I64Str (LEN (daily)) + ' days, '
+                + Fmt.I64Str (LEN (monthly)) + ' months') ;
+  RETURN c
+END Station ;
+
+PROCEDURE Build (RO storeUrl: STR ; RO dir: STR ; RO gas: STR ;
+                 catalog: PTR Json.Node)
+  RAISES Obs.Error, Product.Error, ValueRange, Overflow, Faults.BadArg =
+VAR
+  pool : POOL ;
+  st : SLICE OF Obs.Station ;
+  cols : SLICE OF Col ;
+  table, pct : SLICE OF F64 ;
+  now : Time.Civil ;
+  ns, j, k, q, first, last, months, m : I64 ;
+BEGIN
+  st := Obs.Roster (pool, catalog, gas) ;
+  ns := LEN (st) ;
+  IF ns = 0 THEN RAISE Obs.Error ('the store lists no station for ' + gas) END ;
+  Io.WriteLine (gas + ': ' + Fmt.I64Str (ns) + ' stations') ;
+  cols := NEW (pool, Col, ns) ;
+  FOR j := 0 TO ns - 1 DO
+    cols[j] := Station (pool, storeUrl, dir, gas, catalog, st[j])
+  END ;
+
+  now := Time.ToCivil (Time.Now ()) ;
+  last := now.year * 12 + now.month - 2 ;
+  first := last + 1 ;
+  FOR j := 0 TO ns - 1 DO
+    IF LEN (cols[j].v) > 0 AND cols[j].month0 < first THEN
+      first := cols[j].month0
+    END
+  END ;
+  IF first > last THEN
+    RAISE Obs.Error ('no station of ' + gas + ' has a monthly value')
+  END ;
+  months := last - first + 1 ;
+
+  table := NEW (pool, F64, months * ns) ;
+  FOR k := 0 TO months * ns - 1 DO table[k] := 0.0 / 0.0 END ;
+  FOR j := 0 TO ns - 1 DO
+    FOR m := 0 TO LEN (cols[j].v) - 1 DO
+      k := cols[j].month0 + m - first ;
+      IF k >= 0 AND k < months THEN
+        table[k * ns + j] := cols[j].v[m]
+      END
+    END
+  END ;
+  pct := NEW (pool, F64, months * Product.Quantiles) ;
+  FOR k := 0 TO months - 1 DO
+    FOR q := 0 TO Product.Quantiles - 1 DO
+      pct[k * Product.Quantiles + q] :=
+        Series.Quantile (SLICE (table, k * ns, ns),
+                         F64 (5 * (q + 1)) / 100.0)
+    END
+  END ;
+  Product.WriteMonthly (dir, gas, st, first, months, table, pct) ;
+  Product.WriteStations (dir, gas, st) ;
+  Io.WriteLine (gas + ': ' + Fmt.I64Str (months) + ' months written')
+END Build ;
+
+PROCEDURE Gas (RO storeUrl: STR ; RO dir: STR ; RO gas: STR ;
+               catalog: PTR Json.Node) : BOOL =
+VAR why : STR ;
+BEGIN
+  Build (storeUrl, dir, gas, catalog) ;
+  RETURN TRUE
+EXCEPT
+| Obs.Error (msg) :
+    why := msg ;
+    Io.ErrLine (gas + ' FAILED: ' + why) ;
+    RETURN FALSE
+| Product.Error (msg2) :
+    why := msg2 ;
+    Io.ErrLine (gas + ' FAILED: ' + why) ;
+    RETURN FALSE
+| Faults.BadArg (msg3) :
+    Io.ErrLine (gas + ' FAILED: a percentile was asked outside 0..100') ;
+    RETURN FALSE
+| ValueRange :
+    Io.ErrLine (gas + ' FAILED: a value out of range in the arithmetic') ;
+    RETURN FALSE
+| Overflow :
+    Io.ErrLine (gas + ' FAILED: an overflow in the arithmetic') ;
+    RETURN FALSE
+END Gas ;
+
+PROCEDURE OneLine (RO dir: STR ; RO gas: STR ; mlo: BOOL ;
+                   RO name: STR) : BOOL =
+VAR
+  pool : POOL ;
+  l : Product.Line ;
+  why : STR ;
+BEGIN
+  l := Noaa.Monthly (pool, gas, mlo) ;
+  Product.WriteLine (dir, name, l.day, l.v) ;
+  Io.WriteLine (name + ': ' + Fmt.I64Str (LEN (l.day)) + ' months') ;
+  RETURN TRUE
+EXCEPT
+| Noaa.Error (msg) :
+    why := msg ;
+    Io.ErrLine (name + ' kept as it was: ' + why) ;
+    RETURN FALSE
+| Product.Error (msg2) :
+    why := msg2 ;
+    Io.ErrLine (name + ' kept as it was: ' + why) ;
+    RETURN FALSE
+END OneLine ;
+
+PROCEDURE Lines (RO dir: STR ; RO gas: STR) : BOOL =
+VAR ok : BOOL ;
+BEGIN
+  ok := OneLine (dir, gas, FALSE, gas + '_global.csv') ;
+  IF Text.Eq (gas, 'co2') THEN
+    ok := OneLine (dir, gas, TRUE, gas + '_mlo.csv') AND ok
+  END ;
+  RETURN ok
+END Lines ;
+
+PROCEDURE Run (RO storeUrl: STR ; RO dir: STR ;
+               RO gases: SLICE OF STR) : I64 =
+VAR
+  pool : POOL ;
+  catalog : PTR Json.Node IN pool ;
+  failed, i : I64 ;
+  why : STR ;
+BEGIN
+  failed := 0 ;
+  BEGIN
+    Io.MkDir (dir)
+  EXCEPT
+  | Io.IOError (p) :
+      Io.ErrLine ('cannot make the data directory ' + dir) ;
+      RETURN LEN (gases)
+  | ValueRange :
+      Io.ErrLine ('not a directory name: ' + dir) ;
+      RETURN LEN (gases)
+  END ;
+  FOR i := 0 TO LEN (gases) - 1 DO
+    IF NOT Lines (dir, gases[i]) THEN failed := failed + 1 END
+  END ;
+  BEGIN
+    catalog := Obs.Catalog (pool, storeUrl) ;
+    FOR i := 0 TO LEN (gases) - 1 DO
+      IF NOT Gas (storeUrl, dir, gases[i], catalog) THEN
+        failed := failed + 1
+      END
+    END
+  EXCEPT
+  | Obs.Error (msg) :
+      why := msg ;
+      Io.ErrLine ('FAILED: ' + why) ;
+      failed := failed + LEN (gases)
+  END ;
+  RETURN failed
+END Run ;
+
+END Update.

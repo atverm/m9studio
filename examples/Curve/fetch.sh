@@ -1,32 +1,34 @@
 #!/bin/sh
-# fetch.sh [DIR]: m9curve's files that curve.pin names, at its commit,
-# into DIR (default build/curve/m9curve), with the renames it lists
-# made in the copy.  The source is a checkout of m9curve: $M9CURVE,
-# else ../../m9curve beside the m9 folder; without one it exits 77.  A
-# DIR that holds the same pin already is left as it is.
+# fetch.sh refreshes the copy of m9curve's parts that the Curve demo
+# carries (ORIGIN.md), for a maintainer: it takes the files curve.pin
+# names, at its commit, out of a checkout of m9curve and puts them where
+# ORIGIN.md says, src/ beside the form, web/index.html into web/, the
+# gate's fixture and goldens into test/curve.  Neither the demo nor
+# test/curve.sh needs it: the copy is in the repository.
+#
+# The checkout is $M9CURVE, else one beside the m9 folder, beside this
+# Studio or in ~/code; without one it exits 77.  Change curve.pin's commit
+# first to take a newer m9curve, then run test/curve.sh.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
-OUT=${1:-$ROOT/build/curve/m9curve}
 PIN=$HERE/curve.pin
-if [ -f "$OUT/curve.pin" ] && cmp -s "$PIN" "$OUT/curve.pin"; then exit 0; fi
-SRC=${M9CURVE:-$ROOT/../../m9curve}
-[ -d "$SRC/.git" ] || [ -f "$SRC/.git" ] ||
-  { echo "fetch.sh: no checkout of m9curve at $SRC (set M9CURVE)"; exit 77; }
-C=$(sed -n 's/^m9curve //p' "$PIN")
-FILES=$(grep -v '^#' "$PIN" | grep -v '^m9curve \|^rename ')
-mkdir -p "$OUT.new"
-# shellcheck disable=SC2086
-git -C "$SRC" archive "$C" $FILES | tar -C "$OUT.new" -xf -
-# rename OLD NEW: the module OLD is NEW in the copy, its file and every
-# word OLD in the modules (IMPORT OLD, OLD.Name, MODULE OLD, END OLD)
-sed -n 's/^rename //p' "$PIN" | while read -r old new; do
-  for f in "$OUT.new"/src/*.m9; do
-    perl -pe "s/\\b$old\\b/$new/g" "$f" > "$f.r" && mv "$f.r" "$f"
+SRC=${M9CURVE:-}
+if [ -z "$SRC" ]; then
+  for d in "$ROOT/../../m9curve" "$ROOT/../m9curve" "$HOME/code/m9curve"; do
+    if [ -d "$d/.git" ] || [ -f "$d/.git" ]; then SRC=$d; break; fi
   done
-  mv "$OUT.new/src/$old.m9" "$OUT.new/src/$new.m9"
-done
-cp "$PIN" "$OUT.new/curve.pin"
-[ ! -d "$OUT" ] || mv "$OUT" "$OUT.old.$$"
-mv "$OUT.new" "$OUT"
-echo "fetch.sh: m9curve at ${C%"${C#???????}"} in $OUT"
+fi
+[ -n "$SRC" ] && { [ -d "$SRC/.git" ] || [ -f "$SRC/.git" ]; } ||
+  { echo "fetch.sh: no checkout of m9curve beside the m9 folder, beside this Studio or in ~/code (set M9CURVE)"; exit 77; }
+C=$(sed -n 's/^m9curve //p' "$PIN")
+FILES=$(grep -v '^#' "$PIN" | grep -v '^m9curve ')
+T=$(mktemp -d)
+# shellcheck disable=SC2086
+git -C "$SRC" archive "$C" $FILES | tar -C "$T" -xf -
+for f in "$T"/src/*.m9; do cp "$f" "$HERE/"; done
+mkdir -p "$HERE/web" "$ROOT/test/curve/fixture" "$ROOT/test/curve/golden"
+cp "$T/web/index.html" "$HERE/web/"
+cp -R "$T/gate/fixture/." "$ROOT/test/curve/fixture/"
+cp -R "$T/gate/golden/view" "$ROOT/test/curve/golden/"
+echo "fetch.sh: m9curve at $(echo "$C" | cut -c1-7) copied; now: git diff, ORIGIN.md's commit, test/curve.sh"

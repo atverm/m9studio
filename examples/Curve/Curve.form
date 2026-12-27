@@ -5,6 +5,11 @@ form Curve
   Style = Bootstrap
   OnShow = CurveShow
   OnAnswer = CurveAnswer
+  Timer Again
+    Interval = 3000
+    Enabled = FALSE
+    OnTimer = AgainTimer
+  end
   Panel Bar
     Align = Top
     Height = 44

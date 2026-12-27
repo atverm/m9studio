@@ -1132,6 +1132,7 @@ export async function start (url, root) {
         }, () => done (''))
       }, null]
       win.prop.Dark = [null, () => matchMedia ('(prefers-color-scheme: dark)').matches ? 1 : 0]
+      win.prop.Focus = [null, () => { const e = document.activeElement?.closest?.('[data-control]') ; return e ? Number (e.dataset.control) : 0 }]
       document.addEventListener ('paste', (e) => { clip = e.clipboardData?.getData ('text') ?? clip })
       win.prop.MouseX = [null, () => mouse.x] ; win.prop.MouseY = [null, () => mouse.y]
       win.prop.Grip = [null, () => mouse.grip]

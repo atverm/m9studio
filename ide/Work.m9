@@ -36,8 +36,23 @@ PROCEDURE Turned () RAISES Gui.GuiError ;
 PROCEDURE Look () RAISES Gui.GuiError ;
   (* Look takes in what other programs have changed on the disk. *)
 PROCEDURE OpenChosen () RAISES Gui.GuiError ;
-PROCEDURE GoToChosen () RAISES Gui.GuiError ;
-  (* the file chosen in the tree, and the place of the error chosen *)
+PROCEDURE TurnToChosen () : BOOL RAISES Gui.GuiError ;
+  (* TurnToChosen turns to the file chosen in the tree, when it is open:
+     FALSE when it is not. *)
+PROCEDURE ToRename (fromTree: BOOL) : BOOL RAISES Gui.GuiError ;
+  (* ToRename takes the file chosen in the tree, or the one in front, as
+     the one to rename: FALSE, and says why, when it cannot be. *)
+PROCEDURE Renaming () : STR ;
+  (* the name of the file to rename *)
+PROCEDURE Rename (RO name: STR) RAISES Gui.GuiError ;
+  (* Rename gives that file another name in its folder, on the disk and in
+     its tab.  A module's heading and its END take the new name, as m9c
+     asks; the modules that import it are told of.  A form and a project
+     are renamed by the name they have inside. *)
+PROCEDURE GoToChosen (go: BOOL) RAISES Gui.GuiError ;
+  (* the file chosen in the tree, and the place of the error chosen,
+     shown with the keyboard left on the errors (a click: Copy copies the
+     error), or gone to (go: a double click) *)
 
 PROCEDURE Perform (command: Gui.Command) RAISES Gui.GuiError ;
 PROCEDURE Lines () : I64 RAISES Gui.GuiError ;
@@ -104,6 +119,7 @@ IMPORT Handlers ;
 IMPORT Insight ;
 IMPORT Io ;
 IMPORT Layout ;
+IMPORT Lex ;
 IMPORT Project ;
 IMPORT Regex ;
 IMPORT System ;
@@ -152,6 +168,7 @@ VAR
   talks : BOOL ;                   (* says what happens, for the tests *)
   note : STR ;                     (* at the end of the status bar *)
   asked : Question ;
+  renaming : STR ;                 (* the file ToRename took *)
   askedFile : I64 ;                (* the edit of the file it is about *)
   leaving : BOOL ;
   checking, building, running, again, rerun : BOOL ;
@@ -982,7 +999,145 @@ BEGIN
   IF k >= 0 AND k < treeCount THEN Open (tree[k]) END
 END OpenChosen ;
 
-PROCEDURE GoToChosen () RAISES Gui.GuiError =
+PROCEDURE TurnToChosen () : BOOL RAISES Gui.GuiError =
+VAR
+  k, f : I64 ;
+BEGIN
+  k := Gui.GetNumber (ui.Files, Gui.Prop.ItemIndex) ;
+  IF k < 0 OR k >= treeCount THEN RETURN FALSE END ;
+  f := Opened (tree[k]) ;
+  IF f < 0 THEN Tell (Name (tree[k]) + ' is not open') ; RETURN FALSE END ;
+  TurnTo (f) ;
+  RETURN TRUE
+END TurnToChosen ;
+
+PROCEDURE ToRename (fromTree: BOOL) : BOOL RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+  path : STR ;
+BEGIN
+  path := '' ;
+  IF fromTree THEN
+    k := Gui.GetNumber (ui.Files, Gui.Prop.ItemIndex) ;
+    IF k >= 0 AND k < treeCount THEN path := tree[k] END
+  ELSE
+    k := Front () ;
+    IF k >= 0 THEN path := files[k].path END
+  END ;
+  IF Text.Eq (path, '') THEN RETURN FALSE END ;
+  IF Text.EndsWith (path, '.form') OR Text.EndsWith (path, '.project') THEN
+    Tell (Name (path) + ' is renamed by its own name: Name in the inspector for a form, the name after project for a project') ;
+    RETURN FALSE
+  END ;
+  IF Made (path) THEN Tell (Name (path) + ' is written by m9form, from its form') ; RETURN FALSE END ;
+  renaming := Text.Keep (pool, path) ;
+  RETURN TRUE
+END ToRename ;
+
+PROCEDURE Renaming () : STR =
+BEGIN
+  RETURN Name (renaming)
+END Renaming ;
+
+(* text with module `old' called `new' in its headings and at its END *)
+PROCEDURE Retitled (RO text, old, new: STR) : STR =
+VAR
+  lx : Lex.Lexer ;
+  t, p1 : Lex.Token ;
+  at : SLICE OF I64 ;
+  n, i : I64 ;
+  out : STR ;
+  hold : BOOL ;
+BEGIN
+  at := NEW (I64, 8) ;
+  n := 0 ;
+  hold := FALSE ;
+  p1.kind := 0 ;
+  Lex.InitUtf (lx, text) ;
+  LOOP
+    Lex.Next (lx, t) ;
+    IF t.kind = 0 THEN EXIT END ;
+    (* after MODULE, the name; after END, the name before the last dot *)
+    IF hold AND t.kind = 221 AND n < 8 THEN at[n] := Offset (text, p1.line, p1.col) ; n := n + 1 END ;
+    hold := FALSE ;
+    IF t.kind = 2 AND Text.Eq (t.text, old) THEN
+      IF Text.Eq (p1.text, 'MODULE') AND n < 8 THEN at[n] := Offset (text, t.line, t.col) ; n := n + 1
+      ELSIF Text.Eq (p1.text, 'END') THEN hold := TRUE END
+    END ;
+    p1 := t
+  END ;
+  out := text ;
+  FOR i := n - 1 TO 0 BY -1 DO
+    out := SLICE (out, 0, at[i]) + new + SLICE (out, at[i] + Text.BLen (old), Text.BLen (out) - at[i] - Text.BLen (old))
+  END ;
+  RETURN out
+EXCEPT
+| IndexError : RETURN text
+END Retitled ;
+
+PROCEDURE Rename (RO name: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  names : SLICE OF STR ;
+  old, new, given, oldStem, newStem, text, users : STR ;
+  k, i : I64 ;
+BEGIN
+  old := renaming ;
+  given := Text.Trim (name) ;
+  IF Text.Eq (old, '') OR Text.Eq (given, Name (old)) THEN RETURN END ;
+  IF Text.Eq (given, '') OR Text.Contains (given, '/') OR Text.Contains (given, '\') THEN
+    Tell ('a name, without a folder') ;
+    RETURN
+  END ;
+  new := Folder (old) + given ;
+  IF Io.Exists (new) THEN Tell (given + ' is there already') ; RETURN END ;
+  k := Opened (old) ;
+  IF k >= 0 THEN
+    IF Changed (k) THEN
+      IF NOT SaveOne (k) THEN RETURN END
+    END
+  END ;
+  Io.Rename (old, new) ;
+  oldStem := Stem (old) ;
+  newStem := Stem (new) ;
+  users := '' ;
+  IF Text.EndsWith (old, '.m9') AND Text.EndsWith (new, '.m9') AND NOT Text.Eq (oldStem, newStem) THEN
+    text := Io.ReadFile (new) ;
+    IF NOT Text.Eq (Retitled (text, oldStem, newStem), text) THEN
+      Io.WriteFile (new, Retitled (text, oldStem, newStem))
+    END ;
+    (* those that import it, which the compiler will refuse *)
+    names := Io.ListDir (scratch, Folder (new)) ;
+    FOR i := 0 TO LEN (names) - 1 DO
+      IF Text.EndsWith (names[i], '.m9') AND NOT Text.Eq (names[i], given) THEN
+        IF Text.Contains (Io.ReadFile (Folder (new) + names[i]), 'IMPORT ' + oldStem + ' ;') THEN
+          IF NOT Text.Eq (users, '') THEN users := users + ', ' END ;
+          users := users + names[i]
+        END
+      END
+    END
+  END ;
+  IF k >= 0 THEN
+    files[k].path := Text.Keep (pool, new) ;
+    Gui.SetText (files[k].tab, Name (new)) ;
+    Gui.SetText (files[k].edit, Io.ReadFile (new)) ;
+    files[k].seen := Io.ModTime (new) ;
+    files[k].print := Print (Gui.GetText (files[k].edit)) ;
+    Paint (k)
+  END ;
+  IF Text.Eq (project, old) THEN project := Text.Keep (pool, new) END ;
+  renaming := '' ;
+  Tree () ;
+  Say ('renamed ' + Name (old) + ' to ' + Name (new)) ;
+  IF NOT Text.Eq (users, '') THEN Tell ('renamed; these import ' + oldStem + ': ' + users)
+  ELSE Tell ('renamed ' + Name (old) + ' to ' + Name (new)) END ;
+  Later ()
+EXCEPT
+| Io.IOError (p) : Refuse (p, 'it cannot be renamed')
+| ValueRange : Refuse (old, 'it cannot be renamed')
+END Rename ;
+
+PROCEDURE GoToChosen (go: BOOL) RAISES Gui.GuiError =
 VAR
   k, f : I64 ;
   e : Error ;
@@ -996,15 +1151,61 @@ BEGIN
   Gui.Select (files[f].edit, e.row, e.col, e.row, e.col) ;
   Status () ;
   Say ('at ' + Name (e.path) + ':' + Fmt.I64Str (Gui.GetNumber (files[f].edit, Gui.Prop.Row)) + ':'
-       + Fmt.I64Str (Gui.GetNumber (files[f].edit, Gui.Prop.Col)))
+       + Fmt.I64Str (Gui.GetNumber (files[f].edit, Gui.Prop.Col))) ;
+  IF go THEN Gui.Focus (files[f].edit) ELSE Gui.Focus (ui.Errors) END
 END GoToChosen ;
 
 (* ---- in the text ---- *)
 
+(* the command done in control c, when it is a field that takes one *)
+PROCEDURE Field (c: I64 ; command: Gui.Command) : BOOL =
+BEGIN
+  Gui.Perform (c, command) ;
+  RETURN TRUE
+EXCEPT
+| Gui.GuiError (why) : RETURN FALSE
+END Field ;
+
+(* An Edit command is for what has the keyboard: a file's editor, the
+   output, the errors (Copy takes the one chosen, or all), the tree (Copy
+   takes the file's path), a field; else, and Undo and the rest from the
+   errors or the tree, the file in front. *)
 PROCEDURE Perform (command: Gui.Command) RAISES Gui.GuiError =
 VAR
-  k : I64 ;
+  k, c, i : I64 ;
+  all : STR ;
 BEGIN
+  c := Gui.Focused () ;
+  IF c = ui.Output THEN
+    IF command = Gui.Command.Copy OR command = Gui.Command.SelectAll THEN Gui.Perform (ui.Output, command) END ;
+    RETURN
+  END ;
+  IF c = ui.Errors AND command = Gui.Command.Copy THEN
+    IF errorCount = 0 THEN RETURN END ;
+    k := Gui.GetNumber (ui.Errors, Gui.Prop.ItemIndex) ;
+    all := '' ;
+    FOR i := 0 TO errorCount - 1 DO
+      IF k < 0 OR k = i THEN
+        all := all + Name (errors[i].path) + ':' + Fmt.I64Str (errors[i].row) + ':' + Fmt.I64Str (errors[i].col)
+               + '  ' + errors[i].why + 0AC
+      END
+    END ;
+    Gui.SetClipboard (all) ;
+    Say ('copied ' + Fmt.I64Str (Text.CountChar (all, 0AC)) + ' errors') ;
+    RETURN
+  END ;
+  IF c = ui.Files AND command = Gui.Command.Copy THEN
+    k := Gui.GetNumber (ui.Files, Gui.Prop.ItemIndex) ;
+    IF k >= 0 AND k < treeCount THEN Gui.SetClipboard (tree[k]) END ;
+    RETURN
+  END ;
+  (* the rest, from the errors or the tree, is for the file in front *)
+  IF c = ui.Errors OR c = ui.Files THEN c := 0 END ;
+  FOR i := 0 TO count - 1 DO
+    IF c = files[i].edit THEN Gui.Perform (c, command) ; RETURN END
+  END ;
+  (* a field: the inspector's, the assistant's question *)
+  IF c > 0 AND Field (c, command) THEN RETURN END ;
   k := Front () ;
   IF k < 0 THEN RETURN END ;
   IF Design.Drawing (files[k].edit) THEN Clip (k, command) ; RETURN END ;
@@ -1238,8 +1439,10 @@ END CheckProject ;
 
 PROCEDURE Check () RAISES Gui.GuiError =
 VAR
+  scratch : POOL ;
+  extra : SLICE OF STR ;
   k, i : I64 ;
-  text, file : STR ;
+  text, file, more : STR ;
 BEGIN
   Gui.SetOn (ui.CheckTimer, Gui.Prop.Enabled, FALSE) ;
   k := Front () ;
@@ -1262,9 +1465,12 @@ BEGIN
   END ;
   checked := files[k].path ;
   Gui.SetString (ui.Checker, Gui.Prop.Executable, compiler) ;
+  more := '' ;
+  extra := Paths (scratch, checked) ;
+  FOR i := 0 TO LEN (extra) - 1 DO more := more + '-I' + 0AC + extra[i] + 0AC END ;
   Gui.SetString (ui.Checker, Gui.Prop.Parameters,
                  Text.Join (['-I', Bare (shadow), '-I', Bare (Folder (checked)), '-I', Bare (Folder (project)),
-                             '-I', home + 'src', '--check', shadow + Name (checked)], '' + 0AC)) ;
+                             '-I', home + 'src'], '' + 0AC) + 0AC + more + '--check' + 0AC + shadow + Name (checked)) ;
   Gui.Start (ui.Checker) ;
   checking := TRUE
 EXCEPT
@@ -1305,6 +1511,57 @@ BEGIN
   IF again THEN again := FALSE ; Check () END
 END Checked ;
 
+(* the folders that m9.path beside file `path', and beside the project,
+   name, as m9env.sh reads it: one a line, relative to it, # a comment *)
+PROCEDURE Paths (VAR p: POOL ; RO path: STR) : SLICE OF STR =
+VAR
+  found : SLICE OF STR ;
+BEGIN
+  found := Listed (p, Folder (path)) ;
+  IF NOT Text.Eq (project, '') AND NOT Text.Eq (Folder (project), Folder (path)) THEN
+    found := Joined (p, found, Listed (p, Folder (project)))
+  END ;
+  RETURN found
+END Paths ;
+
+PROCEDURE Listed (VAR p: POOL ; RO folder: STR) : SLICE OF STR =
+VAR
+  lines, out : SLICE OF STR ;
+  line : STR ;
+  i, n, at : I64 ;
+BEGIN
+  IF NOT Io.Exists (folder + 'm9.path') THEN RETURN NEW (p, STR, 0) END ;
+  lines := Text.Split (Io.ReadFile (folder + 'm9.path'), 0AC) ;
+  out := NEW (p, STR, LEN (lines)) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    line := lines[i] ;
+    at := Text.FindChar (line, '#') ;
+    IF at >= 0 THEN line := SLICE (line, 0, at) END ;
+    line := Text.Trim (line) ;
+    IF NOT Text.Eq (line, '') THEN
+      IF NOT Text.StartsWith (line, '/') AND NOT Text.Contains (line, ':') THEN line := folder + line END ;
+      out[n] := Text.Keep (p, line) ;
+      n := n + 1
+    END
+  END ;
+  RETURN SLICE (out, 0, n)
+EXCEPT
+| Io.IOError (q) : RETURN NEW (p, STR, 0)
+| ValueRange : RETURN NEW (p, STR, 0)
+END Listed ;
+
+PROCEDURE Joined (VAR p: POOL ; RO a, b: SLICE OF STR) : SLICE OF STR =
+VAR
+  all : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  all := NEW (p, STR, LEN (a) + LEN (b)) ;
+  FOR i := 0 TO LEN (a) - 1 DO all[i] := a[i] END ;
+  FOR i := 0 TO LEN (b) - 1 DO all[LEN (a) + i] := b[i] END ;
+  RETURN all
+END Joined ;
+
 (* where file k's modules are, in the compiler's order: the texts not
    saved, the file's folder, the project's, the Studio's, and m9c's
    library *)
@@ -1330,6 +1587,7 @@ BEGIN
   all[2] := '' ;
   IF NOT Text.Eq (project, '') THEN all[2] := Text.Keep (p, Bare (Folder (project))) END ;
   all[3] := Text.Keep (p, home + 'src') ;
+  all := Joined (p, all, Paths (p, files[k].path)) ;
   IF Text.Eq (env, '') THEN
     all := NEW (p, STR, 5) ;
     all[0] := Text.Keep (p, Bare (shadow)) ;
@@ -1337,7 +1595,8 @@ BEGIN
     all[2] := '' ;
     IF NOT Text.Eq (project, '') THEN all[2] := Text.Keep (p, Bare (Folder (project))) END ;
     all[3] := Text.Keep (p, home + 'src') ;
-    all[4] := Text.Keep (p, Library (p))
+    all[4] := Text.Keep (p, Library (p)) ;
+    all := Joined (p, all, Paths (p, files[k].path))
   END ;
   RETURN all
 EXCEPT
