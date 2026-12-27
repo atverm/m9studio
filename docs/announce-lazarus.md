@@ -149,7 +149,7 @@ This is an early release (0.1.0).
 - Linux on x86_64 and arm64 is the most tested.
 - macOS (Cocoa) and Windows build and run programs; the IDE on both is
   still being tested.
-- M9 Studio needs m9c 0.33, which is about to be released.
+- M9 Studio needs m9c 0.33.0 or later (released 2026-12-27).
 - One script installs it on Linux and macOS, another on Windows (below).
 - M9 Studio's licence is GPL 3 with a runtime library exception, so
   programs you build with it can carry any licence. On the desktop it

@@ -28,7 +28,7 @@
 # moved aside, never deleted), --no-start (the IDE is built, not started).  M9STUDIO_FROM names where the release's
 # files are, an address or a folder; else the latest release on GitHub.
 set -e
-M9C_NEEDS=0.32.0
+M9C_NEEDS=0.33.0
 FROM=${M9STUDIO_FROM:-https://github.com/atverm/m9studio/releases/latest/download}
 PREFIX=$HOME/.m9studio; BIN=$HOME/.local/bin; SOURCE=; YES=; FORCE=; START=yes
 while [ $# -gt 0 ]; do
