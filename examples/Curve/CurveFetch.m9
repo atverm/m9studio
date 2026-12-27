@@ -33,8 +33,8 @@ PROCEDURE Need (RO dir: STR) ;
 
 PROCEDURE Told (RO reply: STR) : STR ;
   (* Told answers reply, Load.Answer's, or while the update runs and the
-     reply is an error, the message that the data is being read: it
-     begins with Wait, and the window asks again *)
+     reply says a product is not there yet, the message that the data is
+     being read: it begins with Wait, and the window asks again *)
 
 CONST
   Wait = 'reading the ICOS ObsPack zarr store' ;
@@ -162,9 +162,12 @@ BEGIN
   IF Text.Eq (dir, Cache ()) AND NOT Text.Eq (dir, '') AND NOT Have (dir) THEN Start (dir) END
 END Need ;
 
+(* Only a product that is not there yet (Product's 'run the update first')
+   is told as being read: any other error, and the gases already read,
+   are answered as they are. *)
 PROCEDURE Told (RO reply: STR) : STR =
 BEGIN
-  IF NOT Text.Contains (reply, '"error"') THEN RETURN reply END ;
+  IF NOT Text.Contains (reply, 'run the update first') THEN RETURN reply END ;
   IF Reading () THEN RETURN '{"error":"' + Wait + ': a few minutes, the first time"}' END ;
   IF Failed () THEN RETURN '{"error":"the ICOS ObsPack zarr store could not be read: the program says why"}' END ;
   RETURN reply
