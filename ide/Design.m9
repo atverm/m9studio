@@ -713,8 +713,11 @@ END Live ;
 PROCEDURE Show (k: I64) RAISES Gui.GuiError =
 VAR
   f : Forms.Form ;
+  name : STR ;
 BEGIN
-  Forms.Read (f, sheets[k].text) ;
+  (* read as the designer opens it: what is docked or anchored is drawn
+     where it comes to, not at the Left and Top it was written with *)
+  name := Designer.Apply (f, sheets[k].text, Designer.Edit (Designer.Op.Open, '', '', '', '', 0, 0, 0, 0, 0)) ;
   sheets[k].good := TRUE ;
   Sketch.Show (sheets[k].view, f) ;
   Sketch.Pick (sheets[k].view, sheets[k].view.picked) ;

@@ -1,5 +1,6 @@
 open Mean.form
 checked Mean.form
+design: picked Sample
 building Mean
 checked Mean.form
 built Mean

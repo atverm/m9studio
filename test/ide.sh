@@ -1,13 +1,19 @@
 #!/bin/sh
 # ide.sh STEPS [SHOT] drives the IDE on a copy of its own source, and prints
 # what it says of itself.  The steps' `shell' runs in the copy.
+# M9IDE_OPEN=examples/X.form opens that form instead (copied with the
+# X*.m9 beside it), as `Ide X.form' does.
 set -e
 STEPS=$(realpath "$1"); SHOT=${2:-}
 cd "$(dirname "$0")/.."; HERE=$(pwd)
 NAME=$(basename "$STEPS" .steps); W=$HERE/build/ide/$NAME
 rm -rf "$W"; mkdir -p "$W/cache"
 cp ide/*.m9 ide/*.form ide/*.project "$STEPS" "$W/"
-printf '#!/bin/sh\nexec "%s/build/native/Ide" "%s/Ide.project"\n' "$HERE" "$W" > "$W/start"; chmod +x "$W/start"
+OPEN=Ide.project
+if [ -n "${M9IDE_OPEN:-}" ]; then
+  OPEN=$(basename "$M9IDE_OPEN"); cp "$M9IDE_OPEN" "$(dirname "$M9IDE_OPEN")/${OPEN%.form}"*.m9 "$W/"
+fi
+printf '#!/bin/sh\nexec "%s/build/native/Ide" "%s/%s"\n' "$HERE" "$W" "$OPEN" > "$W/start"; chmod +x "$W/start"
 M9IDE_TALK=1 XDG_CACHE_HOME=$W/cache M9STUDIO_BROWSER=none; export M9IDE_TALK XDG_CACHE_HOME M9STUDIO_BROWSER
 # a recorded session stands for Claude Code (test/ide/claude.py)
 M9IDE_CLAUDE=${M9IDE_CLAUDE:-$HERE/test/ide/claude}; export M9IDE_CLAUDE

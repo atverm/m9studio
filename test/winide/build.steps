@@ -1,4 +1,6 @@
 wait 5
+click 440 165
+until design: picked Sample
 click 125 11
 until built Mean
 key F9

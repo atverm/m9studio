@@ -21,6 +21,8 @@
 #   assist     Claude Code beside the IDE, a recorded session standing for
 #              it (test/ide/claude.py): the question, the answer, the tool
 #              and the file it changed, which the IDE takes in
+#   dock       Mean.form in the IDE: a click where its docked field is
+#              drawn picks that field (test/ide/dock.steps)
 #   data       a form with data in the IDE: a field chosen from its query's
 #              columns, the data shown in the drawing, a mistake in a
 #              query's SQL told in the database's words
@@ -77,11 +79,13 @@ sh test/ide.sh test/ide/page.steps $(shot ide-page) > "$W/ip" 2>&1 & B=$!
 sh test/ide.sh test/ide/design.steps $(shot ide-design) > "$W/id" 2>&1 & C=$!
 sh test/ide.sh test/ide/data.steps $(shot ide-data) > "$W/idd" 2>&1 & D=$!
 sh test/ide.sh test/ide/assist.steps $(shot ide-assist) > "$W/ias" 2>&1 & E=$!
+M9IDE_OPEN=examples/Mean.form sh test/ide.sh test/ide/dock.steps > "$W/ik" 2>&1 & F=$!
 wait $A || fail "the IDE on its own source" "$W/ie"
 wait $B || fail "the IDE and a new project" "$W/ip"
 wait $C || fail "a form of the IDE drawn in it" "$W/id"
 wait $D || fail "a form with data drawn in the IDE" "$W/idd"
 wait $E || fail "the assistant" "$W/ias"
+wait $F || fail "a docked control where the designer draws it" "$W/ik"
 # LineForm used what only Work's unsaved text had
 ! grep '^error LineForm.*Extra' "$W/ie" || fail "a text that was not saved is not seen by another"
 echo "stage5: $(wc -l < test/Tools.expect) lines of new controls and $(wc -l < test/Draw.expect) of drawing on the desktop, in the browser$where; the editor in web/$same; the IDE edited, checked, built and ran itself, drew one of its forms and one with data, asked the assistant, and made a new page"
