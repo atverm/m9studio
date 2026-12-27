@@ -116,7 +116,7 @@ draws first, **[2]** second.
 
 ```json
 {
-  "Title":    {"Text": "CO2 at Mauna Loa", "Visible": true, "Font": {"Name": "", "Size": 12, "Style": ["Bold"], "Color": "#000000"}},
+  "Title":    {"Text": "CO2 at Mauna Loa", "Visible": true, "Font": {"Name": "", "Size": 12, "Style": [], "Color": "#000000"}},
   "SubTitle": {"Text": "monthly means", "Visible": true, "Font": {"Size": 10}},
   "Color": "#ffffff",
   "Frame": {"Visible": true, "Color": "#000000", "Width": 1},
@@ -160,19 +160,19 @@ draws first, **[2]** second.
 | Path | Values | |
 |---|---|---|
 | `Title`, `SubTitle` | `Text`, `Visible`, `Font` | [1] |
-| `Font` | `Name` ('' is Plot's own), `Size` in points, `Style` a list of `Bold`, `Italic`, `Color` | [1] |
+| `Font` | `Size` in points, `Color` [1]; `Name` and `Style` (a list of `Bold`, `Italic`) [2]: Png.FromSvg draws one face, DejaVu Sans regular, so in [1] `Name` must be '' and `Style` empty, and anything else is refused | [1] |
 | `Color` | the background, `#rrggbb` | [1] |
 | `Frame` | `Visible`, `Color`, `Width` in pixels | [1] |
 | `Legend` | `Visible`, `Alignment` (`Left`, `Right`, `Top`, `Bottom`), `Font` | [1] |
 | `BottomAxis`, `LeftAxis` | as below | [1] |
 | `RightAxis`, `TopAxis` | as below; a series is on one by `VertAxis = Right`, `HorizAxis = Top` | [2] |
 | axis `Visible`, `Title` | `Title` as a chart title, without `SubTitle` | [1] |
-| axis `Automatic`, `Minimum`, `Maximum` | the range from the data, or from `Minimum` to `Maximum`; on a `DateTime` axis these are ISO 8601 strings | [1] |
+| axis `Automatic`, `Minimum`, `Maximum` | the range from the data, or, with `Automatic` false, from `Minimum` to `Maximum`, both given; a bound given while `Automatic` is true is refused by its path.  On a `DateTime` axis the bounds are RFC 3339 strings | [1] |
 | axis `DateTime` | a time axis; `X` values are ISO 8601 (RFC 3339) strings | [1] |
 | axis `Logarithmic` | | [2] |
-| axis `Increment`, `Count` | the tick step, or about how many ticks; 0 and 0 is Plot's choice. On a time axis `Increment` is a duration: `P1M`, `P1Y`, `PT6H` | [1] |
+| axis `Increment`, `Count` | the tick step, or about how many ticks; 0 and 0 is Plot's choice. On a time axis `Increment` is one unit with a count: `P1Y`, `P3M`, `P7D`, `PT6H`, `PT30M`, `PT10S`; a mixed duration (`P1M2D`) is refused | [1] |
 | axis `Ticks` | `Visible`, `Length` in pixels, `Inner` (inside the plot) | [1] |
-| axis `Labels` | `Visible`, `Format`, `Angle` in degrees, `Font`.  `Format` for numbers as Fmt's holes (`.2`, `.3e`), for times TeeChart's (`yyyy`, `yyyy-mm`, `dd mmm`, `hh:nn`) | [1] |
+| axis `Labels` | `Visible`, `Format`, `Angle` in degrees, `Font`.  `Format` for numbers as Fmt's holes (`.2`, `.3e`), for times TeeChart's tokens, a closed set: `yyyy yy mm mmm dd hh nn ss` (`mmm` the English month abbreviation), any other text taken literally (`yyyy-mm`, `dd mmm`, `hh:nn`) | [1] |
 | axis `Grid` | `Visible`, `Style` (`Solid`, `Dash`, `Dot`, `DashDot`), `Color`, `Width` | [1] |
 | axis `MinorTickCount`, `MinorGrid` | minor ticks between two ticks, and their grid | [2] |
 | `Series[]` | drawn in order, the first at the back | [1] |
@@ -203,8 +203,15 @@ Rules:
   `Data` by `Name` at run time.  A saved figure may carry it, for tests.
 - **Written in one order**, the order of the table, so that two specs
   compare byte for byte; numbers in Fmt.Short's shortest form.
-- Colours are `#rrggbb`, or `#rrggbbaa` with an opacity; sizes in
-  pixels at 96 dots per inch, font sizes in points.
+- Colours are `#rrggbb` only; an opacity is said once, by a series'
+  `Transparency`.  Sizes are in pixels at 96 dots per inch (Plot's SVG
+  is in points and converts, × 0.75), font sizes in points.
+- Taken by the m9 session on 2026-12-27 with the five changes above
+  (one opacity, a fixed range said one way, one-unit durations, closed
+  time tokens, one font face in [1]).  On m9's side: `Plot.Spec` reads
+  and refuses by path, `Plot.SetData (spec, name, ...)`,
+  `Plot.RenderSpec (spec)` gives the SVG, `Plot.SpecText (spec)` writes
+  the canonical order; its plan is m9's docs/figure-spec-plan.md.
 
 ## The chart editor window
 
