@@ -8,12 +8,12 @@ DEFINITION MODULE CurveSpec ;
    test/curvespec.sh holds it to that.
 
    The series, in the order the spec lists them:
-     inner, outer   the band's two depths (Kind Band), the network's colour
-                    or grey; absent when the band is off
+     inner, outer   the band's two depths (Kind Band, Depth Inner and
+                    Outer), in net or grey; absent when the band is off
      hourly         the first station's hours (Kind Points), when asked
      median         the network's median, 3 pixels, in the band's colour
      global, mlo    NOAA's references, in ink, dashed and dotted
-     the stations   by their ids, each in its slot's colour, with markers
+     the stations   by their ids, each in its slot (s1 .. s6), with markers
                     and its site at the line's end
    The readout's headings are months ('mmm yyyy'), with the gas's
    decimals and unit. *)
@@ -41,10 +41,11 @@ IMPORT Time ;
 CONST
   Margin = 45 ;                (* days read beyond each end, as View's *)
   NanosADay = 86400.0E9 ;
-  Net = '#00abc9' ;            (* Plot.Chart's colour keys, as Figure has them *)
-  Gray = '#898781' ;
-  Ink = '#52514e' ;
-  Stations = ['#eb6834', '#4a3aa7', '#eda100', '#e87ba4', '#008300', '#e34948'] ;
+  Net = 'net' ;                (* Plot's palette, by name: the page's light and
+                                  dark stylesheet colours them *)
+  Gray = 'grey' ;
+  Ink = 'ink' ;
+  Stations = ['s1', 's2', 's3', 's4', 's5', 's6'] ;
 
 (* ---- as View's ---- *)
 
@@ -228,9 +229,11 @@ BEGIN
   IF Text.Eq (q.band, 'gray') THEN bandColor := Gray ELSE bandColor := Net END ;
   IF NOT Text.Eq (q.band, 'off') THEN
     spec := Series (spec, 'inner', 'Band', Fmt.I64Str (q.lo) + '% of variability at ICOS stations', bandColor, sp) ;
+    spec := Figure.PutStr (spec, sp + '.Depth', 'Inner') ;
     spec := Figure.PutStr (spec, sp + '.HoverTitle', Fmt.I64Str (q.lo) + '% of stations') ;
     Give (pool, data, nd, 'inner', x, none, Column (pool, m, 1, a, n), Column (pool, m, 2, a, n)) ;
     spec := Series (spec, 'outer', 'Band', Fmt.I64Str (q.hi) + '% of variability at ICOS stations', bandColor, sp) ;
+    spec := Figure.PutStr (spec, sp + '.Depth', 'Outer') ;
     spec := Figure.PutStr (spec, sp + '.HoverTitle', Fmt.I64Str (q.hi) + '% of stations') ;
     Give (pool, data, nd, 'outer', x, none, Column (pool, m, 3, a, n), Column (pool, m, 4, a, n))
   END ;

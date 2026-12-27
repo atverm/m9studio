@@ -51,6 +51,7 @@ IMPORT Time ;
 CONST
   Nl = 0AC ;
   Axes = ['BottomAxis', 'LeftAxis'] ;
+  Palette = ['net', 's1', 's2', 's3', 's4', 's5', 's6', 'ink', 'grey'] ;
 
 TYPE
   Scope = (Whole, Axis, Series) ;          (* where a field's path starts *)
@@ -256,8 +257,11 @@ END Fill ;
 
 (* --- a field to the spec --- *)
 
+(* a colour as the spec takes it: #rrggbb, or a name of Plot's palette,
+   whose colour the page's light and dark stylesheet gives *)
 PROCEDURE IsColour (RO s: STR) : BOOL =
 BEGIN
+  IF Text.OneOf (Text.Lower (s), Palette) THEN RETURN TRUE END ;
   RETURN Text.BLen (s) = 7 AND Text.BIs (s, 0, '#') AND Text.AllIn (SLICE (s, 1, 6), '0-9a-fA-F')
 END IsColour ;
 

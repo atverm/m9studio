@@ -267,24 +267,29 @@ Shaped like TeeChart's editor, with tabs:
 - **Curve's figure as a spec** (examples/Curve/CurveSpec.m9): what
   View.Figure gives Plot.Chart, said in the spec, with its values by
   series name.  Figure.Draw of it is Curve's own figure byte for byte, for
-  14 requests (test/curvespec.sh, stage 2).  It needed five things the
-  spec of 2026-12-27 does not say, proposed to the m9 session for
-  PlotSpec:
-  - a series `Color` that is one of Plot's palette colours (`#00abc9`
-    the network, `#eb6834` .. `#e34948` six stations, `#52514e` ink,
-    `#898781` grey) draws in that palette key, so the page's stylesheet
-    (light and dark) still colours it;
-  - `LinePen.Style` `Dash` and `Dot` are Plot's own patterns, `7 5` and
-    `1 5`;
-  - two `Band` series are the band's two depths: the first the inner,
-    the second the outer, in one colour;
+  14 requests (test/curvespec.sh, stage 2).  It needed six things the
+  spec of 2026-12-27 did not say.  The m9 session took them for PlotSpec
+  (m9 develop 40364a53, docs/figure-spec-plan.md items 6-11), two made
+  explicit:
+  - a series `Color` is `#rrggbb` or a palette name: `net`, `s1` ..
+    `s6`, `ink`, `grey`.  A name draws in Plot's palette key, so a page's
+    light and dark stylesheet still colours it; a hex equal to a palette
+    colour stays a literal colour, so the spec says which it means;
+  - a `Band` series has a `Depth`: `Inner`, `Outer` or `Both` (the
+    default); the order of the series does not matter, and two of one
+    depth are refused (Figure keeps the first until then);
+  - `LinePen.Style` `Dash`, `Dot`, `DashDot` are Plot's `7 5`, `1 5`,
+    `7 5 1 5`;
   - a series' `EndLabel`, the text at the line's end;
   - `Hover`: `Format` of the heading (the time tokens), `Decimals`,
-    `Unit`, and a series' `HoverTitle`, its name in the readout when that
-    is not its `Title`.  The readout is at the first line's positions; a
-    series with other positions gives its value in the same month.
-  And one rule: a series the program gave values for is drawn even when
-  they are none, so it keeps its place in the legend.
+    `Unit`, and a series' `HoverTitle`.  The readout is at the first
+    line's positions; a series on other positions gives its value from
+    the same period, the finest unit of `Format` (a month for
+    `mmm yyyy`); a band column reads `lo – hi`;
+  - a series the program gave values for is drawn even when they are
+    none, so it keeps its place in the legend.
+  PlotSpec's stage 1 reads and renders CurveSpec's spec unchanged, and
+  test/curvespec.sh will hold its Render to View.Figure too.
 - Not yet: the right and top axes, fonts and colours by the system's
   dialogs, error bars, the `Edited` event, the IDE's "Edit chart...", the
   form's items for a spec, and the page.

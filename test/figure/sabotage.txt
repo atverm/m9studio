@@ -10,6 +10,6 @@ a dash of another pattern~Trend: not dashed 7 5~  IF Text.Eq (style, 'Dash') THE
 markers without Pointer.Visible~markers, not~        lines[k].marks := On (spec, s + '.Pointer.Visible', FALSE) ;~        lines[k].marks := TRUE ;
 a hidden series drawn~a hidden series is drawn~    IF On (spec, s + '.Visible', TRUE) AND Values (spec, data, i, TRUE, d) THEN~    IF Values (spec, data, i, TRUE, d) THEN
 a fixed range not kept~no tick above the highest value~  IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN~  IF FALSE THEN
-no band~Spread: no band~        IF nb < 2 THEN~        IF FALSE THEN
+no band~Spread: no band~        IF NOT c.band THEN c.band := TRUE ; c.bandX := Days (d.x) END~
 a colour on a number axis not drawn~A: its colour #123456 is not drawn~        IF Text.BLen (color) > 0 THEN Plot.SetLineColor (k, color) END ;~
 the left title on a number axis lost~the left axis' title is not drawn~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), Str (spec, 'LeftAxis.Title.Text', ''))~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), '')
