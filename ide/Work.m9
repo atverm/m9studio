@@ -1601,7 +1601,9 @@ BEGIN
   Colours (Io.Env (scratch, 'M9IDE_SCHEME')) ;
   Design.Begin (ui, Designing, talks) ;
   args := System.Positional (scratch) ;
-  FOR i := 0 TO LEN (args) - 1 DO Open (Given (args[i])) END
+  FOR i := 0 TO LEN (args) - 1 DO Open (Given (args[i])) END ;
+  (* for the tests where no keys can be pressed (test/macide.sh) *)
+  IF Text.Eq (Io.Env (scratch, 'M9IDE_MAKE'), 'build') THEN Make (Goal.Build) END
 EXCEPT
 | ValueRange : Tell ('the command line or a folder has a name that is not UTF-8')
 | IndexError : Tell ('the command line cannot be read')
