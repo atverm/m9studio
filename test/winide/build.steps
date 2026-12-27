@@ -1,4 +1,5 @@
-wait 5
+until checked Mean.form
+wait 1
 click 440 165
 until design: picked Sample
 click 125 11
