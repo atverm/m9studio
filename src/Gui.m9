@@ -1071,12 +1071,17 @@ BEGIN
   size := items[other].at.h ;
   IF across THEN size := items[other].at.w END ;
   d := Room (items[k].parent, across, d) ;
+  IF size + d < Narrow THEN d := Narrow - size END ;
   size := size + d ;
-  IF size < Narrow THEN size := Narrow END ;
   (* Arrange takes the size from here; what stands in it stays anchored,
      as `drawn' is not touched.  Fit must see the change, so the place is
-     told now. *)
+     told now.  One docked to the right or the bottom grows towards the
+     splitter: its left or top edge moves, or Arrange, which stacks what
+     is docked to an edge by where it stands, would put it past the next
+     one (the status bar, below the IDE's errors, 2026-12-27). *)
   IF across THEN items[other].at.w := size ELSE items[other].at.h := size END ;
+  IF items[k].align = Layout.Align.Right THEN items[other].at.x := items[other].at.x - d END ;
+  IF items[k].align = Layout.Align.Bottom THEN items[other].at.y := items[other].at.y - d END ;
   r := items[other].at ;
   size := I64 (CBounds (C.Int (other + 1), C.Int (r.x), C.Int (r.y), C.Int (r.w), C.Int (r.h))) ;
   Fit (FALSE)

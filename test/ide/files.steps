@@ -1,6 +1,7 @@
 offset 0 27
 resize 780 560
 until checked Probe.m9
+drag 100 389 100 250
 key Control+g
 window Go to line
 type 14
@@ -9,11 +10,11 @@ gone
 key End
 type  oops
 until checked Probe.m9
-click 100 440
+click 100 301
 until at Probe.m9:15:3
 key Control+c
 until copied 1 errors
-dblclick 100 440
+dblclick 100 301
 key Control+z
 until checked Probe.m9
 rclick 60 91

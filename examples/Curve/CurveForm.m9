@@ -28,6 +28,7 @@ TYPE
     asking : BOOL ;         (* the request out asks for the stations *)
     again, offer : BOOL ;   (* ask once more when it is in, and for the stations too *)
     started : BOOL ;        (* the first reply, with the day and the stations, is in *)
+    waiting : BOOL ;        (* the data is being read from the zarr store, and that was said *)
   END ;
 
 CONST
@@ -237,12 +238,15 @@ BEGIN
   IF r.hasAbout THEN Gui.SetText (f.ui.AboutText, r.about) END ;
   IF r.hasStations THEN Took (f, r) END ;
   IF Text.BLen (r.refused) > 0 THEN Gui.SetText (f.ui.Status, r.refused) ; Say ('refused ' + r.refused)
+  ELSIF Text.BLen (r.error) > 0 AND Text.StartsWith (r.error, Reading) THEN
+    (* the data is being read from the zarr store (CurveFetch.Wait): no
+       mistake, said once, and asked again in a while, the stations too *)
+    Gui.SetText (f.ui.Status, r.error) ;
+    IF NOT f.waiting THEN Say (r.error) ; f.waiting := TRUE END ;
+    Gui.SetOn (f.ui.Again, Gui.Prop.Enabled, TRUE)
   ELSIF Text.BLen (r.error) > 0 THEN
     Gui.SetText (f.ui.Status, r.error) ;
-    Say ('error ' + r.error) ;
-    (* the data is being read from the zarr store (CurveFetch.Wait): asked
-       again in a while, the stations too *)
-    IF Text.StartsWith (r.error, Reading) THEN Gui.SetOn (f.ui.Again, Gui.Prop.Enabled, TRUE) END
+    Say ('error ' + r.error)
   ELSIF r.hasFigure AND NOT f.again THEN Draw (f, r.query, r.fig, r.svg, r.sha, r.styled)
   ELSIF NOT r.hasFigure THEN Gui.SetText (f.ui.Status, '') END ;
   IF f.again THEN
