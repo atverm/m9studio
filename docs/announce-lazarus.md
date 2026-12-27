@@ -1,7 +1,6 @@
 # M9 Studio: Lazarus-style forms and IDE for M9, a Pascal-family language that compiles to C
 
-*A draft for the Lazarus forum. The links in brackets are filled in when
-the repository is public.*
+*For the Lazarus forum.*
 
 ---
 
@@ -178,7 +177,7 @@ You need m9c, the M9 compiler, at version 0.33 or later. Then one
 command installs M9 Studio, builds the native IDE and starts it:
 
 ```
-curl -fsSL [https://raw.githubusercontent.com/atverm/m9studio/main/install.sh] | sh
+curl -fsSL https://raw.githubusercontent.com/atverm/m9studio/main/install.sh | sh
 ```
 
 The script says each step before it takes it. It checks every download
@@ -209,7 +208,7 @@ What the system needs first:
 ## More information
 
 - **M9 Studio:** source, documentation and releases at
-  [https://github.com/atverm/m9studio]. The `docs/` folder has the plans
+  https://github.com/atverm/m9studio. The `docs/` folder has the plans
   behind each part, each with what's done and what isn't yet.
 - **The M9 language:** the tutorial at https://tutorial.modula9.net
   takes you through the language in complete, tested programs. The
@@ -231,7 +230,7 @@ Help is very welcome, and most of all from people who know Lazarus:
   was hard. A port with the original program as its oracle is the best
   test M9 can get.
 - **Issues and pull requests** go on GitHub
-  ([https://github.com/atverm/m9studio/issues] for the Studio,
+  (https://github.com/atverm/m9studio/issues for the Studio,
   https://github.com/atverm/m9c/issues for the compiler and its library).
   A change comes with a test that fails without it: the project's gates
   are how it keeps working on every system.
