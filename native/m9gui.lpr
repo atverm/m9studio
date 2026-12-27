@@ -4257,9 +4257,19 @@ procedure m9gui_park; cdecl;
 begin
 end;
 
+{$IFDEF DARWIN}
+{ A library on macOS is given no environment by Free Pascal: envp stays nil,
+  so GetEnvironmentVariable answered '' and a program it started (the IDE's
+  build) had none of ours, no M9C and no PATH.  libc has it. }
+function NSGetEnviron: PPPChar; cdecl; external 'c' name '_NSGetEnviron';
+{$ENDIF}
+
 exports
   m9gui_open, m9gui_add, m9gui_bounds, m9gui_width, m9gui_height, m9gui_set_str, m9gui_str_len, m9gui_str,
   m9gui_set_int, m9gui_int, m9gui_draw, m9gui_window, m9gui_show, m9gui_next, m9gui_park;
 
 begin
+  {$IFDEF DARWIN}
+  if envp = nil then envp := NSGetEnviron^;
+  {$ENDIF}
 end.
