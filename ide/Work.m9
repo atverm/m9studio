@@ -459,7 +459,9 @@ BEGIN
       ELSIF event = Gui.Event.Selection THEN
         Status () ;
         Insight.Typed (control, files[k].path, Dirs (scratch, k), FALSE)
-      ELSIF event = Gui.Event.Hover THEN Insight.Hover (control, files[k].path, Dirs (scratch, k))
+      ELSIF event = Gui.Event.Hover THEN
+        Say ('hover ' + Fmt.I64Str (Gui.MouseX ()) + ':' + Fmt.I64Str (Gui.MouseY ())) ;
+        Insight.Hover (control, files[k].path, Dirs (scratch, k))
       ELSIF event = Gui.Event.KeyDown THEN Insight.Key (control, Gui.Key ()) END
     END
   END

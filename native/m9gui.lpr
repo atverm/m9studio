@@ -205,6 +205,7 @@ type
     procedure CodeMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure CodeKey(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure CodeExit(Sender: TObject);
+    procedure Rested(Sender: TObject);
     {$ENDIF}
   end;
 
@@ -2566,6 +2567,10 @@ var
   Hovered: TItem = nil;         { a Hover told and not answered yet }
   HoverAt: TPoint;              { where its tip goes, on the screen }
   HoverRect: TRect;             { the word, in the editor }
+  Resting: TTimer = nil;        { the mouse still over a code editor: a Hover when it fires }
+  RestOn: TItem = nil;          { the editor it is still over }
+  RestAt: TPoint;               { where, in that editor }
+  Tracing: Boolean = False;     { M9GUI_TRACE=1: hovering said on standard error }
 
 procedure TTip.Paint;
 var
@@ -2750,14 +2755,12 @@ begin
   Tip.Say(S, P, E.Font);
 end;
 
-{ under the mouse, what a mark says; on a word, a Hover for the program,
-  which may answer with a Tip }
+{ under the mouse, what a mark says.  A word is told by Rested, from
+  the editor's own mouse moves: Cocoa never asks a SynEdit for a hint. }
 procedure TItem.Why(Sender: TObject; Info: PHintInfo);
 var
   E: TSynEdit;
-  Row, M, Top, A, B: Integer;
-  L: TPoint;
-  S: string;
+  Row, M, Top: Integer;
 begin
   E := TSynEdit(C);
   Row := E.PixelsToRowColumn(Info^.CursorPos).Y;
@@ -2765,41 +2768,77 @@ begin
   Top := E.RowColumnToPixels(Point(1, Row)).Y;
   { only here: on another line it is asked again }
   Info^.CursorRect := Rect(0, Top, E.Width, Top + E.LineHeight);
-  if M >= 0 then
-  begin
-    Info^.HintStr := InkOf(Self).Marks[M].Why;
-    Exit;
-  end;
-  Info^.HintStr := '';
+  if M >= 0 then Info^.HintStr := InkOf(Self).Marks[M].Why else Info^.HintStr := '';
+end;
+
+function InWord(Ch: Char): Boolean;
+begin
+  Result := Ch in ['0'..'9', 'A'..'Z', 'a'..'z', '_', #128..#255];
+end;
+
+{ the mouse has rested at RestAt: the word there is a Hover for the
+  program, which may answer with a Tip }
+procedure TItem.Rested(Sender: TObject);
+var
+  E: TSynEdit;
+  Row, A, B: Integer;
+  L: TPoint;
+  S: string;
+begin
+  Resting.Enabled := False;
+  if RestOn <> Self then Exit;
+  RestOn := nil;
+  E := TSynEdit(C);
+  if not E.IsVisible or not PtInRect(E.ClientRect, E.ScreenToClient(Mouse.CursorPos)) then Exit;
+  Row := E.PixelsToRowColumn(RestAt).Y;
   if (Row < 1) or (Row > E.Lines.Count) then Exit;
-  L := E.PixelsToLogicalPos(Info^.CursorPos);
+  if InkOf(Self).MarkOf(Row) >= 0 then Exit;     { the mark's hint says it }
+  L := E.PixelsToLogicalPos(RestAt);
   S := E.Lines[Row - 1];
   A := L.X;
-  if (A < 1) or (A > Length(S)) or not (S[A] in ['0'..'9', 'A'..'Z', 'a'..'z', '_', #128..#255]) then Exit;
-  while (A > 1) and (S[A - 1] in ['0'..'9', 'A'..'Z', 'a'..'z', '_', #128..#255]) do Dec(A);
+  if (A < 1) or (A > Length(S)) or not InWord(S[A]) then Exit;
+  while (A > 1) and InWord(S[A - 1]) do Dec(A);
   B := L.X;
-  while (B < Length(S)) and (S[B + 1] in ['0'..'9', 'A'..'Z', 'a'..'z', '_', #128..#255]) do Inc(B);
+  while (B < Length(S)) and InWord(S[B + 1]) do Inc(B);
   { the word: when the mouse leaves it, it is asked again }
   HoverRect := Rect(E.LogicalToPhysicalPos(Point(A, Row)).X, Row, E.LogicalToPhysicalPos(Point(B + 1, Row)).X, Row);
   HoverRect.TopLeft := E.RowColumnToPixels(HoverRect.TopLeft);
   HoverRect.BottomRight := E.RowColumnToPixels(HoverRect.BottomRight);
   Inc(HoverRect.Bottom, E.LineHeight);
-  Info^.CursorRect := HoverRect;
-  HoverAt := E.ClientToScreen(Point(Info^.CursorPos.X, HoverRect.Bottom + 2));
+  HoverAt := E.ClientToScreen(Point(RestAt.X, HoverRect.Bottom + 2));
   Hovered := Self;
+  if Tracing then WriteLn(StdErr, 'm9gui: hover row ', Row, ' column ', ToColumn(E, L));
   Push(Id, Ord(eHover), Row, ToColumn(E, L));
 end;
 
-{ a tip for a word goes when the mouse leaves it }
+{ a tip for a word goes when the mouse leaves it; off the word, the
+  clock starts again for the next one }
 procedure TItem.CodeMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  Off: Boolean;
 begin
-  if (TipOf = Self) and TipAtMouse and not PtInRect(HoverRect, Point(X, Y)) then HideTip;
-  if (Hovered = Self) and not PtInRect(HoverRect, Point(X, Y)) then Hovered := nil;
+  Off := not PtInRect(HoverRect, Point(X, Y));
+  if (TipOf = Self) and TipAtMouse and Off then HideTip;
+  if (Hovered = Self) and Off then Hovered := nil;
+  if Tracing and (RestOn <> Self) then WriteLn(StdErr, 'm9gui: mouse in a code editor at ', X, ' ', Y);
+  if Shift * [ssLeft, ssRight, ssMiddle] <> [] then Exit;
+  if (Hovered = Self) or ((TipOf = Self) and TipAtMouse and not Off) then Exit;
+  if Resting = nil then
+  begin
+    Resting := TTimer.Create(Application);
+    Resting.Interval := 500;
+  end;
+  Resting.Enabled := False;
+  Resting.OnTimer := @Rested;
+  RestOn := Self;
+  RestAt := Point(X, Y);
+  Resting.Enabled := True;
 end;
 
 { Escape takes a tip away, and so does a key under the mouse's }
 procedure TItem.CodeKey(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
+  if RestOn = Self then RestOn := nil;           { typing is not resting }
   if TipOf <> Self then Exit;
   if (Key = VK_ESCAPE) or TipAtMouse then HideTip;
 end;
@@ -2808,6 +2847,7 @@ procedure TItem.CodeExit(Sender: TObject);
 begin
   if TipOf = Self then HideTip;
   if Hovered = Self then Hovered := nil;
+  if RestOn = Self then RestOn := nil;
 end;
 
 procedure MakeCodeEdit(T: TItem; F: TForm);
@@ -3146,6 +3186,7 @@ begin
     DefaultFormatSettings.DateSeparator := '-';
     Application.CreateForm(TForm, Form);
     Application.ShowHint := True;
+    {$IFDEF CODEEDIT} Tracing := GetEnvironmentVariable('M9GUI_TRACE') = '1'; {$ENDIF}
     Watch := TWatch.Create;
     Watch.WasDark := Dark;
     with TTimer.Create(Form) do
