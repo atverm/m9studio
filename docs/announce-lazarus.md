@@ -36,7 +36,18 @@ this project.
   alerts, badges, tabs), drawn the same on the desktop and in the browser.
 - **An IDE written in M9 with M9 Studio itself.** It has an editor, a
   designer, an inspector, building and running, and an optional assistant
-  pane for Claude Code.
+  pane for Claude Code. The editor works as you'd expect from Lazarus,
+  Delphi or Notepad++:
+  - find and replace in three modes: plain text, text with escapes
+    (`\n`, `\t`, `\x41`), or a regular expression with groups in the
+    replacement; match case, whole word, find previous, count, replace
+    in the selection;
+  - Delphi's Classic colour scheme (yellow on dark blue) beside the
+    desktop's own light or dark one;
+  - Code Insight: hover over a name to see its declaration and comment,
+    and while you type a call its parameters show, the current one in
+    bold. All of it comes from the compiler itself, never from a second
+    parser in the editor.
 
 ## Why M9 was made
 
@@ -146,10 +157,16 @@ is at https://github.com/atverm/m9c.
 
 This is an early release (0.1.0).
 
-- Linux on x86_64 and arm64 is the most tested.
-- macOS (Cocoa) and Windows build and run programs; the IDE on both is
-  still being tested.
-- M9 Studio needs m9c 0.33.0 or later (released 2026-12-27).
+- The native IDE runs on Linux (GTK 3, x86_64 and arm64), on macOS
+  (Cocoa) and on Windows (Win32). On each it opens a project, designs
+  forms, checks, builds, runs and stops programs. Linux is the most
+  tested; on macOS and Windows the IDE is newer.
+- M9 Studio needs m9c 0.33.0 or later, released on 27 December 2026 for
+  Debian, Ubuntu, Fedora, RHEL and Arch, as a Homebrew formula, and as a
+  Windows package that brings its own gcc.
+- Each release of M9 Studio is built and tested on our own machines
+  (Linux x86_64 and arm64, macOS, Windows), from one commit. Every
+  download carries a SHA-256 sum that the install scripts check.
 - One script installs it on Linux and macOS, another on Windows (below).
 - M9 Studio's licence is GPL 3 with a runtime library exception, so
   programs you build with it can carry any licence. On the desktop it
@@ -184,7 +201,10 @@ What the system needs first:
 - **Windows:** in PowerShell,
   `irm https://raw.githubusercontent.com/atverm/m9studio/main/install.ps1 | iex`.
   It installs Git for Windows (with winget, asked first) and m9's
-  Windows package, which brings its own gcc, when they are not there.
+  Windows package, with its own gcc, when they are not there. It fetches
+  that package from m9c's latest release and checks it against the
+  release's receipt. Then it builds the IDE there, and puts `m9ide` and a
+  Start menu entry in place (each asked first).
 
 ## More information
 
