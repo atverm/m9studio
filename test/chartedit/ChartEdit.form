@@ -1,0 +1,29 @@
+(* test/chartedit.sh: a chart's settings changed by its user, in the
+   window a right click opens (ChartEditor) *)
+form ChartEdit
+  Caption = 'M9: chart edit'
+  ClientWidth = 600
+  ClientHeight = 316
+  PlotChart Plot
+    Left = 8
+    Top = 8
+    Width = 480
+    Height = 300
+  end
+  Button Fill
+    Left = 500
+    Top = 8
+    Width = 90
+    Height = 28
+    Caption = 'Fill'
+    OnClick = FillClick
+  end
+  Button Report
+    Left = 500
+    Top = 44
+    Width = 90
+    Height = 28
+    Caption = 'Report'
+    OnClick = ReportClick
+  end
+end

@@ -499,7 +499,7 @@ BEGIN
         lines[k].x := Days (d.x) ;
         lines[k].y := d.y ;
         lines[k].width := 0.0 ;
-        IF On (spec, s + '.LinePen.Visible', TRUE) THEN lines[k].width := Num (spec, s + '.LinePen.Width', 1.5) END ;
+        IF On (spec, s + '.LinePen.Visible', TRUE) THEN lines[k].width := Num (spec, s + '.LinePen.Width', 2.0) END ;
         lines[k].dash := Dash (Str (spec, s + '.LinePen.Style', 'Solid')) ;
         lines[k].marks := On (spec, s + '.Pointer.Visible', FALSE) ;
         k := k + 1

@@ -387,8 +387,10 @@ BEGIN
      m9c's Plot draws one; a page shows it as the browser draws it, the
      desktop through m9c's Png.FromSvg.  It is drawn as large as the
      control holds it; OnResize says the control has another size, for
-     the program to ask for a figure of it *)
-  Enter (Class.PlotChart, 300, 200, TRUE, '', '', Look + Mouse + ' OnResize:Event=Resize')
+     the program to ask for a figure of it.  Or a figure spec
+     (PlotChart.SetSpec), which it draws itself, and whose settings a
+     right click opens unless UserEdit is off (ChartEditor) *)
+  Enter (Class.PlotChart, 300, 200, TRUE, '', '', 'UserEdit:Truth=TRUE' + Look + Mouse + ' OnResize:Event=Resize')
 END Fill ;
 
 BEGIN

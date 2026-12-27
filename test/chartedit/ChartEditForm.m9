@@ -1,0 +1,97 @@
+STATEFUL DEFINITION MODULE ChartEditForm ;
+
+IMPORT Gui ;
+IMPORT ChartEditUi ;
+
+TYPE
+  Form = RECORD
+    ui : ChartEditUi.Ui ;
+  END ;
+
+PROCEDURE FillClick (VAR f: Form ; sender: ChartEditUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ReportClick (VAR f: Form ; sender: ChartEditUi.Control) RAISES Gui.GuiError ;
+
+END ChartEditForm.
+
+
+IMPLEMENTATION MODULE ChartEditForm ;
+
+IMPORT Io ;
+IMPORT PlotChart ;
+IMPORT Text ;
+
+CONST
+  First = '{"Title":{"Text":"CO2 at the station"},"LeftAxis":{"Title":{"Text":"ppm"}},"BottomAxis":{"DateTime":true},'
+          + '"Series":[{"Name":"Monthly","Title":"monthly mean"},{"Name":"Trend","Title":"trend"}]}' ;
+  NanosADay = 86400.0E9 ;
+  Day0 = 20089.0 ;               (* 2025-01-01, in days since the epoch *)
+  Mark = 'cv-mark' ;
+  Red = '#ff0000' ;
+  Dashed = 'stroke-dasharray' ;
+
+(* the figure spec and two series of twelve months: a line with a gap,
+   and its trend *)
+PROCEDURE FillClick (VAR f: Form ; sender: ChartEditUi.Control) RAISES Gui.GuiError =
+VAR
+  x, y, ty : SLICE OF F64 ;
+  i : I64 ;
+  z : F64 ;
+BEGIN
+  x := NEW (F64, 12) ;
+  y := NEW (F64, 12) ;
+  ty := NEW (F64, 12) ;
+  FOR i := 0 TO 11 DO
+    x[i] := (Day0 + 30.0 * F64 (i) + 14.0) * NanosADay ;
+    y[i] := 424.0 + 0.2 * F64 (i) + 0.8 * F64 ((i * 7) MOD 5 - 2) ;
+    ty[i] := 424.0 + 0.2 * F64 (i)
+  END ;
+  z := 0.0 ;
+  y[5] := z / z ;                (* a missing month *)
+  PlotChart.SetSpec (f.ui.Plot, First) ;
+  PlotChart.SetData (f.ui.Plot, 'Monthly', x, y) ;
+  PlotChart.SetData (f.ui.Plot, 'Trend', x, ty)
+EXCEPT
+| IndexError, ValueRange : Io.ErrLine ('ChartEdit: the values could not be made')
+END FillClick ;
+
+(* how many times part is in s *)
+PROCEDURE Times (RO s, part: STR) : I64 =
+VAR
+  n, at : I64 ;
+  rest : STR ;
+BEGIN
+  n := 0 ;
+  rest := s ;
+  LOOP
+    at := Text.Find (rest, part) ;
+    IF at < 0 THEN EXIT END ;
+    n := n + 1 ;
+    rest := SLICE (rest, at + Text.BLen (part), Text.BLen (rest) - at - Text.BLen (part))
+  END ;
+  RETURN n
+END Times ;
+
+(* the spec as the user left it, and what the figure drawn from it shows:
+   its title, its markers, red, and dashed lines *)
+PROCEDURE ReportClick (VAR f: Form ; sender: ChartEditUi.Control) RAISES Gui.GuiError =
+VAR
+  svg, title : STR ;
+  at, n : I64 ;
+BEGIN
+  Io.WriteLine ('spec ' + PlotChart.Spec (f.ui.Plot)) ;
+  svg := PlotChart.Figure (f.ui.Plot) ;
+  title := '' ;
+  at := Text.Find (svg, 'class="cv-title"') ;
+  IF at >= 0 THEN
+    title := SLICE (svg, at, Text.BLen (svg) - at) ;
+    at := Text.FindChar (title, '>') + 1 ;
+    n := Text.FindChar (title, '<') ;
+    title := SLICE (title, at, n - at)
+  END ;
+  Io.WriteLine ($'figure title "${title}" markers ${Times (svg, Mark)} red ${Times (svg, Red)} dashed ${Times (svg, Dashed)}') ;
+  Io.Flush ()
+EXCEPT
+| IndexError : Io.WriteLine ('figure none') ; Io.Flush ()
+END ReportClick ;
+
+END ChartEditForm.

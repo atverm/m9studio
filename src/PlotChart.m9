@@ -21,7 +21,14 @@ STATEFUL DEFINITION MODULE PlotChart ;
    a line each, every series' name with its value and the figure's
    unit, as m9curve's page reads them out; Hovered says which position.
    Off the positions the Hint is ''.  The program hears MouseMove after
-   the chart has set them. *)
+   the chart has set them.
+
+   A chart can be given a figure spec instead (SetSpec, the JSON of
+   docs/chart-editor-plan.md, src/Figure.m9) and its series' values by
+   name (SetData, SetBand): it draws the figure itself then, at its own
+   size, and a right click opens the window of its settings
+   (ChartEditor), where the user changes them, unless the program has
+   set its UserEdit off.  Spec answers what the user made of it. *)
 
 IMPORT Gui ;
 
@@ -41,12 +48,29 @@ PROCEDURE Hovered (chart: I64) : I64 RAISES Gui.GuiError ;
   (* the position of the hover layer under the mouse, from 0 in the
      document's order; -1 none *)
 
+PROCEDURE SetSpec (chart: I64 ; RO spec: STR) RAISES Gui.GuiError ;
+  (* SetSpec gives the chart its figure spec, and draws it; the values
+     the program gave by name stay *)
+
+PROCEDURE Spec (chart: I64) : STR RAISES Gui.GuiError ;
+  (* the figure spec, as the user left it; '' when the chart was given
+     an SVG document instead *)
+
+PROCEDURE SetData (chart: I64 ; RO name: STR ; RO x, y: SLICE OF F64) RAISES Gui.GuiError ;
+  (* SetData gives the series of that Name its values: on a time axis x
+     in nanoseconds since the epoch; NaN in y is a missing value *)
+
+PROCEDURE SetBand (chart: I64 ; RO name: STR ; RO x, low, high: SLICE OF F64) RAISES Gui.GuiError ;
+  (* SetBand gives a Band series its two edges *)
+
 END PlotChart.
 
 
 IMPLEMENTATION MODULE PlotChart ;
 
+IMPORT ChartEditor ;
 IMPORT Faults ;
+IMPORT Figure ;
 IMPORT Fmt ;
 IMPORT Gui ;
 IMPORT Png ;
@@ -75,6 +99,12 @@ TYPE
     names : STR ;                (* the series' names, '|' between them *)
     unit : STR ;
     hovered : I64 ;              (* the column under the mouse, -1 none *)
+    spec : STR ;                 (* the figure spec; '' when svg was given *)
+    data : SLICE OF Figure.Data ;  (* the series' values, by name *)
+    ndata : I64 ;
+    drawnW, drawnH : I64 ;       (* the size svg was last drawn for from spec, 0 never *)
+    stale : BOOL ;               (* spec or data changed since *)
+    userEdit : BOOL ;            (* a right click opens ChartEditor *)
   END ;
 
 VAR
@@ -109,6 +139,13 @@ BEGIN
   held[count].unit := '' ;
   held[count].hovered := -1 ;
   held[count].refused := '' ;
+  held[count].spec := '' ;
+  held[count].data := NEW (pool, Figure.Data, 0) ;
+  held[count].ndata := 0 ;
+  held[count].drawnW := 0 ;
+  held[count].drawnH := 0 ;
+  held[count].stale := FALSE ;
+  held[count].userEdit := TRUE ;
   count := count + 1 ;
   RETURN count - 1
 EXCEPT
@@ -125,6 +162,113 @@ BEGIN
   SetFigures (chart, svg, '')
 END SetFigure ;
 
+PROCEDURE SetSpec (chart: I64 ; RO spec: STR) RAISES Gui.GuiError =
+VAR
+  p : I64 ;
+BEGIN
+  Only (chart) ;
+  p := Of (chart) ;
+  held[p].spec := Text.Keep (pool, spec) ;
+  held[p].stale := TRUE ;                  (* drawn again, at the control's size *)
+  Gui.Invalidate (chart)
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the figure has no place')
+END SetSpec ;
+
+PROCEDURE Spec (chart: I64) : STR RAISES Gui.GuiError =
+BEGIN
+  Only (chart) ;
+  RETURN held[Of (chart)].spec
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the figure has no place')
+END Spec ;
+
+(* a copy of v in the module's pool *)
+PROCEDURE Kept (RO v: SLICE OF F64) : SLICE OF F64 =
+VAR
+  c : SLICE OF F64 ;
+  i : I64 ;
+BEGIN
+  c := NEW (pool, F64, LEN (v)) ;
+  FOR i := 0 TO LEN (v) - 1 DO c[i] := v[i] END ;
+  RETURN c
+EXCEPT
+| IndexError : RETURN c
+END Kept ;
+
+(* the place of the series name in held[p]'s data, made when it is not there *)
+PROCEDURE Named (p: I64 ; RO name: STR) : I64 RAISES IndexError =
+VAR
+  i : I64 ;
+  more : SLICE OF Figure.Data ;
+BEGIN
+  FOR i := 0 TO held[p].ndata - 1 DO
+    IF Text.Eq (held[p].data[i].name, name) THEN RETURN i END
+  END ;
+  IF held[p].ndata = LEN (held[p].data) THEN
+    more := NEW (pool, Figure.Data, 2 * held[p].ndata + 4) ;
+    FOR i := 0 TO held[p].ndata - 1 DO more[i] := held[p].data[i] END ;
+    held[p].data := more
+  END ;
+  i := held[p].ndata ;
+  held[p].data[i].name := Text.Keep (pool, name) ;
+  held[p].data[i].x := NEW (pool, F64, 0) ;
+  held[p].data[i].y := NEW (pool, F64, 0) ;
+  held[p].data[i].low := NEW (pool, F64, 0) ;
+  held[p].data[i].high := NEW (pool, F64, 0) ;
+  held[p].ndata := i + 1 ;
+  RETURN i
+END Named ;
+
+PROCEDURE SetData (chart: I64 ; RO name: STR ; RO x, y: SLICE OF F64) RAISES Gui.GuiError =
+VAR
+  p, k : I64 ;
+BEGIN
+  Only (chart) ;
+  p := Of (chart) ;
+  k := Named (p, name) ;
+  held[p].data[k].x := Kept (x) ;
+  held[p].data[k].y := Kept (y) ;
+  held[p].stale := TRUE ;
+  Gui.Invalidate (chart)
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the figure has no place')
+END SetData ;
+
+PROCEDURE SetBand (chart: I64 ; RO name: STR ; RO x, low, high: SLICE OF F64) RAISES Gui.GuiError =
+VAR
+  p, k : I64 ;
+BEGIN
+  Only (chart) ;
+  p := Of (chart) ;
+  k := Named (p, name) ;
+  held[p].data[k].x := Kept (x) ;
+  held[p].data[k].low := Kept (low) ;
+  held[p].data[k].high := Kept (high) ;
+  held[p].stale := TRUE ;
+  Gui.Invalidate (chart)
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the figure has no place')
+END SetBand ;
+
+(* the figure of held[p]'s spec, drawn w by h when it was drawn for
+   another size or not at all *)
+PROCEDURE Drawn (p, w, h: I64) RAISES Gui.GuiError, IndexError =
+BEGIN
+  IF Text.BLen (held[p].spec) = 0 OR (NOT held[p].stale AND held[p].drawnW = w AND held[p].drawnH = h) THEN RETURN END ;
+  held[p].stale := FALSE ;
+  held[p].drawnW := w ;
+  held[p].drawnH := h ;
+  held[p].svg := Text.Keep (pool, Figure.Draw (held[p].spec, SLICE (held[p].data, 0, held[p].ndata), w, h)) ;
+  held[p].page := '' ;
+  held[p].w := 0 ;
+  held[p].refused := '' ;
+  held[p].hovered := -1 ;
+  Layer (p)
+EXCEPT
+| ValueRange : held[p].svg := '' ; RAISE Gui.GuiError ('the figure cannot be drawn: a value out of range')
+END Drawn ;
+
 PROCEDURE SetFigures (chart: I64 ; RO picture, page: STR) RAISES Gui.GuiError =
 VAR
   p : I64 ;
@@ -133,6 +277,7 @@ BEGIN
   p := Of (chart) ;
   held[p].svg := Text.Keep (pool, picture) ;
   held[p].page := Text.Keep (pool, page) ;
+  held[p].spec := '' ;
   held[p].w := 0 ;                         (* the picture is made again *)
   held[p].refused := '' ;
   Hover (chart, p, -1) ;
@@ -143,9 +288,13 @@ EXCEPT
 END SetFigures ;
 
 PROCEDURE Figure (chart: I64) : STR RAISES Gui.GuiError =
+VAR
+  p : I64 ;
 BEGIN
   Only (chart) ;
-  RETURN held[Of (chart)].svg
+  p := Of (chart) ;
+  IF held[p].stale AND held[p].drawnW > 0 THEN Drawn (p, held[p].drawnW, held[p].drawnH) END ;
+  RETURN held[p].svg
 EXCEPT
 | IndexError : RAISE Gui.GuiError ('the figure has no place')
 END Figure ;
@@ -359,6 +508,7 @@ VAR
   p : I64 ;
 BEGIN
   p := Of (control) ;
+  Drawn (p, w, h) ;
   IF Text.BLen (held[p].svg) = 0 THEN RETURN END ;
   BEGIN
     IF Text.BLen (held[p].page) > 0 THEN Gui.DrawSvg (control, Sized (held[p].page, w, h))    (* a page *)
@@ -388,8 +538,15 @@ VAR
   k, fx, fy : F64 ;
   c : Column ;
 BEGIN
-  IF event # Gui.Event.MouseMove THEN RETURN 0 END ;
   p := Of (control) ;
+  IF event = Gui.Event.MouseDown AND Gui.MouseButton () = 1 THEN       (* the right one *)
+    IF held[p].userEdit AND Text.BLen (held[p].spec) > 0 THEN
+      ChartEditor.Open (control, held[p].spec, SetSpec) ;
+      RETURN Gui.Keeps
+    END ;
+    RETURN 0
+  END ;
+  IF event # Gui.Event.MouseMove THEN RETURN 0 END ;
   IF held[p].ncols = 0 THEN RETURN 0 END ;
   k := Scale (held[p].svg, w, h) ;
   fx := F64 (x) / k ;
@@ -407,12 +564,20 @@ END Hear ;
 
 PROCEDURE Set (control: I64 ; prop: Gui.Prop ; value: I64) : BOOL RAISES Gui.GuiError =
 BEGIN
-  RETURN FALSE
+  IF prop # Gui.Prop.UserEdit THEN RETURN FALSE END ;
+  held[Of (control)].userEdit := value # 0 ;
+  RETURN TRUE
+EXCEPT
+| IndexError : RETURN FALSE
 END Set ;
 
 PROCEDURE Get (control: I64 ; prop: Gui.Prop ; VAR value: I64) : BOOL RAISES Gui.GuiError =
 BEGIN
-  RETURN FALSE
+  IF prop # Gui.Prop.UserEdit THEN RETURN FALSE END ;
+  value := ORD (held[Of (control)].userEdit) ;
+  RETURN TRUE
+EXCEPT
+| IndexError : RETURN FALSE
 END Get ;
 
 BEGIN

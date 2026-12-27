@@ -208,10 +208,12 @@ Rules:
   is in points and converts, × 0.75), font sizes in points.
 - Taken by the m9 session on 2026-12-27 with the five changes above
   (one opacity, a fixed range said one way, one-unit durations, closed
-  time tokens, one font face in [1]).  On m9's side: `Plot.Spec` reads
-  and refuses by path, `Plot.SetData (spec, name, ...)`,
-  `Plot.RenderSpec (spec)` gives the SVG, `Plot.SpecText (spec)` writes
-  the canonical order; its plan is m9's docs/figure-spec-plan.md.
+  time tokens, one font face in [1]).  On m9's side a module of its
+  own, `PlotSpec`: `Read` refuses a name or value by its path
+  (`BadSpec (path, what)`), `SetData`, `SetBand` and `SetErrors` give
+  the values by a series' `Name` (on a time axis x in nanoseconds),
+  `Render (s, width, height)` gives the SVG and `Text (s)` the canonical
+  order; its plan is m9's docs/figure-spec-plan.md.
 
 ## The chart editor window
 
@@ -239,6 +241,32 @@ Shaped like TeeChart's editor, with tabs:
   then undone as any other edit.
 - **In a page:** the same window, drawn by the page as every form is; the
   figure is redrawn by the page's own copy of Plot.
+
+### What stands (2026-12-27), until PlotSpec is released
+
+- **src/Figure.m9** keeps the spec as JSON text and changes it by path
+  (`Put`, `PutStr`, `Drop`, `AddSeries`, `Swap`; `Str`, `Num`, `On`,
+  `Has` with a default).  It neither checks names nor writes the
+  canonical order: that stays PlotSpec's, so there is one copy.
+  `Draw` draws what Plot draws now: on a time axis Plot.Chart (titles,
+  ranges, Line series with width, dash and markers, one band, one Points
+  series, and a series' `Color` in the place of its slot's colour), on a
+  number axis Plot.Render (titles, log axes, four lines in their
+  colours, dots).  Fonts, grids, ticks, labels, the legend and the frame
+  are kept in the spec and drawn once PlotSpec draws them.
+  Gate: test/figure.sh, Figure against Python's json, and both figures
+  read for what Draw says it draws; 14 sabotages.
+- **PlotChart** takes a spec (`SetSpec`, `Spec`) and values by name
+  (`SetData`, `SetBand`), draws the figure at its own size, and opens
+  the window on a right click unless `UserEdit` is off.
+- **src/ChartEditor.m9** is the window, tabs Chart, Axes (bottom and
+  left), Series and Export.  A field writes its path when it says
+  something else than the spec, and takes the path out when it says the
+  default, so the spec holds only what differs.  Gate: test/chartedit.sh
+  (GTK, by test/native.sh), sabotages in test/chartedit/sabotage.txt.
+- Not yet: the right and top axes, fonts and colours by the system's
+  dialogs, error bars, the `Edited` event, the IDE's "Edit chart...", the
+  form's items for a spec, and the page.
 
 ## The map editor window
 

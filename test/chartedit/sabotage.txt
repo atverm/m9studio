@@ -1,0 +1,7 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+a right click that opens nothing~no window Chart settings~src/PlotChart.m9~    IF held[p].userEdit AND Text.BLen (held[p].spec) > 0 THEN~    IF FALSE THEN
+Cancel that keeps~spec {"Title":{"Text":"Not kept"~src/ChartEditor.m9~  IF NOT keep THEN Apply0 (was) END ;~
+a colour not taken~"Title":"monthly mean","Pointer"~src/ChartEditor.m9~  RETURN Text.BLen (s) = 7 AND~  RETURN FALSE AND
+Up that moves nothing~"Series":[{"Name":"Monthly","Title":"monthly mean","Color"~src/ChartEditor.m9~    Give (Figure.Swap (spec, i, i - 1)) ;~    Give (spec) ;
+a change not drawn again~it never said: figure title "CO2, edited"~src/PlotChart.m9~  held[p].stale := TRUE ;                  (* drawn again, at the control's size *)~
+a bound not taken~"Automatic":false},"BottomAxis"~src/ChartEditor.m9~    IF NOT TimeAxis () AND IsNumber (t) THEN RETURN Figure.Put (Manual (), path, t) END~

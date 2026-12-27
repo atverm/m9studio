@@ -1,0 +1,16 @@
+#!/bin/sh
+# chartedit.sh holds a chart's settings window (src/ChartEditor.m9): a
+# right click on test/chartedit's chart opens it with the chart's spec;
+# the title changed, the first series red with markers, the second dashed
+# and moved up, the left axis from 420 to 430, and OK, the chart's spec is
+# that and its figure shows it (test/chartedit/ChartEdit.steps); changed
+# again, a series added, and Cancel, the spec is what it was.  The program
+# prints the spec and what its figure shows on Report.
+set -e
+cd "$(dirname "$0")/.."; HERE=$(pwd)
+. ./m9env.sh
+W=$(mktemp -d)
+sh build-native.sh test/chartedit/ChartEdit.form > "$W/build" 2>&1 || { echo "chartedit: FAIL: building"; tail -5 "$W/build"; exit 1; }
+sh test/native.sh "$HERE/build/native/ChartEdit" test/chartedit/ChartEdit.steps > "$W/out" 2> "$W/err" ||
+  { echo "chartedit: FAIL"; grep -E '^(native: FAIL|spec |figure |ChartEditor:)' "$W/err"; exit 1; }
+echo "chartedit: a right click opened the chart's settings; OK kept 6 changes in the spec and the figure, Cancel took 2 back"

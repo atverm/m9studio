@@ -33,6 +33,9 @@ rm -rf "$W"; mkdir -p "$OUT" "$W"; cd "$W"
 PAGE=; [ ! -d "$(dirname "$SRC")/page" ] || PAGE=$(dirname "$SRC")/page
 FIRST=$HERE/web/m9 PAGE=$PAGE closure "$SRC"
 cp "$M9RUNTIME/m9rt.c" "$HERE/web/gui_web.c" .
+# Plot's %g formatter (its FOR "C" unit cfmt), which a native link takes
+# from the runtime by itself: a form with a PlotChart draws by Plot
+! grep -q 'fmt_g' ./*.c || cp "$M9RUNTIME/fmtshim.c" .
 # the statements of the forms with data, beside the folder, for m9serve
 : > "$TO/web/$NAME.data"
 for h in ./*Ui.h; do

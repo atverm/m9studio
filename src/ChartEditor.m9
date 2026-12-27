@@ -1,0 +1,612 @@
+STATEFUL DEFINITION MODULE ChartEditor ;
+
+(* ChartEditor is the window "Chart settings" of a PlotChart
+   (docs/chart-editor-plan.md), shaped like TeeChart's editor, in four
+   tabs:
+     Chart   the title and its font size, the subtitle, the background,
+             the legend and the hover readout;
+     Axes    for the bottom or the left axis: its title, its range (from
+             the data, or from Minimum to Maximum: RFC 3339 times on a
+             time axis), a time or a logarithmic axis, the tick step,
+             the labels' format, and the grid;
+     Series  the list of series, with Add, Remove, Up and Down; for the
+             chosen one its name, title, kind, colour, line and markers;
+     Export  the spec as text.
+   A change is made to the figure at once, through the chart's spec
+   (Figure's paths); Cancel gives back the spec the chart had when the
+   window was opened, and OK keeps the changes.  A field left empty
+   takes its value out of the spec, so that Plot's default holds.  One
+   window serves every chart of a program.
+
+   What Plot draws of the settings until m9's PlotSpec draws them all is
+   in src/Figure.m9: the rest is kept in the spec. *)
+
+IMPORT Gui ;
+
+TYPE
+  (* Apply gives the chart its new spec: PlotChart.SetSpec *)
+  Apply = PROCEDURE (chart: I64 ; RO spec: STR) RAISES Gui.GuiError ;
+
+PROCEDURE Open (chart: I64 ; RO current: STR ; apply: Apply) RAISES Gui.GuiError ;
+  (* Open shows the window for chart, whose spec is current *)
+
+PROCEDURE Window () : I64 ;
+  (* the window, 0 before it was made: for the tests *)
+
+PROCEDURE Finish (keep: BOOL) RAISES Gui.GuiError ;
+  (* Finish closes the window; without keep the chart gets back the spec
+     it had when the window was opened *)
+
+END ChartEditor.
+
+
+IMPLEMENTATION MODULE ChartEditor ;
+
+IMPORT Figure ;
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Text ;
+IMPORT Time ;
+
+CONST
+  Nl = 0AC ;
+  Axes = ['BottomAxis', 'LeftAxis'] ;
+
+TYPE
+  Scope = (Whole, Axis, Series) ;          (* where a field's path starts *)
+  Sort = (Words, Truth, Count, Choice, Colour, Bound, Step) ;
+  (* Words a text; Truth a check box; Count a spin edit; Choice a list of
+     names (items); Colour #rrggbb; Bound an axis' end, a number or on a
+     time axis an RFC 3339 time; Step a number, or on a time axis a
+     duration (P1M) *)
+
+  Field = RECORD
+    control : I64 ;
+    scope : Scope ;
+    path : STR ;                 (* below the scope: Grid.Style *)
+    sort : Sort ;
+    items : STR ;                (* a Choice's names, a line each *)
+    default : STR ;              (* shown when the spec has none: TRUE, 4, Solid *)
+  END ;
+
+VAR
+  pool : POOL ;
+  made : BOOL ;
+  win, shown : I64 ;               (* the window, and the chart it shows *)
+  give : OPT Apply ;               (* how the chart is given its spec *)
+  spec, was : STR ;                (* the spec now, and when the window opened *)
+  filling : BOOL ;                 (* the fields are being set: no change is the user's *)
+  fields : SLICE OF Field ;
+  nfields : I64 ;
+  axis, list, add, remove, up, down, export, ok, cancel, auto : I64 ;
+  series, axisAt : I64 ;           (* the series and the axis the fields show,
+                                      -1 no series.  A field's event applies
+                                      to those, never to what the list or the
+                                      axis' choice say when it comes: GTK
+                                      delivers a check box's click after a
+                                      later click in the list has chosen
+                                      another row *)
+
+PROCEDURE Window () : I64 =
+BEGIN
+  IF NOT made THEN RETURN 0 END ;
+  RETURN win
+END Window ;
+
+PROCEDURE Finish (keep: BOOL) RAISES Gui.GuiError =
+BEGIN
+  IF NOT keep THEN Apply0 (was) END ;
+  Gui.Close (win)
+END Finish ;
+
+(* the chart given s *)
+PROCEDURE Apply0 (RO s: STR) RAISES Gui.GuiError =
+BEGIN
+  IF give IS SOME g THEN g (shown, s) END
+END Apply0 ;
+
+(* --- where a field is in the spec --- *)
+
+(* the series chosen in the list, -1 none *)
+PROCEDURE Chosen () : I64 RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  i := Gui.GetNumber (list, Gui.Prop.ItemIndex) ;
+  IF i >= Figure.Count (spec) THEN RETURN -1 END ;
+  RETURN i
+END Chosen ;
+
+PROCEDURE AxisPath () : STR RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  i := axisAt ;
+  IF i < 0 OR i >= LEN (Axes) THEN i := 0 END ;
+  RETURN Axes[i]
+EXCEPT
+| IndexError : RETURN 'BottomAxis'
+END AxisPath ;
+
+(* the whole path of field f; '' when it has no place (no series chosen) *)
+PROCEDURE PathOf (RO f: Field) : STR RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  CASE f.scope OF
+  | Whole : RETURN f.path
+  | Axis : RETURN AxisPath () + '.' + f.path
+  | Series :
+    IF series < 0 THEN RETURN '' END ;
+    RETURN 'Series[' + Fmt.I64Str (series) + '].' + f.path
+  END
+END PathOf ;
+
+PROCEDURE TimeAxis () : BOOL RAISES Gui.GuiError =
+BEGIN
+  RETURN Figure.On (spec, AxisPath () + '.DateTime', FALSE)
+END TimeAxis ;
+
+(* the place of name among a Choice's items, else 0 *)
+PROCEDURE Place (RO items, name: STR) : I64 =
+VAR
+  names : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  names := Text.Split (items, Nl) ;
+  FOR i := 0 TO LEN (names) - 1 DO
+    IF Text.Eq (names[i], name) THEN RETURN i END
+  END ;
+  RETURN 0
+EXCEPT
+| IndexError : RETURN 0
+END Place ;
+
+PROCEDURE NameAt (RO items: STR ; i: I64) : STR =
+VAR
+  names : SLICE OF STR ;
+BEGIN
+  names := Text.Split (items, Nl) ;
+  IF i < 0 OR i >= LEN (names) THEN RETURN '' END ;
+  RETURN names[i]
+EXCEPT
+| IndexError : RETURN ''
+END NameAt ;
+
+(* --- the fields from the spec --- *)
+
+(* a number as a field shows it: 12, not 12.0 *)
+PROCEDURE Shown (v: F64) : STR =
+VAR
+  s : STR ;
+BEGIN
+  s := Fmt.Short (v) ;
+  IF Text.EndsWith (s, '.0') THEN RETURN SLICE (s, 0, Text.BLen (s) - 2) END ;
+  RETURN s
+END Shown ;
+
+(* what the spec gives at path as a field's text: a text as it is, a
+   number as Shown; '' when there is none *)
+PROCEDURE TextAt (RO path: STR) : STR =
+VAR
+  v : F64 ;
+BEGIN
+  IF NOT Figure.Has (spec, path) THEN RETURN '' END ;
+  v := Figure.Num (spec, path, -1.0) ;
+  IF v = -1.0 AND Figure.Num (spec, path, -2.0) = -2.0 THEN RETURN Figure.Str (spec, path, '') END ;
+  RETURN Shown (v)
+END TextAt ;
+
+PROCEDURE FillOne (RO f: Field) RAISES Gui.GuiError =
+VAR
+  path : STR ;
+  n : F64 ;
+BEGIN
+  path := PathOf (f) ;
+  Gui.SetOn (f.control, Gui.Prop.Enabled, Text.BLen (path) > 0) ;
+  CASE f.sort OF
+  | Truth : Gui.SetOn (f.control, Gui.Prop.Checked, Figure.On (spec, path, Text.Eq (f.default, 'TRUE')))
+  | Count :
+    n := Figure.Num (spec, path, Fmt.ParseF64 (f.default)) ;
+    Gui.SetNumber (f.control, Gui.Prop.Value, I64 (n + 0.5))
+  | Choice : Gui.SetNumber (f.control, Gui.Prop.ItemIndex, Place (f.items, Figure.Str (spec, path, f.default)))
+  | Words, Colour, Bound, Step : Gui.SetText (f.control, TextAt (path))
+  END
+EXCEPT
+| ValueRange : Io.ErrLine ('ChartEditor: no number at ' + f.path)
+END FillOne ;
+
+(* the series' titles in the list, the chosen one kept *)
+PROCEDURE FillList (chosen: I64) RAISES Gui.GuiError =
+VAR
+  items, s : STR ;
+  i, n : I64 ;
+BEGIN
+  n := Figure.Count (spec) ;
+  items := '' ;
+  FOR i := 0 TO n - 1 DO
+    s := 'Series[' + Fmt.I64Str (i) + ']' ;
+    IF i > 0 THEN items := items + Nl END ;
+    items := items + Figure.Str (spec, s + '.Title', Figure.Str (spec, s + '.Name', '?'))
+  END ;
+  Gui.SetString (list, Gui.Prop.Items, items) ;
+  IF chosen >= n THEN chosen := n - 1 END ;
+  Gui.SetNumber (list, Gui.Prop.ItemIndex, chosen) ;
+  Gui.SetOn (remove, Gui.Prop.Enabled, chosen >= 0) ;
+  Gui.SetOn (up, Gui.Prop.Enabled, chosen > 0) ;
+  Gui.SetOn (down, Gui.Prop.Enabled, chosen >= 0 AND chosen < n - 1)
+END FillList ;
+
+(* every field of scope from the spec; Whole for all *)
+PROCEDURE Fill (scope: Scope) RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  filling := TRUE ;
+  IF scope # Scope.Axis THEN series := Chosen () END ;
+  IF scope # Scope.Series THEN axisAt := Gui.GetNumber (axis, Gui.Prop.ItemIndex) END ;
+  FOR i := 0 TO nfields - 1 DO
+    IF scope = Scope.Whole OR fields[i].scope = scope THEN FillOne (fields[i]) END
+  END ;
+  Gui.SetText (export, Figure.Pretty (spec)) ;
+  filling := FALSE
+EXCEPT
+| IndexError : filling := FALSE
+END Fill ;
+
+(* --- a field to the spec --- *)
+
+PROCEDURE IsColour (RO s: STR) : BOOL =
+BEGIN
+  RETURN Text.BLen (s) = 7 AND Text.BIs (s, 0, '#') AND Text.AllIn (SLICE (s, 1, 6), '0-9a-fA-F')
+END IsColour ;
+
+PROCEDURE IsNumber (RO s: STR) : BOOL =
+VAR
+  v : F64 ;
+BEGIN
+  v := Fmt.ParseF64 (s) ;
+  RETURN TRUE
+EXCEPT
+| ValueRange : RETURN FALSE
+END IsNumber ;
+
+PROCEDURE IsTime (RO s: STR) : BOOL =
+VAR
+  t : Time.Nanos ;
+BEGIN
+  t := Time.ParseRfc3339 (s) ;
+  RETURN TRUE
+EXCEPT
+| ValueRange : RETURN FALSE
+END IsTime ;
+
+(* a duration of one unit, as the spec takes it: P1Y, P3M, P7D, PT6H,
+   PT30M, PT10S *)
+PROCEDURE IsDuration (RO s: STR) : BOOL =
+VAR
+  n : I64 ;
+  digits : STR ;
+BEGIN
+  n := Text.BLen (s) ;
+  IF Text.StartsWith (s, 'PT') THEN
+    digits := SLICE (s, 2, n - 3) ;
+    RETURN n > 3 AND Text.AllDigits (digits) AND (Text.BIs (s, n - 1, 'H') OR Text.BIs (s, n - 1, 'M') OR Text.BIs (s, n - 1, 'S'))
+  END ;
+  IF NOT Text.StartsWith (s, 'P') OR n < 3 THEN RETURN FALSE END ;
+  digits := SLICE (s, 1, n - 2) ;
+  RETURN Text.AllDigits (digits) AND (Text.BIs (s, n - 1, 'Y') OR Text.BIs (s, n - 1, 'M') OR Text.BIs (s, n - 1, 'D'))
+EXCEPT
+| IndexError : RETURN FALSE
+END IsDuration ;
+
+(* the spec with the axis' range its own: a bound typed turns the range
+   from the data off, and its box with it *)
+PROCEDURE Manual () : STR RAISES Gui.GuiError, Figure.BadPath =
+VAR
+  a : STR ;
+BEGIN
+  a := AxisPath () + '.Automatic' ;
+  IF NOT Figure.On (spec, a, TRUE) THEN RETURN spec END ;
+  filling := TRUE ;
+  Gui.SetOn (auto, Gui.Prop.Checked, FALSE) ;
+  filling := FALSE ;
+  RETURN Figure.Put (spec, a, 'false')
+END Manual ;
+
+(* the spec with what field f says now: as it was when the field says
+   what the spec says (an event of the window's own filling, which GTK
+   delivers late) or what cannot be taken yet (a colour half typed); and
+   without the value when the field says the default *)
+PROCEDURE Taken (RO f: Field) : STR RAISES Gui.GuiError, Figure.BadPath =
+VAR
+  path, t : STR ;
+  on : BOOL ;
+BEGIN
+  path := PathOf (f) ;
+  IF Text.BLen (path) = 0 THEN RETURN spec END ;
+  CASE f.sort OF
+  | Truth :
+    on := Gui.GetOn (f.control, Gui.Prop.Checked) ;
+    IF on = Figure.On (spec, path, Text.Eq (f.default, 'TRUE')) THEN RETURN spec END ;
+    IF on = Text.Eq (f.default, 'TRUE') THEN RETURN Figure.Drop (spec, path) END ;
+    IF on THEN RETURN Figure.Put (spec, path, 'true') END ;
+    RETURN Figure.Put (spec, path, 'false')
+  | Count :
+    t := Fmt.I64Str (Gui.GetNumber (f.control, Gui.Prop.Value)) ;
+    IF Text.Eq (t, Shown (Figure.Num (spec, path, Fmt.ParseF64 (f.default)))) THEN RETURN spec END ;
+    IF Text.Eq (t, f.default) THEN RETURN Figure.Drop (spec, path) END ;
+    RETURN Figure.Put (spec, path, t)
+  | Choice :
+    t := NameAt (f.items, Gui.GetNumber (f.control, Gui.Prop.ItemIndex)) ;
+    IF Text.Eq (t, Figure.Str (spec, path, f.default)) THEN RETURN spec END ;
+    IF Text.Eq (t, f.default) THEN RETURN Figure.Drop (spec, path) END ;
+    RETURN Figure.PutStr (spec, path, t)
+  | Words, Colour, Bound, Step :
+  END ;
+  t := Text.Trim (Gui.GetText (f.control)) ;
+  IF Text.Eq (t, TextAt (path)) THEN RETURN spec END ;
+  IF Text.BLen (t) = 0 THEN
+    IF Figure.Has (spec, path) THEN RETURN Figure.Drop (spec, path) END ;
+    RETURN spec
+  END ;
+  CASE f.sort OF
+  | Words : RETURN Figure.PutStr (spec, path, t)
+  | Colour : IF IsColour (t) THEN RETURN Figure.PutStr (spec, path, Text.Lower (t)) END
+  | Bound :
+    IF TimeAxis () AND IsTime (t) THEN RETURN Figure.PutStr (Manual (), path, t) END ;
+    IF NOT TimeAxis () AND IsNumber (t) THEN RETURN Figure.Put (Manual (), path, t) END
+  | Step :
+    IF TimeAxis () AND IsDuration (t) THEN RETURN Figure.PutStr (spec, path, t) END ;
+    IF IsNumber (t) THEN RETURN Figure.Put (spec, path, t) END
+  | Truth, Count, Choice :
+  END ;
+  RETURN spec
+EXCEPT
+| ValueRange : RETURN spec
+END Taken ;
+
+(* the spec given to the chart, and the Export tab *)
+PROCEDURE Give (RO s: STR) RAISES Gui.GuiError =
+BEGIN
+  spec := Text.Keep (pool, s) ;
+  Apply0 (spec) ;
+  filling := TRUE ;
+  Gui.SetText (export, Figure.Pretty (spec)) ;
+  filling := FALSE
+END Give ;
+
+(* the range from the data again: no bounds then, as PlotSpec wants, and
+   the fields empty; or the range the bounds say *)
+PROCEDURE Automatic () RAISES Gui.GuiError, Figure.BadPath =
+VAR
+  a, s : STR ;
+BEGIN
+  a := AxisPath () ;
+  s := spec ;
+  IF Gui.GetOn (auto, Gui.Prop.Checked) THEN
+    IF Figure.On (s, a + '.Automatic', TRUE) AND NOT Figure.Has (s, a + '.Minimum') AND NOT Figure.Has (s, a + '.Maximum') THEN RETURN END ;
+    IF Figure.Has (s, a + '.Minimum') THEN s := Figure.Drop (s, a + '.Minimum') END ;
+    IF Figure.Has (s, a + '.Maximum') THEN s := Figure.Drop (s, a + '.Maximum') END ;
+    IF Figure.Has (s, a + '.Automatic') THEN s := Figure.Drop (s, a + '.Automatic') END ;
+    Give (s) ;
+    Fill (Scope.Axis)
+  ELSIF Figure.On (s, a + '.Automatic', TRUE) THEN
+    Give (Figure.Put (s, a + '.Automatic', 'false'))
+  END
+END Automatic ;
+
+(* the series buttons *)
+PROCEDURE Listed (control: I64) RAISES Gui.GuiError, Figure.BadPath =
+VAR
+  i, n : I64 ;
+BEGIN
+  i := series ;
+  n := Figure.Count (spec) ;
+  IF control = add THEN
+    Give (Figure.AddSeries (spec, 'Series' + Fmt.I64Str (n + 1), 'Line')) ;
+    i := n
+  ELSIF control = remove AND i >= 0 THEN
+    Give (Figure.Drop (spec, 'Series[' + Fmt.I64Str (i) + ']'))
+  ELSIF control = up AND i > 0 THEN
+    Give (Figure.Swap (spec, i, i - 1)) ;
+    i := i - 1
+  ELSIF control = down AND i >= 0 AND i < n - 1 THEN
+    Give (Figure.Swap (spec, i, i + 1)) ;
+    i := i + 1
+  END ;
+  FillList (i) ;
+  Fill (Scope.Series)
+END Listed ;
+
+(* the fields' events: a change goes to the chart at once *)
+PROCEDURE Heard (control: I64 ; event: Gui.Event) =
+VAR
+  i, at : I64 ;
+BEGIN
+  IF control = ok AND event = Gui.Event.Click THEN Finish (TRUE) ; RETURN END ;
+  IF control = cancel AND event = Gui.Event.Click THEN Finish (FALSE) ; RETURN END ;
+  IF filling THEN RETURN END ;
+  IF control = list AND event = Gui.Event.Selection THEN FillList (Chosen ()) ; Fill (Scope.Series) ; RETURN END ;
+  IF event # Gui.Event.Change AND event # Gui.Event.Click THEN RETURN END ;
+  IF control = add OR control = remove OR control = up OR control = down THEN Listed (control) ; RETURN END ;
+  IF control = axis THEN Fill (Scope.Axis) ; RETURN END ;
+  IF control = auto THEN Automatic () ; RETURN END ;
+  at := -1 ;
+  FOR i := 0 TO nfields - 1 DO
+    IF fields[i].control = control THEN at := i END
+  END ;
+  IF at < 0 THEN RETURN END ;
+  Give (Taken (fields[at])) ;
+  IF fields[at].scope = Scope.Series AND (Text.Eq (fields[at].path, 'Title') OR Text.Eq (fields[at].path, 'Name')) THEN
+    filling := TRUE ;
+    FillList (series) ;
+    filling := FALSE
+  END ;
+  IF fields[at].scope = Scope.Axis AND Text.Eq (fields[at].path, 'DateTime') THEN Fill (Scope.Axis) END
+EXCEPT
+| Gui.GuiError (why) : filling := FALSE ; Io.ErrLine ('ChartEditor: ' + why)
+| Figure.BadPath (path, what) : Io.ErrLine ('ChartEditor: ' + path + ': ' + what)
+| IndexError : Io.ErrLine ('ChartEditor: no such field')
+END Heard ;
+
+(* --- the window --- *)
+
+PROCEDURE Keep (control: I64 ; scope: Scope ; RO path: STR ; sort: Sort ; RO items, default: STR) RAISES Gui.GuiError =
+VAR
+  more : SLICE OF Field ;
+  i : I64 ;
+BEGIN
+  IF nfields = LEN (fields) THEN
+    more := NEW (pool, Field, 2 * nfields + 16) ;
+    FOR i := 0 TO nfields - 1 DO more[i] := fields[i] END ;
+    fields := more
+  END ;
+  fields[nfields] := Field (control, scope, Text.Keep (pool, path), sort, Text.Keep (pool, items), Text.Keep (pool, default)) ;
+  nfields := nfields + 1 ;
+  Gui.Listen (control, Heard )
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('ChartEditor: no place for a field')
+END Keep ;
+
+PROCEDURE Caption (parent: I64 ; RO text: STR ; x, y: I64) RAISES Gui.GuiError =
+VAR
+  l : I64 ;
+BEGIN
+  l := Gui.Label (parent, text, x, y + 4, 96, 20)
+END Caption ;
+
+(* a text field, its label at x and the field after it *)
+PROCEDURE Words (parent: I64 ; scope: Scope ; RO label, path: STR ; sort: Sort ; x, y, w: I64) : I64 RAISES Gui.GuiError =
+VAR
+  c : I64 ;
+BEGIN
+  Caption (parent, label, x, y) ;
+  c := Gui.Edit (parent, '', x + 100, y, w, 26) ;
+  Keep (c, scope, path, sort, '', '') ;
+  RETURN c
+END Words ;
+
+PROCEDURE Check (parent: I64 ; scope: Scope ; RO label, path, default: STR ; x, y, w: I64) : I64 RAISES Gui.GuiError =
+VAR
+  c : I64 ;
+BEGIN
+  c := Gui.Add (Gui.Kind.CheckBox, parent, label, x, y, w, 24) ;
+  Keep (c, scope, path, Sort.Truth, '', default) ;
+  RETURN c
+END Check ;
+
+PROCEDURE Count (parent: I64 ; scope: Scope ; RO label, path, default: STR ; x, y, least, most: I64) : I64 RAISES Gui.GuiError =
+VAR
+  c : I64 ;
+BEGIN
+  Caption (parent, label, x, y) ;
+  c := Gui.Add (Gui.Kind.SpinEdit, parent, '', x + 100, y, 80, 26) ;
+  Gui.SetNumber (c, Gui.Prop.MinValue, least) ;
+  Gui.SetNumber (c, Gui.Prop.MaxValue, most) ;
+  Keep (c, scope, path, Sort.Count, '', default) ;
+  RETURN c
+END Count ;
+
+PROCEDURE Choice (parent: I64 ; scope: Scope ; RO label, path, items, default: STR ; x, y: I64) : I64 RAISES Gui.GuiError =
+VAR
+  c : I64 ;
+BEGIN
+  Caption (parent, label, x, y) ;
+  c := Gui.Add (Gui.Kind.ComboBox, parent, '', x + 100, y, 140, 26) ;
+  Gui.SetNumber (c, Gui.Prop.ComboStyle, 1) ;          (* a list to choose from, no text *)
+  Gui.SetString (c, Gui.Prop.Items, items) ;
+  Keep (c, scope, path, Sort.Choice, items, default) ;
+  RETURN c
+END Choice ;
+
+PROCEDURE Make () RAISES Gui.GuiError =
+VAR
+  pages, page, c : I64 ;
+  styles, places : STR ;
+BEGIN
+  styles := 'Solid' + Nl + 'Dash' + Nl + 'Dot' + Nl + 'DashDot' ;
+  places := 'Top' + Nl + 'Bottom' + Nl + 'Left' + Nl + 'Right' ;
+  fields := NEW (pool, Field, 0) ;
+  win := Gui.Form ('Chart settings', 470, 440) ;
+  pages := Gui.Add (Gui.Kind.PageControl, win, '', 8, 8, 454, 384) ;
+
+  page := Gui.Add (Gui.Kind.TabSheet, pages, 'Chart', 0, 0, 0, 0) ;
+  c := Words (page, Scope.Whole, 'Title', 'Title.Text', Sort.Words, 10, 12, 320) ;
+  c := Check (page, Scope.Whole, 'Show the title', 'Title.Visible', 'TRUE', 110, 44, 200) ;
+  c := Count (page, Scope.Whole, 'Title size', 'Title.Font.Size', '12', 10, 72, 6, 48) ;
+  c := Words (page, Scope.Whole, 'Subtitle', 'SubTitle.Text', Sort.Words, 10, 108, 320) ;
+  c := Words (page, Scope.Whole, 'Background', 'Color', Sort.Colour, 10, 144, 100) ;
+  c := Check (page, Scope.Whole, 'Show the legend', 'Legend.Visible', 'TRUE', 110, 180, 200) ;
+  c := Choice (page, Scope.Whole, 'Legend at', 'Legend.Alignment', places, 'Top', 10, 208) ;
+  c := Check (page, Scope.Whole, 'Values under the mouse', 'Hover.Visible', 'TRUE', 110, 244, 300) ;
+
+  page := Gui.Add (Gui.Kind.TabSheet, pages, 'Axes', 0, 0, 0, 0) ;
+  Caption (page, 'Axis', 10, 12) ;
+  axis := Gui.Add (Gui.Kind.ComboBox, page, '', 110, 12, 140, 26) ;
+  Gui.SetNumber (axis, Gui.Prop.ComboStyle, 1) ;
+  Gui.SetString (axis, Gui.Prop.Items, 'Bottom' + Nl + 'Left') ;
+  Gui.Listen (axis, Heard) ;
+  c := Words (page, Scope.Axis, 'Title', 'Title.Text', Sort.Words, 10, 44, 320) ;
+  auto := Check (page, Scope.Axis, 'Range from the data', 'Automatic', 'TRUE', 110, 74, 220) ;
+  c := Words (page, Scope.Axis, 'Minimum', 'Minimum', Sort.Bound, 10, 100, 220) ;
+  c := Words (page, Scope.Axis, 'Maximum', 'Maximum', Sort.Bound, 10, 130, 220) ;
+  c := Check (page, Scope.Axis, 'Time axis', 'DateTime', 'FALSE', 110, 160, 120) ;
+  c := Check (page, Scope.Axis, 'Logarithmic', 'Logarithmic', 'FALSE', 240, 160, 150) ;
+  c := Words (page, Scope.Axis, 'Tick step', 'Increment', Sort.Step, 10, 188, 100) ;
+  c := Words (page, Scope.Axis, 'Label format', 'Labels.Format', Sort.Words, 10, 218, 100) ;
+  c := Check (page, Scope.Axis, 'Show the grid', 'Grid.Visible', 'TRUE', 110, 248, 200) ;
+  c := Choice (page, Scope.Axis, 'Grid line', 'Grid.Style', styles, 'Solid', 10, 276) ;
+  c := Words (page, Scope.Axis, 'Grid colour', 'Grid.Color', Sort.Colour, 10, 308, 100) ;
+
+  page := Gui.Add (Gui.Kind.TabSheet, pages, 'Series', 0, 0, 0, 0) ;
+  list := Gui.Add (Gui.Kind.ListBox, page, '', 8, 8, 140, 250) ;
+  add := Gui.Button (page, 'Add', 8, 264, 66, 26) ;
+  remove := Gui.Button (page, 'Remove', 80, 264, 68, 26) ;
+  up := Gui.Button (page, 'Up', 8, 296, 66, 26) ;
+  down := Gui.Button (page, 'Down', 80, 296, 68, 26) ;
+  Gui.Listen (list, Heard) ; Gui.Listen (add, Heard) ; Gui.Listen (remove, Heard) ;
+  Gui.Listen (up, Heard) ; Gui.Listen (down, Heard) ;
+  c := Words (page, Scope.Series, 'Name', 'Name', Sort.Words, 160, 8, 176) ;
+  c := Words (page, Scope.Series, 'Title', 'Title', Sort.Words, 160, 40, 176) ;
+  c := Choice (page, Scope.Series, 'Kind', 'Kind', 'Line' + Nl + 'Points' + Nl + 'Band', 'Line', 160, 72) ;
+  c := Words (page, Scope.Series, 'Colour', 'Color', Sort.Colour, 160, 104, 90) ;
+  c := Check (page, Scope.Series, 'Shown', 'Visible', 'TRUE', 260, 136, 120) ;
+  c := Check (page, Scope.Series, 'Line', 'LinePen.Visible', 'TRUE', 260, 164, 120) ;
+  c := Count (page, Scope.Series, 'Line width', 'LinePen.Width', '2', 160, 192, 0, 20) ;
+  c := Choice (page, Scope.Series, 'Line style', 'LinePen.Style', styles, 'Solid', 160, 224) ;
+  c := Check (page, Scope.Series, 'Markers', 'Pointer.Visible', 'FALSE', 260, 258, 120) ;
+  c := Choice (page, Scope.Series, 'Marker',  'Pointer.Style',
+               'Circle' + Nl + 'Rectangle' + Nl + 'Triangle' + Nl + 'Diamond' + Nl + 'Cross' + Nl + 'DiagCross', 'Circle', 160, 286) ;
+
+  page := Gui.Add (Gui.Kind.TabSheet, pages, 'Export', 0, 0, 0, 0) ;
+  export := Gui.Add (Gui.Kind.Memo, page, '', 8, 8, 430, 334) ;
+  Gui.SetOn (export, Gui.Prop.ReadOnly, TRUE) ;
+
+  ok := Gui.Button (win, 'OK', 278, 402, 84, 28) ;
+  cancel := Gui.Button (win, 'Cancel', 374, 402, 84, 28) ;
+  Gui.SetOn (ok, Gui.Prop.Default, TRUE) ;
+  Gui.SetOn (cancel, Gui.Prop.Cancel, TRUE) ;
+  Gui.Listen (ok, Heard) ;
+  Gui.Listen (cancel, Heard) ;
+  Gui.Listen (win, Heard) ;
+  made := TRUE
+END Make ;
+
+PROCEDURE Open (chart: I64 ; RO current: STR ; apply: Apply) RAISES Gui.GuiError =
+BEGIN
+  IF NOT made THEN Make () END ;
+  shown := chart ;
+  give := SOME (apply) ;
+  spec := Text.Keep (pool, current) ;
+  was := spec ;
+  filling := TRUE ;
+  Gui.SetNumber (axis, Gui.Prop.ItemIndex, 0) ;
+  FillList (0) ;
+  filling := FALSE ;
+  Fill (Scope.Whole) ;
+  Gui.SetText (win, 'Chart settings') ;
+  Gui.Show (win)
+END Open ;
+
+END ChartEditor.
