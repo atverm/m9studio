@@ -144,7 +144,9 @@ links () {
     done
     [ -n "$_f" ] || continue
     case $_n in Tcp|Http) _net=1 ;; esac
-    for _w in $(sed -n 's/^.*FOR "C" [A-Za-z0-9_]* *LINK \(.*\);.*$/\1/p' "$_f" | tr -d '",'); do _word "$_w"; done
+    # a unit's heading only, at the start of its line: a string or a
+    # comment that quotes one (ide/Keywords.m9 does) links nothing
+    for _w in $(sed -n 's/^[A-Z ]*DEFINITION MODULE FOR "C" [A-Za-z0-9_]* *LINK \(.*\);.*$/\1/p' "$_f" | tr -d '",'); do _word "$_w"; done
   done
   if [ -n "$_net" ]; then
     _word tcpshim.c
