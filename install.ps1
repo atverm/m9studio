@@ -177,6 +177,10 @@ foreach ($m in 'Sqlite', 'HttpServer', 'Tcp', 'Json', 'Png') {
   if (-not (Test-Path "$lib\$m.m9")) { Die "m9c $has has no module $m in its library ($lib): the Studio needs an m9c that has (0.33 or later)" }
 }
 if (-not (Test-Path "$m9top\ucrt64\bin\gcc.exe")) { Die "there is no gcc beside $M9C ($m9top\ucrt64\bin): the Studio builds with the gcc of m9's Windows package" }
+# a window needs these of m9's gcc; a 0.33.0-dev package came without them
+foreach ($f in 'lib\libgdi32.a', 'lib\libcomdlg32.a', 'lib\libpsapi.a', 'lib\libpthread.a', 'include\assert.h') {
+  if (-not (Test-Path "$m9top\ucrt64\$f")) { Die "m9's gcc in $m9top\ucrt64 has no ${f}: the Studio needs m9 0.33.0's Windows package" }
+}
 Say "$M9C, m9c $has, its library in $lib"
 
 # ---- 3. the release's files

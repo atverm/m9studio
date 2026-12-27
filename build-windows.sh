@@ -21,15 +21,10 @@ NAME=$(basename "$SRC" .m9)
 # from Linux, MinGW's cross gcc; on Windows (Git Bash), the gcc of m9's
 # package, which m9env.sh put on PATH, and no windres: no manifest then
 W64=x86_64-w64-mingw32; CC64=$W64-gcc; RC64=$W64-windres
-STATIC="-static"; LIBS="-lpthread -lbcrypt -lws2_32 -lpsapi"; WINDOWS=-mwindows; CDEF=; NATIVE=
-# m9's gcc subset has no libgdi32, libcomdlg32, libpsapi or static libpthread
-# (2026-12-27): its window subsystem by name, the pthread DLL beside the
-# program, and psapi's call in kernel32 (PSAPI_VERSION=2)
-case $(platform) in windows-*)
-  CC64=gcc; RC64=windres; NATIVE=yes
-  STATIC="-static-libgcc"; LIBS="-lpthread -lbcrypt -lws2_32"; WINDOWS="-Wl,--subsystem,windows"
-  CDEF="-DNDEBUG -idirafter $HERE/native/winsub" ;;    # the headers the subset lacks, after its own
-esac
+STATIC="-static"; LIBS="-lpthread -lbcrypt -lws2_32 -lpsapi"; WINDOWS=-mwindows; CDEF=
+# on Windows the same flags: m9's gcc has gdi32, comdlg32, psapi, a static
+# libpthread and assert.h since 0.33.0
+case $(platform) in windows-*) CC64=gcc; RC64=windres ;; esac
 command -v $CC64 > /dev/null || { echo "build-windows.sh: no $CC64"; exit 1; }
 
 TO=${M9STUDIO_OUT:-$HERE/build}; OUT=$TO/windows/$NAME; W=$TO/windows.d/$NAME
@@ -115,7 +110,6 @@ else
   $CC64 ./*.o "$LIB/$GUI.dll" $STATIC $LIBS -s $WINDOWS -o "$OUT/$NAME.exe"
   cp "$LIB/$GUI.dll" "$OUT/"
 fi
-[ -z "$NATIVE" ] || cp "$(dirname "$(command -v $CC64)")/libwinpthread-1.dll" "$OUT/" 2>/dev/null || :
 pictures "$SRC" "$OUT"
 mapfiles "$SRC" "$OUT"
 echo "build-windows.sh: built $OUT/$NAME.exe"

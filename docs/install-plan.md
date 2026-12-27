@@ -167,8 +167,10 @@ Windows machine on GitHub cost the user's minutes.
    on the Windows VM: with `-M9C` the IDE built; from m9's 0.33.0-dev
    zip, m9 and the IDE; a changed tarball refused with nothing
    installed; a changed zip refused against its receipt. A sabotage (the
-   receipt not compared) turned it red. Not yet: the fresh containers,
-   and m9c 0.33.0 published (until then, `-M9Zip` names a zip).
+   receipt not compared) turned it red. m9c 0.33.0 is published
+   (2026-12-27), whose zip carries what a window needs, so the Studio's
+   link-around for the 0.33.0-dev zip is gone and install.ps1 refuses a
+   package without it.  Not yet: the fresh containers.
 3. `zig cc` for other targets; Linux and Windows first, then macOS, then
    the page through it instead of clang.
 4. Packaging per system: the folder, the `.app`, the trial of one
