@@ -5,6 +5,8 @@
 #   J            how many compilers to run at once
 # A checkout of m9c works (out/m9c), and so does an installed one.
 M9C=${M9C:-$(command -v m9c || true)}
+# a bare name, as M9C=m9c, is the one PATH finds
+case $M9C in */*|'') ;; *) M9C=$(command -v "$M9C" || echo "$M9C") ;; esac
 [ -n "$M9C" ] || { echo "m9c is not on PATH, and M9C does not name one"; exit 1; }
 M9BIN=$(cd "$(dirname "$(realpath "$M9C")")" && pwd)
 if [ -z "${M9RUNTIME:-}" ]; then
