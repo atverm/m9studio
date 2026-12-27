@@ -624,6 +624,8 @@ begin
   Push(Id, Ord(eDblClick));
 end;
 
+procedure RepageLater(F: TForm); forward;
+
 procedure TItem.Change(Sender: TObject);
 begin
   if Kind = kSpinEdit then
@@ -632,6 +634,7 @@ begin
     if (TSpinEdit(C).Value = Last) and not Setting then Exit;
     Last := TSpinEdit(C).Value;
   end;
+  if Kind = kPageControl then RepageLater(TForm(Win.C));    { see Repage }
   if Kind = kCodeEdit then PushOnce(Id, Ord(eChange)) else Push(Id, Ord(eChange));
 end;
 
@@ -4127,6 +4130,7 @@ begin
         O := ItemAt(V);
         if (T.Kind <> kPageControl) or (O = nil) or (O.Kind <> kTabSheet) then Exit(False);
         TPageControl(T.C).ActivePage := TTabSheet(O.C);
+        if TPageControl(T.C).HandleAllocated then RepageLater(TForm(T.Win.C));
         if T.Strip <> nil then T.Strip.Invalidate;
       end;
     pColCount, pRowCount, pFixedCols, pFixedRows, pDefaultColWidth, pEditing, pRow, pCol:
@@ -4525,6 +4529,64 @@ end;
 { The window was made with its first control.  With a menu, GTK 2 then has
   two sizes for it, with the menu and without, and goes from one to the
   other for ever.  Made anew, it knows all that is in it. }
+{ Windows shows the page in front of a tab control only half when its
+  window is first seen: its fields, not its own surface, so its labels are
+  not drawn, and it is never hidden after: its fields stay in sight on the
+  other pages (the chart editor, 2026-12-27).  A click on a tab puts it
+  right, and a page chosen by the program does not: so once the window
+  has been shown, after the program chose a page, and after every change
+  of page (a page set right here is then not hidden by a click), they are set
+  as a click leaves them, by Windows itself: the chosen one shown and on
+  top, the others hidden. }
+procedure Repage(C: TWinControl);
+var
+  I: Integer;
+  P: TTabSheet;
+begin
+  {$IFDEF LCLwin32}
+  if C is TPageControl then
+    for I := 0 to TPageControl(C).PageCount - 1 do
+    begin
+      P := TPageControl(C).Pages[I];
+      if not P.HandleAllocated then Continue;
+      if P = TPageControl(C).ActivePage then
+      begin
+        LCLIntf.ShowWindow(P.Handle, SW_SHOW);
+        P.BringToFront;
+        P.Invalidate;
+      end
+      else LCLIntf.ShowWindow(P.Handle, SW_HIDE);
+    end;
+  for I := 0 to C.ControlCount - 1 do
+    if C.Controls[I] is TWinControl then Repage(TWinControl(C.Controls[I]));
+  {$ENDIF}
+end;
+
+type
+  TRepager = class
+    procedure Go(Data: PtrInt);
+  end;
+
+var
+  Repager: TRepager = nil;
+
+procedure TRepager.Go(Data: PtrInt);
+var
+  I: Integer;
+begin
+  for I := 0 to Screen.FormCount - 1 do       { the window, if it is still there }
+    if PtrInt(Screen.Forms[I]) = Data then Repage(Screen.Forms[I]);
+end;
+
+{ Repage(F) once the window's showing is done }
+procedure RepageLater(F: TForm);
+begin
+  {$IFDEF LCLwin32}
+  if Repager = nil then Repager := TRepager.Create;
+  Application.QueueAsyncCall(@Repager.Go, PtrInt(F));
+  {$ENDIF}
+end;
+
 procedure Fresh(T: TItem);
 begin
   if not T.Seen and TForm(T.C).HandleAllocated then TOpenWin(T.C).DestroyHandle;
@@ -4582,6 +4644,7 @@ begin
       T.Modal := True;
     end;
     F.Show;
+    RepageLater(F);
     if What = WModal then
     begin
       {$IFDEF LCLgtk2}
@@ -4620,6 +4683,7 @@ begin
         Form.Height + ItemAt(0).High - Inside.Bottom);
     {$ENDIF}
     Form.Show;
+    RepageLater(Form);
     { a colour given before there was a widget is not drawn by GTK 3: the
       Bootstrap body is given again to the window that is seen }
     if ItemAt(0).Boot then begin Form.Color := clDefault; Form.Color := BootBody; end;

@@ -522,7 +522,7 @@ END Choice ;
 
 PROCEDURE Make () RAISES Gui.GuiError =
 VAR
-  pages, page, c : I64 ;
+  pages, page, first, c : I64 ;
   styles, places : STR ;
 BEGIN
   styles := 'Solid' + Nl + 'Dash' + Nl + 'Dot' + Nl + 'DashDot' ;
@@ -532,6 +532,7 @@ BEGIN
   pages := Gui.Add (Gui.Kind.PageControl, win, '', 8, 8, 454, 384) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Chart', 0, 0, 0, 0) ;
+  first := page ;
   c := Words (page, Scope.Whole, 'Title', 'Title.Text', Sort.Words, 10, 12, 320) ;
   c := Check (page, Scope.Whole, 'Show the title', 'Title.Visible', 'TRUE', 110, 44, 200) ;
   c := Count (page, Scope.Whole, 'Title size', 'Title.Font.Size', '12', 10, 72, 6, 48) ;
@@ -583,6 +584,7 @@ BEGIN
   export := Gui.Add (Gui.Kind.Memo, page, '', 8, 8, 430, 334) ;
   Gui.SetOn (export, Gui.Prop.ReadOnly, TRUE) ;
 
+  Gui.SetNumber (pages, Gui.Prop.ActivePage, first) ;   (* Windows hid no page without it *)
   ok := Gui.Button (win, 'OK', 278, 402, 84, 28) ;
   cancel := Gui.Button (win, 'Cancel', 374, 402, 84, 28) ;
   Gui.SetOn (ok, Gui.Prop.Default, TRUE) ;
@@ -606,7 +608,7 @@ BEGIN
   filling := FALSE ;
   Fill (Scope.Whole) ;
   Gui.SetText (win, 'Chart settings') ;
-  Gui.Show (win)
+  Gui.ShowModal (win)                   (* above its chart: on Windows a shown window went behind it *)
 END Open ;
 
 END ChartEditor.
