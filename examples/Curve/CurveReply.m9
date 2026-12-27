@@ -1,5 +1,7 @@
 DEFINITION MODULE CurveReply ;
 
+IMPORT Figure ;
+
 (* What the Curve window is told, taken apart: m9curve's summary (its
    View.Stats, a JSON object) and the table of its figure (View.Table,
    CSV) as columns of numbers, and the reply in which the program's
@@ -14,9 +16,12 @@ DEFINITION MODULE CurveReply ;
      query      the request the figure is for, in m9curve's words
      stats      View.Stats as a string, byte for byte
      table      View.Table as a string
-     svg        m9curve's figure (View.Figure), when a size was asked
-     sha        its SHA-256, in hexadecimal
-     styled     the same figure with m9curve's stylesheet, for a page
+     spec       m9curve's figure as a figure spec (CurveSpec), when a size
+                was asked
+     data       its series' values: [{"name", "x", "y", "low", "high"}],
+                null a missing value
+     sha        the SHA-256 of the figure they draw at that size, in
+                hexadecimal
      refused    View's words when it refused the request
      error      the words of any other failure *)
 
@@ -38,13 +43,15 @@ TYPE
     ids, legends, rows : SLICE OF STR ;   (* the stations, when hasStations *)
     lats, lons : SLICE OF F64 ;           (* where they are, degrees *)
     fig : Figure ;                         (* when hasFigure *)
-    svg, sha : STR ;                       (* m9curve's figure, '' when none was asked, and its SHA-256 *)
-    styled : STR ;                         (* the same with its stylesheet *)
+    spec, sha : STR ;                      (* the figure spec, '' when none was asked, and its figure's SHA-256 *)
+    data : SLICE OF Figure.Data ;          (* the spec's series' values *)
     refused, error : STR ;                 (* '' when there is none *)
   END ;
 
 EXCEPTION
   Bad (why: STR) ;
+
+(* Figure is the Studio's src/Figure.m9: a page carries it. *)
 
 PROCEDURE Take (VAR pool: POOL ; RO stats, table: STR) : Figure RAISES Bad ;
   (* the figure in View.Stats and View.Table *)
@@ -146,6 +153,55 @@ EXCEPT
 | IndexError, ValueRange : RAISE Bad ('the table is not as View writes it')
 END Take ;
 
+(* an array of numbers, null as NaN *)
+PROCEDURE Numbers (VAR pool: POOL ; a: PTR Json.Node) : Column RAISES Json.TypeMismatch, IndexError =
+VAR
+  v : Column ;
+  k : I64 ;
+  z : F64 ;
+  c : OPT PTR Json.Node ;
+BEGIN
+  v := NEW (pool, F64, Json.Count (a)) ;
+  z := 0.0 ;
+  k := 0 ;
+  c := Json.First (a) ;
+  WHILE c IS SOME one DO
+    IF Json.IsNull (one) THEN v[k] := z / z ELSE v[k] := Json.AsF64 (one) END ;
+    k := k + 1 ;
+    c := Json.After (one)
+  END ;
+  RETURN v
+END Numbers ;
+
+(* the series' values of a reply *)
+PROCEDURE Values (VAR pool: POOL ; a: PTR Json.Node) : SLICE OF Figure.Data RAISES Json.TypeMismatch, IndexError, ValueRange =
+VAR
+  d : SLICE OF Figure.Data ;
+  k : I64 ;
+  c : OPT PTR Json.Node ;
+BEGIN
+  d := NEW (pool, Figure.Data, Json.Count (a)) ;
+  k := 0 ;
+  c := Json.First (a) ;
+  WHILE c IS SOME one DO
+    d[k].name := Member (pool, one, 'name') ;
+    d[k].x := Numbers (pool, Field (one, 'x')) ;
+    d[k].y := Numbers (pool, Field (one, 'y')) ;
+    d[k].low := Numbers (pool, Field (one, 'low')) ;
+    d[k].high := Numbers (pool, Field (one, 'high')) ;
+    k := k + 1 ;
+    c := Json.After (one)
+  END ;
+  RETURN d
+END Values ;
+
+(* a member that must be there *)
+PROCEDURE Field (o: PTR Json.Node ; RO name: STR) : PTR Json.Node RAISES Json.TypeMismatch =
+BEGIN
+  IF Json.Field (o, name) IS SOME v THEN RETURN v END ;
+  RAISE Json.TypeMismatch ('no ' + name)
+END Field ;
+
 PROCEDURE Read (VAR pool: POOL ; RO reply: STR) : Reply RAISES Bad =
 VAR
   scratch : POOL ;
@@ -160,9 +216,10 @@ BEGIN
   r.query := Member (pool, doc, 'query') ;
   r.refused := Member (pool, doc, 'refused') ;
   r.error := Member (pool, doc, 'error') ;
-  r.svg := Member (pool, doc, 'svg') ;
+  r.spec := Member (pool, doc, 'spec') ;
   r.sha := Member (pool, doc, 'sha') ;
-  r.styled := Member (pool, doc, 'styled') ;
+  r.data := NEW (pool, Figure.Data, 0) ;
+  IF Json.Field (doc, 'data') IS SOME ds THEN r.data := Values (pool, ds) END ;
   r.hasAbout := Json.Field (doc, 'about') IS SOME ;
   r.about := Member (pool, doc, 'about') ;
   r.hasStations := FALSE ;

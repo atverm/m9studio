@@ -27,12 +27,18 @@ PROCEDURE Spec (VAR pool: POOL ; RO dir: STR ; RO q: View.Query ; VAR data: SLIC
   (* Spec answers the spec of request q on the product files in dir, and
      sets data to the series' values, in pool *)
 
+PROCEDURE DataText (RO data: SLICE OF Figure.Data) : STR RAISES ValueRange ;
+  (* the values as JSON, as the window takes them (CurveReply): an array
+     of {"name", "x", "y", "low", "high"}, numbers in their shortest exact
+     form, a missing value null *)
+
 END CurveSpec.
 
 
 IMPLEMENTATION MODULE CurveSpec ;
 
 IMPORT Fmt ;
+IMPORT Json ;
 IMPORT Math ;
 IMPORT Obs ;
 IMPORT Text ;
@@ -141,6 +147,39 @@ BEGIN
   FOR i := 0 TO LEN (q.stations) - 1 DO names[5 + i] := Text.Keep (pool, q.stations[i]) END ;
   RETURN names
 END Names ;
+
+(* ---- the values as JSON ---- *)
+
+PROCEDURE Numbers (RO v: SLICE OF F64) : STR RAISES ValueRange =
+VAR
+  out : STR ;
+  i : I64 ;
+BEGIN
+  out := '[' ;
+  FOR i := 0 TO LEN (v) - 1 DO
+    IF i > 0 THEN out := out + ',' END ;
+    IF v[i] = v[i] THEN out := out + Fmt.Short (v[i]) ELSE out := out + 'null' END
+  END ;
+  RETURN out + ']'
+EXCEPT
+| IndexError : RAISE ValueRange
+END Numbers ;
+
+PROCEDURE DataText (RO data: SLICE OF Figure.Data) : STR RAISES ValueRange =
+VAR
+  out : STR ;
+  i : I64 ;
+BEGIN
+  out := '[' ;
+  FOR i := 0 TO LEN (data) - 1 DO
+    IF i > 0 THEN out := out + ',' END ;
+    out := out + '{"name":' + Json.Quote (data[i].name) + ',"x":' + Numbers (data[i].x) + ',"y":' + Numbers (data[i].y)
+           + ',"low":' + Numbers (data[i].low) + ',"high":' + Numbers (data[i].high) + '}'
+  END ;
+  RETURN out + ']'
+EXCEPT
+| IndexError : RAISE ValueRange
+END DataText ;
 
 (* ---- the spec ---- *)
 

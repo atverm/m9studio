@@ -21,9 +21,9 @@ PROCEDURE Answer (VAR pool: POOL ; RO dir, web: STR ; today: I64 ; RO request: S
      The request is a JSON object: gas, the gas whose stations are
      offered when offer is true; about, true for the About text; query,
      a request in m9curve's words, or '' for no figure; w and h, the
-     size of m9curve's own figure to send: as svg without its stylesheet
-     (a picture, and its SHA-256 as sha), and as styled with it (for a
-     page, which follows its light and dark).  web is
+     size of the figure: it is sent as spec, m9curve's figure as a figure
+     spec (CurveSpec), with data, its series' values, and sha, the SHA-256
+     of the figure they draw at that size (View.Figure's own).  web is
      m9curve's web folder, whose page has the About text. *)
 
 PROCEDURE Day (d: I64) : STR RAISES ValueRange ;
@@ -43,6 +43,8 @@ END Load.
 IMPLEMENTATION MODULE Load ;
 
 IMPORT CurveReply ;
+IMPORT CurveSpec ;
+IMPORT Figure ;
 IMPORT Hash ;
 IMPORT Io ;
 IMPORT Json ;
@@ -170,25 +172,30 @@ PROCEDURE Figured (RO dir, query, size: STR ; today: I64) : STR =
 VAR
   scratch : POOL ;
   q, fq : View.Query ;
-  svg, figure : STR ;
+  drawn, figure, spec : STR ;
+  data : SLICE OF Figure.Data ;
 BEGIN
   q := View.Parse (scratch, query, today) ;
-  svg := '' ;
-  IF Text.BLen (size) > 0 THEN                   (* m9curve's figure, of that size, for a picture *)
+  drawn := '' ;
+  IF Text.BLen (size) > 0 THEN                   (* the figure, of that size *)
     fq := View.Parse (scratch, query + size, today) ;
-    figure := View.Figure (dir, fq, FALSE) ;
-    (* and its SHA-256, which the window prints: a page cannot work one out *)
-    svg := ',"svg":' + Json.Quote (figure) + ',"sha":' + Json.Quote (Hash.Hex (Hash.Sha256Of (OCTETS (figure))))
-           (* and m9curve's page's own, with its stylesheet: a page draws
-              that one, which follows its light and dark *)
-           + ',"styled":' + Json.Quote (View.Figure (dir, fq, TRUE))
+    (* as a figure spec and its values (CurveSpec), which the window's
+       chart draws itself and its user can change; and the SHA-256 of the
+       figure they draw at that size, which the window prints: the very
+       document View.Figure draws (test/curvespec.sh), and a page cannot
+       work one out *)
+    spec := CurveSpec.Spec (scratch, dir, fq, data) ;
+    figure := Figure.Draw (spec, data, fq.width, fq.height) ;
+    drawn := ',"spec":' + Json.Quote (spec) + ',"data":' + CurveSpec.DataText (data)
+           + ',"sha":' + Json.Quote (Hash.Hex (Hash.Sha256Of (OCTETS (figure))))
   END ;
   RETURN ',"query":' + Json.Quote (query) + ',"stats":' + Json.Quote (View.Stats (dir, q, today))
-         + ',"table":' + Json.Quote (View.Table (dir, q)) + svg
+         + ',"table":' + Json.Quote (View.Table (dir, q)) + drawn
 EXCEPT
 | View.BadRequest (m) : RETURN ',"query":' + Json.Quote (query) + ',"refused":' + Json.Quote (m)
 | Product.Error (m2) : RETURN ',"query":' + Json.Quote (query) + ',"error":' + Json.Quote (m2)
 | ValueRange, Overflow : RETURN ',"query":' + Json.Quote (query) + ',"error":"a value out of range"'
+| Figure.BadPath (path, what) : RETURN ',"query":' + Json.Quote (query) + ',"error":' + Json.Quote ('the figure spec: ' + path + ': ' + what)
 END Figured ;
 
 (* the figure's size the request asks for, as m9curve's query has it

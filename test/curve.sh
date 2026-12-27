@@ -37,7 +37,7 @@ cd "$(dirname "$0")/.."; HERE=$(pwd)
 fail () { echo "curve: FAIL: $1"; [ ! -f "${2:-}" ] || head -30 "$2"; exit 1; }
 FIX=$HERE/test/curve/fixture; GOLD=$HERE/test/curve/golden/view; WEB=$HERE/examples/Curve/web; TODAY=2025-06-15
 W=$HERE/build/curve/run; mkdir -p "$W"
-( cd "$W" && "$M9C" --make -I "$HERE/examples/Curve" -o CurveLines "$HERE/examples/Curve/CurveLines.m9" ) \
+( cd "$W" && "$M9C" --make -I "$HERE/examples/Curve" -I "$HERE/src" -o CurveLines "$HERE/examples/Curve/CurveLines.m9" ) \
   > "$W/build.log" 2>&1 || fail "building CurveLines" "$W/build.log"
 lines () { "$W/CurveLines" "$FIX" "$TODAY" "$@"; }
 sha () { if command -v sha256sum > /dev/null; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
@@ -93,8 +93,9 @@ diff test/curve/Curve.expect "$W/window.out" > "$W/window.diff" || fail "the win
 b=0
 grep -n '^query ' "$W/window.out" | while IFS=: read -r at line; do
   q=${line#query }
-  # and the figure it showed is m9curve's own for the request, at the
-  # window's size: View.Figure without its stylesheet, by its SHA-256
+  # and the figure it was given is m9curve's own for the request, at the
+  # window's size: its spec and values (CurveSpec) draw View.Figure's
+  # document without its stylesheet, by its SHA-256
   { lines stats "$q"; lines figure "$q"; echo "figure $(lines svg "$q&w=540&h=380" | sha)"; } > "$W/want.$at"
   tail -n +$((at + 1)) "$W/window.out" | awk '/^(query|stations|map) /{exit} {print}' > "$W/got.$at"
   cmp -s "$W/want.$at" "$W/got.$at" || { diff "$W/want.$at" "$W/got.$at" > "$W/block.diff" || :; fail "the window showed other numbers than CurveLines for $q" "$W/block.diff"; }
@@ -133,8 +134,8 @@ cmp -s "$W/r3.want" "$W/r3" || fail "the server answered otherwise than Load.Ans
 grep -q '"stations":\[\["' "$W/r3" && grep -q '"stats":' "$W/r3" || fail "the reply has no stations or no figure" "$W/r3"
 R4='{"gas":"co2","query":"gas=co2&stations=&start=2020-01-01&end=2025-06-16&band=cyan&lo=50&hi=90","w":540,"h":380}'
 curl -s -o "$W/r4" -H "X-M9-Token: $T" -X POST --data-binary "$R4" "$O/curve/ask"
-grep -q '"svg":"<svg' "$W/r4" && grep -q '"styled":"<svg' "$W/r4" && grep -q 'prefers-color-scheme:dark' "$W/r4" ||
-  fail "the reply has not both figures, the page's with its dark surface" "$W/r4"
+grep -q '"spec":"{' "$W/r4" && grep -q '"data":\[{"name":"inner"' "$W/r4" && grep -q '"sha":"' "$W/r4" ||
+  fail "the reply has no figure spec, values and SHA-256" "$W/r4"
 node test/browser.mjs "$URL" "$W/Curve.steps" ${SHOT:+${SHOT%.png}-page.png} > "$W/page.out" 2> "$W/page.err" || fail "driving the page" "$W/page.err"
 diff test/curve/Curve.expect "$W/page.out" > "$W/page.diff" || fail "the page did not print test/curve/Curve.expect" "$W/page.diff"
 echo "curve: the page printed Curve.expect, $(wc -l < "$W/page.out") lines, from CurveServer; it refused 2 requests and carries none of m9curve's modules"

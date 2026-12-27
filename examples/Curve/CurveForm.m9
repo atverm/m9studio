@@ -50,6 +50,7 @@ IMPLEMENTATION MODULE CurveForm ;
 
 IMPORT CurveAsk ;
 IMPORT CurveReply ;
+IMPORT Figure ;
 IMPORT Fmt ;
 IMPORT Io ;
 IMPORT Json ;
@@ -247,7 +248,7 @@ BEGIN
   ELSIF Text.BLen (r.error) > 0 THEN
     Gui.SetText (f.ui.Status, r.error) ;
     Say ('error ' + r.error)
-  ELSIF r.hasFigure AND NOT f.again THEN Draw (f, r.query, r.fig, r.svg, r.sha, r.styled)
+  ELSIF r.hasFigure AND NOT f.again THEN Draw (f, r.query, r.fig, r.spec, r.data, r.sha)
   ELSIF NOT r.hasFigure THEN Gui.SetText (f.ui.Status, '') END ;
   IF f.again THEN
     again := f.offer ;
@@ -261,7 +262,8 @@ EXCEPT
 END Got ;
 
 (* the figure and the numbers of request q *)
-PROCEDURE Draw (VAR f: Form ; RO q: STR ; RO fig: CurveReply.Figure ; RO svg, sha, styled: STR) RAISES Gui.GuiError =
+PROCEDURE Draw (VAR f: Form ; RO q: STR ; RO fig: CurveReply.Figure ; RO spec: STR ; RO data: SLICE OF Figure.Data ;
+                RO sha: STR) RAISES Gui.GuiError =
 VAR
   j : I64 ;
 BEGIN
@@ -269,11 +271,16 @@ BEGIN
   Say (fig.stats) ;
   Say ($'rows ${LEN (fig.x)}') ;
   FOR j := 0 TO LEN (fig.names) - 1 DO SayColumn (fig.names[j], fig.cols[j]) END ;
-  (* the figure is m9curve's own (View.Figure, drawn by m9c's Plot.Chart):
-     the same document on every side, and its SHA-256 printed, as the
-     computing half sent it with the document, which a test holds to
-     m9curve's *)
-  PlotChart.SetFigures (f.ui.Plot, svg, styled) ;     (* a page draws the styled one *)
+  (* the figure is m9curve's, as a figure spec and its values
+     (CurveSpec), which the chart draws at its own size, and whose
+     settings its user changes with a right click (ChartEditor).  The
+     SHA-256 printed is of the figure they draw at the asked size, as the
+     computing half sent it; a test holds it to m9curve's own figure *)
+  PlotChart.SetSpec (f.ui.Plot, spec) ;
+  FOR j := 0 TO LEN (data) - 1 DO
+    IF LEN (data[j].low) > 0 THEN PlotChart.SetBand (f.ui.Plot, data[j].name, data[j].x, data[j].low, data[j].high)
+    ELSE PlotChart.SetData (f.ui.Plot, data[j].name, data[j].x, data[j].y) END
+  END ;
   Say ('figure ' + sha) ;
   Gui.SetText (f.ui.MedianValue, fig.median) ;
   Gui.SetText (f.ui.LastTitle, 'Last month median (' + fig.lastMonth + ')') ;
