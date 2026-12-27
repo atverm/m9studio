@@ -19,6 +19,13 @@ type s,
 until call Text.Eq (RO a: UTF ; [RO b: UTF]) : BOOL
 key Escape
 type s) THEN END ;
+key Enter
+type Io.ReadStdin (
+until call Io.ReadStdin ([cap: I64]) : SLICE OF BYTE
+until call| cap -- at most this many bytes; zero or negative answers the empty slice
+key Escape
+key shift+Home
+key Delete
 key Control+r
 window Find and replace
 type Text\.(\w+) \(

@@ -101,17 +101,19 @@ VAR
 (* tip beside edit, and said: what for a word, call for parameters *)
 PROCEDURE Show (edit: I64 ; RO what, tip: STR) RAISES Gui.GuiError =
 VAR
-  first : STR ;
-  at : I64 ;
+  lines : SLICE OF STR ;
+  i : I64 ;
 BEGIN
   Gui.SetString (edit, Gui.Prop.Tip, tip) ;
   IF NOT talks OR Text.Eq (tip, '') THEN RETURN END ;
-  first := tip ;
-  at := Text.FindChar (first, 0AC) ;
-  IF at >= 0 THEN first := SLICE (first, 0, at) END ;
-  first := Text.Replace (Text.Replace (first, '' + 01C, '['), '' + 02C, ']') ;
-  Io.WriteLine (what + ' ' + first) ;
+  (* the first line as it is, then each line under it after a bar: a
+     gate reads them too *)
+  lines := Text.Split (Text.Replace (Text.Replace (tip, '' + 01C, '['), '' + 02C, ']'), 0AC) ;
+  Io.WriteLine (what + ' ' + lines[0]) ;
+  FOR i := 1 TO LEN (lines) - 1 DO Io.WriteLine (what + '| ' + lines[i]) END ;
   Io.Flush ()
+EXCEPT
+| IndexError : Io.Flush ()
 END Show ;
 
 PROCEDURE Begin (window: I64 ; RO compiler, folder: STR ; talk: BOOL) RAISES Gui.GuiError =
@@ -358,16 +360,50 @@ BEGIN
   RETURN ''
 END Tell ;
 
-(* a call's parameters, one name each, the arg-th in bold *)
+(* what comment doc says of parameter name: its line `name -- text'
+   and the lines under it indented further, as one text; '' if none *)
+PROCEDURE Explained (RO doc, name: STR) : STR =
+VAR
+  lines : SLICE OF STR ;
+  said, t : STR ;
+  i, indent : I64 ;
+BEGIN
+  IF Text.Eq (name, '') THEN RETURN '' END ;
+  lines := Text.Split (doc, 0AC) ;
+  i := 0 ;
+  WHILE i < LEN (lines) DO
+    t := Text.Trim (lines[i]) ;
+    i := i + 1 ;
+    IF Text.StartsWith (t, name + ' -- ') THEN
+      said := t ;
+      indent := Text.BLen (lines[i - 1]) - Text.BLen (Text.TrimLeft (lines[i - 1])) ;
+      WHILE i < LEN (lines) DO
+        t := Text.Trim (lines[i]) ;
+        IF Text.Eq (t, '') OR Text.Contains (t, ' -- ') THEN RETURN said END ;
+        IF Text.BLen (lines[i]) - Text.BLen (Text.TrimLeft (lines[i])) <= indent THEN RETURN said END ;
+        said := said + ' ' + t ;
+        i := i + 1
+      END ;
+      RETURN said
+    END
+  END ;
+  RETURN ''
+EXCEPT
+| IndexError : RETURN ''
+END Explained ;
+
+(* a call's parameters, one name each, the arg-th in bold; under them
+   what the comment says of the arg-th *)
 PROCEDURE Params (k: I64 ; RO name: STR ; arg: I64) : STR =
 VAR
   c, n : OPT PTR Json.Node ;
-  out, mode, type, result : STR ;
+  out, mode, type, result, who, said : STR ;
   i : I64 ;
 BEGIN
   IF Decl (k, name) IS SOME d THEN
     IF NOT Text.Eq (Text.Upper (Str (d, 'kind')), 'PROCEDURE') THEN RETURN '' END ;
     out := docs[k].name + '.' + name + ' (' ;
+    who := '' ;
     i := 0 ;
     IF Json.Field (d, 'params') IS SOME list THEN
       c := Json.First (list) ;
@@ -381,7 +417,7 @@ BEGIN
             IF i = arg THEN out := out + 01C END ;
             IF NOT Text.Eq (mode, '') THEN out := out + mode + ' ' END ;
             out := out + Json.Text (one) + ': ' + type ;
-            IF i = arg THEN out := out + 02C END ;
+            IF i = arg THEN out := out + 02C ; who := Json.Text (one) END ;
             i := i + 1 ;
             n := Json.After (one)
           END
@@ -392,7 +428,9 @@ BEGIN
     out := out + ')' ;
     result := Str (d, 'result') ;
     IF NOT Text.Eq (result, '') THEN out := out + ' : ' + result END ;
-    RETURN out + Raises (d)
+    said := Explained (Str (d, 'doc'), who) ;
+    IF Text.Eq (said, '') THEN RETURN out + Raises (d) END ;
+    RETURN out + Raises (d) + Wrap (said)
   END ;
   RETURN ''
 EXCEPT
