@@ -8,16 +8,20 @@ M9C=${M9C:-$(command -v m9c || true)}
 [ -n "$M9C" ] || { echo "m9c is not on PATH, and M9C does not name one"; exit 1; }
 M9BIN=$(cd "$(dirname "$(realpath "$M9C")")" && pwd)
 if [ -z "${M9RUNTIME:-}" ]; then
-  for d in "$M9BIN/../runtime" "$M9BIN/../share/m9/runtime"; do
+  for d in "$M9BIN/../runtime" "$M9BIN/../share/m9/runtime" "$M9BIN/runtime"; do
     [ -f "$d/m9rt.c" ] && { M9RUNTIME=$(cd "$d" && pwd); break; }
   done
 fi
 if [ -z "${M9LIBRARY:-}" ]; then
-  for d in "$M9BIN/../corpus" "$M9BIN/../lib/m9"; do
+  for d in "$M9BIN/../corpus" "$M9BIN/../lib/m9" "$M9BIN/lib/m9"; do
     [ -f "$d/Io.m9" ] && { M9LIBRARY=$(cd "$d" && pwd); break; }
   done
 fi
 [ -f "${M9RUNTIME:-}/m9rt.c" ] || { echo "no runtime sources: set M9RUNTIME"; exit 1; }
+# m9's Windows package carries its gcc beside m9c.exe's bin (ucrt64\bin)
+for _u in "$M9BIN/ucrt64/bin" "$M9BIN/../ucrt64/bin"; do
+  [ ! -d "$_u" ] || case ":$PATH:" in *":$_u:"*) ;; *) PATH=$_u:$PATH; export PATH ;; esac
+done
 # the standard library is the list's first folder: a script run from one
 # that has sourced this sees the list with M9PATH in it already
 [ -f "${M9LIBRARY%%:*}/Io.m9" ] || { echo "no standard library: set M9LIBRARY"; exit 1; }
@@ -147,7 +151,7 @@ links () {
 # builds take it from there instead of building it with Free Pascal,
 # unless M9STUDIO_FROM_SOURCE is set.  FPC names Free Pascal (fpc).
 platform () {
-  case $(uname -s) in Darwin) _o=macos ;; Linux) _o=linux ;; *) _o=$(uname -s | tr A-Z a-z) ;; esac
+  case $(uname -s) in Darwin) _o=macos ;; Linux) _o=linux ;; MINGW*|MSYS*|CYGWIN*) _o=windows ;; *) _o=$(uname -s | tr A-Z a-z) ;; esac
   case $(uname -m) in x86_64|amd64) _m=x86_64 ;; arm64|aarch64) _m=arm64 ;; *) _m=$(uname -m) ;; esac
   echo "$_o-$_m"
 }

@@ -1,0 +1,9 @@
+wait 5
+click 125 11
+until built Mean
+key F9
+until running Mean
+wait 3
+click 60 150
+key Control+F2
+until Mean was stopped

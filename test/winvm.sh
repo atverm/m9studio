@@ -23,7 +23,9 @@ on "New-Item -ItemType Directory -Force '$R' | Out-Null" > /dev/null || fail "$H
 cp "$STEPS" "$DIR/steps.txt"
 scp -q -o BatchMode=yes -r "$DIR/." "$HOST:C:/m9try/$NAME/" || fail "copying $DIR to $HOST"
 shot=; [ -z "$SHOT" ] || shot=" shot"
-printf '@echo off\r\ncd /d %s\r\nwindrive.exe %s steps.txt%s > out.txt 2> err.txt\r\necho %s %%ERRORLEVEL%% > rc.txt\r\n' \
+# env.txt in DIR, NAME=VALUE a line, is the program's environment too
+SETS=; [ ! -f "$DIR/env.txt" ] || SETS=$(awk '{ printf "set \"%s\"\r\n", $0 }' "$DIR/env.txt")
+printf '@echo off\r\n%s\ncd /d %s\r\nwindrive.exe %s steps.txt%s > out.txt 2> err.txt\r\necho %s %%ERRORLEVEL%% > rc.txt\r\n' "$SETS" \
   "$R" "$PROG" "$shot" "$ID" > "$DIR/run.cmd"
 scp -q -o BatchMode=yes "$DIR/run.cmd" "$HOST:C:/m9try/$NAME/run.cmd"
 on "schtasks /Create /TN m9try-$NAME /TR '$R\\run.cmd' /SC ONCE /ST 23:59 /IT /F | Out-Null; schtasks /Run /TN m9try-$NAME | Out-Null" ||

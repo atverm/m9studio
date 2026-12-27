@@ -1,0 +1,7 @@
+# SQLite's amalgamation, compiled into a Windows program that names Sqlite
+# (build-windows.sh; docs/data-plan.md): no Windows has the library, and
+# the cross build has none.  tools/sqlite.sh fetches it and holds it to
+# sqlite.org's published SHA3-256.
+version 3.55.0
+url https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip
+sha3 d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214

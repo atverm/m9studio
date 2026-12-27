@@ -18,8 +18,19 @@ cd "$(dirname "$0")"; HERE=$(pwd)
 . ./m9env.sh
 case $SRC in *.form|*.project) sh m9form.sh "$SRC"; SRC=${SRC%.*}.m9 ;; esac
 NAME=$(basename "$SRC" .m9)
-W64=x86_64-w64-mingw32
-command -v $W64-gcc > /dev/null || { echo "build-windows.sh: no $W64-gcc"; exit 1; }
+# from Linux, MinGW's cross gcc; on Windows (Git Bash), the gcc of m9's
+# package, which m9env.sh put on PATH, and no windres: no manifest then
+W64=x86_64-w64-mingw32; CC64=$W64-gcc; RC64=$W64-windres
+STATIC="-static"; LIBS="-lpthread -lbcrypt -lws2_32 -lpsapi"; WINDOWS=-mwindows; CDEF=; NATIVE=
+# m9's gcc subset has no libgdi32, libcomdlg32, libpsapi or static libpthread
+# (2026-12-27): its window subsystem by name, the pthread DLL beside the
+# program, and psapi's call in kernel32 (PSAPI_VERSION=2)
+case $(platform) in windows-*)
+  CC64=gcc; RC64=windres; NATIVE=yes
+  STATIC="-static-libgcc"; LIBS="-lpthread -lbcrypt -lws2_32"; WINDOWS="-Wl,--subsystem,windows"
+  CDEF="-DNDEBUG -idirafter $HERE/native/winsub" ;;    # the headers the subset lacks, after its own
+esac
+command -v $CC64 > /dev/null || { echo "build-windows.sh: no $CC64"; exit 1; }
 
 TO=${M9STUDIO_OUT:-$HERE/build}; OUT=$TO/windows/$NAME; W=$TO/windows.d/$NAME
 rm -rf "$W"; mkdir -p "$OUT" "$W"; cd "$W"
@@ -85,16 +96,26 @@ if [ -f ./Tcp.h ] || [ -f ./Http.h ]; then cp "$M9RUNTIME/tcpshim.c" "$HERE/nati
 [ ! -f ./ZarrStore.h ] || cp "$HERE/native/noblosc_win64.c" .
 # SHA-256 (Hash): the runtime's shim has a portable loop for Windows
 [ ! -f ./Hash.h ] || cp "$M9RUNTIME/sha256shim.c" .
-export M9RUNTIME W64
-ls ./*.c | xargs -P "$J" -I{} sh -c '$W64-gcc -std=gnu11 -O2 -w -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
+# SQLite: its amalgamation compiled in, with the runtime's shim (tools/sqlite.sh)
+if [ -f ./Sqlite.h ]; then
+  sh "$HERE/tools/sqlite.sh" || exit 1
+  cp "$M9RUNTIME/sqliteshim.c" "$HERE/build/sqlite/sqlite3.c" "$HERE/build/sqlite/sqlite3.h" .
+fi
+# no libpq on Windows: a connection is refused, and says why (native/nopq_win64.c)
+[ ! -f ./Pg.h ] || cp "$HERE/native/nopq_win64.c" .
+export M9RUNTIME CC64 CDEF
+ls ./*.c | xargs -P "$J" -I{} sh -c '$CC64 -std=gnu11 -O2 -w $CDEF -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
 if [ -n "$CONSOLE" ]; then
-  $W64-gcc ./*.o -static -lpthread -lbcrypt -lws2_32 -lpsapi -s -o "$OUT/$NAME.exe"
+  $CC64 ./*.o $STATIC $LIBS -s -o "$OUT/$NAME.exe"
 else
-  echo "1 24 \"$HERE/native/m9gui.manifest\"" > manifest.rc
-  $W64-windres manifest.rc -o manifest.o
-  $W64-gcc ./*.o "$LIB/$GUI.dll" -static -lpthread -lbcrypt -lws2_32 -lpsapi -s -mwindows -o "$OUT/$NAME.exe"
+  if command -v $RC64 > /dev/null; then
+    echo "1 24 \"$HERE/native/m9gui.manifest\"" > manifest.rc
+    $RC64 manifest.rc -o manifest.o
+  fi
+  $CC64 ./*.o "$LIB/$GUI.dll" $STATIC $LIBS -s $WINDOWS -o "$OUT/$NAME.exe"
   cp "$LIB/$GUI.dll" "$OUT/"
 fi
+[ -z "$NATIVE" ] || cp "$(dirname "$(command -v $CC64)")/libwinpthread-1.dll" "$OUT/" 2>/dev/null || :
 pictures "$SRC" "$OUT"
 mapfiles "$SRC" "$OUT"
 echo "build-windows.sh: built $OUT/$NAME.exe"

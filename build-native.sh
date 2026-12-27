@@ -23,6 +23,16 @@ cd "$(dirname "$0")"; HERE=$(pwd)
 case $SRC in *.form|*.project) sh m9form.sh "$SRC"; SRC=${SRC%.*}.m9 ;; esac
 NAME=$(basename "$SRC" .m9)
 
+# on Windows (Git Bash) a native program is what build-windows.sh makes:
+# it goes to build/native, as here, with its library beside it
+case $(platform) in windows-*)
+  sh build-windows.sh "$SRC"
+  TO=${M9STUDIO_OUT:-$HERE/build}; mkdir -p "$TO/native"
+  cp "$TO/windows/$NAME/"* "$TO/native/"
+  echo "build-native.sh: built $TO/native/$NAME.exe"
+  exit 0 ;;
+esac
+
 SO=so; WIDGETS=gtk3; RPATH='-Wl,-rpath,$ORIGIN'; NAMED=
 if [ "$(uname)" = Darwin ]; then
   SO=dylib; WIDGETS=cocoa; RPATH=-Wl,-rpath,@executable_path; NAMED="-k-install_name -k@rpath/lib@GUI@.dylib -k-framework -kUserNotifications -XR$(xcrun --show-sdk-path)"

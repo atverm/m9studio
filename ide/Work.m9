@@ -156,6 +156,26 @@ BEGIN
   RETURN n
 END Least ;
 
+(* a path from the command line as the IDE takes paths: with / (Windows
+   writes \), and a bare name as ./NAME, so that its folder is ./ *)
+PROCEDURE Given (RO arg: STR) : STR =
+VAR
+  p : STR ;
+BEGIN
+  p := Text.Replace (arg, '\', '/') ;
+  IF Text.LastChar (p, '/') < 0 THEN p := './' + p END ;
+  RETURN p
+END Given ;
+
+(* the shell the Studio's scripts run in: sh, which on Windows is Git's *)
+PROCEDURE Shell () : STR =
+BEGIN
+  IF Io.Exists ('C:/Program Files/Git/bin/sh.exe') THEN RETURN 'C:/Program Files/Git/bin/sh.exe' END ;
+  RETURN 'sh'
+EXCEPT
+| ValueRange : RETURN 'sh'
+END Shell ;
+
 PROCEDURE Folder (RO path: STR) : STR =
 BEGIN
   RETURN SLICE (path, 0, Text.LastChar (path, '/') + 1)
@@ -1229,7 +1249,7 @@ BEGIN
   ShowErrors () ;
   Gui.SetText (ui.Output, '') ;
   Gui.SetNumber (ui.Below, Gui.Prop.ActivePage, ui.OutputPage) ;
-  Gui.SetString (ui.Builder, Gui.Prop.Executable, 'sh') ;
+  Gui.SetString (ui.Builder, Gui.Prop.Executable, Shell ()) ;
   Gui.SetString (ui.Builder, Gui.Prop.Parameters, home + script + 0AC + project) ;
   Gui.SetString (ui.Builder, Gui.Prop.Environment, 'M9STUDIO_OUT=' + Bare (Place ())) ;
   Gui.Start (ui.Builder) ;
@@ -1265,8 +1285,9 @@ VAR
   program : STR ;
 BEGIN
   program := Place () + 'native/' + Stem (project) ;
+  IF Io.Exists (program + '.exe') THEN program := program + '.exe' END ;       (* Windows *)
   IF goal = Goal.Page THEN
-    Gui.SetString (ui.Runner, Gui.Prop.Executable, 'sh') ;
+    Gui.SetString (ui.Runner, Gui.Prop.Executable, Shell ()) ;
     Gui.SetString (ui.Runner, Gui.Prop.Parameters, home + 'm9serve.sh' + 0AC + Place () + 'web/' + Stem (project))
   ELSIF Io.Exists ('/usr/bin/stdbuf') THEN
     (* a line at a time, so that it is seen when it is written *)
@@ -1362,7 +1383,7 @@ BEGIN
   FindShadow () ;
   Design.Begin (ui, Designing, talks) ;
   args := System.Positional (scratch) ;
-  FOR i := 0 TO LEN (args) - 1 DO Open (args[i]) END
+  FOR i := 0 TO LEN (args) - 1 DO Open (Given (args[i])) END
 EXCEPT
 | ValueRange : Tell ('the command line or a folder has a name that is not UTF-8')
 | IndexError : Tell ('the command line cannot be read')
