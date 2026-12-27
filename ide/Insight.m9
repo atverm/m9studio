@@ -48,6 +48,7 @@ IMPLEMENTATION MODULE Insight ;
 
 IMPORT Io ;
 IMPORT Json ;
+IMPORT Keywords ;
 IMPORT Lex ;
 IMPORT Text ;
 
@@ -514,6 +515,40 @@ EXCEPT
 | ValueRange : RETURN FALSE
 END Word ;
 
+(* the keyword at row, col, or '' *)
+PROCEDURE KeyAt (RO text: STR ; row, col: I64) : STR =
+VAR
+  lx : Lex.Lexer ;
+  t : Lex.Token ;
+  w : STR ;
+BEGIN
+  Lex.InitUtf (lx, text) ;
+  LOOP
+    Lex.Next (lx, t) ;
+    IF t.kind = KEOF OR t.line > row THEN RETURN '' END ;
+    IF t.line = row AND t.col <= col AND col < t.col + Text.CpCount (t.text) THEN
+      w := UTF (pool, t.text) ;
+      IF Lex.IsKeyword (w) THEN RETURN w END ;
+      RETURN ''
+    END
+  END
+EXCEPT
+| ValueRange : RETURN ''
+END KeyAt ;
+
+(* the tip of keyword w: where the language report treats it, and what
+   it says there (Keywords) *)
+PROCEDURE KeyTip (RO w: STR) : STR =
+VAR
+  i : I64 ;
+BEGIN
+  i := Keywords.Find (w) ;
+  IF i < 0 THEN RETURN '' END ;
+  RETURN 01C + w + 02C + '  (report ' + 0A7C + Keywords.Section (i) + ')' + Wrap (Keywords.Says (i))
+EXCEPT
+| IndexError : RETURN ''
+END KeyTip ;
+
 (* the call the cursor at row, col is in: its name, module and which
    parameter; and whether ( or , is just before the cursor *)
 PROCEDURE Call (RO text: STR ; row, col: I64 ; VAR qual, name: STR ; VAR arg: I64 ; VAR fresh: BOOL) : BOOL =
@@ -572,6 +607,8 @@ VAR
   defines : BOOL ;
 BEGIN
   text := Gui.GetText (edit) ;
+  tip := KeyTip (KeyAt (text, Gui.MouseX (), Gui.MouseY ())) ;
+  IF NOT Text.Eq (tip, '') THEN Show (edit, 'tip', tip) ; RETURN END ;
   IF NOT Word (text, Gui.MouseX (), Gui.MouseY (), qual, name) THEN Gui.SetString (edit, Gui.Prop.Tip, '') ; RETURN END ;
   IF Text.Eq (qual, '') THEN
     own := Own (text, defines) ;

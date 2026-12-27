@@ -1,0 +1,24 @@
+MODULE KeywordsDump ;
+
+(* test/keywords.sh: the IDE's keyword table as it is, one keyword a
+   line: the word, whether m9c's lexer takes it for a keyword, the
+   section, and the length of the text, tab-separated *)
+
+IMPORT Io ;
+IMPORT Keywords ;
+IMPORT Lex ;
+IMPORT Text ;
+
+VAR
+  i : I64 ;
+  w, lexed : STR ;
+
+BEGIN
+  FOR i := 0 TO Keywords.Count () - 1 DO
+    w := Keywords.Word (i) ;
+    IF Lex.IsKeyword (w) THEN lexed := 'keyword' ELSE lexed := 'ident' END ;
+    Io.WriteLine ($'${w}	${lexed}	${Keywords.Section (i)}	${Text.BLen (Keywords.Says (i))}')
+  END
+EXCEPT
+| IndexError : Io.WriteLine ('IndexError')
+END KeywordsDump.

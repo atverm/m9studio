@@ -104,4 +104,5 @@ sh m9form.sh "$W/new/Greet.form" > "$W/gen"; [ ! -s "$W/gen" ] || fail "m9form w
 
 cat "$W/edits"
 sh test/numbers.sh > "$W/numbers" 2>&1 || fail "numbers under a comma locale" "$W/numbers"
-echo "stage2: the door, the files, and a form drawn, one of every control, run on both sides and edited by hand; $(tail -1 "$W/numbers" | sed 's/^numbers: //'), as expected"
+sh test/keywords.sh > "$W/keywords" 2>&1 || fail "the IDE's keyword help against the language report" "$W/keywords"
+echo "stage2: the door, the files, and a form drawn, one of every control, run on both sides and edited by hand; $(tail -1 "$W/numbers" | sed 's/^numbers: //'); $(tail -1 "$W/keywords" | sed 's/^keywords: //'), as expected"

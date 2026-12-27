@@ -1,0 +1,213 @@
+DEFINITION MODULE Keywords ;
+
+(* Keywords is what the language report says of each of M9's sixty-three
+   keywords, for the IDE's hover tip: where the report treats it, and a
+   few sentences taken from there.  The report is m9's
+   share/doc/m9/M9-report.md, revision 0.33.1.  test/keywords.sh holds
+   the table to the report: every keyword of its grammar has an entry,
+   every entry is a keyword of m9c's lexer, and every section named is
+   one of the report's headings. *)
+
+PROCEDURE Count () : I64 ;
+  (* the keywords in the table *)
+
+PROCEDURE Find (RO word: STR) : I64 ;
+  (* word's place in the table, or -1: a keyword is written in capitals *)
+
+PROCEDURE Word (i: I64) : STR RAISES IndexError ;
+  (* the i-th keyword *)
+
+PROCEDURE Section (i: I64) : STR RAISES IndexError ;
+  (* where the report treats it: its number and title, as `5 Errors' *)
+
+PROCEDURE Says (i: I64) : STR RAISES IndexError ;
+  (* what the report says of it, in a few sentences *)
+
+END Keywords.
+
+
+IMPLEMENTATION MODULE Keywords ;
+
+IMPORT Text ;
+
+CONST
+  Words = ['AND', 'ARRAY', 'BEGIN', 'BY', 'CASE', 'CONST', 'DEFINITION', 'DISPOSE', 'DIV', 'DO',
+           'ELSE', 'ELSIF', 'END', 'EXCEPT', 'EXCEPTION', 'EXIT', 'FALSE', 'FINALLY', 'FOR', 'FROM',
+           'IF', 'IMPLEMENTATION', 'IMPORT', 'IN', 'IS', 'LOOP', 'MOD', 'MODULE', 'MONITOR', 'NEW',
+           'NONE', 'NOT', 'OF', 'OPT', 'OR', 'OWN', 'POOL', 'PROCEDURE', 'PTR', 'RAISE',
+           'RAISES', 'RECORD', 'RETURN', 'SHARED', 'SIGNAL', 'SLICE', 'SOME', 'STATEFUL', 'THEN', 'THREAD',
+           'TO', 'TRANSFER', 'TRUE', 'TYPE', 'UNSAFE', 'VAR', 'WAIT', 'WHILE', 'RO', 'GRID',
+           'KEPT', 'LINK', 'TASK'] ;
+
+  Sections = ['10 Grammar', '2.2 Composite types', '10 Grammar', '10 Grammar', '10 Grammar',
+              '2.2.4 Constants and constant tables', '3 Modules and Contracts', '4.2 Ownership',
+              '2.1 Numeric types', '10 Grammar',
+              '10 Grammar', '10 Grammar', '10 Grammar', '5 Errors', '5 Errors', '5 Errors', '10 Grammar',
+              '5 Errors', '10 Grammar', '10 Grammar',
+              '10 Grammar', '3 Modules and Contracts', '3 Modules and Contracts', '10 Grammar', '10 Grammar',
+              '5 Errors', '2.1 Numeric types', '3 Modules and Contracts', '6 Concurrency', '4.3 Pools',
+              '2.2 Composite types', '10 Grammar', '10 Grammar', '2.2 Composite types', '10 Grammar',
+              '4.2 Ownership', '4.3 Pools', '3 Modules and Contracts', '2.2 Composite types', '5 Errors',
+              '3 Modules and Contracts', '2.2 Composite types', '3 Modules and Contracts', '4.2 Ownership',
+              '6 Concurrency', '2.2 Composite types', '2.2 Composite types', '3 Modules and Contracts',
+              '10 Grammar', '6 Concurrency',
+              '10 Grammar', '6 Concurrency', '10 Grammar', '3 Modules and Contracts', '7 Foreign Interface',
+              '4.1 Parameter modes', '6 Concurrency', '10 Grammar', '2.4 Read-only borrow',
+              '2.2.1 GRID',
+              '4.1 Parameter modes', '7 Foreign Interface', '6 Concurrency'] ;
+
+  Texts = [
+    (* AND *)
+    'Logical and.  Relations bind tighter than AND, and AND tighter than OR, so WHILE i < total AND hEnd = 0 needs no parentheses.  AND and OR evaluate left to right and short-circuit.',
+    (* ARRAY *)
+    'ARRAY N OF T: fixed length, value semantics.  A whole ARRAY N OF T variable is accepted where a SLICE OF T is expected: the view of all N elements, no copy.',
+    (* BEGIN *)
+    'Opens the statements of a procedure or a module: BEGIN StmtSeq, then EXCEPT and its handlers, then FINALLY StmtSeq, each if wanted, then END.',
+    (* BY *)
+    'The step of a FOR: FOR i := a TO b BY step DO ... END.  The step is a constant other than 0.',
+    (* CASE *)
+    'CASE x OF | label, label : ... | lo .. hi : ... ELSE ... END chooses on one value.  CASE RECORD ... END is a tagged union, and a CASE over one must be total: its payload is reached only through an arm.',
+    (* CONST *)
+    'A CONST is computed from literals and the CONSTs before it, and its value is folded at compile time.  At module level a bracketed list is a constant table: CONST Primes = [2, 3, 5].  A CONST and a constant table are never written or aliased.',
+    (* DEFINITION *)
+    'DEFINITION MODULE M is the contract: what M exports, each procedure with its parameters, modes and RAISES.  The DEFINITION / IMPLEMENTATION split of Modula-2 is retained exactly: it is the load-bearing wall.',
+    (* DISPOSE *)
+    'DISPOSE (p) frees an object NEW (OWN, T) made, and ends its owner.  It takes a name that owns, not a path: ownership is not followed into a field or an element.',
+    (* DIV *)
+    'Integer division.  DIV and MOD truncate, and are checked: a zero divisor and MIN DIV -1 are caught at run time.  Real division is /.',
+    (* DO *)
+    'Opens the body of a loop: WHILE cond DO ... END, FOR i := a TO b DO ... END.',
+    (* ELSE *)
+    'The branch taken when no other is: IF ... ELSE ... END, CASE ... ELSE ... END.',
+    (* ELSIF *)
+    'Another condition of an IF: IF a THEN ... ELSIF b THEN ... END.  The binding test x IS SOME p may be the whole condition of an ELSIF, as of an IF or a WHILE.',
+    (* END *)
+    'Closes a block, a statement (IF, WHILE, FOR, LOOP, CASE) and a type (RECORD); a procedure ends with END Name, and a module with END Name and a full stop.',
+    (* EXCEPT *)
+    "Opens the handlers of a block: BEGIN ... EXCEPT | FormatError (msg) : ... | Bad, Worse : ... END.  A RAISE unwinds to the nearest matching EXCEPT clause, and a handler catches for its block's guarded sequence.",
+    (* EXCEPTION *)
+    'Declares an exception and the fields of its payload: EXCEPTION ParseError (RO msg: STR) ;  RAISES names must come from somewhere a reader can find.',
+    (* EXIT *)
+    'EXIT leaves the innermost LOOP, WHILE or FOR, from inside a CASE arm too.  A LOOP ends only by an EXIT of its own.  Outside every loop it is refused, and across a FINALLY too, since the cleanup would be skipped.',
+    (* FALSE *)
+    'The BOOL constant false.',
+    (* FINALLY *)
+    "FINALLY StmtSeq is a block's cleanup.  The FINALLY blocks on the way of a RAISE run unconditionally, and run whole: the exception goes on after it, and one the cleanup raises and does not handle replaces it.  Raising and program exit both run pending FINALLY blocks.",
+    (* FOR *)
+    'FOR i := a TO b BY step DO ... END, or FOR x IN s DO ... END over the elements of s.  The loop variable is declared, held to its type, and written by its loop alone.  FOR [INRANGE b] claims the range of the loop.  In a foreign unit: DEFINITION MODULE FOR "C" (7).',
+    (* FROM *)
+    'FROM M IMPORT a, b ; names a and b of module M, to be written without M.',
+    (* IF *)
+    'IF cond THEN ... ELSIF cond THEN ... ELSE ... END.  x IS SOME p as the whole condition binds p, and p lives in the guarded suite.',
+    (* IMPLEMENTATION *)
+    'IMPLEMENTATION MODULE M holds the bodies of what DEFINITION MODULE M declares.  The checker holds the two to each other, the headings to the letter.',
+    (* IMPORT *)
+    'IMPORT M ;  A qualified name such as Text.Keep may be written only in a module that says IMPORT of its first part, so that the IMPORT lines of a module are the whole list of what it depends on.',
+    (* IN *)
+    "FOR x IN s DO walks the elements of s.  PTR T IN pool is a pointer into that pool, which cannot be returned past the pool's frame (4.3).",
+    (* IS *)
+    'x IS SOME p, x IS NONE.  IS parses as the loosest operator, but the binding form is legal only as the whole condition of IF, ELSIF or WHILE, and the bound name lives in the guarded suite.  Elsewhere IS is a plain BOOL test with no binding.',
+    (* LOOP *)
+    'LOOP ... END repeats its statements; it ends only by an EXIT of its own.',
+    (* MOD *)
+    "Integer remainder (C's %).  DIV and MOD truncate, and are checked: a zero divisor and MIN MOD -1 are caught at run time.",
+    (* MODULE *)
+    'MODULE Name ; ... END Name. is a program.  DEFINITION MODULE and IMPLEMENTATION MODULE are the two halves of a library module.  A source file holds one or more units.',
+    (* MONITOR *)
+    "MONITOR RECORD ... END: all access to the record's fields is serialized, and WAIT and SIGNAL live inside it.  A field is reached only from a bound procedure, one whose first parameter is the monitor, VAR or OWN.  A monitor a bug left is poisoned.",
+    (* NEW *)
+    'The first argument of NEW says who frees the storage: NEW (pool, T) and NEW (pool, T, n) a pool, NEW (OWN, T) one owner (4.2), NEW (T) the frame.  Storage starts at zero.  No other allocation exists.',
+    (* NONE *)
+    'The absent value of an OPT.  There is no nil pointer: OPT PTR T expresses absence.',
+    (* NOT *)
+    'Logical not.  NOT stays at Factor: NOT a AND b is (NOT a) AND b.',
+    (* OF *)
+    'In ARRAY N OF T, SLICE OF T and GRID R OF T, and in CASE x OF.',
+    (* OPT *)
+    'OPT T is T or NONE, T a pointer or a procedure type, and it must be guarded before use: the compiler refuses a dereference outside an IF x IS SOME p THEN guard.',
+    (* OR *)
+    'Logical or, looser than AND.  AND and OR evaluate left to right and short-circuit.',
+    (* OWN *)
+    'NEW (OWN, T) gives an object owned by exactly one name.  Assigning it moves it, and the source cannot be used after.  A procedure that keeps an owned object takes it as OWN p: PTR T, so the definition shows the transfer.',
+    (* POOL *)
+    'POOL is an arena.  NEW (pool, T) allocates one T in it, and NEW (pool, T, n) allocates n and gives the SLICE OF T over them.  The pool frees as a unit.',
+    (* PROCEDURE *)
+    'PROCEDURE Name (params) : Result RAISES E, F ;  A parameter is a value (a shared borrow), RO, VAR or OWN, and KEPT when the procedure keeps it (4.1).  A function answers on every path.  A nested procedure is refused.',
+    (* PTR *)
+    'PTR T is a non-nil pointer, and . selects through it.  OPT PTR T may be NONE.  PTR T IN pool lives in that pool.',
+    (* RAISE *)
+    "RAISE E (payload) unwinds to the nearest matching EXCEPT clause, and the FINALLY blocks on the way run.  The payload is held to the EXCEPTION's fields, their count and types.",
+    (* RAISES *)
+    'RAISES is exhaustive and checked: a procedure may raise only what it declares, and a caller must handle or redeclare.  There are no unchecked exceptions except Overflow, IndexError, OutOfMemory and Poisoned.',
+    (* RECORD *)
+    'RECORD ... END is a product type, the body of a TYPE declaration, used by its name.  CASE RECORD is a tagged union, MONITOR RECORD a monitor (6), and RECORD ... END [SHARABLE] a record threads may share.',
+    (* RETURN *)
+    'RETURN, or RETURN value in a function, leaves the procedure.  A function answers on every path: one that can reach its END without a RETURN or a RAISE is refused.',
+    (* SHARED *)
+    'SHARED PTR T is reference-counted.  SHARED (NEW (OWN, T)) consumes the owned pointer and gives the first handle.  The count is atomic.',
+    (* SIGNAL *)
+    'SIGNAL (m) wakes every thread waiting in WAIT (m): there is one condition variable per monitor, so the monitor is the condition, and every WAIT sits in a loop around its own predicate.',
+    (* SLICE *)
+    'SLICE OF T is a pointer, a length and a read/write mode: the only way to pass some elements.  SLICE (s, start, len) is the sub-slice, bounds-checked like indexing: start and length, never an inclusive end.',
+    (* SOME *)
+    'x IS SOME p, as the whole condition of IF, ELSIF or WHILE, binds p to what the OPT x holds.  x IS SOME alone is a BOOL.  SOME (e) is an OPT that holds e.',
+    (* STATEFUL *)
+    'Module state is declared: if an implementation holds mutable module-level state, its definition must say STATEFUL.  A definition without STATEFUL has no module state, and is reentrant with respect to its own.',
+    (* THEN *)
+    'IF cond THEN ..., ELSIF cond THEN ....',
+    (* THREAD *)
+    'THREAD (proc, arg) starts a thread.  arg must be of a SHARABLE type: immutable, or a MONITOR, or an owned value being moved into the thread.  The target is a procedure of the module that starts it.',
+    (* TO *)
+    'FOR i := a TO b: b is the last value, included.',
+    (* TRANSFER *)
+    'TRANSFER: coroutines, unchanged since 1978.  It is specified and parsed; it is not yet built.',
+    (* TRUE *)
+    'The BOOL constant true.',
+    (* TYPE *)
+    "TYPE Name = T ; names a type.  TYPE Name ; in a definition is opaque: outside its module a value of it is handed to the module's procedures, and a field or a subscript of it is refused.",
+    (* UNSAFE *)
+    'UNSAFE modules are the only place pointer arithmetic, unchecked casts, and NIL exist.  They are grep-able, listable, and small.  A foreign unit is an UNSAFE DEFINITION MODULE FOR "C".',
+    (* VAR *)
+    "Declares variables.  As a parameter mode, an exclusive, mutable borrow: the callee may read and write, and grow its object, but not keep it.  The caller's alias is suspended for the call.",
+    (* WAIT *)
+    'WAIT (m) waits on the monitor m, inside a procedure bound to it.  SIGNAL wakes every waiter, so every WAIT sits in a loop around its own predicate, where a spurious wake costs a re-test.',
+    (* WHILE *)
+    'WHILE cond DO ... END.  The binding test x IS SOME p may be its whole condition.',
+    (* RO *)
+    'RO is a read-only borrow: the callee may read, and may not write through it or anything copied from it, or keep it.  RO precedes what it qualifies: a parameter, a payload field, a result, a local.',
+    (* GRID *)
+    'GRID R OF T is a borrowed N-dimensional view: a pointer, and per axis an extent and a stride.  Rank in the type, shape in the value, and every access checked per axis.  GRID (s, n0, n1) lays one over the slice s.',
+    (* KEPT *)
+    'KEPT declares a retention, after the mode (RO KEPT msg: STR): the callee stores the parameter somewhere that outlives the call.  A retention without KEPT is refused.',
+    (* LINK *)
+    'A foreign unit names what it links: UNSAFE DEFINITION MODULE FOR "C" cnc LINK "netcdf" ;  after LINK, a library name, a word beginning with -, or a shim source.',
+    (* TASK *)
+    'TASK (proc, arg) starts a task: a thread of control far cheaper than a THREAD, for programs that want thousands of them.  The checker holds TASK to every rule of THREAD.'
+  ] ;
+
+PROCEDURE Count () : I64 =
+BEGIN
+  RETURN LEN (Words)
+END Count ;
+
+PROCEDURE Find (RO word: STR) : I64 =
+BEGIN
+  RETURN Text.IndexOf (Words, word)
+END Find ;
+
+PROCEDURE Word (i: I64) : STR RAISES IndexError =
+BEGIN
+  RETURN Words[i]
+END Word ;
+
+PROCEDURE Section (i: I64) : STR RAISES IndexError =
+BEGIN
+  RETURN Sections[i]
+END Section ;
+
+PROCEDURE Says (i: I64) : STR RAISES IndexError =
+BEGIN
+  RETURN Texts[i]
+END Says ;
+
+END Keywords.

@@ -1,0 +1,5 @@
+# what~kind the gate must report~text in ide/Keywords.m9 (once)~its replacement
+a keyword missing~words~'KEPT', 'LINK', 'TASK'] ;~'KEPT', 'LINK'] ;
+a word that is no keyword~lexer~'TO', 'TRANSFER', 'TRUE'~'TO', 'TRANSFER', 'TRUTH'
+a section the report has not~sections~'7 Foreign Interface', '6 Concurrency'] ;~'7 Foreign Interface', '6 Threads'] ;
+a keyword with no text~texts~'TASK (proc, arg) starts a task: a thread of control far cheaper than a THREAD, for programs that want thousands of them.  The checker holds TASK to every rule of THREAD.'~'x'

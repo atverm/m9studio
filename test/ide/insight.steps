@@ -5,6 +5,13 @@ move 352 332
 until tip [PROCEDURE Text.TrimUtf (RO s: UTF) : UTF]
 move 310 332
 until tip [MODULE Text]
+key Escape
+move 252 322
+wait 1
+move 252 312
+wait 1
+move 252 302
+until tip [BEGIN]  (report §10 Grammar)
 move 700 400
 key Control+g
 window Go to line
