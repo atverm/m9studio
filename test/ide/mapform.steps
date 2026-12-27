@@ -1,0 +1,11 @@
+until checked MapEdit.form
+rclick 300 200
+until design: map settings of Map
+window Map settings
+click 34 266
+click 271 380
+gone
+until design: SetProp Map Borders TRUE -> Map
+key Control+s
+until saved MapEdit.form
+shell grep -q 'Borders = TRUE' MapEdit.form

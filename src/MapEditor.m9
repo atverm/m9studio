@@ -1,0 +1,220 @@
+STATEFUL DEFINITION MODULE MapEditor ;
+
+(* MapEditor is the window "Map settings" of a MapChart
+   (docs/chart-editor-plan.md): its view (projection, the window west to
+   north, the wheel's zoom), its layers (the backdrop, the lines' detail,
+   the borders and the lakes) and its graticule.  A change is made to the
+   map at once, through its properties; Cancel gives back what the map had
+   when the window was opened, and OK keeps the changes.
+   MapChart opens it on a right click in the map, unless the program has
+   set the map's UserEdit off.  One window serves every map of a program:
+   opened for another, it shows that one's settings. *)
+
+IMPORT Gui ;
+
+PROCEDURE Open (map: I64) RAISES Gui.GuiError ;
+  (* Open shows the window for map, with what the map has now *)
+
+PROCEDURE Window () : I64 ;
+  (* the window, 0 before it was made: for the tests *)
+
+PROCEDURE Buttons (VAR okButton, cancelButton: I64) ;
+  (* the window's OK and Cancel, after Open: a designer that keeps the
+     settings in a form hears them itself (Gui.Listen), and then calls
+     Finish *)
+
+PROCEDURE Finish (keep: BOOL) RAISES Gui.GuiError ;
+  (* Finish closes the window; without keep the map gets back what it had
+     when the window was opened *)
+
+END MapEditor.
+
+
+IMPLEMENTATION MODULE MapEditor ;
+
+IMPORT Io ;
+
+CONST
+  Nl = 0AC ;
+
+TYPE
+  (* the map's settings, as Gui's properties hold them *)
+  Settings = RECORD
+    proj, west, east, south, north, graticule, backdrop, detail : I64 ;
+    borders, lakes, zoom : BOOL ;
+  END ;
+
+VAR
+  made : BOOL ;
+  win, shown : I64 ;               (* the window, and the map it shows *)
+  was : Settings ;               (* the map's when the window opened *)
+  filling : BOOL ;               (* the fields are being set: no change is the user's *)
+  proj, west, east, south, north, zoom : I64 ;
+  backdrop, detail, borders, lakes, graticule : I64 ;
+  ok, cancel : I64 ;
+
+PROCEDURE Window () : I64 =
+BEGIN
+  IF NOT made THEN RETURN 0 END ;
+  RETURN win
+END Window ;
+
+PROCEDURE Buttons (VAR okButton, cancelButton: I64) =
+BEGIN
+  okButton := ok ;
+  cancelButton := cancel
+END Buttons ;
+
+PROCEDURE Finish (keep: BOOL) RAISES Gui.GuiError =
+BEGIN
+  IF NOT keep THEN Write (shown, was) END ;
+  Gui.Close (win)
+END Finish ;
+
+PROCEDURE Read (m: I64) : Settings RAISES Gui.GuiError =
+VAR
+  s : Settings ;
+BEGIN
+  s.proj := Gui.GetNumber (m, Gui.Prop.Projection) ;
+  s.west := Gui.GetNumber (m, Gui.Prop.West) ;
+  s.east := Gui.GetNumber (m, Gui.Prop.East) ;
+  s.south := Gui.GetNumber (m, Gui.Prop.South) ;
+  s.north := Gui.GetNumber (m, Gui.Prop.North) ;
+  s.graticule := Gui.GetNumber (m, Gui.Prop.Graticule) ;
+  s.backdrop := Gui.GetNumber (m, Gui.Prop.Backdrop) ;
+  s.detail := Gui.GetNumber (m, Gui.Prop.Detail) ;
+  s.borders := Gui.GetOn (m, Gui.Prop.Borders) ;
+  s.lakes := Gui.GetOn (m, Gui.Prop.Lakes) ;
+  s.zoom := Gui.GetOn (m, Gui.Prop.Zoom) ;
+  RETURN s
+END Read ;
+
+PROCEDURE Write (m: I64 ; RO s: Settings) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetNumber (m, Gui.Prop.Projection, s.proj) ;
+  Gui.SetNumber (m, Gui.Prop.West, s.west) ;
+  Gui.SetNumber (m, Gui.Prop.East, s.east) ;
+  Gui.SetNumber (m, Gui.Prop.South, s.south) ;
+  Gui.SetNumber (m, Gui.Prop.North, s.north) ;
+  Gui.SetNumber (m, Gui.Prop.Graticule, s.graticule) ;
+  Gui.SetNumber (m, Gui.Prop.Backdrop, s.backdrop) ;
+  Gui.SetNumber (m, Gui.Prop.Detail, s.detail) ;
+  Gui.SetOn (m, Gui.Prop.Borders, s.borders) ;
+  Gui.SetOn (m, Gui.Prop.Lakes, s.lakes) ;
+  Gui.SetOn (m, Gui.Prop.Zoom, s.zoom)
+END Write ;
+
+(* the settings the fields say *)
+PROCEDURE Fields () : Settings RAISES Gui.GuiError =
+VAR
+  s : Settings ;
+BEGIN
+  s.proj := Gui.GetNumber (proj, Gui.Prop.ItemIndex) ;
+  s.west := Gui.GetNumber (west, Gui.Prop.Value) ;
+  s.east := Gui.GetNumber (east, Gui.Prop.Value) ;
+  s.south := Gui.GetNumber (south, Gui.Prop.Value) ;
+  s.north := Gui.GetNumber (north, Gui.Prop.Value) ;
+  s.graticule := Gui.GetNumber (graticule, Gui.Prop.Value) ;
+  s.backdrop := Gui.GetNumber (backdrop, Gui.Prop.ItemIndex) ;
+  s.detail := Gui.GetNumber (detail, Gui.Prop.ItemIndex) ;
+  s.borders := Gui.GetOn (borders, Gui.Prop.Checked) ;
+  s.lakes := Gui.GetOn (lakes, Gui.Prop.Checked) ;
+  s.zoom := Gui.GetOn (zoom, Gui.Prop.Checked) ;
+  RETURN s
+END Fields ;
+
+PROCEDURE Fill (RO s: Settings) RAISES Gui.GuiError =
+BEGIN
+  filling := TRUE ;
+  Gui.SetNumber (proj, Gui.Prop.ItemIndex, s.proj) ;
+  Gui.SetNumber (west, Gui.Prop.Value, s.west) ;
+  Gui.SetNumber (east, Gui.Prop.Value, s.east) ;
+  Gui.SetNumber (south, Gui.Prop.Value, s.south) ;
+  Gui.SetNumber (north, Gui.Prop.Value, s.north) ;
+  Gui.SetNumber (graticule, Gui.Prop.Value, s.graticule) ;
+  Gui.SetNumber (backdrop, Gui.Prop.ItemIndex, s.backdrop) ;
+  Gui.SetNumber (detail, Gui.Prop.ItemIndex, s.detail) ;
+  Gui.SetOn (borders, Gui.Prop.Checked, s.borders) ;
+  Gui.SetOn (lakes, Gui.Prop.Checked, s.lakes) ;
+  Gui.SetOn (zoom, Gui.Prop.Checked, s.zoom) ;
+  filling := FALSE
+END Fill ;
+
+(* a spin edit from least to most *)
+PROCEDURE Spin (parent: I64 ; RO label: STR ; x, y, least, most: I64) : I64 RAISES Gui.GuiError =
+VAR
+  c, l : I64 ;
+BEGIN
+  l := Gui.Label (parent, label, x, y + 4, 50, 20) ;
+  c := Gui.Add (Gui.Kind.SpinEdit, parent, '', x + 52, y, 124, 26) ;
+  Gui.SetNumber (c, Gui.Prop.MinValue, least) ;
+  Gui.SetNumber (c, Gui.Prop.MaxValue, most) ;
+  RETURN c
+END Spin ;
+
+PROCEDURE Choice (parent: I64 ; RO label, items: STR ; x, y: I64) : I64 RAISES Gui.GuiError =
+VAR
+  c, l : I64 ;
+BEGIN
+  l := Gui.Label (parent, label, x, y + 4, 80, 20) ;
+  c := Gui.Add (Gui.Kind.ComboBox, parent, '', x + 84, y, 160, 26) ;
+  Gui.SetNumber (c, Gui.Prop.ComboStyle, 1) ;          (* a list to choose from, no text *)
+  Gui.SetString (c, Gui.Prop.Items, items) ;
+  RETURN c
+END Choice ;
+
+PROCEDURE Make () RAISES Gui.GuiError =
+VAR
+  view, layers, lines, l : I64 ;
+BEGIN
+  win := Gui.Form ('Map settings', 424, 400) ;
+  view := Gui.Add (Gui.Kind.GroupBox, win, 'View', 12, 8, 400, 150) ;
+  proj := Choice (view, 'Projection', 'Natural Earth' + Nl + 'Plate Carrée', 10, 6) ;
+  west := Spin (view, 'West', 10, 40, -180, 180) ;
+  east := Spin (view, 'East', 206, 40, -180, 180) ;
+  south := Spin (view, 'South', 10, 72, -90, 90) ;
+  north := Spin (view, 'North', 206, 72, -90, 90) ;
+  zoom := Gui.Add (Gui.Kind.CheckBox, view, 'Zoom with the wheel, move by dragging', 10, 104, 370, 22) ;
+  layers := Gui.Add (Gui.Kind.GroupBox, win, 'Layers', 12, 166, 400, 130) ;
+  backdrop := Choice (layers, 'Backdrop', 'None' + Nl + 'Blue Marble' + Nl + 'Blue Marble, finer', 10, 6) ;
+  detail := Choice (layers, 'Lines', 'Coarse (1:110m)' + Nl + 'Fine (1:50m)' + Nl + 'Finest (1:10m)', 10, 38) ;
+  borders := Gui.Add (Gui.Kind.CheckBox, layers, "Countries' borders", 10, 72, 160, 22) ;
+  lakes := Gui.Add (Gui.Kind.CheckBox, layers, 'Lakes', 206, 72, 150, 22) ;
+  lines := Gui.Add (Gui.Kind.GroupBox, win, 'Graticule', 12, 304, 400, 52) ;
+  graticule := Spin (lines, 'Every', 10, 4, 0, 90) ;
+  l := Gui.Label (lines, 'degrees (0: none)', 196, 8, 180, 20) ;
+  ok := Gui.Button (win, 'OK', 232, 364, 84, 28) ;
+  cancel := Gui.Button (win, 'Cancel', 328, 364, 84, 28) ;
+  Gui.SetOn (ok, Gui.Prop.Default, TRUE) ;
+  Gui.SetOn (cancel, Gui.Prop.Cancel, TRUE) ;
+  Gui.Listen (proj, Heard) ; Gui.Listen (west, Heard) ; Gui.Listen (east, Heard) ;
+  Gui.Listen (south, Heard) ; Gui.Listen (north, Heard) ; Gui.Listen (zoom, Heard) ;
+  Gui.Listen (backdrop, Heard) ; Gui.Listen (detail, Heard) ; Gui.Listen (borders, Heard) ;
+  Gui.Listen (lakes, Heard) ; Gui.Listen (graticule, Heard) ;
+  Gui.Listen (ok, Heard) ; Gui.Listen (cancel, Heard) ;
+  Gui.Listen (win, Heard) ;
+  made := TRUE
+END Make ;
+
+(* the fields' events: a change goes to the map at once *)
+PROCEDURE Heard (control: I64 ; event: Gui.Event) =
+BEGIN
+  IF control = ok AND event = Gui.Event.Click THEN Finish (TRUE) ; RETURN END ;
+  IF control = cancel AND event = Gui.Event.Click THEN Finish (FALSE) ; RETURN END ;
+  IF filling OR (event # Gui.Event.Change AND event # Gui.Event.Click) THEN RETURN END ;
+  Write (shown, Fields ())
+EXCEPT
+| Gui.GuiError (why) : Io.ErrLine ('MapEditor: ' + why)
+END Heard ;
+
+PROCEDURE Open (map: I64) RAISES Gui.GuiError =
+BEGIN
+  IF NOT made THEN Make () END ;
+  shown := map ;
+  was := Read (map) ;
+  Fill (was) ;
+  Gui.SetText (win, 'Map settings') ;
+  Gui.Show (win)
+END Open ;
+
+END MapEditor.

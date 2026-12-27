@@ -74,6 +74,7 @@ IMPORT Json ;
 IMPORT Layout ;
 IMPORT Lfm ;
 IMPORT MapChart ;            (* a map in the drawing draws itself, as in the program *)
+IMPORT MapEditor ;
 IMPORT PlotChart ;           (* and a figure *)
 IMPORT Sketch ;
 IMPORT Text ;
@@ -1057,12 +1058,115 @@ BEGIN
 END Value ;
 
 (* the sheet whose control this is, by what it is *)
+(* ---- a map's settings, in its own window (MapEditor) ---- *)
+
+CONST
+  MapProps = ['Projection', 'West', 'East', 'South', 'North', 'Graticule', 'Backdrop', 'Detail', 'Borders', 'Lakes', 'Zoom'] ;
+  Projections = ['NaturalEarth', 'PlateCarree'] ;
+  Backdrops = ['None', 'BlueMarble', 'BlueMarbleFine'] ;
+  Details = ['Coarse', 'Fine', 'Finest'] ;
+
+VAR
+  mapSheet, mapControl, mapOk, mapCancel : I64 ;
+  mapName : STR ;
+  mapWas : ARRAY 11 OF I64 ;
+
+PROCEDURE MapValue (map, i: I64) : I64 RAISES Gui.GuiError =
+BEGIN
+  CASE i OF
+  | 0 : RETURN Gui.GetNumber (map, Gui.Prop.Projection)
+  | 1 : RETURN Gui.GetNumber (map, Gui.Prop.West)
+  | 2 : RETURN Gui.GetNumber (map, Gui.Prop.East)
+  | 3 : RETURN Gui.GetNumber (map, Gui.Prop.South)
+  | 4 : RETURN Gui.GetNumber (map, Gui.Prop.North)
+  | 5 : RETURN Gui.GetNumber (map, Gui.Prop.Graticule)
+  | 6 : RETURN Gui.GetNumber (map, Gui.Prop.Backdrop)
+  | 7 : RETURN Gui.GetNumber (map, Gui.Prop.Detail)
+  | 8 : RETURN Gui.GetNumber (map, Gui.Prop.Borders)
+  | 9 : RETURN Gui.GetNumber (map, Gui.Prop.Lakes)
+  ELSE RETURN Gui.GetNumber (map, Gui.Prop.Zoom)
+  END
+END MapValue ;
+
+(* property i's value as the form writes it *)
+PROCEDURE MapText (i, v: I64) : STR =
+BEGIN
+  CASE i OF
+  | 0 : IF v >= 0 AND v < LEN (Projections) THEN RETURN Projections[v] END
+  | 6 : IF v >= 0 AND v < LEN (Backdrops) THEN RETURN Backdrops[v] END
+  | 7 : IF v >= 0 AND v < LEN (Details) THEN RETURN Details[v] END
+  | 8, 9, 10 : IF v # 0 THEN RETURN 'TRUE' END ; RETURN 'FALSE'
+  ELSE
+  END ;
+  RETURN Fmt.I64Str (v)
+EXCEPT
+| IndexError : RETURN Fmt.I64Str (v)
+END MapText ;
+
+(* a right click on a map in the drawing: its settings in MapEditor's
+   window, which is heard here, so that OK makes them edits of the form *)
+PROCEDURE EditMap (k: I64) : BOOL RAISES Gui.GuiError =
+VAR
+  i, c : I64 ;
+BEGIN
+  i := Sketch.Under (sheets[k].view, Gui.MouseX (), Gui.MouseY (), FALSE) ;
+  IF i <= 0 THEN RETURN FALSE END ;
+  IF NOT Sketch.Is (sheets[k].view, i, Catalog.Class.MapChart) THEN RETURN FALSE END ;
+  c := sheets[k].view.items[i].control ;
+  Sketch.Pick (sheets[k].view, sheets[k].view.items[i].name) ;
+  mapSheet := k ;
+  mapControl := c ;
+  mapName := Text.Keep (pool, sheets[k].view.items[i].name) ;
+  FOR i := 0 TO LEN (MapProps) - 1 DO mapWas[i] := MapValue (c, i) END ;
+  MapEditor.Open (c) ;
+  MapEditor.Buttons (mapOk, mapCancel) ;
+  Hears (mapOk) ;
+  Hears (mapCancel) ;
+  Say ('design: map settings of ' + mapName) ;
+  RETURN TRUE
+EXCEPT
+| IndexError : RETURN FALSE
+END EditMap ;
+
+(* OK: what changed becomes edits of the form, which undo takes back *)
+PROCEDURE MapDone (keep: BOOL ; VAR a: Ask) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  edits : SLICE OF Designer.Edit ;
+  i, n, v : I64 ;
+BEGIN
+  edits := NEW (scratch, Designer.Edit, LEN (MapProps)) ;
+  n := 0 ;
+  IF keep THEN
+    FOR i := 0 TO LEN (MapProps) - 1 DO
+      v := MapValue (mapControl, i) ;
+      IF v # mapWas[i] THEN
+        edits[n] := Designer.Edit (Designer.Op.SetProp, mapName, MapProps[i], MapText (i, v), '', 0, 0, 0, 0, 0) ;
+        n := n + 1
+      END
+    END
+  END ;
+  MapEditor.Finish (keep) ;
+  mapOk := 0 ;
+  mapCancel := 0 ;
+  IF n > 0 THEN ApplyAll (mapSheet, edits, n, a) END
+EXCEPT
+| IndexError :
+END MapDone ;
+
 PROCEDURE Heard (k, control: I64 ; event: Gui.Event ; VAR a: Ask) RAISES Gui.GuiError =
 VAR
   e : Designer.Edit ;
   i : I64 ;
   key : STR ;
 BEGIN
+  IF mapOk > 0 AND event = Gui.Event.Click AND (control = mapOk OR control = mapCancel) THEN
+    MapDone (control = mapOk, a) ;
+    RETURN
+  END ;
+  IF control = sheets[k].surface AND event = Gui.Event.MouseDown AND Gui.MouseButton () = 1 THEN
+    IF EditMap (k) THEN RETURN END
+  END ;
   IF control = sheets[k].surface THEN
     IF event = Gui.Event.KeyDown THEN
       key := Gui.Key () ;

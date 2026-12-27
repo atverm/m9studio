@@ -1,0 +1,21 @@
+wait 2
+click 460 22
+until map projection 0 west -30 east 40 graticule 10 borders 0 lakes 0
+rclick 200 150
+window Map settings
+click 34 266
+click 230 266
+click 376 82
+click 180 342
+click 271 380
+gone
+click 460 22
+until map projection 0 west -30 east 41 graticule 11 borders 1 lakes 1
+rclick 200 150
+window Map settings
+click 34 266
+click 180 342
+click 367 380
+gone
+click 460 22
+until map projection 0 west -30 east 41 graticule 11 borders 1 lakes 1

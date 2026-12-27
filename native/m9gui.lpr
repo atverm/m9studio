@@ -50,7 +50,7 @@ type
     pShortCut, pInterval, pTitle, pFilter, pDefaultExt, pChartStyle, pBottomTitle, pLeftTitle,
     pModalResult, pModified, pSelText, pExecutable, pParameters, pCurrentDirectory, pEnvironment, pExitCode,
     pProjection, pWest, pEast, pSouth, pNorth, pGraticule, pBackdrop, pDetail, pBorders, pLakes, pZoom,
-    pStyle, pVariant, pOutline, pDismissible, pSize, pTip, pScheme);   { the last are Gui's alone, of a MapChart }
+    pStyle, pVariant, pOutline, pDismissible, pSize, pTip, pScheme, pUserEdit);   { the last are Gui's alone, of a MapChart }
 
   TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
     eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn,
@@ -466,6 +466,20 @@ var
   Setting: Boolean = False;    { the program is at work: the change is not the user's }
   Shown: Boolean = False;
   Watch: TWatch = nil;
+
+{ A number is written and read with a point, whatever the country: the
+  C library's numbers (m9's Fmt.Fixed among them) follow LC_NUMERIC, and
+  loading the LCL, and starting GTK, set it from the desktop's.  A
+  Swedish desktop's comma went into the files a program wrote
+  (examples/Curve's stations, 2026-12-27). }
+{$IFDEF UNIX}
+function c_setlocale(category: LongInt; locale: PChar): PChar; cdecl; external 'c' name 'setlocale';
+{$ENDIF}
+procedure NumbersInC;
+begin
+  {$IFDEF LINUX} c_setlocale(1, 'C'); {$ENDIF}      { LC_NUMERIC is 1 in glibc }
+  {$IFDEF DARWIN} c_setlocale(4, 'C'); {$ENDIF}     { and 4 in macOS }
+end;
 
 { the editing keys: Ctrl with Z, Shift+Z, X, C, V, A }
 function EditKey(K: TShortCut): Boolean;
@@ -3127,6 +3141,7 @@ begin
     CreateWidgetset(TGtk3WidgetSet);
     {$ENDIF}
     Application.Initialize;
+    NumbersInC;                   { GTK set the locale from the desktop's as it started }
     { a date reads as Gui writes it, whatever the country }
     DefaultFormatSettings.DateSeparator := '-';
     Application.CreateForm(TForm, Form);
@@ -4653,4 +4668,5 @@ begin
   {$IFDEF DARWIN}
   if envp = nil then envp := NSGetEnviron^;
   {$ENDIF}
+  NumbersInC;
 end.

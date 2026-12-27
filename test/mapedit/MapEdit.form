@@ -1,0 +1,26 @@
+(* test/mapedit.sh: a map's settings changed by its user, in the window
+   a right click opens (MapEditor) *)
+form MapEdit
+  Caption = 'M9: map edit'
+  ClientWidth = 520
+  ClientHeight = 300
+  MapChart Map
+    Left = 8
+    Top = 8
+    Width = 400
+    Height = 280
+    West = -30
+    East = 40
+    South = 30
+    North = 70
+    Graticule = 10
+  end
+  Button Report
+    Left = 420
+    Top = 8
+    Width = 90
+    Height = 28
+    Caption = 'Report'
+    OnClick = ReportClick
+  end
+end

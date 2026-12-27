@@ -49,6 +49,8 @@ for side in native web; do diff test/all/All.expect "$W/$side" || fail "All, $si
 rc=0; sh test/boot.sh > "$W/boot" 2>&1 || rc=$?
 [ $rc -eq 0 ] || fail "Bootstrap's look" "$W/boot"
 cat "$W/boot"
+sh test/mapedit.sh > "$W/mapedit" 2>&1 || fail "a map's settings window" "$W/mapedit"
+cat "$W/mapedit"
 
 sh m9form.sh test/data/Notes.form > "$W/gen" 2>&1 || fail "m9form on Notes.form" "$W/gen"
 [ ! -s "$W/gen" ] || fail "test/data: what m9form writes is not what is committed" "$W/gen"

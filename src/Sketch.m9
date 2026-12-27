@@ -19,6 +19,7 @@ STATEFUL DEFINITION MODULE Sketch ;
    What has no place in a form, such as a menu, is not on the Surface.
    STATEFUL because Designer is.                                       *)
 
+IMPORT Catalog ;
 IMPORT Designer ;
 IMPORT Forms ;
 IMPORT Gui ;
@@ -91,6 +92,12 @@ PROCEDURE Together (RO v: View ; VAR pool: POOL) : SLICE OF STR ;
 PROCEDURE Place (VAR v: View ; RO class: STR) RAISES Gui.GuiError ;
   (* Place has the next click, or drag, put a control of this class there.
      '' takes that back. *)
+
+PROCEDURE Under (RO v: View ; x, y: I64 ; holding: BOOL) : I64 RAISES Gui.GuiError ;
+  (* Under is the control at x, y of the Surface, as its place in the
+     list (0 the form itself); holding: only one that can hold others *)
+PROCEDURE Is (RO v: View ; k: I64 ; class: Catalog.Class) : BOOL ;
+  (* Is says whether control k is of class *)
 
 PROCEDURE Hear (VAR v: View ; event: Gui.Event ; VAR e: Designer.Edit) : Answer RAISES Gui.GuiError ;
   (* Hear is given each event of the Surface.  With the arrows and Ctrl the

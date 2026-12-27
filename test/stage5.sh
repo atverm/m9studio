@@ -29,6 +29,8 @@
 #              expression, saved (test/ide/insight.steps)
 #   search     the IDE's find and replace held to Python's re
 #              (test/search.sh)
+#   mapform    a map's settings from a right click in the drawing,
+#              written into the form by OK (test/ide/mapform.steps)
 #   files      the files' popup menus: Rename from the tree and from a
 #              tab (a module's heading and END renamed too), Close; an
 #              error copied from the errors (test/ide/files.steps)
@@ -92,6 +94,7 @@ M9IDE_OPEN=examples/Mean.form sh test/ide.sh test/ide/dock.steps > "$W/ik" 2>&1 
 M9IDE_OPEN=test/ide/Probe.m9 sh test/ide.sh test/ide/insight.steps > "$W/ii" 2>&1 & G=$!
 sh test/search.sh > "$W/is" 2>&1 & H=$!
 M9IDE_OPEN=test/ide/Probe.m9 sh test/ide.sh test/ide/files.steps > "$W/if" 2>&1 & J=$!
+M9IDE_OPEN=test/mapedit/MapEdit.form sh test/ide.sh test/ide/mapform.steps > "$W/im" 2>&1 & K=$!
 wait $A || fail "the IDE on its own source" "$W/ie"
 wait $B || fail "the IDE and a new project" "$W/ip"
 wait $C || fail "a form of the IDE drawn in it" "$W/id"
@@ -101,6 +104,7 @@ wait $F || fail "a docked control where the designer draws it" "$W/ik"
 wait $G || fail "the tips of words and calls" "$W/ii"
 wait $H || fail "find and replace against Python's re" "$W/is"
 wait $J || fail "the files' popup menus" "$W/if"
+wait $K || fail "a map's settings in the drawing" "$W/im"
 # LineForm used what only Work's unsaved text had
 ! grep '^error LineForm.*Extra' "$W/ie" || fail "a text that was not saved is not seen by another"
 echo "stage5: $(wc -l < test/Tools.expect) lines of new controls and $(wc -l < test/Draw.expect) of drawing on the desktop, in the browser$where; the editor in web/$same; the IDE edited, checked, built and ran itself, drew one of its forms and one with data, asked the assistant, and made a new page"

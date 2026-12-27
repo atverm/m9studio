@@ -1,6 +1,23 @@
 # Chart and map editors
 
-*Plan, 2026-12-27. Nothing of it is built yet.*
+*Plan, 2026-12-27.*
+
+**Where it stands (2026-12-27):**
+- *The map editor, a first part, is built.* `src/MapEditor.m9` shows the
+  window "Map settings": View (projection, west to north, zoom), Layers
+  (backdrop, detail, borders, lakes), Graticule. A right click on a
+  MapChart opens it at run time (property `UserEdit`, on by default);
+  changes go to the map at once, OK keeps them, Cancel gives back what it
+  had. In the IDE a right click on a map in the drawing opens it, and OK
+  writes the changes into the form as edits, which undo takes back.
+  Tests: `test/mapedit.sh` (stage3) and `test/ide/mapform.steps` (stage5),
+  on Linux; 2 sabotages, 2 red. Not yet: the Markers tab, a page (the
+  browser's own menu on a right click), the tabs of the plan (it is one
+  window of three groups).
+- *Step 1, the figure spec in m9's Plot*, is taken on by the m9 session
+  after m9 0.33.1; it sends the spec's JSON shape first, with field names
+  close to TeeChart's.
+- Steps 2 to 4 and 6 wait for step 1.
 
 The goal is TeeChart's way of working, for M9 Studio's PlotChart and
 MapChart. A chart's settings are edited in a form of its own, at design

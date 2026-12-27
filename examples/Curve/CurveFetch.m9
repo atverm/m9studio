@@ -3,10 +3,14 @@ STATEFUL DEFINITION MODULE CurveFetch ;
 (* CurveFetch keeps Curve's data: m9curve's products (Product.m9 says
    what they are), read from the ICOS ObsPack zarr store and NOAA's
    monthly means by m9curve's own update (Update.Run).  The folder is in
-   the user's cache, and is filled the first time Curve needs it, in a
-   thread of its own, while the window or the server goes on: that takes
-   a few minutes, CO2 first, then CH4 and N2O.  Nothing of the data is in
-   the Studio's repository.
+   the user's cache, and is filled the first time Curve needs it, while
+   the window or the server goes on: that takes a few minutes, CO2 first,
+   then CH4 and N2O.  Nothing of the data is in the Studio's repository.
+   The update is another process, the program itself run with
+   --curve-update=DIR, which this module's body takes before anything
+   else: m9curve's modules keep state of their own, and the window reads
+   through them while the update writes (a thread did, and an answer came
+   out broken).  A thread here only waits for that process.
    STATEFUL for the one update a program runs. *)
 
 PROCEDURE Folder () : STR ;
@@ -46,6 +50,7 @@ IMPLEMENTATION MODULE CurveFetch ;
 
 IMPORT Io ;
 IMPORT Obs ;
+IMPORT System ;
 IMPORT Text ;
 IMPORT Update ;
 
@@ -55,7 +60,7 @@ TYPE
   END ;
   (* written once by Start before the thread exists, only read after *)
   Job = RECORD
-    dir : STR ;
+    dir, exe : STR ;
   END [SHARABLE] ;
 
 VAR
@@ -117,19 +122,36 @@ EXCEPT
 | ValueRange : RETURN FALSE
 END Have ;
 
-(* the thread: every gas, CO2 first, which the window shows first *)
-PROCEDURE Run (VAR j: Job) =
+(* the update itself, in the process --curve-update starts: every gas,
+   CO2 first, which the window shows first *)
+PROCEDURE Update1 (RO dir: STR) : I64 =
 VAR
   scratch : POOL ;
   gases : SLICE OF STR ;
-  failed : I64 ;
 BEGIN
   gases := NEW (scratch, STR, 3) ;
   gases[0] := 'co2' ;
   gases[1] := 'ch4' ;
   gases[2] := 'n2o' ;
-  failed := Update.Run (Obs.StoreUrl, j.dir, gases) ;
-  Ended (done, failed > 0)
+  RETURN Update.Run (Obs.StoreUrl, dir, gases)
+END Update1 ;
+
+(* the thread: it waits for the process that updates *)
+PROCEDURE Run (VAR j: Job) =
+VAR
+  scratch : POOL ;
+  args, env : SLICE OF STR ;
+  r : System.Result ;
+BEGIN
+  args := NEW (scratch, STR, 1) ;
+  args[0] := '--curve-update=' + j.dir ;
+  env := NEW (scratch, STR, 0) ;
+  r := System.ExecWithin (scratch, j.exe, args, '', env, 3600.0) ;
+  Io.ErrLine (Text.Trim (r.err)) ;
+  Ended (done, r.status # 0 OR r.stopped)
+EXCEPT
+| Io.IOError (p) : Ended (done, TRUE) ; Io.ErrLine ('Curve: the update could not be started: ' + p)
+| ValueRange : Ended (done, TRUE)
 END Run ;
 
 PROCEDURE Start (RO dir: STR) =
@@ -140,6 +162,7 @@ BEGIN
   Io.MkDirs (dir) ;
   j := NEW (pool, Job) ;
   j.dir := Text.Keep (pool, dir) ;
+  j.exe := System.Executable (pool) ;
   Io.ErrLine ('Curve: reading the ICOS ObsPack zarr store into ' + dir + ' (a few minutes, once)') ;
   THREAD (Run, j)
 EXCEPT
@@ -173,4 +196,16 @@ BEGIN
   RETURN reply
 END Told ;
 
+VAR
+  updateDir : STR ;
+
+BEGIN
+  (* the process that updates: it does that, and ends *)
+  updateDir := System.Value ('--curve-update', '') ;
+  IF NOT Text.Eq (updateDir, '') THEN
+    IF Update1 (updateDir) > 0 THEN Io.Halt (1) END ;
+    Io.Halt (0)
+  END
+EXCEPT
+| ValueRange, IndexError :
 END CurveFetch.

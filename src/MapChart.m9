@@ -22,6 +22,9 @@ STATEFUL DEFINITION MODULE MapChart ;
                  Fine or the Finest lines; the Fine ones for Coarse)
      Zoom        the wheel zooms about the mouse, and a drag moves the
                  map once it is zoomed
+     UserEdit    a right click opens the window of its settings
+                 (MapEditor), where the user changes the rest; on unless
+                 the program sets it off
 
    The picture and the finer lines are the viewer kit's files, which
    tools/mapdata.sh fetches and the builds put in a folder map/ beside
@@ -69,6 +72,7 @@ IMPORT Gui ;
 IMPORT Io ;
 IMPORT Jpg ;
 IMPORT MapDraw ;
+IMPORT MapEditor ;
 IMPORT Math ;
 IMPORT Png ;
 IMPORT Text ;
@@ -88,6 +92,7 @@ TYPE
     view : MapDraw.View ;
     backdrop : I64 ;             (* 0 none, 1 the Blue Marble, 2 the finer one *)
     zoom : BOOL ;
+    userEdit : BOOL ;            (* a right click opens MapEditor *)
     markers : SLICE OF MapDraw.Marker ;
     count : I64 ;
     picked : I64 ;               (* its ItemIndex *)
@@ -127,6 +132,7 @@ BEGIN
   places[placeCount].view := MapDraw.World () ;
   places[placeCount].backdrop := 0 ;
   places[placeCount].zoom := FALSE ;
+  places[placeCount].userEdit := TRUE ;
   places[placeCount].markers := NEW (pool, MapDraw.Marker, 0) ;
   places[placeCount].count := 0 ;
   places[placeCount].picked := -1 ;
@@ -334,6 +340,10 @@ BEGIN
   p := Of (control) ;
   CASE event OF
   | MouseDown :
+    IF Gui.MouseButton () = 1 THEN                 (* the right one *)
+      IF places[p].userEdit THEN MapEditor.Open (control) ; RETURN Gui.Keeps END ;
+      RETURN 0
+    END ;
     hit := MapDraw.Hit (places[p].view, SLICE (places[p].markers, 0, places[p].count), w, h, x, y) ;
     IF hit >= 0 THEN places[p].picked := hit ; RETURN Gui.Selects END ;
     IF places[p].zoom THEN places[p].dragging := TRUE ; places[p].lastX := x ; places[p].lastY := y END ;
@@ -385,6 +395,7 @@ BEGIN
   | Detail : places[p].view.detail := MapDraw.Detail (value)
   | Borders : places[p].view.borders := value # 0
   | Lakes : places[p].view.lakes := value # 0
+  | UserEdit : places[p].userEdit := value # 0
   | Zoom : places[p].zoom := value # 0 ;
            IF NOT places[p].zoom THEN places[p].view.zoom := 1.0 ; places[p].view.panX := 0.0 ; places[p].view.panY := 0.0 END
   | ItemIndex : IF value < -1 OR value >= places[p].count THEN RAISE Gui.GuiError ('the map has no marker ' + Fmt.I64Str (value)) END ;
@@ -414,6 +425,7 @@ BEGIN
   | Borders : value := ORD (places[p].view.borders)
   | Lakes : value := ORD (places[p].view.lakes)
   | Zoom : value := ORD (places[p].zoom)
+  | UserEdit : value := ORD (places[p].userEdit)
   | ItemIndex : value := places[p].picked
   ELSE RETURN FALSE
   END ;

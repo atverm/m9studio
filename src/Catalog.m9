@@ -382,7 +382,7 @@ BEGIN
   Enter (Class.MapChart, 300, 200, TRUE, '', '',
          'Projection:Choice(NaturalEarth,PlateCarree) West:Number=-180 East:Number=180 South:Number=-90'
          + ' North:Number=90 Graticule:Number=30 Backdrop:Choice(None,BlueMarble,BlueMarbleFine) Detail:Choice(Coarse,Fine,Finest)'
-         + ' Borders:Truth Lakes:Truth Zoom:Truth' + Look + Mouse + ' OnSelection:Event=Selection') ;
+         + ' Borders:Truth Lakes:Truth Zoom:Truth UserEdit:Truth=TRUE' + Look + Mouse + ' OnSelection:Event=Selection') ;
   (* a figure: an SVG document from the program (PlotChart.SetFigure), as
      m9c's Plot draws one; a page shows it as the browser draws it, the
      desktop through m9c's Png.FromSvg.  It is drawn as large as the

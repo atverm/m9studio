@@ -103,4 +103,5 @@ sh m9form.sh "$W/new/Greet.form" > "$W/gen"; [ ! -s "$W/gen" ] || fail "m9form w
 [ -z "$(ls "$W/new" | grep -v -e '^Greet.*m9$' -e '^Greet.form$' -e '^build$')" ] || fail "other files were left there"
 
 cat "$W/edits"
-echo "stage2: the door, the files, and a form drawn, one of every control, run on both sides and edited by hand, as expected"
+sh test/numbers.sh > "$W/numbers" 2>&1 || fail "numbers under a comma locale" "$W/numbers"
+echo "stage2: the door, the files, and a form drawn, one of every control, run on both sides and edited by hand; $(tail -1 "$W/numbers" | sed 's/^numbers: //'), as expected"

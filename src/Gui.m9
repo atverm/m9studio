@@ -88,7 +88,7 @@ TYPE
           ShortCut, Interval, Title, Filter, DefaultExt, ChartStyle, BottomTitle, LeftTitle,
           ModalResult, Modified, SelText, Executable, Parameters, CurrentDirectory, Environment, ExitCode,
           Projection, West, East, South, North, Graticule, Backdrop, Detail, Borders, Lakes, Zoom,
-          Style, Variant, Outline, Dismissible, Size, Tip, Scheme) ;
+          Style, Variant, Outline, Dismissible, Size, Tip, Scheme, UserEdit) ;
   (* A Prop is a property that SetString, SetNumber or SetOn sets.  Those
      Catalog has are as there; Row and Col are the chosen cell of a
      StringGrid.  Items are lines, each but the last with a line end; in
@@ -106,7 +106,8 @@ TYPE
      the characters 01C and 02C is bold.  Scheme is a CodeEdit's colours:
      '' the desktop's, light or dark, or 'Classic', Delphi's yellow on
      dark blue.  Tip and Scheme are the desktop's: a page takes them
-     and shows neither. *)
+     and shows neither.  UserEdit is a MapChart's: on (the default) a
+     right click in it opens its settings (MapEditor). *)
 
   Edge = (Left, Top, Right, Bottom) ;
 

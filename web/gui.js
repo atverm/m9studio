@@ -21,7 +21,7 @@ const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint P
   'ShortCut Interval Title Filter DefaultExt ChartStyle BottomTitle LeftTitle ' +
   'ModalResult Modified SelText Executable Parameters CurrentDirectory Environment ExitCode ' +
   'Projection West East South North Graticule Backdrop Detail Borders Lakes Zoom ' +
-  'Style Variant Outline Dismissible Size Tip Scheme').split (' ')   // the last are Gui's alone, of a MapChart
+  'Style Variant Outline Dismissible Size Tip Scheme UserEdit').split (' ')   // the last are Gui's alone, of a MapChart
 const Events = ('Click DblClick Change EditingDone Selection Enter Exit MouseDown MouseMove ' +
   'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed Answer Wheel Hover').split (' ')   // Scroll to Answer are Data's
 // Gui's own

@@ -1,0 +1,21 @@
+MODULE Numbers ;
+
+(* test/numbers.sh: a program with a window writes and reads numbers with
+   a point, whatever LC_NUMERIC says, before its window is made and after *)
+
+IMPORT Fmt ;
+IMPORT Gui ;
+IMPORT Io ;
+
+VAR
+  w : I64 ;
+
+BEGIN
+  Io.WriteLine ('before ' + Fmt.Fixed (46.5475, 4) + ' ' + Fmt.Short (0.25)) ;
+  w := Gui.Form ('numbers', 100, 100) ;
+  Io.WriteLine ('after ' + Fmt.Fixed (46.5475, 4) + ' ' + Fmt.Short (0.25)) ;
+  Io.WriteLine ('read ' + Fmt.Short (Fmt.ParseF64 ('46.5475')))
+EXCEPT
+| Gui.GuiError (why) : Io.WriteLine ('gui: ' + why)
+| ValueRange : Io.WriteLine ('ValueRange')
+END Numbers.
