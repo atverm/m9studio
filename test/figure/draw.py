@@ -8,7 +8,7 @@ until PlotSpec does:
     a line for each visible Line series, in its own slot (cv-k-s1 ...),
       split where a value is missing, and none for a hidden series;
     a series' Color in the place of its slot's colour, which is gone;
-    LinePen.Style Dash as the dash 6,3;
+    LinePen.Style Dash as Plot's dash 7 5;
     a marker for each value of a series with Pointer.Visible;
     the first Band series as a band, and each series' title in the legend;
     a fixed left axis from Minimum to Maximum: no tick outside them, and
@@ -78,8 +78,8 @@ def timed(spec, svg):
             pieces = sum(re.search(r'd="([^"]*)"', l).group(1).count('M') for l in lines)
             check(pieces == runs, '%s: %d pieces of line, not %d' % (s['Name'], pieces, runs))
             if s.get('LinePen', {}).get('Style') == 'Dash':
-                check(all('stroke-dasharray="6,3"' in l for l in lines) and lines,
-                      '%s: not dashed 6,3' % s['Name'])
+                check(all('stroke-dasharray="7 5"' in l for l in lines) and lines,
+                      '%s: not dashed 7 5' % s['Name'])
             marks = len(re.findall(r'<circle class="cv-mark %s"' % key, svg))
             want = sum(1 for y in ys if y is not None) if s.get('Pointer', {}).get('Visible') else 0
             check(marks == want, '%s: %d markers, not %d' % (s['Name'], marks, want))

@@ -1,0 +1,82 @@
+MODULE CurveSpecCheck ;
+
+(* CurveSpecCheck DIR TODAY REQUESTS OUT draws, for each request of the
+   file REQUESTS (a line each, in m9curve's words), Curve's figure two
+   ways: View.Figure, m9curve's own through Plot.Chart (the oracle), and
+   Figure.Draw of CurveSpec's spec and values.  It prints "same BYTES" or
+   "differs at OFFSET" a line each, and writes both documents and the
+   spec of a request that differs into OUT (want-N.svg, got-N.svg,
+   spec-N.json), and the spec of the first request to OUT/spec-1.json. *)
+
+IMPORT CurveSpec ;
+IMPORT Figure ;
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Product ;
+IMPORT Text ;
+IMPORT View ;
+
+VAR
+  pool : POOL ;
+  dir, out, want, got, spec : STR ;
+  reqs : SLICE OF STR ;
+  data : SLICE OF Figure.Data ;
+  today, i, k, n, bad, nreq : I64 ;
+  q : View.Query ;
+
+(* the first byte offset where a and b differ; -1 when they are equal *)
+PROCEDURE Where (RO a, b: STR) : I64 =
+VAR
+  i, n : I64 ;
+BEGIN
+  n := Text.BLen (a) ;
+  IF Text.BLen (b) < n THEN n := Text.BLen (b) END ;
+  FOR i := 0 TO n - 1 DO
+    IF Text.BAt (a, i) # Text.BAt (b, i) THEN RETURN i END
+  END ;
+  IF Text.BLen (a) = Text.BLen (b) THEN RETURN -1 END ;
+  RETURN n
+EXCEPT
+| IndexError : RETURN 0
+END Where ;
+
+BEGIN
+  IF Io.ArgCount () < 5 THEN Io.ErrLine ('CurveSpecCheck DIR TODAY REQUESTS OUT') ; Io.Halt (2) END ;
+  dir := Io.Arg (pool, 1) ;
+  IF NOT View.ParseDay (Io.Arg (pool, 2), today) THEN Io.ErrLine ('CurveSpecCheck: TODAY is YYYY-MM-DD') ; Io.Halt (2) END ;
+  reqs := Text.Split (Io.ReadFile (Io.Arg (pool, 3)), 0AC) ;
+  out := Io.Arg (pool, 4) ;
+  bad := 0 ;
+  nreq := 0 ;
+  FOR i := 0 TO LEN (reqs) - 1 DO
+    IF Text.BLen (reqs[i]) > 0 AND NOT Text.StartsWith (reqs[i], '#') THEN
+      nreq := nreq + 1 ;
+      q := View.Parse (pool, reqs[i], today) ;
+      want := View.Figure (dir, q, FALSE) ;
+      spec := CurveSpec.Spec (pool, dir, q, data) ;
+      got := Figure.Draw (spec, data, q.width, q.height) ;
+      IF nreq = 1 THEN Io.WriteFile (out + '/spec-1.json', Figure.Pretty (spec)) END ;
+      k := Where (want, got) ;
+      IF k < 0 THEN
+        Io.WriteLine ($'same ${Text.BLen (want)} ${reqs[i]}')
+      ELSE
+        bad := bad + 1 ;
+        Io.WriteLine ($'differs at ${k} of ${Text.BLen (want)} ${reqs[i]}') ;
+        n := nreq ;
+        Io.WriteFile (out + '/want-' + Fmt.I64Str (n) + '.svg', want) ;
+        Io.WriteFile (out + '/got-' + Fmt.I64Str (n) + '.svg', got) ;
+        Io.WriteFile (out + '/spec-' + Fmt.I64Str (n) + '.json', Figure.Pretty (spec))
+      END
+    END
+  END ;
+  Io.Flush () ;
+  IF bad > 0 THEN Io.Halt (1) END
+EXCEPT
+| Io.IOError : Io.ErrLine ('CurveSpecCheck: a file could not be read or written') ; Io.Halt (2)
+| View.BadRequest (msg) : Io.ErrLine ('CurveSpecCheck: a bad request: ' + msg) ; Io.Halt (2)
+| Product.Error (msg) : Io.ErrLine ('CurveSpecCheck: ' + msg) ; Io.Halt (2)
+| Figure.BadPath (path, what) : Io.ErrLine ('CurveSpecCheck: ' + path + ': ' + what) ; Io.Halt (2)
+| ValueRange : Io.ErrLine ('CurveSpecCheck: a value out of range') ; Io.Halt (2)
+| Overflow : Io.ErrLine ('CurveSpecCheck: an overflow') ; Io.Halt (2)
+| IndexError : Io.ErrLine ('CurveSpecCheck: an index out of range') ; Io.Halt (2)
+END CurveSpecCheck.

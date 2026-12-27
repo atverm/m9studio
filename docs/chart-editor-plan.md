@@ -264,6 +264,27 @@ Shaped like TeeChart's editor, with tabs:
   something else than the spec, and takes the path out when it says the
   default, so the spec holds only what differs.  Gate: test/chartedit.sh
   (GTK, by test/native.sh), sabotages in test/chartedit/sabotage.txt.
+- **Curve's figure as a spec** (examples/Curve/CurveSpec.m9): what
+  View.Figure gives Plot.Chart, said in the spec, with its values by
+  series name.  Figure.Draw of it is Curve's own figure byte for byte, for
+  14 requests (test/curvespec.sh, stage 2).  It needed five things the
+  spec of 2026-12-27 does not say, proposed to the m9 session for
+  PlotSpec:
+  - a series `Color` that is one of Plot's palette colours (`#00abc9`
+    the network, `#eb6834` .. `#e34948` six stations, `#52514e` ink,
+    `#898781` grey) draws in that palette key, so the page's stylesheet
+    (light and dark) still colours it;
+  - `LinePen.Style` `Dash` and `Dot` are Plot's own patterns, `7 5` and
+    `1 5`;
+  - two `Band` series are the band's two depths: the first the inner,
+    the second the outer, in one colour;
+  - a series' `EndLabel`, the text at the line's end;
+  - `Hover`: `Format` of the heading (the time tokens), `Decimals`,
+    `Unit`, and a series' `HoverTitle`, its name in the readout when that
+    is not its `Title`.  The readout is at the first line's positions; a
+    series with other positions gives its value in the same month.
+  And one rule: a series the program gave values for is drawn even when
+  they are none, so it keeps its place in the legend.
 - Not yet: the right and top axes, fonts and colours by the system's
   dialogs, error bars, the `Edited` event, the IDE's "Edit chart...", the
   form's items for a spec, and the page.

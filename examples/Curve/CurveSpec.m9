@@ -1,0 +1,301 @@
+DEFINITION MODULE CurveSpec ;
+
+(* CurveSpec is Curve's figure as a figure spec (src/Figure.m9,
+   docs/chart-editor-plan.md): what View.Figure gives Plot.Chart, said in
+   the spec's names, and the series' values by name, as a program gives
+   them to a PlotChart (PlotChart.SetSpec, SetData).  Figure.Draw of the
+   two is View.Figure's document without its stylesheet, byte for byte:
+   test/curvespec.sh holds it to that.
+
+   The series, in the order the spec lists them:
+     inner, outer   the band's two depths (Kind Band), the network's colour
+                    or grey; absent when the band is off
+     hourly         the first station's hours (Kind Points), when asked
+     median         the network's median, 3 pixels, in the band's colour
+     global, mlo    NOAA's references, in ink, dashed and dotted
+     the stations   by their ids, each in its slot's colour, with markers
+                    and its site at the line's end
+   The readout's headings are months ('mmm yyyy'), with the gas's
+   decimals and unit. *)
+
+IMPORT Figure ;
+IMPORT Product ;
+IMPORT View ;
+
+PROCEDURE Spec (VAR pool: POOL ; RO dir: STR ; RO q: View.Query ; VAR data: SLICE OF Figure.Data) : STR
+  RAISES Product.Error, ValueRange, Overflow, Figure.BadPath ;
+  (* Spec answers the spec of request q on the product files in dir, and
+     sets data to the series' values, in pool *)
+
+END CurveSpec.
+
+
+IMPLEMENTATION MODULE CurveSpec ;
+
+IMPORT Fmt ;
+IMPORT Math ;
+IMPORT Obs ;
+IMPORT Text ;
+IMPORT Time ;
+
+CONST
+  Margin = 45 ;                (* days read beyond each end, as View's *)
+  NanosADay = 86400.0E9 ;
+  Net = '#00abc9' ;            (* Plot.Chart's colour keys, as Figure has them *)
+  Gray = '#898781' ;
+  Ink = '#52514e' ;
+  Stations = ['#eb6834', '#4a3aa7', '#eda100', '#e87ba4', '#008300', '#e34948'] ;
+
+(* ---- as View's ---- *)
+
+PROCEDURE GasText (RO gas: STR) : STR =
+BEGIN
+  IF Text.Eq (gas, 'ch4') THEN RETURN 'CH' + 2084C END ;
+  IF Text.Eq (gas, 'n2o') THEN RETURN 'N' + 2082C + 'O' END ;
+  RETURN 'CO' + 2082C
+END GasText ;
+
+PROCEDURE Unit (RO gas: STR) : STR =
+BEGIN
+  IF Text.Eq (gas, 'co2') THEN RETURN 'ppm' END ;
+  RETURN 'ppb'
+END Unit ;
+
+PROCEDURE IsoTime (day: I64) : STR =
+VAR y, m, d : I64 ;
+BEGIN
+  Time.CivilFromDays (day, y, m, d) ;
+  RETURN Fmt.I64Pad (y, 4, TRUE) + '-' + Fmt.I64Pad (m, 2, TRUE) + '-' + Fmt.I64Pad (d, 2, TRUE) + 'T00:00:00Z'
+END IsoTime ;
+
+PROCEDURE Pname (p: I64) : STR =
+BEGIN
+  RETURN 'p' + Fmt.I64Pad (p, 2, TRUE)
+END Pname ;
+
+PROCEDURE Find (RO st: SLICE OF Obs.Station ; RO id: STR) : I64 =
+VAR i : I64 ;
+BEGIN
+  FOR i := 0 TO LEN (st) - 1 DO
+    IF Text.Eq (st[i].id, id) THEN RETURN i END
+  END ;
+  RETURN -1
+END Find ;
+
+PROCEDURE Rows (RO stamp: SLICE OF I64 ; lo, hi: I64 ; VAR a: I64) : I64 =
+VAR i, n : I64 ;
+BEGIN
+  a := 0 ;
+  n := 0 ;
+  FOR i := 0 TO LEN (stamp) - 1 DO
+    IF stamp[i] >= lo AND stamp[i] <= hi THEN
+      IF n = 0 THEN a := i END ;
+      n := n + 1
+    END
+  END ;
+  RETURN n
+END Rows ;
+
+PROCEDURE Column (VAR pool: POOL ; RO m: Product.Monthly ; j, a, n: I64) : SLICE OF F64 =
+VAR
+  out : SLICE OF F64 ;
+  k : I64 ;
+BEGIN
+  out := NEW (pool, F64, n) ;
+  FOR k := 0 TO n - 1 DO out[k] := m.v[(a + k) * m.cols + j] END ;
+  RETURN out
+END Column ;
+
+PROCEDURE Clip (VAR pool: POOL ; RO l: Product.Line ; lo, hi: F64) : Product.Line =
+VAR
+  out : Product.Line ;
+  i, n : I64 ;
+BEGIN
+  out.day := NEW (pool, F64, LEN (l.day)) ;
+  out.v := NEW (pool, F64, LEN (l.day)) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (l.day) - 1 DO
+    IF l.day[i] >= lo AND l.day[i] <= hi THEN
+      out.day[n] := l.day[i] ;
+      out.v[n] := l.v[i] ;
+      n := n + 1
+    END
+  END ;
+  out.day := SLICE (out.day, 0, n) ;
+  out.v := SLICE (out.v, 0, n) ;
+  RETURN out
+END Clip ;
+
+PROCEDURE Names (VAR pool: POOL ; RO q: View.Query) : SLICE OF STR =
+VAR
+  names : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  names := NEW (pool, STR, 5 + LEN (q.stations)) ;
+  names[0] := 'p50' ;
+  names[1] := Text.Keep (pool, Pname (50 - q.lo DIV 2)) ;
+  names[2] := Text.Keep (pool, Pname (50 + q.lo DIV 2)) ;
+  names[3] := Text.Keep (pool, Pname (50 - q.hi DIV 2 DIV 5 * 5)) ;
+  names[4] := Text.Keep (pool, Pname (50 + q.hi DIV 2 DIV 5 * 5)) ;
+  FOR i := 0 TO LEN (q.stations) - 1 DO names[5 + i] := Text.Keep (pool, q.stations[i]) END ;
+  RETURN names
+END Names ;
+
+(* ---- the spec ---- *)
+
+(* days since the epoch as nanoseconds, the time axis' unit *)
+PROCEDURE Nanos (VAR pool: POOL ; RO days: SLICE OF F64) : SLICE OF F64 =
+VAR
+  out : SLICE OF F64 ;
+  i : I64 ;
+BEGIN
+  out := NEW (pool, F64, LEN (days)) ;
+  FOR i := 0 TO LEN (days) - 1 DO out[i] := days[i] * NanosADay END ;
+  RETURN out
+END Nanos ;
+
+(* a copy of v in pool *)
+PROCEDURE Copy (VAR pool: POOL ; RO v: SLICE OF F64) : SLICE OF F64 =
+VAR
+  out : SLICE OF F64 ;
+  i : I64 ;
+BEGIN
+  out := NEW (pool, F64, LEN (v)) ;
+  FOR i := 0 TO LEN (v) - 1 DO out[i] := v[i] END ;
+  RETURN out
+END Copy ;
+
+(* a series' values, the next of data *)
+PROCEDURE Give (VAR pool: POOL ; VAR data: SLICE OF Figure.Data ; VAR nd: I64 ; RO name: STR ;
+                RO x, y, low, high: SLICE OF F64) RAISES IndexError =
+BEGIN
+  data[nd].name := Text.Keep (pool, name) ;
+  data[nd].x := Nanos (pool, x) ;
+  data[nd].y := Copy (pool, y) ;
+  data[nd].low := Copy (pool, low) ;
+  data[nd].high := Copy (pool, high) ;
+  nd := nd + 1
+END Give ;
+
+(* the spec with a series more: its Name, Kind, Title and Color *)
+PROCEDURE Series (RO spec, name, kind, title, color: STR ; VAR at: STR) : STR RAISES Figure.BadPath =
+VAR
+  s : STR ;
+BEGIN
+  s := Figure.AddSeries (spec, name, kind) ;
+  at := 'Series[' + Fmt.I64Str (Figure.Count (s) - 1) + ']' ;
+  s := Figure.PutStr (s, at + '.Title', title) ;
+  RETURN Figure.PutStr (s, at + '.Color', color)
+END Series ;
+
+PROCEDURE Spec (VAR pool: POOL ; RO dir: STR ; RO q: View.Query ; VAR data: SLICE OF Figure.Data) : STR
+  RAISES Product.Error, ValueRange, Overflow, Figure.BadPath =
+VAR
+  m : Product.Monthly ;
+  st : SLICE OF Obs.Station ;
+  glob, mlo : Product.Line ;
+  hours : Product.Hourly ;
+  x, hx, none : SLICE OF F64 ;
+  a, n, i, k, at, known, nd, dec : I64 ;
+  spec, sp, gasText, unit, bandColor, title, longTitle : STR ;
+BEGIN
+  gasText := GasText (q.gas) ;
+  unit := Unit (q.gas) ;
+  IF Text.Eq (q.gas, 'ch4') THEN dec := 1 ELSE dec := 2 END ;
+  st := Product.Stations (pool, dir, q.gas) ;
+  m := Product.ReadMonthly (pool, dir, q.gas, Names (pool, q)) ;
+  n := Rows (m.stamp, q.start - Margin, q.end + Margin, a) ;
+  x := NEW (pool, F64, n) ;
+  FOR k := 0 TO n - 1 DO x[k] := F64 (m.stamp[a + k]) END ;
+  none := NEW (pool, F64, 0) ;
+  data := NEW (pool, Figure.Data, 6 + LEN (q.stations)) ;   (* inner, outer, hourly, median, global, mlo *)
+  nd := 0 ;
+
+  spec := Figure.Put ('', 'BottomAxis', '{"DateTime":true,"Automatic":false}') ;
+  spec := Figure.PutStr (spec, 'BottomAxis.Minimum', IsoTime (q.start)) ;
+  spec := Figure.PutStr (spec, 'BottomAxis.Maximum', IsoTime (q.end)) ;
+  spec := Figure.PutStr (spec, 'LeftAxis.Title.Text', gasText + ' mole fraction in dry air [' + unit + ']') ;
+  IF q.ymax > q.ymin THEN
+    spec := Figure.Put (spec, 'LeftAxis.Automatic', 'false') ;
+    spec := Figure.Put (spec, 'LeftAxis.Minimum', Fmt.Short (q.ymin)) ;
+    spec := Figure.Put (spec, 'LeftAxis.Maximum', Fmt.Short (q.ymax))
+  END ;
+  spec := Figure.Put (spec, 'Hover', '{"Format":"mmm yyyy"}') ;
+  spec := Figure.Put (spec, 'Hover.Decimals', Fmt.I64Str (dec)) ;
+  spec := Figure.PutStr (spec, 'Hover.Unit', unit) ;
+
+  (* the band: the inner depth, then the outer *)
+  IF Text.Eq (q.band, 'gray') THEN bandColor := Gray ELSE bandColor := Net END ;
+  IF NOT Text.Eq (q.band, 'off') THEN
+    spec := Series (spec, 'inner', 'Band', Fmt.I64Str (q.lo) + '% of variability at ICOS stations', bandColor, sp) ;
+    spec := Figure.PutStr (spec, sp + '.HoverTitle', Fmt.I64Str (q.lo) + '% of stations') ;
+    Give (pool, data, nd, 'inner', x, none, Column (pool, m, 1, a, n), Column (pool, m, 2, a, n)) ;
+    spec := Series (spec, 'outer', 'Band', Fmt.I64Str (q.hi) + '% of variability at ICOS stations', bandColor, sp) ;
+    spec := Figure.PutStr (spec, sp + '.HoverTitle', Fmt.I64Str (q.hi) + '% of stations') ;
+    Give (pool, data, nd, 'outer', x, none, Column (pool, m, 3, a, n), Column (pool, m, 4, a, n))
+  END ;
+
+  (* the first station's hours, behind the lines *)
+  known := 0 ;
+  FOR i := 0 TO LEN (q.stations) - 1 DO
+    at := Find (st, q.stations[i]) ;
+    IF at >= 0 THEN
+      known := known + 1 ;
+      IF known = 1 AND q.hourly THEN
+        hours := Product.ReadHourly (pool, dir, q.gas, st[at].id, (q.start - 1) * 24, (q.end + 1) * 24) ;
+        hx := NEW (pool, F64, LEN (hours.v)) ;
+        FOR k := 0 TO LEN (hours.v) - 1 DO hx[k] := (F64 (hours.hour0 + k) + 0.5) / 24.0 END ;
+        spec := Series (spec, 'hourly', 'Points', st[at].site + ' hourly measurements', Stations[i], sp) ;
+        Give (pool, data, nd, 'hourly', hx, hours.v, none, none)
+      END
+    END
+  END ;
+
+  (* the lines: the median, the references, the stations *)
+  spec := Series (spec, 'median', 'Line', 'ICOS network median', bandColor, sp) ;
+  spec := Figure.Put (spec, sp + '.LinePen', '{"Width":3}') ;
+  Give (pool, data, nd, 'median', x, Column (pool, m, 0, a, n), none, none) ;
+  IF q.global THEN
+    glob := Clip (pool, Product.ReadLine (pool, dir, q.gas + '_global.csv'), F64 (q.start - Margin), F64 (q.end + Margin)) ;
+    spec := Series (spec, 'global', 'Line', 'Global average (NOAA)', Ink, sp) ;
+    spec := Figure.Put (spec, sp + '.LinePen', '{"Width":2,"Style":"Dash"}') ;
+    Give (pool, data, nd, 'global', glob.day, glob.v, none, none)
+  END ;
+  IF q.mlo THEN
+    mlo := Clip (pool, Product.ReadLine (pool, dir, q.gas + '_mlo.csv'), F64 (q.start - Margin), F64 (q.end + Margin)) ;
+    spec := Series (spec, 'mlo', 'Line', 'Mauna Loa (NOAA)', Ink, sp) ;
+    spec := Figure.Put (spec, sp + '.LinePen', '{"Width":2,"Style":"Dot"}') ;
+    Give (pool, data, nd, 'mlo', mlo.day, mlo.v, none, none)
+  END ;
+  known := 0 ;
+  title := gasText + ' at ICOS RI atmosphere stations' ;
+  FOR i := 0 TO LEN (q.stations) - 1 DO
+    at := Find (st, q.stations[i]) ;
+    IF at >= 0 THEN
+      spec := Series (spec, st[at].id, 'Line', st[at].site + ' level ' + Fmt.I64Str (st[at].height) + 'm', Stations[i], sp) ;
+      spec := Figure.Put (spec, sp + '.LinePen', '{"Width":' + Fmt.Short (q.lw) + '}') ;
+      spec := Figure.Put (spec, sp + '.Pointer', '{"Visible":true}') ;
+      spec := Figure.PutStr (spec, sp + '.EndLabel', st[at].site) ;
+      Give (pool, data, nd, st[at].id, x, Column (pool, m, 5 + i, a, n), none, none) ;
+      known := known + 1 ;
+      IF known = 1 THEN
+        longTitle := gasText + ' at ' + st[at].name + ' (' + st[at].site + ', ' + Fmt.I64Str (st[at].height)
+                     + ' m) and the ICOS atmosphere network' ;
+        title := gasText + ' at ' + st[at].site + ' level ' + Fmt.I64Str (st[at].height)
+                 + 'm; measurements by ICOS RI atmosphere domain' ;
+        IF 8 * Text.CpCount (longTitle) < q.width - 80 THEN title := longTitle END ;
+        IF 8 * Text.CpCount (title) > q.width - 80 THEN
+          title := gasText + ' at ' + st[at].site + ' level ' + Fmt.I64Str (st[at].height) + 'm'
+        END
+      END
+    END
+  END ;
+  IF known # 1 THEN title := gasText + ' at ICOS RI atmosphere stations' END ;
+  spec := Figure.PutStr (spec, 'Title.Text', title) ;
+  data := SLICE (data, 0, nd) ;
+  RETURN spec
+EXCEPT
+| IndexError : RAISE ValueRange
+END Spec ;
+
+END CurveSpec.

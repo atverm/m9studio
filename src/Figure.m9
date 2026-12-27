@@ -11,9 +11,10 @@ DEFINITION MODULE Figure ;
    once PlotSpec is released, rather than keep a second copy.  Until then
    Draw draws the part of a spec that m9's Plot draws now:
      on a time axis (BottomAxis.DateTime) Plot.Chart: the title, the left
-       axis' title, both ranges, Line series with their width, line style
-       and markers, the first Band series, one Points series, and each
-       series' Color;
+       axis' title, both ranges, Line series with their width, line style,
+       markers and end label, a band in two depths (two Band series), one
+       Points series, each series' Color, and the readout under the mouse
+       (Hover: its heading's Format, Decimals, Unit, a series' HoverTitle);
      on a number axis Plot.Render: the title, both axes' titles, a
        logarithmic axis, up to four Line series in their Color, and one
        Points series.
@@ -75,9 +76,9 @@ PROCEDURE Pretty (RO spec: STR) : STR ;
 
 PROCEDURE Draw (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange ;
   (* Draw answers the figure, an SVG document width by height pixels.  A
-     series' values are the data of its Name, else its own Data in the
-     spec (X as RFC 3339 times on a time axis); a series with neither is
-     left out. *)
+     series' values are the data of its Name, even empty, else its own
+     Data in the spec (X as RFC 3339 times on a time axis); a series with
+     neither is left out. *)
 
 END Figure.
 
@@ -93,11 +94,16 @@ IMPORT Time ;
 
 CONST
   NanosADay = 86400.0E9 ;
-  (* Plot.Chart's colour slots for series, and the colour it draws each
-     in (Plot.m9 of m9 0.33.1, SlotKeys and SlotHex).  Draw puts a
-     series' own Color in the place of its slot's. *)
-  Slots = ['s1', 's2', 's3', 's4', 's5', 's6'] ;
-  SlotHex = ['#eb6834', '#4a3aa7', '#eda100', '#e87ba4', '#008300', '#e34948'] ;
+  (* Plot.Chart's colour keys and the colour it draws each in (Plot.m9 of
+     m9 0.33.1, SlotKeys and SlotHex): the network, six stations, the
+     references' ink and grey.  A series whose Color is one of these is
+     drawn in that key, as m9curve's figure draws its own; one with
+     another Color takes a free station key, whose colour Draw then
+     replaces by its own. *)
+  Keys = ['net', 's1', 's2', 's3', 's4', 's5', 's6', 'ref', 'gray'] ;
+  KeyHex = ['#00abc9', '#eb6834', '#4a3aa7', '#eda100', '#e87ba4',
+            '#008300', '#e34948', '#52514e', '#898781'] ;
+  EnDash = 2013C ;
 
 (* the spec as a document; an empty object for '' and for what is no JSON *)
 PROCEDURE Doc (RO spec: STR) : PTR Json.Node =
@@ -374,8 +380,9 @@ EXCEPT
 | ValueRange, IndexError : RETURN NEW (F64, 0)
 END Column ;
 
-(* the values of series i: the program's data by its Name, else its own;
-   FALSE when it has none *)
+(* the values of series i: the program's data by its Name, even none (the
+   series keeps its place in the legend, as m9curve's hourly points do
+   for a window without hours), else its own; FALSE when it has neither *)
 PROCEDURE Values (RO spec: STR ; RO data: SLICE OF Data ; i: I64 ; time: BOOL ; VAR d: Data) : BOOL =
 VAR
   s, name : STR ;
@@ -384,7 +391,7 @@ BEGIN
   s := 'Series[' + Fmt.I64Str (i) + ']' ;
   name := Str (spec, s + '.Name', '') ;
   FOR k := 0 TO LEN (data) - 1 DO
-    IF Text.Eq (data[k].name, name) AND LEN (data[k].x) > 0 THEN d := data[k] ; RETURN TRUE END
+    IF Text.Eq (data[k].name, name) THEN d := data[k] ; RETURN TRUE END
   END ;
   d.name := name ;
   d.x := Column (spec, s + '.Data.X', time) ;
@@ -418,12 +425,13 @@ BEGIN
   RETURN (F64 (t.secs) + F64 (t.nanos) * 1.0E-9) / 86400.0
 END DayAt ;
 
-(* the SVG dash pattern of a line style *)
+(* the SVG dash pattern of a line style: Plot's own, as m9curve draws
+   its reference lines *)
 PROCEDURE Dash (RO style: STR) : STR =
 BEGIN
-  IF Text.Eq (style, 'Dash') THEN RETURN '6,3' END ;
-  IF Text.Eq (style, 'Dot') THEN RETURN '1.5,2.5' END ;
-  IF Text.Eq (style, 'DashDot') THEN RETURN '6,3,1.5,3' END ;
+  IF Text.Eq (style, 'Dash') THEN RETURN '7 5' END ;
+  IF Text.Eq (style, 'Dot') THEN RETURN '1 5' END ;
+  IF Text.Eq (style, 'DashDot') THEN RETURN '7 5 1 5' END ;
   RETURN ''
 END Dash ;
 
@@ -439,17 +447,102 @@ BEGIN
   RETURN Str (spec, 'Title.Text', '')
 END Heading ;
 
+(* the key a series of that Color is drawn in (an index of Keys): the one
+   the colour names, else the first station key not taken, whose colour is
+   then to be replaced by the series' (swaps) *)
+PROCEDURE KeyOf (RO color: STR ; VAR taken: SLICE OF BOOL ; VAR swaps: BOOL) : I64 RAISES IndexError =
+VAR
+  i : I64 ;
+BEGIN
+  swaps := FALSE ;
+  FOR i := 0 TO LEN (Keys) - 1 DO
+    IF Text.Eq (color, KeyHex[i]) THEN taken[i] := TRUE ; RETURN i END
+  END ;
+  FOR i := 1 TO 6 DO
+    IF NOT taken[i] THEN
+      taken[i] := TRUE ;
+      swaps := Text.BLen (color) > 0 ;
+      RETURN i
+    END
+  END ;
+  RETURN 1
+END KeyOf ;
+
+(* the readout's heading of a day: Format's tokens yyyy yy mmm mm dd, the
+   rest as it is *)
+PROCEDURE Stamp (day: I64 ; RO format: STR) : STR RAISES ValueRange =
+VAR
+  y, m, d, i, n : I64 ;
+  out : STR ;
+BEGIN
+  Time.CivilFromDays (day, y, m, d) ;
+  out := '' ;
+  i := 0 ;
+  n := Text.BLen (format) ;
+  WHILE i < n DO
+    IF Text.StartsWith (SLICE (format, i, n - i), 'yyyy') THEN out := out + Fmt.I64Pad (y, 4, TRUE) ; i := i + 4
+    ELSIF Text.StartsWith (SLICE (format, i, n - i), 'yy') THEN out := out + Fmt.I64Pad (y MOD 100, 2, TRUE) ; i := i + 2
+    ELSIF Text.StartsWith (SLICE (format, i, n - i), 'mmm') THEN out := out + Plot.MonthName (m) ; i := i + 3
+    ELSIF Text.StartsWith (SLICE (format, i, n - i), 'mm') THEN out := out + Fmt.I64Pad (m, 2, TRUE) ; i := i + 2
+    ELSIF Text.StartsWith (SLICE (format, i, n - i), 'dd') THEN out := out + Fmt.I64Pad (d, 2, TRUE) ; i := i + 2
+    ELSE out := out + SLICE (format, i, 1) ; i := i + 1 END
+  END ;
+  RETURN out
+END Stamp ;
+
+PROCEDURE MonthOf (day: F64) : I64 RAISES ValueRange =
+VAR
+  y, m, d : I64 ;
+BEGIN
+  Time.CivilFromDays (I64 (Math.Floor (day)), y, m, d) ;
+  RETURN y * 12 + m - 1
+END MonthOf ;
+
+(* a value as the readout writes it; '' for a missing one *)
+PROCEDURE Cell (v: F64 ; decimals: I64) : STR RAISES ValueRange =
+BEGIN
+  IF v = v THEN RETURN Fmt.Fixed (v, decimals) END ;
+  RETURN ''
+END Cell ;
+
+(* series values (days x, y) at the readout's position k (days at): its
+   k-th when it has the readout's own positions, else its first value in
+   the same month *)
+PROCEDURE ValueAt (RO x, y, hx: SLICE OF F64 ; k: I64) : F64 RAISES ValueRange, IndexError =
+VAR
+  i, want : I64 ;
+  same : BOOL ;
+  z : F64 ;
+BEGIN
+  same := LEN (x) = LEN (hx) ;
+  i := 0 ;
+  WHILE same AND i < LEN (x) DO
+    IF x[i] # hx[i] THEN same := FALSE END ;
+    i := i + 1
+  END ;
+  IF same THEN RETURN y[k] END ;
+  want := MonthOf (hx[k]) ;
+  FOR i := 0 TO LEN (x) - 1 DO
+    IF MonthOf (x[i]) = want THEN RETURN y[i] END
+  END ;
+  z := 0.0 ;
+  RETURN z / z
+END ValueAt ;
+
 (* the figure on a time axis, by Plot.Chart *)
 PROCEDURE Timed (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange =
 VAR
   c : Plot.ChartSpec ;
   lines : SLICE OF Plot.Trace ;
-  colors : SLICE OF STR ;
+  swap, names, keys, vals, heads : SLICE OF STR ;
+  taken : SLICE OF BOOL ;
+  bands : SLICE OF I64 ;           (* the Band series drawn: the inner, then the outer *)
+  lo0, hi0, lo1, hi1 : SLICE OF F64 ;   (* the first and the second Band's edges *)
   d : Data ;
-  n, i, k, used, j : I64 ;
-  s, kind, svg : STR ;
+  n, i, k, j, key, nb, cols, dec : I64 ;
+  s, kind, svg, format, color : STR ;
   lo, hi : F64 ;
-  any : BOOL ;
+  any, swaps : BOOL ;
 BEGIN
   n := Count (spec) ;
   c.width := width ;
@@ -458,10 +551,14 @@ BEGIN
   c.ylabel := Str (spec, 'LeftAxis.Title.Text', '') ;
   c.style := FALSE ;
   lines := NEW (Plot.Trace, n) ;
-  colors := NEW (STR, LEN (Slots)) ;
-  FOR i := 0 TO LEN (colors) - 1 DO colors[i] := '' END ;
+  taken := NEW (BOOL, LEN (Keys)) ;
+  swap := NEW (STR, LEN (Keys)) ;
+  FOR i := 0 TO LEN (Keys) - 1 DO taken[i] := FALSE ; swap[i] := '' END ;
+  bands := NEW (I64, 2) ;
+  names := NEW (STR, n + 2) ;
+  keys := NEW (STR, n + 2) ;
   k := 0 ;
-  used := 0 ;
+  nb := 0 ;
   any := FALSE ;
   lo := 0.0 ;
   hi := 0.0 ;
@@ -474,41 +571,55 @@ BEGIN
         IF NOT any OR d.x[j] > hi THEN hi := d.x[j] END ;
         any := TRUE
       END ;
+      color := Text.Lower (Str (spec, s + '.Color', '')) ;
+      key := KeyOf (color, taken, swaps) ;
+      IF swaps THEN swap[key] := color END ;
       IF Text.Eq (kind, 'Band') THEN
-        IF NOT c.band THEN
-          c.band := TRUE ;
-          c.bandKey := Slots[used MOD LEN (Slots)] ;
-          c.bandX := Days (d.x) ;
-          c.outerLo := d.low ; c.outerHi := d.high ;
-          c.innerLo := d.low ; c.innerHi := d.high ;
-          c.outerLabel := TitleOf (spec, s) ;
-          c.innerLabel := ''
+        IF nb < 2 THEN
+          bands[nb] := i ;
+          IF nb = 0 THEN lo0 := d.low ; hi0 := d.high ELSE lo1 := d.low ; hi1 := d.high END ;
+          IF nb = 0 THEN
+            c.band := TRUE ;
+            c.bandX := Days (d.x)
+          END ;
+          c.bandKey := Keys[key] ;
+          nb := nb + 1
         END
       ELSIF Text.Eq (kind, 'Points') THEN
         IF NOT c.dots THEN
           c.dots := TRUE ;
-          c.dotsKey := Slots[used MOD LEN (Slots)] ;
+          c.dotsKey := Keys[key] ;
           c.dotsLabel := TitleOf (spec, s) ;
           c.dotsX := Days (d.x) ;
           c.dotsY := d.y
         END
       ELSE
         lines[k].label := TitleOf (spec, s) ;
-        lines[k].short := '' ;
-        lines[k].key := Slots[used MOD LEN (Slots)] ;
+        lines[k].short := Str (spec, s + '.EndLabel', '') ;
+        lines[k].key := Keys[key] ;
         lines[k].x := Days (d.x) ;
         lines[k].y := d.y ;
         lines[k].width := 0.0 ;
         IF On (spec, s + '.LinePen.Visible', TRUE) THEN lines[k].width := Num (spec, s + '.LinePen.Width', 2.0) END ;
         lines[k].dash := Dash (Str (spec, s + '.LinePen.Style', 'Solid')) ;
         lines[k].marks := On (spec, s + '.Pointer.Visible', FALSE) ;
+        names[k] := Str (spec, s + '.HoverTitle', lines[k].label) ;
+        keys[k] := lines[k].key ;
         k := k + 1
-      END ;
-      IF used < LEN (Slots) THEN colors[used] := Str (spec, s + '.Color', '') END ;
-      used := used + 1
+      END
     END
   END ;
   c.lines := SLICE (lines, 0, k) ;
+  (* the band's depths: the second Band series is the outer, the first the
+     inner; one alone is both *)
+  IF nb > 0 THEN
+    c.innerLo := lo0 ; c.innerHi := hi0 ;
+    c.outerLo := lo0 ; c.outerHi := hi0 ;
+    IF nb = 2 THEN c.outerLo := lo1 ; c.outerHi := hi1 END ;
+    c.innerLabel := '' ;
+    IF nb = 2 THEN c.innerLabel := TitleOf (spec, 'Series[' + Fmt.I64Str (bands[0]) + ']') END ;
+    c.outerLabel := TitleOf (spec, 'Series[' + Fmt.I64Str (bands[nb - 1]) + ']')
+  END ;
   IF On (spec, 'BottomAxis.Automatic', TRUE) THEN
     c.x0 := lo / NanosADay ;
     c.x1 := hi / NanosADay
@@ -521,10 +632,46 @@ BEGIN
     c.y0 := Num (spec, 'LeftAxis.Minimum', 0.0) ;
     c.y1 := Num (spec, 'LeftAxis.Maximum', 0.0)
   END ;
+
+  (* the readout: at the first line's positions, a cell for each line,
+     then one for each depth of the band, inner first *)
   c.hoverX := NEW (F64, 0) ;
+  c.unit := Str (spec, 'Hover.Unit', '') ;
+  IF On (spec, 'Hover.Visible', TRUE) AND k > 0 THEN
+    dec := I64 (Num (spec, 'Hover.Decimals', 2.0)) ;
+    format := Str (spec, 'Hover.Format', 'yyyy-mm-dd') ;
+    FOR j := 0 TO nb - 1 DO
+      s := 'Series[' + Fmt.I64Str (bands[j]) + ']' ;
+      names[k + j] := Str (spec, s + '.HoverTitle', TitleOf (spec, s)) ;
+      keys[k + j] := c.bandKey
+    END ;
+    cols := k + nb ;
+    c.hoverX := lines[0].x ;
+    c.hoverNames := SLICE (names, 0, cols) ;
+    c.hoverKeys := SLICE (keys, 0, cols) ;
+    heads := NEW (STR, LEN (c.hoverX)) ;
+    vals := NEW (STR, LEN (c.hoverX) * cols) ;
+    FOR i := 0 TO LEN (c.hoverX) - 1 DO
+      heads[i] := Stamp (I64 (Math.Floor (c.hoverX[i])), format) ;
+      FOR j := 0 TO k - 1 DO vals[i * cols + j] := Cell (ValueAt (c.lines[j].x, c.lines[j].y, c.hoverX, i), dec) END ;
+      FOR j := 0 TO nb - 1 DO
+        vals[i * cols + k + j] := '' ;
+        IF j = 0 THEN
+          lo := ValueAt (c.bandX, lo0, c.hoverX, i) ;
+          hi := ValueAt (c.bandX, hi0, c.hoverX, i)
+        ELSE
+          lo := ValueAt (c.bandX, lo1, c.hoverX, i) ;
+          hi := ValueAt (c.bandX, hi1, c.hoverX, i)
+        END ;
+        IF lo = lo AND hi = hi THEN vals[i * cols + k + j] := Fmt.Fixed (lo, dec) + ' ' + EnDash + ' ' + Fmt.Fixed (hi, dec) END
+      END
+    END ;
+    c.hoverHead := heads ;
+    c.hoverVals := vals
+  END ;
   svg := Plot.Chart (c) ;
-  FOR i := 0 TO LEN (colors) - 1 DO
-    IF Text.BLen (colors[i]) > 0 THEN svg := Text.Replace (svg, SlotHex[i], colors[i]) END
+  FOR i := 0 TO LEN (Keys) - 1 DO
+    IF Text.BLen (swap[i]) > 0 THEN svg := Text.Replace (svg, KeyHex[i], swap[i]) END
   END ;
   RETURN svg
 EXCEPT
