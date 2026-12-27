@@ -106,6 +106,106 @@ What TeeChart's editor covers that a scientific figure needs:
 The spec stays text that m9 can read and write (JSON, from the form's
 items), so a chart can be saved, compared byte for byte, and tested.
 
+### The JSON shape (draft for the m9 session, 2026-12-27)
+
+The names are TeeChart's, without its type prefixes (`psCircle` is
+`Circle`, `psSolid` is `Solid`), so that a form's items read as a
+TeeChart user expects: `LeftAxis.Grid.Style = Dot` is the path
+`{"LeftAxis": {"Grid": {"Style": "Dot"}}}`.  Marked **[1]** is what Plot
+draws first, **[2]** second.
+
+```json
+{
+  "Title":    {"Text": "CO2 at Mauna Loa", "Visible": true, "Font": {"Name": "", "Size": 12, "Style": ["Bold"], "Color": "#000000"}},
+  "SubTitle": {"Text": "monthly means", "Visible": true, "Font": {"Size": 10}},
+  "Color": "#ffffff",
+  "Frame": {"Visible": true, "Color": "#000000", "Width": 1},
+  "Legend": {"Visible": true, "Alignment": "Right", "Font": {"Size": 9}},
+  "BottomAxis": {
+    "Visible": true,
+    "Title": {"Text": "time", "Font": {"Size": 10}},
+    "Automatic": true, "Minimum": 0, "Maximum": 0,
+    "DateTime": true,
+    "Logarithmic": false,
+    "Increment": 0, "Count": 0,
+    "Ticks": {"Visible": true, "Length": 4, "Inner": false},
+    "Labels": {"Visible": true, "Format": "yyyy", "Angle": 0, "Font": {"Size": 9}},
+    "Grid": {"Visible": true, "Style": "Dot", "Color": "#b0b0b0", "Width": 1},
+    "MinorTickCount": 0,
+    "MinorGrid": {"Visible": false, "Style": "Dot", "Color": "#dddddd", "Width": 1}
+  },
+  "LeftAxis":  {"Title": {"Text": "ppm"}, "Grid": {"Style": "Dot"}},
+  "RightAxis": {"Visible": false},
+  "TopAxis":   {"Visible": false},
+  "Series": [
+    {"Name": "Monthly", "Title": "monthly mean", "Kind": "Line",
+     "Color": "#1f77b4", "VertAxis": "Left", "HorizAxis": "Bottom", "Visible": true,
+     "LinePen": {"Visible": true, "Width": 2, "Style": "Solid"},
+     "Stairs": false, "TreatNulls": "Skip",
+     "Pointer": {"Visible": true, "Style": "Circle", "Size": 4, "Color": "#1f77b4",
+                 "Pen": {"Color": "#ffffff", "Width": 1}},
+     "Data": {"X": ["2025-01-15T00:00:00Z", "2025-02-15T00:00:00Z"], "Y": [424.1, 425.3]}},
+    {"Name": "Spread", "Title": "25-75 %", "Kind": "Band",
+     "Color": "#1f77b4", "Transparency": 75, "Pen": {"Visible": false},
+     "Data": {"X": ["2025-01-15T00:00:00Z"], "Low": [423.0], "High": [425.2]}},
+    {"Name": "Flask", "Title": "flask", "Kind": "Points",
+     "Pointer": {"Style": "Diamond", "Size": 5},
+     "ErrorBar": {"Visible": true, "Color": "#555555", "Width": 1},
+     "Data": {"X": ["2025-01-20T00:00:00Z"], "Y": [424.4], "Error": [0.3]}}
+  ],
+  "Hover": {"Visible": true}
+}
+```
+
+| Path | Values | |
+|---|---|---|
+| `Title`, `SubTitle` | `Text`, `Visible`, `Font` | [1] |
+| `Font` | `Name` ('' is Plot's own), `Size` in points, `Style` a list of `Bold`, `Italic`, `Color` | [1] |
+| `Color` | the background, `#rrggbb` | [1] |
+| `Frame` | `Visible`, `Color`, `Width` in pixels | [1] |
+| `Legend` | `Visible`, `Alignment` (`Left`, `Right`, `Top`, `Bottom`), `Font` | [1] |
+| `BottomAxis`, `LeftAxis` | as below | [1] |
+| `RightAxis`, `TopAxis` | as below; a series is on one by `VertAxis = Right`, `HorizAxis = Top` | [2] |
+| axis `Visible`, `Title` | `Title` as a chart title, without `SubTitle` | [1] |
+| axis `Automatic`, `Minimum`, `Maximum` | the range from the data, or from `Minimum` to `Maximum`; on a `DateTime` axis these are ISO 8601 strings | [1] |
+| axis `DateTime` | a time axis; `X` values are ISO 8601 (RFC 3339) strings | [1] |
+| axis `Logarithmic` | | [2] |
+| axis `Increment`, `Count` | the tick step, or about how many ticks; 0 and 0 is Plot's choice. On a time axis `Increment` is a duration: `P1M`, `P1Y`, `PT6H` | [1] |
+| axis `Ticks` | `Visible`, `Length` in pixels, `Inner` (inside the plot) | [1] |
+| axis `Labels` | `Visible`, `Format`, `Angle` in degrees, `Font`.  `Format` for numbers as Fmt's holes (`.2`, `.3e`), for times TeeChart's (`yyyy`, `yyyy-mm`, `dd mmm`, `hh:nn`) | [1] |
+| axis `Grid` | `Visible`, `Style` (`Solid`, `Dash`, `Dot`, `DashDot`), `Color`, `Width` | [1] |
+| axis `MinorTickCount`, `MinorGrid` | minor ticks between two ticks, and their grid | [2] |
+| `Series[]` | drawn in order, the first at the back | [1] |
+| series `Name` | the id a program fills by (`PlotChart.SetData (chart, 'Monthly', ...)`); unique | [1] |
+| series `Title` | in the legend and the hover readout | [1] |
+| series `Kind` | `Line`, `Points` [1]; `Band` [2] (Bar later) | |
+| series `Color`, `Visible`, `VertAxis`, `HorizAxis` | | [1], axes [2] |
+| series `LinePen` | `Visible`, `Width`, `Style` | [1] |
+| series `Stairs` | a step line | [2] |
+| series `TreatNulls` | `Skip` (a gap where `Y` is null) or `Join` | [1] |
+| series `Pointer` | the markers: `Visible`, `Style` (`Circle`, `Rectangle`, `Triangle`, `Diamond`, `Cross` (+), `DiagCross` (×)), `Size` in pixels, `Color` (fill), `Pen` (edge `Color`, `Width`) | [1] |
+| series `Transparency` | 0 to 100, as TeeChart; a band's fill | [2] |
+| series `Pen` | a band's edge line: `Visible`, `Color`, `Width`, `Style` | [2] |
+| series `ErrorBar` | `Visible`, `Color`, `Width`; from `Data.Error` (±) or `Data.Low` and `Data.High` | [2] |
+| series `Data` | `X`, and `Y`, or `Low` and `High` (a band), and `Error` or `Low` and `High` (error bars); null in `Y` is a missing value | [1] |
+| `Hover` | `Visible`: the readout Plot.Chart has, for every series | [1] |
+
+Rules:
+
+- **What is absent is Plot's default**, the look Plot.Chart has now
+  (matplotlib's), so `{}` with one series is a plain line chart.  A form
+  stores only what differs from the default, and so does the editor's
+  Export.
+- **A name Plot does not know is refused by name**, with its path
+  (`LeftAxis.Grid.Styel`), so a typo in a form or a file is found, not
+  ignored.  So is a value outside its list (`Style = Dotted`).
+- **Data may be absent**: a form carries the look, and the program fills
+  `Data` by `Name` at run time.  A saved figure may carry it, for tests.
+- **Written in one order**, the order of the table, so that two specs
+  compare byte for byte; numbers in Fmt.Short's shortest form.
+- Colours are `#rrggbb`, or `#rrggbbaa` with an opacity; sizes in
+  pixels at 96 dots per inch, font sizes in points.
+
 ## The chart editor window
 
 Shaped like TeeChart's editor, with tabs:
