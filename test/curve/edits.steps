@@ -1,0 +1,41 @@
+until query gas=co2&stations=&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
+click 620 257
+until query gas=co2&stations=CBW207&start=2017-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
+wait 1
+rclick 250 300
+window Chart settings
+click 45 25
+click 280 71
+all
+type Mine
+click 320 416
+gone
+until edits {"Title":{"Text":"Mine"}}
+wait 1
+rclick 250 300
+window Chart settings
+click 111 25
+click 220 159
+all
+type 2020-01-01T00:00:00Z
+click 320 416
+gone
+until query gas=co2&stations=CBW207&start=2020-01-01&end=2025-06-16&band=cyan&lo=50&hi=90
+until kept {"Title":{"Text":"Mine"}}
+wait 1
+rclick 250 300
+window Chart settings
+click 170 25
+click 60 89
+click 314 163
+all
+type grey
+click 320 416
+gone
+until query gas=co2&stations=CBW207&start=2020-01-01&end=2025-06-16&band=gray&lo=50&hi=90
+until kept {"Title":{"Text":"Mine"}}
+wait 1
+click 568 523
+until query gas=co2&stations=CBW207&start=2020-01-01&end=2025-06-16&band=gray&lo=50&hi=90&hourly=1
+until kept {"Title":{"Text":"Mine"}}
+shot

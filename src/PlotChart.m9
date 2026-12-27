@@ -28,7 +28,9 @@ STATEFUL DEFINITION MODULE PlotChart ;
    name (SetData, SetBand): it draws the figure itself then, at its own
    size, and a right click opens the window of its settings
    (ChartEditor), where the user changes them, unless the program has
-   set its UserEdit off.  Spec answers what the user made of it. *)
+   set its UserEdit off.  The program hears Change on the chart when the
+   user has changed them (OK), and Spec answers what the user made of
+   it. *)
 
 IMPORT Gui ;
 

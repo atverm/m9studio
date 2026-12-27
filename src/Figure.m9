@@ -75,6 +75,25 @@ PROCEDURE Swap (RO spec: STR ; i, j: I64) : STR RAISES BadPath ;
 PROCEDURE Pretty (RO spec: STR) : STR ;
   (* the spec indented, a member a line; '' when it is no JSON *)
 
+(* An overlay is what a user changed in a spec, to be laid on the next one
+   a program gives: a spec's shape, but its Series an object keyed by each
+   series' Name, and null where something was taken away.  A program that
+   gives its chart a new spec for each request (Curve) keeps the user's
+   changes so. *)
+
+PROCEDURE Changes (RO before, after: STR) : STR ;
+  (* Changes answers the overlay that makes before into after: a member
+     added or another, a series by its Name (one added whole), and null
+     for one taken away; '{}' when they say the same *)
+
+PROCEDURE Merge (RO overlay, more: STR) : STR ;
+  (* Merge answers overlay with more laid on it: more's members win *)
+
+PROCEDURE Overlaid (RO spec, overlay: STR) : STR ;
+  (* Overlaid answers spec with overlay laid on it: a series by its Name;
+     null takes a member or a series away; a series the spec has not, which
+     the overlay has whole (with its Kind), is added at the end *)
+
 PROCEDURE Draw (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange ;
   (* Draw answers the figure, an SVG document width by height pixels.  A
      series' values are the data of its Name, even empty, else its own
@@ -354,6 +373,240 @@ EXCEPT
 | Json.TypeMismatch (msg) : RETURN ''
 | ValueRange : RETURN ''
 END Pretty ;
+
+(* --- overlays --- *)
+
+PROCEDURE IsObject (n: PTR Json.Node) : BOOL =
+VAR
+  k : I64 ;
+BEGIN
+  k := Json.MemberCount (n) ;
+  RETURN TRUE
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN FALSE
+END IsObject ;
+
+PROCEDURE IsArray (n: PTR Json.Node) : BOOL =
+VAR
+  k : I64 ;
+BEGIN
+  k := Json.Count (n) ;
+  RETURN TRUE
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN FALSE
+END IsArray ;
+
+(* a series' Name *)
+PROCEDURE NameOf (item: PTR Json.Node) : STR =
+BEGIN
+  IF Json.Field (item, 'Name') IS SOME n THEN RETURN Json.Text (n) END ;
+  RETURN ''
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN ''
+| ValueRange : RETURN ''
+END NameOf ;
+
+(* the series of that Name in an array, NONE when there is none *)
+PROCEDURE Named (arr: PTR Json.Node ; RO name: STR) : OPT PTR Json.Node =
+VAR
+  c : OPT PTR Json.Node ;
+BEGIN
+  c := Json.First (arr) ;
+  WHILE c IS SOME it DO
+    IF Text.Eq (NameOf (it), name) THEN RETURN SOME (it) END ;
+    c := Json.After (it)
+  END ;
+  RETURN NONE
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN NONE
+END Named ;
+
+(* an object's text from its members' texts, '' ones left out *)
+PROCEDURE With (RO out, name, value: STR) : STR =
+BEGIN
+  IF Text.BLen (value) = 0 THEN RETURN out END ;
+  IF Text.Eq (out, '{') THEN RETURN out + Json.Quote (name) + ':' + value END ;
+  RETURN out + ',' + Json.Quote (name) + ':' + value
+END With ;
+
+(* the overlay from object a to object b, '' when they say the same *)
+PROCEDURE Delta (a, b: PTR Json.Node ; series: BOOL) : STR RAISES Json.TypeMismatch, ValueRange, IndexError =
+VAR
+  out, name, t : STR ;
+  i : I64 ;
+  c : OPT PTR Json.Node ;
+BEGIN
+  out := '{' ;
+  FOR i := 0 TO Json.MemberCount (b) - 1 DO
+    name := Json.NameAt (b, i) ;
+    t := '' ;
+    IF Json.Field (a, name) IS SOME old THEN
+      IF Text.Eq (name, 'Series') AND IsArray (old) AND IsArray (Json.MemberAt (b, i)) THEN
+        t := SeriesDelta (old, Json.MemberAt (b, i))
+      ELSIF IsObject (old) AND IsObject (Json.MemberAt (b, i)) THEN
+        t := Delta (old, Json.MemberAt (b, i), FALSE)
+      ELSIF NOT Text.Eq (Json.Compact (old), Json.Compact (Json.MemberAt (b, i))) THEN
+        t := Json.Compact (Json.MemberAt (b, i))
+      END
+    ELSE
+      t := Json.Compact (Json.MemberAt (b, i))
+    END ;
+    out := With (out, name, t)
+  END ;
+  FOR i := 0 TO Json.MemberCount (a) - 1 DO
+    name := Json.NameAt (a, i) ;
+    IF Json.Field (b, name) IS NONE THEN out := With (out, name, 'null') END
+  END ;
+  IF Text.Eq (out, '{') THEN RETURN '' END ;
+  RETURN out + '}'
+END Delta ;
+
+(* the overlay of two Series arrays: an object by Name *)
+PROCEDURE SeriesDelta (a, b: PTR Json.Node) : STR RAISES Json.TypeMismatch, ValueRange, IndexError =
+VAR
+  out, t : STR ;
+  c : OPT PTR Json.Node ;
+BEGIN
+  out := '{' ;
+  c := Json.First (b) ;
+  WHILE c IS SOME it DO
+    IF Named (a, NameOf (it)) IS SOME old THEN t := Delta (old, it, FALSE)
+    ELSE t := Json.Compact (it) END ;
+    out := With (out, NameOf (it), t) ;
+    c := Json.After (it)
+  END ;
+  c := Json.First (a) ;
+  WHILE c IS SOME it DO
+    IF Named (b, NameOf (it)) IS NONE THEN out := With (out, NameOf (it), 'null') END ;
+    c := Json.After (it)
+  END ;
+  IF Text.Eq (out, '{') THEN RETURN '' END ;
+  RETURN out + '}'
+END SeriesDelta ;
+
+PROCEDURE Changes (RO before, after: STR) : STR =
+VAR
+  t : STR ;
+BEGIN
+  t := Delta (Doc (before), Doc (after), FALSE) ;
+  IF Text.BLen (t) = 0 THEN RETURN '{}' END ;
+  RETURN t
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN '{}'
+| ValueRange, IndexError : RETURN '{}'
+END Changes ;
+
+(* object o with object m laid on it: m's members win, objects merged *)
+PROCEDURE Merged (o, m: PTR Json.Node) : STR RAISES Json.TypeMismatch, ValueRange, IndexError =
+VAR
+  out, name, t : STR ;
+  i : I64 ;
+BEGIN
+  out := '{' ;
+  FOR i := 0 TO Json.MemberCount (o) - 1 DO
+    name := Json.NameAt (o, i) ;
+    IF Json.Field (m, name) IS SOME mine THEN
+      IF IsObject (Json.MemberAt (o, i)) AND IsObject (mine) THEN t := Merged (Json.MemberAt (o, i), mine)
+      ELSE t := Json.Compact (mine) END
+    ELSE t := Json.Compact (Json.MemberAt (o, i)) END ;
+    out := With (out, name, t)
+  END ;
+  FOR i := 0 TO Json.MemberCount (m) - 1 DO
+    name := Json.NameAt (m, i) ;
+    IF Json.Field (o, name) IS NONE THEN out := With (out, name, Json.Compact (Json.MemberAt (m, i))) END
+  END ;
+  RETURN out + '}'
+END Merged ;
+
+PROCEDURE Merge (RO overlay, more: STR) : STR =
+BEGIN
+  RETURN Merged (Doc (overlay), Doc (more))
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN overlay
+| ValueRange, IndexError : RETURN overlay
+END Merge ;
+
+(* a value with the nulls of its objects taken out *)
+PROCEDURE Plain (n: PTR Json.Node) : STR RAISES Json.TypeMismatch, ValueRange, IndexError =
+VAR
+  out : STR ;
+  i : I64 ;
+BEGIN
+  IF NOT IsObject (n) THEN RETURN Json.Compact (n) END ;
+  out := '{' ;
+  FOR i := 0 TO Json.MemberCount (n) - 1 DO
+    IF NOT Json.IsNull (Json.MemberAt (n, i)) THEN out := With (out, Json.NameAt (n, i), Plain (Json.MemberAt (n, i))) END
+  END ;
+  RETURN out + '}'
+END Plain ;
+
+(* object s with overlay o laid on it *)
+PROCEDURE Laid (s, o: PTR Json.Node) : STR RAISES Json.TypeMismatch, ValueRange, IndexError =
+VAR
+  out, name, t : STR ;
+  i : I64 ;
+BEGIN
+  out := '{' ;
+  FOR i := 0 TO Json.MemberCount (s) - 1 DO
+    name := Json.NameAt (s, i) ;
+    t := Json.Compact (Json.MemberAt (s, i)) ;
+    IF Json.Field (o, name) IS SOME mine THEN
+      IF Json.IsNull (mine) THEN t := ''
+      ELSIF Text.Eq (name, 'Series') AND IsArray (Json.MemberAt (s, i)) AND IsObject (mine) THEN t := LaidSeries (Json.MemberAt (s, i), mine)
+      ELSIF IsObject (Json.MemberAt (s, i)) AND IsObject (mine) THEN t := Laid (Json.MemberAt (s, i), mine)
+      ELSE t := Plain (mine) END
+    END ;
+    out := With (out, name, t)
+  END ;
+  FOR i := 0 TO Json.MemberCount (o) - 1 DO
+    name := Json.NameAt (o, i) ;
+    IF (Json.Field (s, name) IS NONE) AND NOT Json.IsNull (Json.MemberAt (o, i)) THEN
+      IF Text.Eq (name, 'Series') AND IsObject (Json.MemberAt (o, i)) THEN
+        out := With (out, name, LaidSeries (Json.Parse ('[]'), Json.MemberAt (o, i)))
+      ELSE out := With (out, name, Plain (Json.MemberAt (o, i))) END
+    END
+  END ;
+  RETURN out + '}'
+EXCEPT
+| Json.ParseError (msg, line, col) : RAISE ValueRange
+END Laid ;
+
+(* a Series array with the overlay's series by Name *)
+PROCEDURE LaidSeries (arr, o: PTR Json.Node) : STR RAISES Json.TypeMismatch, ValueRange, IndexError =
+VAR
+  out, sep, t : STR ;
+  i : I64 ;
+  c : OPT PTR Json.Node ;
+BEGIN
+  out := '[' ;
+  sep := '' ;
+  c := Json.First (arr) ;
+  WHILE c IS SOME it DO
+    t := Json.Compact (it) ;
+    IF Json.Field (o, NameOf (it)) IS SOME mine THEN
+      IF Json.IsNull (mine) THEN t := ''
+      ELSIF IsObject (mine) THEN t := Laid (it, mine) END
+    END ;
+    IF Text.BLen (t) > 0 THEN out := out + sep + t ; sep := ',' END ;
+    c := Json.After (it)
+  END ;
+  FOR i := 0 TO Json.MemberCount (o) - 1 DO
+    IF (Named (arr, Json.NameAt (o, i)) IS NONE) AND IsObject (Json.MemberAt (o, i))
+       AND (Json.Field (Json.MemberAt (o, i), 'Kind') IS SOME) THEN
+      out := out + sep + Plain (Json.MemberAt (o, i)) ;
+      sep := ','
+    END
+  END ;
+  RETURN out + ']'
+END LaidSeries ;
+
+PROCEDURE Overlaid (RO spec, overlay: STR) : STR =
+BEGIN
+  RETURN Laid (Doc (spec), Doc (overlay))
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN spec
+| ValueRange, IndexError : RETURN spec
+END Overlaid ;
 
 (* --- Draw, until PlotSpec.Render --- *)
 

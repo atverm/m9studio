@@ -184,6 +184,19 @@ form Curve
           BorderSpacing.Around = 6
           Caption = 'Stations: a click adds or removes'
         end
+        Panel HourlyBar
+          Align = Bottom
+          Height = 30
+          BevelOuter = None
+          CheckBox Hourly
+            Left = 6
+            Top = 4
+            Width = 218
+            Height = 22
+            Caption = 'Hourly data of the first station'
+            OnClick = HourlyClick
+          end
+        end
         ListBox Stations
           Align = Client
           BorderSpacing.Around = 6
@@ -192,6 +205,7 @@ form Curve
       end
       PlotChart Plot
         Align = Client
+        OnChange = PlotChange
       end
     end
     TabSheet MapPage

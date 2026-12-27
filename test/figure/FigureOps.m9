@@ -11,6 +11,12 @@ MODULE FigureOps ;
      swap I J          Figure.Swap
      get PATH          Figure.Str, Num and On, with the defaults '-', -1
                        and FALSE, and Has
+     mark              remembers the spec, and prints "mark"
+     delta             prints "delta" and Figure.Changes from the spec
+                       remembered to the spec, then "overlay" and the
+                       overlay that Figure.Merge makes with it
+     fresh JSON        the spec becomes Figure.Overlaid of JSON and the
+                       overlay
    A refused one prints "bad PATH: WHAT" and leaves the spec as it was.
    With a second argument, it then writes Draw's figure of the spec,
    640 by 400, to that file. *)
@@ -24,7 +30,7 @@ CONST
   Dash = '-' ;
 
 VAR
-  spec, line, op, rest, a, b : STR ;
+  spec, line, op, rest, a, b, before, overlay, d : STR ;
   lines : SLICE OF STR ;
   i : I64 ;
   none : SLICE OF Figure.Data ;
@@ -45,6 +51,8 @@ BEGIN
   IF Io.ArgCount () < 2 THEN Io.ErrLine ('FigureOps OPS [SVG]') ; Io.Halt (2) END ;
   lines := Text.Split (Io.ReadFile (Io.Arg (pool, 1)), 0AC) ;
   spec := '' ;
+  before := '' ;
+  overlay := '{}' ;
   FOR i := 0 TO LEN (lines) - 1 DO
     line := lines[i] ;
     IF Text.BLen (line) > 0 AND NOT Text.StartsWith (line, '#') THEN
@@ -57,6 +65,13 @@ BEGIN
         ELSIF Text.Eq (op, 'swap') THEN
           Cut (rest, a, b) ;
           spec := Figure.Swap (spec, Io.ParseI64 (a), Io.ParseI64 (b))
+        ELSIF Text.Eq (op, 'mark') THEN before := spec ; Io.WriteLine ('mark')
+        ELSIF Text.Eq (op, 'delta') THEN
+          d := Figure.Changes (before, spec) ;
+          overlay := Figure.Merge (overlay, d) ;
+          Io.WriteLine ('delta ' + d) ;
+          Io.WriteLine ('overlay ' + overlay)
+        ELSIF Text.Eq (op, 'fresh') THEN spec := Figure.Overlaid (rest, overlay)
         ELSIF Text.Eq (op, 'get') THEN
           a := Figure.Str (spec, rest, Dash) ;
           Io.WriteLine ($'got ${a} ${Fmt.Short (Figure.Num (spec, rest, -1.0))} ${Figure.On (spec, rest, FALSE)} ${Figure.Has (spec, rest)}')
@@ -64,7 +79,7 @@ BEGIN
       EXCEPT
       | Figure.BadPath (path, what) : Io.WriteLine ($'bad ${path}: ${what}')
       END ;
-      IF NOT Text.Eq (op, 'get') THEN Io.WriteLine (spec) END
+      IF NOT Text.Eq (op, 'get') AND NOT Text.Eq (op, 'mark') AND NOT Text.Eq (op, 'delta') THEN Io.WriteLine (spec) END
     END
   END ;
   IF Io.ArgCount () > 2 THEN

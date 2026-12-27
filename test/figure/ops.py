@@ -14,7 +14,12 @@ The rules it holds Figure to (src/Figure.m9):
   add appends {"Name": N, "Kind": K} to Series;
   swap exchanges two series; one that is not there is refused;
   get answers the text (else -), the number (else -1), the truth value
-    (else FALSE), and whether there is a value.
+    (else FALSE), and whether there is a value;
+  an overlay (mark, delta, fresh) is the spec's shape with Series an
+    object by Name and null for what was taken away: delta is what changed
+    since mark, merged into the overlay (its members win, objects merged);
+    fresh lays the overlay on a new spec (null takes away, a series by its
+    Name, one the spec lacks added when the overlay has it whole, with Kind).
 """
 import copy
 import json
@@ -137,6 +142,123 @@ def apply(spec, line):
         raise SystemExit('ops.py: no operation ' + op)
 
 
+def delta(a, b):
+    out = {}
+    for k, v in b.items():
+        if k in a:
+            if k == 'Series' and isinstance(a[k], list) and isinstance(v, list):
+                t = series_delta(a[k], v)
+            elif isinstance(a[k], dict) and isinstance(v, dict):
+                t = delta(a[k], v)
+            elif json.dumps(a[k], separators=(',', ':')) != json.dumps(v, separators=(',', ':')):
+                t = v
+            else:
+                t = None
+            if t is not None and t != {}:
+                out[k] = t
+        else:
+            out[k] = v
+    for k in a:
+        if k not in b:
+            out[k] = 'NULL'
+    return out
+
+
+def by_name(arr):
+    return {x.get('Name', ''): x for x in arr}
+
+
+def series_delta(a, b):
+    out = {}
+    na = by_name(a)
+    for it in b:
+        n = it.get('Name', '')
+        t = delta(na[n], it) if n in na else it
+        if t != {}:
+            out[n] = t
+    nb = by_name(b)
+    for it in a:
+        if it.get('Name', '') not in nb:
+            out[it.get('Name', '')] = 'NULL'
+    return out
+
+
+def merged(o, m):
+    out = {}
+    for k, v in o.items():
+        if k in m:
+            out[k] = merged(v, m[k]) if isinstance(v, dict) and isinstance(m[k], dict) else m[k]
+        else:
+            out[k] = v
+    for k, v in m.items():
+        if k not in o:
+            out[k] = v
+    return out
+
+
+def plain(v):
+    if isinstance(v, dict):
+        return {k: plain(x) for k, x in v.items() if x != 'NULL'}
+    return v
+
+
+def laid(s, o):
+    out = {}
+    for k, v in s.items():
+        if k in o:
+            m = o[k]
+            if m == 'NULL':
+                continue
+            if k == 'Series' and isinstance(v, list) and isinstance(m, dict):
+                out[k] = laid_series(v, m)
+            elif isinstance(v, dict) and isinstance(m, dict):
+                out[k] = laid(v, m)
+            else:
+                out[k] = plain(m)
+        else:
+            out[k] = v
+    for k, m in o.items():
+        if k not in s and m != 'NULL':
+            out[k] = laid_series([], m) if k == 'Series' and isinstance(m, dict) else plain(m)
+    return out
+
+
+def laid_series(arr, o):
+    out = []
+    for it in arr:
+        n = it.get('Name', '')
+        if n in o:
+            if o[n] == 'NULL':
+                continue
+            if isinstance(o[n], dict):
+                it = laid(it, o[n])
+        out.append(it)
+    names = {x.get('Name', '') for x in arr}
+    for n, m in o.items():
+        if n not in names and isinstance(m, dict) and 'Kind' in m:
+            out.append(plain(m))
+    return out
+
+
+def nulls(v):
+    """the overlay as JSON has it: 'NULL' is null"""
+    if v == 'NULL':
+        return None
+    if isinstance(v, dict):
+        return {k: nulls(x) for k, x in v.items()}
+    return v
+
+
+def denull(v):
+    if v is None:
+        return 'NULL'
+    if isinstance(v, dict):
+        return {k: denull(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [denull(x) for x in v]
+    return v
+
+
 def pairs(v):
     """v with every object as its list of members, so order compares"""
     if isinstance(v, dict):
@@ -153,6 +275,8 @@ def main():
     if out and out[-1] == '':
         out.pop()
     spec = {}
+    marked = {}
+    overlay = {}
     at = 0
     checks = refused = 0
     fail = []
@@ -167,6 +291,32 @@ def main():
 
     for line in ops:
         op = line.split(' ')[0]
+        if op == 'mark':
+            marked = copy.deepcopy(spec)
+            got = take()
+            checks += 1
+            if got != 'mark':
+                fail.append('mark: Figure says %r' % got)
+            continue
+        if op == 'delta':
+            d = delta(marked, spec)
+            overlay = merged(overlay, d)
+            for word, want in (('delta ', d), ('overlay ', overlay)):
+                got = take()
+                checks += 1
+                if not got.startswith(word):
+                    fail.append('%s: Figure printed %r' % (line, got))
+                    continue
+                if pairs(denull(json.loads(got[len(word):]))) != pairs(want):
+                    fail.append('%s: Figure %s\n  json   %s' % (line, got, json.dumps(nulls(want), ensure_ascii=False)))
+            continue
+        if op == 'fresh':
+            spec = laid(json.loads(line[6:]), overlay)
+            got = take()
+            checks += 1
+            if pairs(json.loads(got)) != pairs(spec):
+                fail.append('%s:\n  Figure %s\n  json   %s' % (line, got, json.dumps(spec, ensure_ascii=False)))
+            continue
         if op == 'get':
             path = line[4:]
             s, n, b, has = get(spec, path)

@@ -47,3 +47,23 @@ put Hover.Visible false
 put Color "#fafafa"
 drop BottomAxis.Labels
 drop BottomAxis.DateTime
+# overlays: a program's spec, the user's changes, the next spec
+put Title.Text "CO2 at the station"
+add Monthly Line
+add Trend Line
+put BottomAxis {"DateTime":true,"Automatic":false,"Minimum":"2023-01-01T00:00:00Z"}
+mark
+delta
+str Title.Text mine
+str Series[1].Color #ff0000
+put Series[1].Pointer.Visible true
+drop Series[0]
+add Extra Points
+put LeftAxis.Grid.Style "Dot"
+delta
+fresh {"Title":{"Text":"CO2 at two stations","Visible":true},"BottomAxis":{"DateTime":true,"Automatic":false,"Minimum":"2024-01-01T00:00:00Z"},"Series":[{"Name":"Monthly","Kind":"Line"},{"Name":"Other","Kind":"Line"},{"Name":"Trend","Kind":"Line","Color":"s2"}]}
+mark
+put Series[0].Pointer.Visible false
+drop Title.Visible
+delta
+fresh {"Series":[{"Name":"Trend","Kind":"Line","Pointer":{"Visible":true,"Size":4}}]}

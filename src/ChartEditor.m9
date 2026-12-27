@@ -35,7 +35,8 @@ PROCEDURE Window () : I64 ;
 
 PROCEDURE Finish (keep: BOOL) RAISES Gui.GuiError ;
   (* Finish closes the window; without keep the chart gets back the spec
-     it had when the window was opened *)
+     it had when the window was opened.  With keep, when the spec is
+     another, the program hears Change on the chart *)
 
 END ChartEditor.
 
@@ -97,7 +98,10 @@ END Window ;
 PROCEDURE Finish (keep: BOOL) RAISES Gui.GuiError =
 BEGIN
   IF NOT keep THEN Apply0 (was) END ;
-  Gui.Close (win)
+  Gui.Close (win) ;
+  (* the program hears that its chart's settings changed: Change on the
+     chart, after this event *)
+  IF keep AND NOT Text.Eq (spec, was) THEN Gui.Post (shown, Gui.Event.Change) END
 END Finish ;
 
 (* the chart given s *)

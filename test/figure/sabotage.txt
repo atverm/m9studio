@@ -13,3 +13,5 @@ a fixed range not kept~no tick above the highest value~  IF NOT On (spec, 'LeftA
 no band~Spread: no band~        IF NOT c.band THEN c.band := TRUE ; c.bandX := Days (d.x) END~
 a colour on a number axis not drawn~A: its colour #123456 is not drawn~        IF Text.BLen (color) > 0 THEN Plot.SetLineColor (k, color) END ;~
 the left title on a number axis lost~the left axis' title is not drawn~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), Str (spec, 'LeftAxis.Title.Text', ''))~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), '')
+a series taken away by the user back in the next spec~fresh {"Title":{"Text":"CO2 at two stations"~      IF Json.IsNull (mine) THEN t := ''\n      ELSIF IsObject (mine) THEN t := Laid (it, mine) END~      IF IsObject (mine) THEN t := Laid (it, mine) END
+a change to a series lost from the overlay~delta: Figure~    IF Named (a, NameOf (it)) IS SOME old THEN t := Delta (old, it, FALSE)~    IF Named (a, NameOf (it)) IS SOME old THEN t := ''

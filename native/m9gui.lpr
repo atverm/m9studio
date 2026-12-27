@@ -1634,6 +1634,24 @@ begin
   inherited Click;
 end;
 
+{ GTK 3 draws Bootstrap's own check box on a tab page faint, and not
+  again when it is ticked (2026-12-27): there it is the system's own }
+function OnPageGtk3(P: TItem): Boolean;
+var
+  W: TWinControl;
+begin
+  Result := False;
+  {$IFDEF LCLgtk3}
+  if (P = nil) or not (P.C is TWinControl) then Exit;
+  W := TWinControl(P.C);
+  while W <> nil do
+  begin
+    if W is TTabSheet then Exit(True);
+    W := W.Parent;
+  end;
+  {$ENDIF}
+end;
+
 { where its box is, in it: at its left, in the middle of its height }
 function BoxRect(K: TControl): TRect;
 begin
@@ -3294,7 +3312,7 @@ begin
       end;
     kCheckBox:
       begin
-        if (T.Win <> nil) and T.Win.Boot then
+        if (T.Win <> nil) and T.Win.Boot and not OnPageGtk3(P) then
         begin
           T.C := TBootCheck.Create(F);
           TBootCheck(T.C).Item := T;

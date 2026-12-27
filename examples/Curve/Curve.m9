@@ -18,8 +18,8 @@ BEGIN
   | Again, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel,
     Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
-    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
-    Map, AboutPage, AboutText :
+    Status, Tabs, TrendPage, Side, StationsLabel, HourlyBar, Hourly,
+    Stations, Plot, MapPage, Map, AboutPage, AboutText :
   END
 END OnShow ;
 
@@ -30,8 +30,8 @@ BEGIN
   | Again, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel,
     Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
-    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
-    Map, AboutPage, AboutText :
+    Status, Tabs, TrendPage, Side, StationsLabel, HourlyBar, Hourly,
+    Stations, Plot, MapPage, Map, AboutPage, AboutText :
   END
 END OnAnswer ;
 
@@ -42,8 +42,8 @@ BEGIN
   | Curve, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish, BandLabel,
     Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
-    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
-    Map, AboutPage, AboutText :
+    Status, Tabs, TrendPage, Side, StationsLabel, HourlyBar, Hourly,
+    Stations, Plot, MapPage, Map, AboutPage, AboutText :
   END
 END OnTimer ;
 
@@ -54,11 +54,12 @@ BEGIN
   | Band : CurveForm.BandChange (form, c)
   | Lo : CurveForm.BandChange (form, c)
   | Hi : CurveForm.BandChange (form, c)
+  | Plot : CurveForm.PlotChange (form, c)
   | Curve, Again, Bar, GasLabel, FromLabel, Start, ToLabel, Finish,
     BandLabel, DepthLabel, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
-    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
-    Map, AboutPage, AboutText :
+    Status, Tabs, TrendPage, Side, StationsLabel, HourlyBar, Hourly,
+    Stations, MapPage, Map, AboutPage, AboutText :
   END
 END OnChange ;
 
@@ -70,10 +71,22 @@ BEGIN
   | Curve, Again, Bar, GasLabel, Gas, FromLabel, ToLabel, BandLabel, Band,
     DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle, MedianValue,
     LastCard, LastTitle, LastValue, TrendCard, TrendTitle, TrendValue,
-    Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot, MapPage,
-    Map, AboutPage, AboutText :
+    Status, Tabs, TrendPage, Side, StationsLabel, HourlyBar, Hourly,
+    Stations, Plot, MapPage, Map, AboutPage, AboutText :
   END
 END OnEditingDone ;
+
+PROCEDURE OnClick (c: CurveUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE c OF
+  | Hourly : CurveForm.HourlyClick (form, c)
+  | Curve, Again, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish,
+    BandLabel, Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle,
+    MedianValue, LastCard, LastTitle, LastValue, TrendCard, TrendTitle,
+    TrendValue, Status, Tabs, TrendPage, Side, StationsLabel, HourlyBar,
+    Stations, Plot, MapPage, Map, AboutPage, AboutText :
+  END
+END OnClick ;
 
 PROCEDURE OnSelection (c: CurveUi.Control) RAISES Gui.GuiError =
 BEGIN
@@ -83,8 +96,8 @@ BEGIN
   | Curve, Again, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish,
     BandLabel, Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle,
     MedianValue, LastCard, LastTitle, LastValue, TrendCard, TrendTitle,
-    TrendValue, Status, Tabs, TrendPage, Side, StationsLabel, Plot, MapPage,
-    AboutPage, AboutText :
+    TrendValue, Status, Tabs, TrendPage, Side, StationsLabel, HourlyBar,
+    Hourly, Plot, MapPage, AboutPage, AboutText :
   END
 END OnSelection ;
 
@@ -99,6 +112,7 @@ BEGIN
   | Timer : OnTimer (c)
   | Change : OnChange (c)
   | EditingDone : OnEditingDone (c)
+  | Click : OnClick (c)
   | Selection : OnSelection (c)
   ELSE
   END

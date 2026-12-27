@@ -12,16 +12,16 @@ TYPE
              Finish, BandLabel, Band, DepthLabel, Lo, Hi, Cards, MedianCard,
              MedianTitle, MedianValue, LastCard, LastTitle, LastValue,
              TrendCard, TrendTitle, TrendValue, Status, Tabs, TrendPage,
-             Side, StationsLabel, Stations, Plot, MapPage, Map, AboutPage,
-             AboutText) ;
+             Side, StationsLabel, HourlyBar, Hourly, Stations, Plot, MapPage,
+             Map, AboutPage, AboutText) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
     Curve, Again, Bar, GasLabel, Gas, FromLabel, Start, ToLabel, Finish,
     BandLabel, Band, DepthLabel, Lo, Hi, Cards, MedianCard, MedianTitle,
     MedianValue, LastCard, LastTitle, LastValue, TrendCard, TrendTitle,
-    TrendValue, Status, Tabs, TrendPage, Side, StationsLabel, Stations, Plot,
-    MapPage, Map, AboutPage, AboutText : I64 ;
+    TrendValue, Status, Tabs, TrendPage, Side, StationsLabel, HourlyBar,
+    Hourly, Stations, Plot, MapPage, Map, AboutPage, AboutText : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -93,6 +93,9 @@ BEGIN
   ui.StationsLabel := Gui.Label (ui.Side, 'Stations: a click adds or removes', 0, 0, 65, 20) ;
   Gui.Dock (ui.StationsLabel, Layout.Align.Top) ;
   Gui.Space (ui.StationsLabel, 6, 6, 6, 6) ;
+  ui.HourlyBar := Gui.Panel (ui.Side, 0, 0, 170, 30) ;
+  Gui.Dock (ui.HourlyBar, Layout.Align.Bottom) ;
+  ui.Hourly := Gui.Add (Gui.Kind.CheckBox, ui.HourlyBar, 'Hourly data of the first station', 6, 4, 218, 22) ;
   ui.Stations := Gui.Add (Gui.Kind.ListBox, ui.Side, '', 0, 0, 100, 80) ;
   Gui.Dock (ui.Stations, Layout.Align.Client) ;
   Gui.Space (ui.Stations, 6, 6, 6, 6) ;

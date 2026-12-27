@@ -29,6 +29,9 @@ TYPE
     again, offer : BOOL ;   (* ask once more when it is in, and for the stations too *)
     started : BOOL ;        (* the first reply, with the day and the stations, is in *)
     waiting : BOOL ;        (* the data is being read from the zarr store, and that was said *)
+    given : STR ;           (* the spec the chart was given last, with the user's changes *)
+    overlay : STR ;         (* the user's changes to the chart's settings (Figure.Changes),
+                               laid on every spec a request brings *)
   END ;
 
 CONST
@@ -42,6 +45,8 @@ PROCEDURE BandChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError
 PROCEDURE StationsSelection (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
 PROCEDURE MapSelection (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
 PROCEDURE AgainTimer (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
+PROCEDURE HourlyClick (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
+PROCEDURE PlotChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError ;
 
 END CurveForm.
 
@@ -197,7 +202,15 @@ BEGIN
          + '&start=' + Gui.GetText (f.ui.Start) + '&end=' + Gui.GetText (f.ui.Finish)
          + '&band=' + Bands[Gui.GetNumber (f.ui.Band, Gui.Prop.ItemIndex)]
          + $'&lo=${Los[Gui.GetNumber (f.ui.Lo, Gui.Prop.ItemIndex)]}&hi=${His[Gui.GetNumber (f.ui.Hi, Gui.Prop.ItemIndex)]}'
+         + Hourly (f)
 END Query ;
+
+(* the hourly points of the first station, when they are asked for *)
+PROCEDURE Hourly (VAR f: Form) : STR RAISES Gui.GuiError =
+BEGIN
+  IF Gui.GetOn (f.ui.Hourly, Gui.Prop.Checked) THEN RETURN '&hourly=1' END ;
+  RETURN ''
+END Hourly ;
 
 (* asks for the figure of what is chosen, with the stations of the gas
    when offer, and the About text when about.  The first request asks
@@ -276,7 +289,12 @@ BEGIN
      settings its user changes with a right click (ChartEditor).  The
      SHA-256 printed is of the figure they draw at the asked size, as the
      computing half sent it; a test holds it to m9curve's own figure *)
-  PlotChart.SetSpec (f.ui.Plot, spec) ;
+  (* the user's changes to the settings, kept across requests *)
+  IF Text.BLen (f.overlay) > 0 THEN
+    f.given := Text.Keep (pool, Figure.Overlaid (spec, f.overlay)) ;
+    Say ('kept ' + Figure.Changes (spec, f.given))
+  ELSE f.given := Text.Keep (pool, spec) END ;
+  PlotChart.SetSpec (f.ui.Plot, f.given) ;
   FOR j := 0 TO LEN (data) - 1 DO
     IF LEN (data[j].low) > 0 THEN PlotChart.SetBand (f.ui.Plot, data[j].name, data[j].x, data[j].low, data[j].high)
     ELSE PlotChart.SetData (f.ui.Plot, data[j].name, data[j].x, data[j].y) END
@@ -347,8 +365,61 @@ END DatesDone ;
 
 PROCEDURE BandChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
 BEGIN
+  (* the band's colour is the app's choice again *)
+  f.overlay := Text.Keep (pool, Unset (Unset (f.overlay, 'Series.inner.Color'), 'Series.outer.Color')) ;
   Send (f, FALSE, FALSE)
 END BandChange ;
+
+PROCEDURE HourlyClick (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Send (f, FALSE, FALSE)
+END HourlyClick ;
+
+(* overlay without the value at path *)
+PROCEDURE Unset (RO overlay, path: STR) : STR =
+BEGIN
+  IF NOT Figure.Has (overlay, path) THEN RETURN overlay END ;
+  RETURN Figure.Drop (overlay, path)
+EXCEPT
+| Figure.BadPath (p, w) : RETURN overlay
+END Unset ;
+
+(* the date of an RFC 3339 time, '' when it is none *)
+PROCEDURE DayOf (RO t: STR) : STR =
+BEGIN
+  IF Text.BLen (t) < 10 THEN RETURN '' END ;
+  RETURN SLICE (t, 0, 10)
+END DayOf ;
+
+(* the user changed the chart's settings (ChartEditor, OK): what the app
+   sets itself becomes the app's (the window's dates, the band's net or
+   grey), and a new request; the rest is kept, for every spec to come *)
+PROCEDURE PlotChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  d, v : STR ;
+  again : BOOL ;
+BEGIN
+  d := Figure.Changes (f.given, PlotChart.Spec (f.ui.Plot)) ;
+  again := FALSE ;
+  v := DayOf (Figure.Str (d, 'BottomAxis.Minimum', '')) ;
+  IF Text.BLen (v) > 0 THEN Gui.SetText (f.ui.Start, v) ; again := TRUE END ;
+  v := DayOf (Figure.Str (d, 'BottomAxis.Maximum', '')) ;
+  IF Text.BLen (v) > 0 THEN Gui.SetText (f.ui.Finish, v) ; again := TRUE END ;
+  d := Unset (Unset (Unset (d, 'BottomAxis.Minimum'), 'BottomAxis.Maximum'), 'BottomAxis.Automatic') ;
+  v := Figure.Str (d, 'Series.outer.Color', Figure.Str (d, 'Series.inner.Color', '')) ;
+  IF Text.Eq (v, 'net') OR Text.Eq (v, 'grey') THEN
+    IF Text.Eq (v, 'net') THEN Gui.SetNumber (f.ui.Band, Gui.Prop.ItemIndex, 0)
+    ELSE Gui.SetNumber (f.ui.Band, Gui.Prop.ItemIndex, 1) END ;
+    d := Unset (Unset (d, 'Series.inner.Color'), 'Series.outer.Color') ;
+    again := TRUE
+  END ;
+  IF Text.BLen (f.overlay) = 0 THEN f.overlay := Text.Keep (pool, Figure.Merge ('{}', d))
+  ELSE f.overlay := Text.Keep (pool, Figure.Merge (f.overlay, d)) END ;
+  f.given := Text.Keep (pool, PlotChart.Spec (f.ui.Plot)) ;
+  Say ('edits ' + f.overlay) ;
+  IF again THEN Send (f, FALSE, FALSE) END
+END PlotChange ;
 
 (* station k added, or taken away when it is chosen *)
 PROCEDURE Toggle (VAR f: Form ; k: I64) RAISES Gui.GuiError =

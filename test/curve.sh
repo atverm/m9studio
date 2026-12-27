@@ -102,6 +102,12 @@ grep -n '^query ' "$W/window.out" | while IFS=: read -r at line; do
 done
 b=$(grep -c '^query ' "$W/window.out")
 echo "curve: the window printed Curve.expect; its $b requests show CurveLines' summary and figure, and m9curve's own figure (View.Figure) by its SHA-256"
+# the chart's settings changed by its user (test/curve/edits.steps): a title
+# kept across requests, the dates and the band set from the settings, the
+# hourly points asked for
+cp test/curve/edits.steps "$W/"
+sh test/native.sh "$W/start" "$W/edits.steps" > "$W/edits.out" 2> "$W/edits.err" || fail "the chart's settings changed by its user" "$W/edits.err"
+echo "curve: the chart's settings changed by its user: a title kept over $(grep -c '^kept ' "$W/edits.out") requests, the dates and the band set from them, the hourly points asked for"
 
 # ---- the page: needs build-web.sh's compilers and Playwright; without
 # them this part is skipped, and says so
