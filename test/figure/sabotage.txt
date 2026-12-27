@@ -1,0 +1,15 @@
+# what~a text the gate must print~text in src/Figure.m9 (once)~its replacement
+an emptied object kept~drop LeftAxis.Grid.Style:~    IF Text.Eq (t, '{}') THEN RETURN '' END ;~
+a value that is no JSON taken~put Title.Text {broken: json refused it~  check := Json.Parse (value) ;~  check := Json.Parse ('1') ;
+a changed member moved to the end~str Title.Text CO₂~    IF Text.Eq (Json.NameAt (n, i), name) THEN~    IF FALSE AND Text.Eq (Json.NameAt (n, i), name) THEN
+a swap that copies~swap 0 2:~      IF k = i THEN from := j ELSIF k = j THEN from := i END ;~      IF k = i THEN from := j END ;
+a missing series passed over~put Series[3].Color "#000000": json refused it~  IF index >= n THEN RAISE BadPath (path, 'there is no ' + parts[k]) END ;~  IF index >= n THEN RETURN Json.Compact (m) END ;
+a default read as given~get Title.Text: Figure says~  RETURN default\nEXCEPT\n| Json.TypeMismatch (msg) : RETURN default\n| ValueRange : RETURN default~  RETURN 'x'\nEXCEPT\n| Json.TypeMismatch (msg) : RETURN default\n| ValueRange : RETURN default
+a series' colour not drawn~its colour #ff0000 is not drawn~    IF Text.BLen (colors[i]) > 0 THEN svg := Text.Replace (svg, SlotHex[i], colors[i]) END~    IF FALSE THEN svg := Text.Replace (svg, SlotHex[i], colors[i]) END
+a dash of another pattern~Trend: not dashed 6,3~  IF Text.Eq (style, 'Dash') THEN RETURN '6,3' END ;~  IF Text.Eq (style, 'Dash') THEN RETURN '4,2' END ;
+markers without Pointer.Visible~markers, not~        lines[k].marks := On (spec, s + '.Pointer.Visible', FALSE) ;~        lines[k].marks := TRUE ;
+a hidden series drawn~a hidden series is drawn~    IF On (spec, s + '.Visible', TRUE) AND Values (spec, data, i, TRUE, d) THEN~    IF Values (spec, data, i, TRUE, d) THEN
+a fixed range not kept~no tick above the highest value~  IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN~  IF FALSE THEN
+no band~Spread: no band~        IF NOT c.band THEN~        IF FALSE THEN
+a colour on a number axis not drawn~A: its colour #123456 is not drawn~        IF Text.BLen (color) > 0 THEN Plot.SetLineColor (k, color) END ;~
+the left title on a number axis lost~the left axis' title is not drawn~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), Str (spec, 'LeftAxis.Title.Text', ''))~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), '')

@@ -1,0 +1,49 @@
+# test/figure.sh: operations on a figure spec, done by Figure (FigureOps)
+# and by Python's json (ops.py), compared after each
+get Title.Text
+put Series[0].Color "#000000"
+str Title.Text CO2 at Mauna Loa
+put Title.Font.Size 12
+put Title.Visible true
+str Title.Text CO₂ "monthly" at Mauna Loa
+get Title.Text
+get Title.Font.Size
+get Title.Visible
+get Title.Font
+put LeftAxis.Grid.Style "Dot"
+put LeftAxis.Grid.Width 2
+put BottomAxis {"DateTime":true,"Labels":{"Format":"yyyy"}}
+put BottomAxis.Labels.Angle 45
+put LeftAxis.Grid.Style "Dash"
+get LeftAxis.Grid.Style
+drop LeftAxis.Grid.Width
+drop LeftAxis.Grid.Style
+drop Nothing.Here
+drop Title.Font.Name
+add Monthly Line
+add Spread Band
+add Flask Points
+get Series[1].Kind
+put Series[1].Transparency 75
+put Series[0].Pointer.Visible true
+str Series[0].Color #ff0000
+put Series[0].LinePen {"Width":2,"Style":"Dash"}
+get Series[0].LinePen.Width
+put Series[3].Color "#000000"
+put Series[x].Color "#000000"
+put Series.Color "#000000"
+put Title.Text {broken
+put Title.Text.Deeper 1
+swap 0 2
+swap 1 1
+swap 0 3
+drop Series[1]
+get Series[1].Name
+drop Series[0].Pointer.Visible
+drop Series[0]
+drop Series[0]
+get Series
+put Hover.Visible false
+put Color "#fafafa"
+drop BottomAxis.Labels
+drop BottomAxis.DateTime

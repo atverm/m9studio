@@ -1,0 +1,11 @@
+# test/figure.sh: a figure on a number axis, drawn by Figure.Draw
+str Title.Text Response
+str BottomAxis.Title.Text dose
+str LeftAxis.Title.Text effect
+add A Line
+str Series[0].Color #123456
+str Series[0].Title first
+put Series[0].Data {"X":[1,2,3,4],"Y":[1.0,4.0,9.0,16.0]}
+add B Line
+str Series[1].Title second
+put Series[1].Data {"X":[1,2,3,4],"Y":[2.0,3.0,4.0,5.0]}

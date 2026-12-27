@@ -1,0 +1,571 @@
+DEFINITION MODULE Figure ;
+
+(* Figure is a chart's figure spec, as docs/chart-editor-plan.md has it
+   ("The JSON shape"): JSON text in TeeChart's names, read and changed by
+   a path, such as Title.Text, LeftAxis.Grid.Style or
+   Series[1].Pointer.Style.  What is absent is Plot's default, so '' and
+   '{}' are the plain figure.
+
+   It neither checks the names nor writes the canonical order: m9's
+   PlotSpec does both (Read, Text), and the Studio takes them from there
+   once PlotSpec is released, rather than keep a second copy.  Until then
+   Draw draws the part of a spec that m9's Plot draws now:
+     on a time axis (BottomAxis.DateTime) Plot.Chart: the title, the left
+       axis' title, both ranges, Line series with their width, line style
+       and markers, the first Band series, one Points series, and each
+       series' Color;
+     on a number axis Plot.Render: the title, both axes' titles, a
+       logarithmic axis, up to four Line series in their Color, and one
+       Points series.
+   The rest (fonts, grids, ticks, labels, the legend, the frame) is kept
+   in the spec and drawn when PlotSpec is. *)
+
+TYPE
+  (* the values of one series, which a program gives at run time *)
+  Data = RECORD
+    name : STR ;                 (* the series' Name *)
+    x, y : SLICE OF F64 ;        (* on a time axis, x in nanoseconds since
+                                    the epoch, as PlotSpec takes it; NaN
+                                    in y is a missing value *)
+    low, high : SLICE OF F64 ;   (* a band's two edges, in the place of y *)
+  END ;
+
+EXCEPTION
+  BadPath (path : STR ; what : STR) ;
+
+PROCEDURE Str (RO spec, path, default: STR) : STR ;
+  (* Str answers the text at path, or default when there is none *)
+
+PROCEDURE Num (RO spec, path: STR ; default: F64) : F64 ;
+  (* Num answers the number at path, or default when there is none *)
+
+PROCEDURE On (RO spec, path: STR ; default: BOOL) : BOOL ;
+  (* On answers the truth value at path, or default when there is none *)
+
+PROCEDURE Has (RO spec, path: STR) : BOOL ;
+  (* Has says that the spec gives a value at path *)
+
+PROCEDURE Put (RO spec, path, value: STR) : STR RAISES BadPath ;
+  (* Put answers the spec with value, a JSON text ('"Dot"', '2', 'true'),
+     at path.  The objects on the way are made when they are not there;
+     a series is not: Series[3] needs four series.
+       value -- refused when it is no JSON *)
+
+PROCEDURE PutStr (RO spec, path, text: STR) : STR RAISES BadPath ;
+  (* PutStr is Put with a text, which it quotes *)
+
+PROCEDURE Drop (RO spec, path: STR) : STR RAISES BadPath ;
+  (* Drop answers the spec without the value at path, so that the default
+     holds there again; an object left empty goes too.  Drop of
+     Series[i] takes the series away. *)
+
+PROCEDURE Count (RO spec: STR) : I64 ;
+  (* the number of series *)
+
+PROCEDURE AddSeries (RO spec, name, kind: STR) : STR RAISES BadPath ;
+  (* AddSeries answers the spec with a series more, last: its Name and
+     its Kind (Line, Points, Band) *)
+
+PROCEDURE Swap (RO spec: STR ; i, j: I64) : STR RAISES BadPath ;
+  (* Swap answers the spec with series i and j in each other's place, so
+     that one is drawn before the other *)
+
+PROCEDURE Pretty (RO spec: STR) : STR ;
+  (* the spec indented, a member a line; '' when it is no JSON *)
+
+PROCEDURE Draw (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange ;
+  (* Draw answers the figure, an SVG document width by height pixels.  A
+     series' values are the data of its Name, else its own Data in the
+     spec (X as RFC 3339 times on a time axis); a series with neither is
+     left out. *)
+
+END Figure.
+
+
+IMPLEMENTATION MODULE Figure ;
+
+IMPORT Fmt ;
+IMPORT Json ;
+IMPORT Math ;
+IMPORT Plot ;
+IMPORT Text ;
+IMPORT Time ;
+
+CONST
+  NanosADay = 86400.0E9 ;
+  (* Plot.Chart's colour slots for series, and the colour it draws each
+     in (Plot.m9 of m9 0.33.1, SlotKeys and SlotHex).  Draw puts a
+     series' own Color in the place of its slot's. *)
+  Slots = ['s1', 's2', 's3', 's4', 's5', 's6'] ;
+  SlotHex = ['#eb6834', '#4a3aa7', '#eda100', '#e87ba4', '#008300', '#e34948'] ;
+
+(* the spec as a document; an empty object for '' and for what is no JSON *)
+PROCEDURE Doc (RO spec: STR) : PTR Json.Node =
+BEGIN
+  RETURN Json.Parse (spec)
+EXCEPT
+| Json.ParseError (msg, line, col) : RETURN Json.NewObj ()
+END Doc ;
+
+(* a missing value *)
+PROCEDURE Missing () : F64 =
+VAR
+  z : F64 ;
+BEGIN
+  z := 0.0 ;
+  RETURN z / z
+END Missing ;
+
+PROCEDURE At (RO spec, path: STR) : OPT PTR Json.Node =
+BEGIN
+  RETURN Json.Path (Doc (spec), '$.' + path)
+EXCEPT
+| Json.ParseError (msg, line, col) : RETURN NONE
+END At ;
+
+PROCEDURE Str (RO spec, path, default: STR) : STR =
+BEGIN
+  IF At (spec, path) IS SOME n THEN RETURN Json.Text (n) END ;
+  RETURN default
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN default
+| ValueRange : RETURN default
+END Str ;
+
+PROCEDURE Num (RO spec, path: STR ; default: F64) : F64 =
+BEGIN
+  IF At (spec, path) IS SOME n THEN RETURN Json.AsF64 (n) END ;
+  RETURN default
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN default
+END Num ;
+
+PROCEDURE On (RO spec, path: STR ; default: BOOL) : BOOL =
+BEGIN
+  IF At (spec, path) IS SOME n THEN RETURN Json.AsBool (n) END ;
+  RETURN default
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN default
+END On ;
+
+PROCEDURE Has (RO spec, path: STR) : BOOL =
+BEGIN
+  RETURN At (spec, path) IS SOME
+END Has ;
+
+(* a step of a path: its name, and its index for Series[2], else -1 *)
+PROCEDURE Step (RO path, part: STR ; VAR name: STR ; VAR index: I64) RAISES BadPath =
+VAR
+  open : I64 ;
+BEGIN
+  open := Text.FindChar (part, '[') ;
+  IF open < 0 THEN name := part ; index := -1 ; RETURN END ;
+  IF NOT Text.BIs (part, Text.BLen (part) - 1, ']') THEN RAISE BadPath (path, 'no ] in ' + part) END ;
+  name := SLICE (part, 0, open) ;
+  index := Io64 (path, SLICE (part, open + 1, Text.BLen (part) - open - 2))
+EXCEPT
+| IndexError : RAISE BadPath (path, 'no index in ' + part)
+END Step ;
+
+PROCEDURE Io64 (RO path, s: STR) : I64 RAISES BadPath =
+VAR
+  v : F64 ;
+BEGIN
+  v := Fmt.ParseF64 (s) ;
+  IF v < 0.0 OR v # Math.Floor (v) THEN RAISE BadPath (path, 'no index: ' + s) END ;
+  RETURN I64 (v)
+EXCEPT
+| ValueRange : RAISE BadPath (path, 'no index: ' + s)
+END Io64 ;
+
+(* the JSON text of object n with the change at parts[k ..]: value put
+   there, or, with drop, what is there taken away *)
+PROCEDURE Changed (n: PTR Json.Node ; RO path: STR ; RO parts: SLICE OF STR ; k: I64 ;
+                   RO value: STR ; drop: BOOL) : STR RAISES BadPath =
+VAR
+  name, out, sep, t : STR ;
+  index, i : I64 ;
+  found : BOOL ;
+BEGIN
+  Step (path, parts[k], name, index) ;
+  out := '{' ;
+  sep := '' ;
+  found := FALSE ;
+  FOR i := 0 TO Json.MemberCount (n) - 1 DO
+    IF Text.Eq (Json.NameAt (n, i), name) THEN
+      found := TRUE ;
+      t := Member (Json.MemberAt (n, i), path, parts, k, index, value, drop)
+    ELSE
+      t := Json.Compact (Json.MemberAt (n, i))
+    END ;
+    IF Text.BLen (t) > 0 THEN
+      out := out + sep + Json.Quote (Json.NameAt (n, i)) + ':' + t ;
+      sep := ','
+    END
+  END ;
+  IF NOT found AND NOT drop THEN
+    IF index >= 0 THEN RAISE BadPath (path, 'there is no ' + parts[k]) END ;
+    t := Member (Json.NewObj (), path, parts, k, index, value, drop) ;
+    out := out + sep + Json.Quote (name) + ':' + t
+  END ;
+  RETURN out + '}'
+EXCEPT
+| Json.TypeMismatch (msg) : RAISE BadPath (path, 'no object holds ' + parts[k])
+| Json.ParseError (msg, line, col) : RAISE BadPath (path, msg)
+| ValueRange : RAISE BadPath (path, 'a value out of range')
+| IndexError : RAISE BadPath (path, 'no step')
+END Changed ;
+
+(* the new JSON text of member m, the path's step k (index its array's
+   item, or -1); '' when it goes *)
+PROCEDURE Member (m: PTR Json.Node ; RO path: STR ; RO parts: SLICE OF STR ; k, index: I64 ;
+                  RO value: STR ; drop: BOOL) : STR RAISES BadPath =
+VAR
+  out, sep, t : STR ;
+  i, n : I64 ;
+  last : BOOL ;
+BEGIN
+  last := k = LEN (parts) - 1 ;
+  IF index < 0 THEN
+    IF last THEN
+      IF drop THEN RETURN '' END ;
+      RETURN value
+    END ;
+    t := Changed (m, path, parts, k + 1, value, drop) ;
+    IF Text.Eq (t, '{}') THEN RETURN '' END ;
+    RETURN t
+  END ;
+  n := Json.Count (m) ;
+  IF index >= n THEN RAISE BadPath (path, 'there is no ' + parts[k]) END ;
+  out := '[' ;
+  sep := '' ;
+  FOR i := 0 TO n - 1 DO
+    IF i # index THEN t := Json.Compact (Json.Item (m, i))
+    ELSIF last AND drop THEN t := ''
+    ELSIF last THEN t := value
+    ELSE t := Changed (Json.Item (m, i), path, parts, k + 1, value, drop) END ;
+    IF Text.BLen (t) > 0 THEN out := out + sep + t ; sep := ',' END
+  END ;
+  IF Text.Eq (out, '[') THEN RETURN '' END ;
+  RETURN out + ']'
+EXCEPT
+| Json.TypeMismatch (msg) : RAISE BadPath (path, 'no list at ' + parts[k])
+| ValueRange : RAISE BadPath (path, 'a value out of range')
+| IndexError : RAISE BadPath (path, 'no step')
+END Member ;
+
+PROCEDURE Change (RO spec, path, value: STR ; drop: BOOL) : STR RAISES BadPath =
+VAR
+  parts : SLICE OF STR ;
+  doc : PTR Json.Node ;
+BEGIN
+  IF Text.BLen (path) = 0 THEN RAISE BadPath (path, 'an empty path') END ;
+  doc := Doc (spec) ;
+  IF Json.MemberCount (doc) < 0 THEN RAISE BadPath (path, 'the spec is no object') END ;
+  parts := Text.Split (path, '.') ;
+  RETURN Changed (doc, path, parts, 0, value, drop)
+EXCEPT
+| Json.TypeMismatch (msg) : RAISE BadPath (path, 'the spec is no object')
+END Change ;
+
+PROCEDURE Put (RO spec, path, value: STR) : STR RAISES BadPath =
+VAR
+  check : PTR Json.Node ;
+BEGIN
+  check := Json.Parse (value) ;
+  RETURN Change (spec, path, Json.Compact (check), FALSE)
+EXCEPT
+| Json.ParseError (msg, line, col) : RAISE BadPath (path, 'no JSON: ' + value)
+| Json.TypeMismatch (msg) : RAISE BadPath (path, 'no JSON: ' + value)
+| ValueRange : RAISE BadPath (path, 'no JSON: ' + value)
+END Put ;
+
+PROCEDURE PutStr (RO spec, path, text: STR) : STR RAISES BadPath =
+BEGIN
+  RETURN Change (spec, path, Json.Quote (text), FALSE)
+END PutStr ;
+
+PROCEDURE Drop (RO spec, path: STR) : STR RAISES BadPath =
+BEGIN
+  RETURN Change (spec, path, '', TRUE)
+END Drop ;
+
+PROCEDURE Count (RO spec: STR) : I64 =
+BEGIN
+  IF At (spec, 'Series') IS SOME s THEN RETURN Json.Count (s) END ;
+  RETURN 0
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN 0
+END Count ;
+
+PROCEDURE AddSeries (RO spec, name, kind: STR) : STR RAISES BadPath =
+VAR
+  item, out : STR ;
+  i : I64 ;
+BEGIN
+  item := '{"Name":' + Json.Quote (name) + ',"Kind":' + Json.Quote (kind) + '}' ;
+  out := '[' ;
+  IF At (spec, 'Series') IS SOME s THEN
+    FOR i := 0 TO Json.Count (s) - 1 DO out := out + Json.Compact (Json.Item (s, i)) + ',' END
+  END ;
+  RETURN Change (spec, 'Series', out + item + ']', FALSE)
+EXCEPT
+| Json.TypeMismatch (msg) : RAISE BadPath ('Series', 'no list')
+| ValueRange, IndexError : RAISE BadPath ('Series', 'no list')
+END AddSeries ;
+
+PROCEDURE Swap (RO spec: STR ; i, j: I64) : STR RAISES BadPath =
+VAR
+  out, sep : STR ;
+  k, n, from : I64 ;
+BEGIN
+  n := Count (spec) ;
+  IF i < 0 OR j < 0 OR i >= n OR j >= n THEN RAISE BadPath ('Series', 'there is no series ' + Fmt.I64Str (i) + ' or ' + Fmt.I64Str (j)) END ;
+  out := '[' ;
+  sep := '' ;
+  IF At (spec, 'Series') IS SOME s THEN
+    FOR k := 0 TO n - 1 DO
+      from := k ;
+      IF k = i THEN from := j ELSIF k = j THEN from := i END ;
+      out := out + sep + Json.Compact (Json.Item (s, from)) ;
+      sep := ','
+    END
+  END ;
+  RETURN Change (spec, 'Series', out + ']', FALSE)
+EXCEPT
+| Json.TypeMismatch (msg) : RAISE BadPath ('Series', 'no list')
+| ValueRange, IndexError : RAISE BadPath ('Series', 'no list')
+END Swap ;
+
+PROCEDURE Pretty (RO spec: STR) : STR =
+BEGIN
+  RETURN Json.Pretty (Doc (spec))
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN ''
+| ValueRange : RETURN ''
+END Pretty ;
+
+(* --- Draw, until PlotSpec.Render --- *)
+
+(* the numbers of an array at path; a time on a time axis (as nanoseconds
+   since the epoch), null as NaN; an empty slice when there is none *)
+PROCEDURE Column (RO spec, path: STR ; time: BOOL) : SLICE OF F64 =
+VAR
+  v : SLICE OF F64 ;
+  i : I64 ;
+  t : Time.Nanos ;
+  it : PTR Json.Node ;
+BEGIN
+  IF At (spec, path) IS SOME a THEN
+    v := NEW (F64, Json.Count (a)) ;
+    FOR i := 0 TO LEN (v) - 1 DO
+      it := Json.Item (a, i) ;
+      IF Json.IsNull (it) THEN v[i] := Missing ()
+      ELSIF time THEN
+        t := Time.ParseRfc3339 (Json.Text (it)) ;
+        v[i] := F64 (t.secs) * 1.0E9 + F64 (t.nanos)
+      ELSE v[i] := Json.AsF64 (it) END
+    END ;
+    RETURN v
+  END ;
+  RETURN NEW (F64, 0)
+EXCEPT
+| Json.TypeMismatch (msg) : RETURN NEW (F64, 0)
+| ValueRange, IndexError : RETURN NEW (F64, 0)
+END Column ;
+
+(* the values of series i: the program's data by its Name, else its own;
+   FALSE when it has none *)
+PROCEDURE Values (RO spec: STR ; RO data: SLICE OF Data ; i: I64 ; time: BOOL ; VAR d: Data) : BOOL =
+VAR
+  s, name : STR ;
+  k : I64 ;
+BEGIN
+  s := 'Series[' + Fmt.I64Str (i) + ']' ;
+  name := Str (spec, s + '.Name', '') ;
+  FOR k := 0 TO LEN (data) - 1 DO
+    IF Text.Eq (data[k].name, name) AND LEN (data[k].x) > 0 THEN d := data[k] ; RETURN TRUE END
+  END ;
+  d.name := name ;
+  d.x := Column (spec, s + '.Data.X', time) ;
+  d.y := Column (spec, s + '.Data.Y', FALSE) ;
+  d.low := Column (spec, s + '.Data.Low', FALSE) ;
+  d.high := Column (spec, s + '.Data.High', FALSE) ;
+  RETURN LEN (d.x) > 0
+EXCEPT
+| IndexError : RETURN FALSE
+END Values ;
+
+(* the x values in days since the epoch, as Plot.Chart takes them *)
+PROCEDURE Days (RO x: SLICE OF F64) : SLICE OF F64 =
+VAR
+  v : SLICE OF F64 ;
+  i : I64 ;
+BEGIN
+  v := NEW (F64, LEN (x)) ;
+  FOR i := 0 TO LEN (x) - 1 DO v[i] := x[i] / NanosADay END ;
+  RETURN v
+EXCEPT
+| IndexError : RETURN v
+END Days ;
+
+(* an RFC 3339 time at path, in days since the epoch *)
+PROCEDURE DayAt (RO spec, path: STR) : F64 RAISES ValueRange =
+VAR
+  t : Time.Nanos ;
+BEGIN
+  t := Time.ParseRfc3339 (Str (spec, path, '')) ;
+  RETURN (F64 (t.secs) + F64 (t.nanos) * 1.0E-9) / 86400.0
+END DayAt ;
+
+(* the SVG dash pattern of a line style *)
+PROCEDURE Dash (RO style: STR) : STR =
+BEGIN
+  IF Text.Eq (style, 'Dash') THEN RETURN '6,3' END ;
+  IF Text.Eq (style, 'Dot') THEN RETURN '1.5,2.5' END ;
+  IF Text.Eq (style, 'DashDot') THEN RETURN '6,3,1.5,3' END ;
+  RETURN ''
+END Dash ;
+
+(* the title of series path s: its Title, else its Name *)
+PROCEDURE TitleOf (RO spec, s: STR) : STR =
+BEGIN
+  RETURN Str (spec, s + '.Title', Str (spec, s + '.Name', ''))
+END TitleOf ;
+
+PROCEDURE Heading (RO spec: STR) : STR =
+BEGIN
+  IF NOT On (spec, 'Title.Visible', TRUE) THEN RETURN '' END ;
+  RETURN Str (spec, 'Title.Text', '')
+END Heading ;
+
+(* the figure on a time axis, by Plot.Chart *)
+PROCEDURE Timed (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange =
+VAR
+  c : Plot.ChartSpec ;
+  lines : SLICE OF Plot.Trace ;
+  colors : SLICE OF STR ;
+  d : Data ;
+  n, i, k, used, j : I64 ;
+  s, kind, svg : STR ;
+  lo, hi : F64 ;
+  any : BOOL ;
+BEGIN
+  n := Count (spec) ;
+  c.width := width ;
+  c.height := height ;
+  c.title := Heading (spec) ;
+  c.ylabel := Str (spec, 'LeftAxis.Title.Text', '') ;
+  c.style := FALSE ;
+  lines := NEW (Plot.Trace, n) ;
+  colors := NEW (STR, LEN (Slots)) ;
+  FOR i := 0 TO LEN (colors) - 1 DO colors[i] := '' END ;
+  k := 0 ;
+  used := 0 ;
+  any := FALSE ;
+  lo := 0.0 ;
+  hi := 0.0 ;
+  FOR i := 0 TO n - 1 DO
+    s := 'Series[' + Fmt.I64Str (i) + ']' ;
+    kind := Str (spec, s + '.Kind', 'Line') ;
+    IF On (spec, s + '.Visible', TRUE) AND Values (spec, data, i, TRUE, d) THEN
+      FOR j := 0 TO LEN (d.x) - 1 DO
+        IF NOT any OR d.x[j] < lo THEN lo := d.x[j] END ;
+        IF NOT any OR d.x[j] > hi THEN hi := d.x[j] END ;
+        any := TRUE
+      END ;
+      IF Text.Eq (kind, 'Band') THEN
+        IF NOT c.band THEN
+          c.band := TRUE ;
+          c.bandKey := Slots[used MOD LEN (Slots)] ;
+          c.bandX := Days (d.x) ;
+          c.outerLo := d.low ; c.outerHi := d.high ;
+          c.innerLo := d.low ; c.innerHi := d.high ;
+          c.outerLabel := TitleOf (spec, s) ;
+          c.innerLabel := ''
+        END
+      ELSIF Text.Eq (kind, 'Points') THEN
+        IF NOT c.dots THEN
+          c.dots := TRUE ;
+          c.dotsKey := Slots[used MOD LEN (Slots)] ;
+          c.dotsLabel := TitleOf (spec, s) ;
+          c.dotsX := Days (d.x) ;
+          c.dotsY := d.y
+        END
+      ELSE
+        lines[k].label := TitleOf (spec, s) ;
+        lines[k].short := '' ;
+        lines[k].key := Slots[used MOD LEN (Slots)] ;
+        lines[k].x := Days (d.x) ;
+        lines[k].y := d.y ;
+        lines[k].width := 0.0 ;
+        IF On (spec, s + '.LinePen.Visible', TRUE) THEN lines[k].width := Num (spec, s + '.LinePen.Width', 1.5) END ;
+        lines[k].dash := Dash (Str (spec, s + '.LinePen.Style', 'Solid')) ;
+        lines[k].marks := On (spec, s + '.Pointer.Visible', FALSE) ;
+        k := k + 1
+      END ;
+      IF used < LEN (Slots) THEN colors[used] := Str (spec, s + '.Color', '') END ;
+      used := used + 1
+    END
+  END ;
+  c.lines := SLICE (lines, 0, k) ;
+  IF On (spec, 'BottomAxis.Automatic', TRUE) THEN
+    c.x0 := lo / NanosADay ;
+    c.x1 := hi / NanosADay
+  ELSE
+    c.x0 := DayAt (spec, 'BottomAxis.Minimum') ;
+    c.x1 := DayAt (spec, 'BottomAxis.Maximum')
+  END ;
+  IF c.x1 <= c.x0 THEN c.x1 := c.x0 + 1.0 END ;
+  IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN
+    c.y0 := Num (spec, 'LeftAxis.Minimum', 0.0) ;
+    c.y1 := Num (spec, 'LeftAxis.Maximum', 0.0)
+  END ;
+  c.hoverX := NEW (F64, 0) ;
+  svg := Plot.Chart (c) ;
+  FOR i := 0 TO LEN (colors) - 1 DO
+    IF Text.BLen (colors[i]) > 0 THEN svg := Text.Replace (svg, SlotHex[i], colors[i]) END
+  END ;
+  RETURN svg
+EXCEPT
+| IndexError : RAISE ValueRange
+END Timed ;
+
+(* the figure on a number axis, by Plot.Render *)
+PROCEDURE Numbered (RO spec: STR ; RO data: SLICE OF Data) : STR RAISES ValueRange =
+VAR
+  d : Data ;
+  n, i, k : I64 ;
+  s, kind, color : STR ;
+  dots : BOOL ;
+BEGIN
+  Plot.ClearFigure () ;
+  n := Count (spec) ;
+  k := 0 ;
+  dots := FALSE ;
+  FOR i := 0 TO n - 1 DO
+    s := 'Series[' + Fmt.I64Str (i) + ']' ;
+    kind := Str (spec, s + '.Kind', 'Line') ;
+    IF On (spec, s + '.Visible', TRUE) AND Values (spec, data, i, FALSE, d) THEN
+      IF Text.Eq (kind, 'Points') THEN
+        IF NOT dots THEN Plot.SetDots (d.x, d.y) ; dots := TRUE END
+      ELSIF Text.Eq (kind, 'Line') AND k < 4 THEN
+        Plot.AddLine (d.x, d.y, k, TitleOf (spec, s)) ;
+        color := Str (spec, s + '.Color', '') ;
+        IF Text.BLen (color) > 0 THEN Plot.SetLineColor (k, color) END ;
+        k := k + 1
+      END
+    END
+  END ;
+  Plot.SetLogX (On (spec, 'BottomAxis.Logarithmic', FALSE)) ;
+  Plot.SetLogY (On (spec, 'LeftAxis.Logarithmic', FALSE)) ;
+  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), Str (spec, 'LeftAxis.Title.Text', ''))
+END Numbered ;
+
+PROCEDURE Draw (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange =
+BEGIN
+  IF On (spec, 'BottomAxis.DateTime', FALSE) THEN RETURN Timed (spec, data, width, height) END ;
+  RETURN Numbered (spec, data)
+END Draw ;
+
+END Figure.

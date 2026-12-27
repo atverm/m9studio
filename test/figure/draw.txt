@@ -1,0 +1,22 @@
+# test/figure.sh: a figure on a time axis, drawn by Figure.Draw
+str Title.Text CO2 at the station
+str LeftAxis.Title.Text ppm
+put BottomAxis.DateTime true
+add Monthly Line
+str Series[0].Title monthly mean
+str Series[0].Color #ff0000
+put Series[0].Pointer.Visible true
+put Series[0].Data {"X":["2025-01-15T00:00:00Z","2025-02-15T00:00:00Z","2025-03-15T00:00:00Z","2025-04-15T00:00:00Z"],"Y":[424.1,425.3,null,426.0]}
+add Trend Line
+str Series[1].Title trend
+put Series[1].LinePen {"Width":3,"Style":"Dash"}
+put Series[1].Data {"X":["2025-01-15T00:00:00Z","2025-04-15T00:00:00Z"],"Y":[424.0,426.2]}
+add Spread Band
+str Series[2].Title 25-75 %
+put Series[2].Data {"X":["2025-01-15T00:00:00Z","2025-04-15T00:00:00Z"],"Low":[423.0,425.0],"High":[425.2,427.1]}
+add Hidden Line
+put Series[3].Visible false
+put Series[3].Data {"X":["2025-01-15T00:00:00Z"],"Y":[500.0]}
+put LeftAxis.Automatic false
+put LeftAxis.Minimum 420
+put LeftAxis.Maximum 430

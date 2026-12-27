@@ -1,0 +1,78 @@
+MODULE FigureOps ;
+
+(* FigureOps reads operations on a figure spec, a line each, from the
+   file its first argument names, does them with Figure, and prints the
+   spec after each (test/figure.sh, whose ops.py does the same with
+   Python's json):
+     put PATH JSON     Figure.Put
+     str PATH TEXT     Figure.PutStr
+     drop PATH         Figure.Drop
+     add NAME KIND     Figure.AddSeries
+     swap I J          Figure.Swap
+     get PATH          Figure.Str, Num and On, with the defaults '-', -1
+                       and FALSE, and Has
+   A refused one prints "bad PATH: WHAT" and leaves the spec as it was.
+   With a second argument, it then writes Draw's figure of the spec,
+   640 by 400, to that file. *)
+
+IMPORT Fmt ;
+IMPORT Figure ;
+IMPORT Io ;
+IMPORT Text ;
+
+CONST
+  Dash = '-' ;
+
+VAR
+  spec, line, op, rest, a, b : STR ;
+  lines : SLICE OF STR ;
+  i : I64 ;
+  none : SLICE OF Figure.Data ;
+  pool : POOL ;
+
+(* the first word of s, and what is after it *)
+PROCEDURE Cut (RO s: STR ; VAR first, after: STR) =
+VAR
+  at : I64 ;
+BEGIN
+  at := Text.FindChar (s, ' ') ;
+  IF at < 0 THEN first := s ; after := '' ; RETURN END ;
+  first := SLICE (s, 0, at) ;
+  after := SLICE (s, at + 1, Text.BLen (s) - at - 1)
+END Cut ;
+
+BEGIN
+  IF Io.ArgCount () < 2 THEN Io.ErrLine ('FigureOps OPS [SVG]') ; Io.Halt (2) END ;
+  lines := Text.Split (Io.ReadFile (Io.Arg (pool, 1)), 0AC) ;
+  spec := '' ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    line := lines[i] ;
+    IF Text.BLen (line) > 0 AND NOT Text.StartsWith (line, '#') THEN
+      Cut (line, op, rest) ;
+      BEGIN
+        IF Text.Eq (op, 'put') THEN Cut (rest, a, b) ; spec := Figure.Put (spec, a, b)
+        ELSIF Text.Eq (op, 'str') THEN Cut (rest, a, b) ; spec := Figure.PutStr (spec, a, b)
+        ELSIF Text.Eq (op, 'drop') THEN spec := Figure.Drop (spec, rest)
+        ELSIF Text.Eq (op, 'add') THEN Cut (rest, a, b) ; spec := Figure.AddSeries (spec, a, b)
+        ELSIF Text.Eq (op, 'swap') THEN
+          Cut (rest, a, b) ;
+          spec := Figure.Swap (spec, Io.ParseI64 (a), Io.ParseI64 (b))
+        ELSIF Text.Eq (op, 'get') THEN
+          a := Figure.Str (spec, rest, Dash) ;
+          Io.WriteLine ($'got ${a} ${Fmt.Short (Figure.Num (spec, rest, -1.0))} ${Figure.On (spec, rest, FALSE)} ${Figure.Has (spec, rest)}')
+        ELSE Io.ErrLine ('FigureOps: no operation ' + op) ; Io.Halt (2) END
+      EXCEPT
+      | Figure.BadPath (path, what) : Io.WriteLine ($'bad ${path}: ${what}')
+      END ;
+      IF NOT Text.Eq (op, 'get') THEN Io.WriteLine (spec) END
+    END
+  END ;
+  IF Io.ArgCount () > 2 THEN
+    none := NEW (Figure.Data, 0) ;
+    Io.WriteFile (Io.Arg (pool, 2), Figure.Draw (spec, none, 640, 400))
+  END
+EXCEPT
+| Io.IOError : Io.ErrLine ('FigureOps: a file could not be read or written') ; Io.Halt (2)
+| ValueRange : Io.ErrLine ('FigureOps: a value out of range') ; Io.Halt (2)
+| IndexError : Io.ErrLine ('FigureOps: an index out of range') ; Io.Halt (2)
+END FigureOps.
