@@ -156,8 +156,19 @@ Windows machine on GitHub cost the user's minutes.
    not held to its sum) turned it red. On the Mac, m9c 0.32 dropped
    SQLite's link words (the SDK has only `libsqlite3.tbd`); m9 develop
    (e4fc8087) counts the SDK's `.tbd`, and with an m9c from it the gate
-   is green on the Mac with no `LIBRARY_PATH`. Not
-   yet: `install.ps1`, the fresh containers, installing m9c itself.
+   is green on the Mac with no `LIBRARY_PATH`.
+   `install.ps1` (2026-12-27) does the same on Windows: Git for Windows
+   (winget, asked first), m9 (the m9c named or on PATH, at least 0.33,
+   with its gcc beside it; else m9's Windows zip, held to the sha256 of
+   its `.receipt` and installed by its own `install.bat`), the release
+   held to SHA256SUMS into `%LOCALAPPDATA%\M9Studio\VERSION`, the IDE built
+   in Git's sh with m9's gcc, `m9ide.cmd`, the user PATH and the Start
+   menu (each asked first), and the IDE started. `test/installwin.sh`
+   on the Windows VM: with `-M9C` the IDE built; from m9's 0.33.0-dev
+   zip, m9 and the IDE; a changed tarball refused with nothing
+   installed; a changed zip refused against its receipt. A sabotage (the
+   receipt not compared) turned it red. Not yet: the fresh containers,
+   and m9c 0.33.0 published (until then, `-M9Zip` names a zip).
 3. `zig cc` for other targets; Linux and Windows first, then macOS, then
    the page through it instead of clang.
 4. Packaging per system: the folder, the `.app`, the trial of one

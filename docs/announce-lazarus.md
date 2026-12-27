@@ -150,8 +150,7 @@ This is an early release (0.1.0).
 - macOS (Cocoa) and Windows build and run programs; the IDE on both is
   still being tested.
 - M9 Studio needs m9c 0.33, which is about to be released.
-- One script installs it on Linux and macOS (below). A Windows installer
-  is in the works.
+- One script installs it on Linux and macOS, another on Windows (below).
 - M9 Studio's licence is GPL 3 with a runtime library exception, so
   programs you build with it can carry any licence. On the desktop it
   links the LCL (modified LGPL).
@@ -182,7 +181,10 @@ What the system needs first:
 - **macOS:** the Command Line Tools (`xcode-select --install`) and
   Homebrew's m9c, which brings what it needs. For web pages:
   `brew install wasi-libc wasi-runtimes lld`.
-- **Windows:** the installer (`install.ps1`) is in the works.
+- **Windows:** in PowerShell,
+  `irm https://raw.githubusercontent.com/atverm/m9studio/main/install.ps1 | iex`.
+  It installs Git for Windows (with winget, asked first) and m9's
+  Windows package, which brings its own gcc, when they are not there.
 
 ## More information
 
