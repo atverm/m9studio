@@ -17,7 +17,7 @@ TYPE
            MainMenu, PopupMenu, MenuItem, ActionList, Action, Timer, OpenDialog, SaveDialog, Chart,
            SelectDirectoryDialog, CodeEdit, ToolBar, ToolButton, StatusBar, Process, Surface,
            Connection, Query, DBGrid, DBEdit, DBMemo, DBCheckBox, DBText, DBNavigator, MapChart,
-           PlotChart, DBComboBox, Card, Alert, Badge) ;
+           PlotChart, DBComboBox, Card, Alert, Badge, ColorButton) ;
   (* The order is Gui.Kind's, and the backends'. *)
 
   Kind = (Plain, Truth, Number, Choice, Lines, Numbers, Color, Style, File, Ref, Event) ;
@@ -69,7 +69,7 @@ IMPORT Layout ;
 IMPORT Text ;
 
 CONST
-  Classes = 54 ;
+  Classes = 55 ;
   (* what several controls have *)
   Look = ' Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain Color:Color Font.Color:Color'
          + ' Font.Height:Number=0 Font.Style:Style=[] PopupMenu:Ref(PopupMenu)' ;
@@ -78,7 +78,7 @@ CONST
   Focus = ' OnEnter:Event=Enter OnExit:Event=Exit OnKeyDown:Event=KeyDown' ;
   Inside = 'Label,Edit,Button,Panel,Memo,CheckBox,RadioButton,RadioGroup,ComboBox,ListBox,SpinEdit,DateEdit,'
            + 'ProgressBar,TrackBar,Image,GroupBox,ScrollBox,PageControl,Splitter,StringGrid,TreeView,PaintBox,Chart,'
-           + 'CodeEdit,ToolBar,StatusBar,Surface,DBGrid,DBEdit,DBMemo,DBCheckBox,DBText,DBNavigator,MapChart,PlotChart,DBComboBox,Card,Alert,Badge' ;
+           + 'CodeEdit,ToolBar,StatusBar,Surface,DBGrid,DBEdit,DBMemo,DBCheckBox,DBText,DBNavigator,MapChart,PlotChart,DBComboBox,Card,Alert,Badge,ColorButton' ;
 
 VAR
   pool : POOL ;
@@ -310,6 +310,11 @@ BEGIN
   (* Bootstrap's badge: a small bold label on a variant's colour *)
   Enter (Class.Badge, 48, 20, TRUE, '', 'Caption',
          'Caption:Plain>Text Variant:Choice(None,Primary,Secondary,Success,Danger,Warning,Info,Light,Dark)' + Look + Mouse) ;
+  (* a colour to choose: a button in the colour, which opens the system's
+     colour picker (a page's <input type="color">); its ButtonColor is the
+     Text, #rrggbb, and OnChange says another was chosen *)
+  Enter (Class.ColorButton, 40, 24, TRUE, '', '',
+         'ButtonColor:Plain>Text' + Look + ' OnChange:Event=Change') ;
   Enter (Class.ScrollBox, 185, 41, TRUE, Inside, '', Look) ;
   Enter (Class.PageControl, 200, 100, TRUE, 'TabSheet', '', 'ActivePage:Ref(TabSheet)' + Look + ' OnChange:Event=Change') ;
   Enter (Class.TabSheet, 192, 68, TRUE, Inside, 'Caption', 'Caption:Plain>Text') ;
@@ -380,7 +385,7 @@ BEGIN
      the markers from the program (MapChart.SetMarker); a click on a
      marker is its Selection, and ItemIndex says which *)
   Enter (Class.MapChart, 300, 200, TRUE, '', '',
-         'Projection:Choice(NaturalEarth,PlateCarree) West:Number=-180 East:Number=180 South:Number=-90'
+         'Projection:Choice(NaturalEarth,PlateCarree,Orthographic) West:Number=-180 East:Number=180 South:Number=-90'
          + ' North:Number=90 Graticule:Number=30 Backdrop:Choice(None,BlueMarble,BlueMarbleFine) Detail:Choice(Coarse,Fine,Finest)'
          + ' Borders:Truth Lakes:Truth Zoom:Truth UserEdit:Truth=TRUE' + Look + Mouse + ' OnSelection:Event=Selection') ;
   (* a figure: an SVG document from the program (PlotChart.SetFigure), as

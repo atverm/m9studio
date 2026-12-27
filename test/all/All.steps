@@ -1,97 +1,97 @@
 linux offset 0 25
 windows offset 0 19
-lines 50
+lines 51
 click 82 45
 type a
-lines 51
-type b
 lines 52
+type b
+lines 53
 type c
 key Tab
-lines 54
-click 200 45
 lines 55
+click 200 45
+lines 56
 click 62 77
-lines 57
-click 220 77
 lines 58
-click 290 150
+click 220 77
 lines 59
+click 290 150
+lines 60
 page click 210 131
 linux click 210 131
 windows click 210 123
-lines 60
+lines 61
 click 60 150
 key Control+End
 type z
-lines 61
+lines 62
 click 40 181
 wait 0.2
 type r
-lines 62
-type e
 lines 63
-type d
+type e
 lines 64
+type d
+lines 65
 key Tab
 key ArrowDown
-lines 66
+lines 67
 click 275 79
 key ArrowUp
-lines 67
+lines 68
 desktop click 209 258
 page click 206 245
 key ArrowRight
-lines 68
-click 42 294
 lines 69
-click 240 320
+click 42 294
 lines 70
+click 240 320
+lines 71
 type Qx
 key Enter
-lines 71
+lines 72
 rclick 440 40
 key ArrowDown
 key Enter
-lines 72
-click 440 40
 lines 73
+click 440 40
+lines 74
 page click 430 188
 linux click 430 188
 windows click 430 180
-lines 74
+lines 75
 drag 500 221 500 181
 click 412 198
-lines 75
-click 449 235
 lines 76
+click 449 235
+lines 77
 shot
 click 440 70
-lines 77
-key Control+q
 lines 78
+key Control+q
+lines 79
 click 20 -14
 key ArrowDown
 key ArrowDown
 key Enter
-lines 79
+lines 80
 key Control+o
 choose in.txt
-lines 81
-save out.txt
 lines 82
+save out.txt
+lines 83
 move 240 450
 wait 0.5
 move 295 386
-lines 83
-move 250 440
 lines 84
-move 30 400
+move 250 440
 lines 85
-move 80 400
+move 30 400
 lines 86
+move 80 400
+lines 87
 click 295 386
-lines 88
-resize 700 540
 lines 89
+resize 700 540
+lines 90
 shot

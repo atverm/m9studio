@@ -40,7 +40,7 @@ type
     kMainMenu, kPopupMenu, kMenuItem, kActionList, kAction, kTimer, kOpenDialog, kSaveDialog, kChart,
     kSelectDirectoryDialog, kCodeEdit, kToolBar, kToolButton, kStatusBar, kProcess, kSurface,
     kConnection, kQuery, kDBGrid, kDBEdit, kDBMemo, kDBCheckBox, kDBText, kDBNavigator,
-    kMapChart, kPlotChart, kDBComboBox, kCard, kAlert, kBadge);   { Connection to DBNavigator are Gui's alone: it makes them as others }
+    kMapChart, kPlotChart, kDBComboBox, kCard, kAlert, kBadge, kColorButton);   { Connection to DBNavigator are Gui's alone: it makes them as others }
 
   TProp = (pText, pColor, pFontColor, pFontHeight, pFontStyle, pEnabled, pVisible, pHint, pPopupMenu,
     pAlignment, pVerticalAlign, pWordWrap, pAutoSize, pReadOnly, pMaxLength, pTextHint, pEchoMode,
@@ -346,6 +346,15 @@ type
     drawn (a box, or a circle; the primary colour with a white tick or dot
     when it is on), its caption beside it; Space and a click turn it, a
     radio button turns off the others of its container; OnChange tells }
+  { the ColorButton: the LCL's, whose colour dialog on GTK 3 reads GTK's
+    colour chooser as the old colour selection it is not, and answers
+    another colour than the one chosen (Lazarus' gtk3wsdialogs.pp,
+    2026-12-27); on GTK 3 it asks the chooser itself }
+  TM9ColorButton = class(TColorButton)
+  protected
+    procedure ShowColorDialog; override;
+  end;
+
   TBootCheck = class(TCustomControl)
   private
     FChecked, FKey: Boolean;
@@ -1606,6 +1615,30 @@ end;
 
 const
   BoxSize = 13;                  { .form-check-input: 1em of our 13 pixels }
+
+procedure TM9ColorButton.ShowColorDialog;
+{$IFDEF LCLgtk3}
+var
+  D: PGtkWidget;
+  C: TGdkRGBA;
+  V: TColor;
+begin
+  D := PGtkWidget(gtk_color_chooser_dialog_new('Select color', nil));
+  V := ColorToRGB(ButtonColor);
+  C.red := Red(V) / 255; C.green := Green(V) / 255; C.blue := Blue(V) / 255; C.alpha := 1;
+  gtk_color_chooser_set_rgba(PGtkColorChooser(D), @C);
+  if gtk_dialog_run(PGtkDialog(D)) = Ord(GTK_RESPONSE_OK) then
+  begin
+    gtk_color_chooser_get_rgba(PGtkColorChooser(D), @C);
+    ButtonColor := RGBToColor(Round(C.red * 255), Round(C.green * 255), Round(C.blue * 255));
+  end;
+  gtk_widget_destroy(D);
+end;
+{$ELSE}
+begin
+  inherited ShowColorDialog;
+end;
+{$ENDIF}
 
 constructor TBootCheck.Create(AOwner: TComponent);
 begin
@@ -3051,6 +3084,24 @@ begin
   end;
 end;
 
+{ a colour as #rrggbb, and back; what is no #rrggbb is the colour it was }
+function HexOf(C: TColor): string;
+var
+  V: TColor;
+begin
+  V := ColorToRGB(C);
+  Result := '#' + LowerCase(IntToHex(Red(V), 2) + IntToHex(Green(V), 2) + IntToHex(Blue(V), 2));
+end;
+
+function ColorOfHex(const S: string; Was: TColor): TColor;
+var
+  V: Integer;
+begin
+  Result := Was;
+  if (Length(S) <> 7) or (S[1] <> '#') or not TryStrToInt('$' + Copy(S, 2, 6), V) then Exit;
+  Result := RGBToColor((V shr 16) and 255, (V shr 8) and 255, V and 255);
+end;
+
 procedure PutText(T: TItem; const S: string);
 var
   D: TDateTime;
@@ -3067,6 +3118,7 @@ begin
     kPanel: TPanel(T.C).Caption := S;
     kCard: TCard(T.C).Caption := S;
     kAlert, kBadge: TControl(T.C).Caption := S;
+    kColorButton: TColorButton(T.C).ButtonColor := ColorOfHex(S, TColorButton(T.C).ButtonColor);
     kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox: TOpen(T.C).Caption := Marked(S);
     kTabSheet: TTabSheet(T.C).Caption := S;
     kComboBox: TComboBox(T.C).Text := S;
@@ -3100,7 +3152,7 @@ end;
 
 function HasText(K: TKind): Boolean;
 begin
-  Result := K in [kWindow, kEdit, kMemo, kLabel, kPanel, kCard, kAlert, kBadge, kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox,
+  Result := K in [kWindow, kEdit, kMemo, kLabel, kPanel, kCard, kAlert, kBadge, kColorButton, kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox,
                   kTabSheet, kComboBox, kDateEdit, kMenuItem, kAction, kOpenDialog, kSaveDialog,
                   kSelectDirectoryDialog, kCodeEdit, kToolButton, kStatusBar];
 end;
@@ -3115,6 +3167,7 @@ begin
     kPanel: Result := TPanel(T.C).Caption;
     kCard: Result := TCard(T.C).Caption;
     kAlert, kBadge: Result := TControl(T.C).Caption;
+    kColorButton: Result := HexOf(TColorButton(T.C).ButtonColor);
     kButton, kCheckBox, kRadioButton, kRadioGroup, kGroupBox: Result := Unmarked(TOpen(T.C).Caption);
     kTabSheet: Result := TTabSheet(T.C).Caption;
     kComboBox: Result := TComboBox(T.C).Text;
@@ -3385,6 +3438,12 @@ begin
     kProgressBar:
       if (T.Win <> nil) and T.Win.Boot then T.C := TBootProgress.Create(F)
       else T.C := TProgressBar.Create(F);
+    kColorButton:
+      begin
+        T.C := TM9ColorButton.Create(F);
+        TColorButton(T.C).ButtonColor := clBlack;
+        TColorButton(T.C).OnColorChanged := @T.Change;   { a speed button: no focus, so no Focuses }
+      end;
     kTrackBar:
       begin
         T.C := TTrackBar.Create(F);

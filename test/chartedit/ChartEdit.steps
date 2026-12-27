@@ -2,15 +2,18 @@ wait 2
 click 545 22
 click 545 58
 until spec {"Title":{"Text":"CO2 at the station"},"LeftAxis":{"Title":{"Text":"ppm"}},"BottomAxis":{"DateTime":true},"Series":[{"Name":"Monthly","Title":"monthly mean"},{"Name":"Trend","Title":"trend"}]}
-until figure title "CO2 at the station" markers 0 red 0 dashed 0
+until figure title "CO2 at the station" markers 0 black 0 dashed 0
 rclick 200 150
 window Chart settings
 click 280 71
 all
 type CO2, edited
 click 170 25
-click 314 163
-type #ff0000
+click 284 163
+window Select color
+click 459 164
+click 438 276
+window Chart settings
 click 280 316
 click 60 89
 click 339 283
@@ -30,8 +33,8 @@ click 320 416
 gone
 wait 1
 click 545 58
-until spec {"Title":{"Text":"CO2, edited"},"LeftAxis":{"Title":{"Text":"ppm"},"Automatic":false,"Minimum":420,"Maximum":430},"BottomAxis":{"DateTime":true},"Series":[{"Name":"Trend","Title":"trend","LinePen":{"Style":"Dash"}},{"Name":"Monthly","Title":"monthly mean","Color":"#ff0000","Pointer":{"Visible":true}}]}
-until figure title "CO2, edited" markers 11 red 13 dashed 1
+until spec {"Title":{"Text":"CO2, edited"},"LeftAxis":{"Title":{"Text":"ppm"},"Automatic":false,"Minimum":420,"Maximum":430},"BottomAxis":{"DateTime":true},"Series":[{"Name":"Trend","Title":"trend","LinePen":{"Style":"Dash"}},{"Name":"Monthly","Title":"monthly mean","Color":"#000000","Pointer":{"Visible":true}}]}
+until figure title "CO2, edited" markers 11 black 13 dashed 1
 rclick 200 150
 window Chart settings
 click 45 25
@@ -44,5 +47,5 @@ click 416 416
 gone
 wait 1
 click 545 58
-until spec {"Title":{"Text":"CO2, edited"},"LeftAxis":{"Title":{"Text":"ppm"},"Automatic":false,"Minimum":420,"Maximum":430},"BottomAxis":{"DateTime":true},"Series":[{"Name":"Trend","Title":"trend","LinePen":{"Style":"Dash"}},{"Name":"Monthly","Title":"monthly mean","Color":"#ff0000","Pointer":{"Visible":true}}]}
-until figure title "CO2, edited" markers 11 red 13 dashed 1
+until spec {"Title":{"Text":"CO2, edited"},"LeftAxis":{"Title":{"Text":"ppm"},"Automatic":false,"Minimum":420,"Maximum":430},"BottomAxis":{"DateTime":true},"Series":[{"Name":"Trend","Title":"trend","LinePen":{"Style":"Dash"}},{"Name":"Monthly","Title":"monthly mean","Color":"#000000","Pointer":{"Visible":true}}]}
+until figure title "CO2, edited" markers 11 black 13 dashed 1

@@ -1,0 +1,53 @@
+MODULE GlobeCheck ;
+
+(* GlobeCheck prints where MapDraw's globe (Orthographic) puts places and
+   finds pixels, for test/globe.sh, whose globe.py asks PROJ the same:
+     view LON0 LAT0 W H S       the globe's middle, the size, pixels a unit
+     at LON LAT X Y SEEN        a place, its pixel, 1 when it is seen
+     under X Y LON LAT OK       a pixel, the place under it, 1 on the globe
+   for three views, a grid of places and a grid of pixels each. *)
+
+IMPORT Io ;
+IMPORT MapDraw ;
+
+CONST
+  W = 420 ; H = 300 ;
+
+VAR
+  v : MapDraw.View ;
+  k, i, j : I64 ;
+  lon, lat, x, y : F64 ;
+  seen : BOOL ;
+
+PROCEDURE One (b: BOOL) : I64 = BEGIN IF b THEN RETURN 1 END ; RETURN 0 END One ;
+
+BEGIN
+  FOR k := 0 TO 2 DO
+    v := MapDraw.World () ;
+    v.proj := MapDraw.Projection.Orthographic ;
+    CASE k OF
+    | 0 : v.west := -30.0 ; v.east := 40.0 ; v.south := 30.0 ; v.north := 70.0      (* 5 E 50 N *)
+    | 1 : v.west := 150.0 ; v.east := 250.0 ; v.south := -80.0 ; v.north := -20.0   (* 160 W 50 S, across the date line *)
+    ELSE v.west := -10.0 ; v.east := 10.0 ; v.south := 80.0 ; v.north := 100.0 ; v.zoom := 2.5   (* the pole, nearer *)
+    END ;
+    Io.WriteLine ($'view ${(v.west + v.east) / 2.0} ${(v.south + v.north) / 2.0} ${W} ${H} ${v.zoom}') ;
+    FOR i := 0 TO 23 DO
+      FOR j := 0 TO 11 DO
+        lon := -180.0 + 15.0 * F64 (i) + 2.5 ;
+        lat := -82.5 + 15.0 * F64 (j) ;
+        seen := MapDraw.Shown (v, W, H, lon, lat, x, y) ;
+        Io.WriteLine ($'at ${lon} ${lat} ${x} ${y} ${One (seen)}')
+      END
+    END ;
+    FOR i := 0 TO 20 DO
+      FOR j := 0 TO 14 DO
+        x := 20.0 * F64 (i) + 3.0 ;
+        y := 20.0 * F64 (j) + 7.0 ;
+        seen := MapDraw.Under (v, W, H, x, y, lon, lat) ;
+        Io.WriteLine ($'under ${x} ${y} ${lon} ${lat} ${One (seen)}')
+      END
+    END
+  END
+EXCEPT
+| ValueRange : Io.ErrLine ('GlobeCheck: a value out of range') ; Io.Halt (2)
+END GlobeCheck.

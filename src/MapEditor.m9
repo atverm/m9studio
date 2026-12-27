@@ -169,7 +169,7 @@ VAR
 BEGIN
   win := Gui.Form ('Map settings', 424, 400) ;
   view := Gui.Add (Gui.Kind.GroupBox, win, 'View', 12, 8, 400, 150) ;
-  proj := Choice (view, 'Projection', 'Natural Earth' + Nl + 'Plate Carrée', 10, 6) ;
+  proj := Choice (view, 'Projection', 'Natural Earth' + Nl + 'Plate Carrée' + Nl + 'Globe (orthographic)', 10, 6) ;
   west := Spin (view, 'West', 10, 40, -180, 180) ;
   east := Spin (view, 'East', 206, 40, -180, 180) ;
   south := Spin (view, 'South', 10, 72, -90, 90) ;

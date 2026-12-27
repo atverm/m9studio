@@ -1,7 +1,8 @@
 #!/bin/sh
 # chartedit.sh holds a chart's settings window (src/ChartEditor.m9): a
 # right click on test/chartedit's chart opens it with the chart's spec;
-# the title changed, the first series red with markers, the second dashed
+# the title changed, the first series black (from the system's colour
+# picker) with markers, the second dashed
 # and moved up, the left axis from 420 to 430, and OK, the chart's spec is
 # that and its figure shows it (test/chartedit/ChartEdit.steps); changed
 # again, a series added, and Cancel, the spec is what it was.  The program

@@ -17,9 +17,10 @@ BEGIN
   | All : AllForm.Quiet (form, c)
   | Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction, Popup,
     PopItem, Clock, Opener, Saver, Title, Field, Go, Act, Check, One, Two,
-    Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1, Paint1,
-    Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper,
-    Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+    Spin, Swatch, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
+    Paint1, Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider,
+    Upper, Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond,
+    Deep :
   END
 END OnClosed ;
 
@@ -41,9 +42,9 @@ BEGIN
   | OnFirst : AllForm.Clicked (form, c)
   | OnSecond : AllForm.Clicked (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, Actions, Popup, Clock, Opener,
-    Saver, Field, Act, Spin, Notes, List, Combo, Pick, Day, Bar, Track,
-    Paint1, Grid, Figure1, Curve, Globe, Right1, Box, Tied, Upper, Tree,
-    Split, Pages, First, Second, Scroller, Deep :
+    Saver, Field, Act, Spin, Swatch, Notes, List, Combo, Pick, Day, Bar,
+    Track, Paint1, Grid, Figure1, Curve, Globe, Right1, Box, Tied, Upper,
+    Tree, Split, Pages, First, Second, Scroller, Deep :
   END
 END OnClick ;
 
@@ -53,9 +54,10 @@ BEGIN
   | Clock : AllForm.Ticked (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Opener, Saver, Title, Field, Go, Act, Check, One, Two,
-    Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1, Paint1,
-    Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper,
-    Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+    Spin, Swatch, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
+    Paint1, Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider,
+    Upper, Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond,
+    Deep :
   END
 END OnTimer ;
 
@@ -66,9 +68,10 @@ BEGIN
   | Saver : AllForm.Accepted (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Title, Field, Go, Act, Check, One, Two, Spin,
-    Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1, Paint1, Grid,
-    Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper, Tree,
-    Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+    Swatch, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
+    Paint1, Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider,
+    Upper, Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond,
+    Deep :
   END
 END OnAccept ;
 
@@ -78,6 +81,7 @@ BEGIN
   | Field : AllForm.Changed (form, c)
   | Check : AllForm.Changed (form, c)
   | Spin : AllForm.Changed (form, c)
+  | Swatch : AllForm.Changed (form, c)
   | Notes : AllForm.Changed (form, c)
   | Combo : AllForm.Changed (form, c)
   | Pick : AllForm.Changed (form, c)
@@ -98,9 +102,9 @@ BEGIN
   | Grid : AllForm.Done (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Opener, Saver, Title, Go, Act, Check, One, Two,
-    Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1, Paint1,
-    Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper, Tree,
-    Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+    Spin, Swatch, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
+    Paint1, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper,
+    Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
   END
 END OnEditingDone ;
 
@@ -110,9 +114,10 @@ BEGIN
   | Field : AllForm.Entered (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Opener, Saver, Title, Go, Act, Check, One, Two,
-    Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1, Paint1,
-    Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper,
-    Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+    Spin, Swatch, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
+    Paint1, Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider,
+    Upper, Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond,
+    Deep :
   END
 END OnEnter ;
 
@@ -122,9 +127,10 @@ BEGIN
   | Field : AllForm.Left1 (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Opener, Saver, Title, Go, Act, Check, One, Two,
-    Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1, Paint1,
-    Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper,
-    Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+    Spin, Swatch, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
+    Paint1, Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider,
+    Upper, Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond,
+    Deep :
   END
 END OnExit ;
 
@@ -138,9 +144,9 @@ BEGIN
   | Tree : AllForm.Selected (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Opener, Saver, Title, Field, Go, Act, Check, One,
-    Two, Spin, Notes, Group, Combo, Day, Bar, Track, Picture1, Paint1,
-    Figure1, Curve, Right1, Box, InBox, Tied, Hider, Upper, Split, Pages,
-    First, OnFirst, Second, Scroller, OnSecond, Deep :
+    Two, Spin, Swatch, Notes, Group, Combo, Day, Bar, Track, Picture1,
+    Paint1, Figure1, Curve, Right1, Box, InBox, Tied, Hider, Upper, Split,
+    Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
   END
 END OnSelection ;
 
@@ -150,9 +156,10 @@ BEGIN
   | Paint1 : AllForm.Painted (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Opener, Saver, Title, Field, Go, Act, Check, One,
-    Two, Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
-    Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper,
-    Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+    Two, Spin, Swatch, Notes, List, Group, Combo, Pick, Day, Bar, Track,
+    Picture1, Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider,
+    Upper, Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond,
+    Deep :
   END
 END OnPaint ;
 
@@ -162,9 +169,10 @@ BEGIN
   | Paint1 : AllForm.Mouse (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Opener, Saver, Title, Field, Go, Act, Check, One,
-    Two, Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
-    Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper,
-    Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+    Two, Spin, Swatch, Notes, List, Group, Combo, Pick, Day, Bar, Track,
+    Picture1, Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider,
+    Upper, Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond,
+    Deep :
   END
 END OnMouseDown ;
 
@@ -175,9 +183,9 @@ BEGIN
   | Globe : AllForm.Hovered (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Opener, Saver, Title, Field, Go, Act, Check, One,
-    Two, Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
-    Paint1, Grid, Curve, Right1, Box, InBox, Tied, Hider, Upper, Tree, Split,
-    Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+    Two, Spin, Swatch, Notes, List, Group, Combo, Pick, Day, Bar, Track,
+    Picture1, Paint1, Grid, Curve, Right1, Box, InBox, Tied, Hider, Upper,
+    Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
   END
 END OnMouseMove ;
 
@@ -187,9 +195,10 @@ BEGIN
   | Figure1 : AllForm.Resized (form, c)
   | All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Opener, Saver, Title, Field, Go, Act, Check, One,
-    Two, Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
-    Paint1, Grid, Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper, Tree,
-    Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep :
+    Two, Spin, Swatch, Notes, List, Group, Combo, Pick, Day, Bar, Track,
+    Picture1, Paint1, Grid, Curve, Globe, Right1, Box, InBox, Tied, Hider,
+    Upper, Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond,
+    Deep :
   END
 END OnResize ;
 

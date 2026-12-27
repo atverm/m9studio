@@ -22,7 +22,10 @@ DEFINITION MODULE MapDraw ;
 IMPORT Chart ;
 
 TYPE
-  Projection = (NaturalEarth, PlateCarree) ;
+  Projection = (NaturalEarth, PlateCarree, Orthographic) ;
+    (* Orthographic is the globe, seen from far away above the middle of
+       the window (west .. east, south .. north): the whole half of the
+       world facing it, the other half hidden.  Dragging turns it. *)
   Detail = (Coarse, Fine, Finest) ;
     (* the lines: Natural Earth's 1:110m coast (m9c's Map), its 1:50m
        coast, borders and lakes (the kit's lines.txt), its 1:10m ones
@@ -80,6 +83,14 @@ PROCEDURE ReadCsv (VAR pool: POOL ; RO text: STR) : Lines ;
      line, a polyline's points in a run of the same kind and line *)
 
 PROCEDURE Locate (RO v: View ; w, h: I64 ; lon, lat: F64 ; VAR x, y: F64) RAISES ValueRange ;
+
+PROCEDURE Shown (RO v: View ; w, h: I64 ; lon, lat: F64 ; VAR x, y: F64) : BOOL RAISES ValueRange ;
+  (* Shown is Locate, and says whether the point is seen: FALSE on the
+     hidden half of the globe *)
+
+PROCEDURE Under (RO v: View ; w, h: I64 ; x, y: F64 ; VAR lon, lat: F64) : BOOL RAISES ValueRange ;
+  (* Under answers the place under pixel x, y of the globe (Orthographic);
+     FALSE off the globe, and for the other projections *)
   (* where lon, lat falls in a control w by h pixels, from its top left *)
 
 PROCEDURE Draw (VAR pool: POOL ; RO v: View ; RO lines: Lines ; RO markers: SLICE OF Marker ; w, h: I64)
@@ -137,6 +148,7 @@ TYPE
   Fit = RECORD
     lon0, cx, cy, s : F64 ;    (* the middle meridian; the view's centre; pixels to a unit *)
     w, h : F64 ;
+    lat0 : F64 ;               (* the globe's: the latitude it is seen above *)
   END ;
 
 PROCEDURE World () : View =
@@ -297,8 +309,44 @@ BEGIN
   CASE v.proj OF
   | NaturalEarth : Map.NaturalEarth (rel, lat, x, y)
   | PlateCarree : Map.PlateCarree (rel, lat, x, y)
+  | Orthographic : x := 0.0 ; y := 0.0
   END
 END Project ;
+
+CONST
+  Rad = 0.017453292519943295 ;  (* a degree in radians *)
+
+(* the globe: a point rel degrees east of the middle meridian and lat
+   north on the unit sphere seen above lat0; FALSE on the hidden half *)
+PROCEDURE Globe (rel, lat, lat0: F64 ; VAR x, y: F64) : BOOL =
+VAR
+  p, q, d : F64 ;
+BEGIN
+  p := lat * Rad ; q := lat0 * Rad ; d := rel * Rad ;
+  x := Math.Cos (p) * Math.Sin (d) ;
+  y := Math.Cos (q) * Math.Sin (p) - Math.Sin (q) * Math.Cos (p) * Math.Cos (d) ;
+  RETURN Math.Sin (q) * Math.Sin (p) + Math.Cos (q) * Math.Cos (p) * Math.Cos (d) >= 0.0
+EXCEPT
+| ValueRange : x := 0.0 ; y := 0.0 ; RETURN FALSE
+END Globe ;
+
+(* the way back: the longitude (east of the middle meridian) and latitude
+   of a point of the disc; FALSE off it *)
+PROCEDURE GlobeBack (x, y, lat0: F64 ; VAR rel, lat: F64) : BOOL =
+VAR
+  r, c, q : F64 ;
+BEGIN
+  r := Math.Sqrt (x * x + y * y) ;
+  IF r > 1.0 THEN RETURN FALSE END ;
+  q := lat0 * Rad ;
+  IF r < 1.0e-12 THEN rel := 0.0 ; lat := lat0 ; RETURN TRUE END ;
+  c := Math.Asin (r) ;
+  lat := Math.Asin (Math.Cos (c) * Math.Sin (q) + y * Math.Sin (c) * Math.Cos (q) / r) / Rad ;
+  rel := Math.Atan2 (x * Math.Sin (c), r * Math.Cos (q) * Math.Cos (c) - y * Math.Sin (q) * Math.Sin (c)) / Rad ;
+  RETURN TRUE
+EXCEPT
+| ValueRange : RETURN FALSE
+END GlobeBack ;
 
 PROCEDURE Fitted (RO v: View ; w, h: I64) : Fit RAISES ValueRange =
 VAR
@@ -309,6 +357,15 @@ BEGIN
   span := Span (v) ;
   half := span / 2.0 ;
   f.lon0 := v.west + half ;
+  f.lat0 := Math.Min (Math.Max ((v.south + v.north) / 2.0, -90.0), 90.0) ;
+  IF v.proj = Projection.Orthographic THEN
+    f.w := F64 (w) ;
+    f.h := F64 (h) ;
+    f.cx := v.panX ;
+    f.cy := v.panY ;
+    f.s := Math.Max (Math.Min (f.w, f.h) / 2.0 - F64 (Margin), 0.0) * Math.Max (v.zoom, 1.0) ;
+    RETURN f
+  END ;
   x0 := 1.0e300 ; x1 := -1.0e300 ; y0 := 1.0e300 ; y1 := -1.0e300 ;
   FOR side := 0 TO 3 DO
     FOR i := 0 TO Steps DO
@@ -332,19 +389,49 @@ BEGIN
   RETURN f
 END Fitted ;
 
-PROCEDURE Place (RO v: View ; RO f: Fit ; lon, lat: F64 ; VAR x, y: F64) =
+(* where a point is drawn, and whether it is seen (FALSE on the hidden
+   half of the globe) *)
+PROCEDURE Seen (RO v: View ; RO f: Fit ; lon, lat: F64 ; VAR x, y: F64) : BOOL =
 VAR
   px, py : F64 ;
+  seen : BOOL ;
 BEGIN
-  Project (v, Rel (lon, f.lon0), lat, px, py) ;
+  seen := TRUE ;
+  IF v.proj = Projection.Orthographic THEN seen := Globe (Rel (lon, f.lon0), lat, f.lat0, px, py)
+  ELSE Project (v, Rel (lon, f.lon0), lat, px, py) END ;
   x := f.w / 2.0 + (px - f.cx) * f.s ;
-  y := f.h / 2.0 - (py - f.cy) * f.s
+  y := f.h / 2.0 - (py - f.cy) * f.s ;
+  RETURN seen
+END Seen ;
+
+PROCEDURE Place (RO v: View ; RO f: Fit ; lon, lat: F64 ; VAR x, y: F64) =
+VAR
+  seen : BOOL ;
+BEGIN
+  seen := Seen (v, f, lon, lat, x, y)
 END Place ;
 
 PROCEDURE Locate (RO v: View ; w, h: I64 ; lon, lat: F64 ; VAR x, y: F64) RAISES ValueRange =
 BEGIN
   Place (v, Fitted (v, w, h), lon, lat, x, y)
 END Locate ;
+
+PROCEDURE Shown (RO v: View ; w, h: I64 ; lon, lat: F64 ; VAR x, y: F64) : BOOL RAISES ValueRange =
+BEGIN
+  RETURN Seen (v, Fitted (v, w, h), lon, lat, x, y)
+END Shown ;
+
+PROCEDURE Under (RO v: View ; w, h: I64 ; x, y: F64 ; VAR lon, lat: F64) : BOOL RAISES ValueRange =
+VAR
+  f : Fit ;
+  rel : F64 ;
+BEGIN
+  IF v.proj # Projection.Orthographic THEN RETURN FALSE END ;
+  f := Fitted (v, w, h) ;
+  IF NOT GlobeBack (f.cx + (x - f.w / 2.0) / f.s, f.cy - (y - f.h / 2.0) / f.s, f.lat0, rel, lat) THEN RETURN FALSE END ;
+  lon := Rel (f.lon0 + rel, 0.0) ;
+  RETURN TRUE
+END Under ;
 
 PROCEDURE ZoomAt (VAR v: View ; w, h, x, y: I64 ; factor: F64) RAISES ValueRange =
 VAR
@@ -366,7 +453,20 @@ END ZoomAt ;
 PROCEDURE PanBy (VAR v: View ; w, h, dx, dy: I64) RAISES ValueRange =
 VAR
   f : Fit ;
+  dlon, dlat, mid : F64 ;
 BEGIN
+  IF v.proj = Projection.Orthographic THEN      (* the globe turns: its middle moves *)
+    f := Fitted (v, w, h) ;
+    dlon := -F64 (dx) / Math.Max (f.s, 1.0) / Rad ;
+    dlat := F64 (dy) / Math.Max (f.s, 1.0) / Rad ;
+    v.west := v.west + dlon ; v.east := v.east + dlon ;
+    WHILE v.west < -180.0 DO v.west := v.west + 360.0 ; v.east := v.east + 360.0 END ;
+    WHILE v.west >= 180.0 DO v.west := v.west - 360.0 ; v.east := v.east - 360.0 END ;
+    mid := (v.south + v.north) / 2.0 ;
+    dlat := Math.Min (Math.Max (mid + dlat, -90.0), 90.0) - mid ;
+    v.south := v.south + dlat ; v.north := v.north + dlat ;
+    RETURN
+  END ;
   IF v.zoom <= 1.0 THEN RETURN END ;
   f := Fitted (v, w, h) ;
   v.panX := v.panX - F64 (dx) / f.s ;
@@ -441,9 +541,10 @@ BEGIN
         lon := l.pts[2 * i] ;
         lat := l.pts[2 * i + 1] ;
         rel := Rel (lon, f.lon0) ;
-        Place (v, f, lon, lat, x, y) ;
-        near := Near (f, x, y) ;
-        IF have AND Math.Abs (rel - was) > 180.0 THEN        (* the cut *)
+        near := Seen (v, f, lon, lat, x, y) AND Near (f, x, y) ;
+        IF v.proj = Projection.Orthographic AND NOT near THEN    (* the hidden half: a break *)
+          Path (pool, marks, n, color, pts, points) ; pts := '' ; points := 0 ; wasNear := FALSE ; have := FALSE
+        ELSIF have AND v.proj # Projection.Orthographic AND Math.Abs (rel - was) > 180.0 THEN        (* the cut *)
           Path (pool, marks, n, color, pts, points) ; pts := '' ; points := 0 ; wasNear := FALSE ; have := FALSE
         END ;
         IF near THEN
@@ -461,6 +562,48 @@ BEGIN
 EXCEPT
 | IndexError : n := n
 END Follow ;
+
+(* the globe's graticule: every meridian and parallel g apart, on the seen
+   half, and its rim *)
+PROCEDURE GlobeLines (VAR pool: POOL ; VAR marks: SLICE OF Chart.Mark ; VAR n: I64 ; RO v: View ; RO f: Fit ;
+                      RO color, rim: STR) RAISES ValueRange =
+VAR
+  g, a, b, x, y : F64 ;
+  i, points : I64 ;
+  pts : STR ;
+BEGIN
+  g := v.graticule ;
+  IF g > 0.0 THEN
+    a := -180.0 ;
+    WHILE a < 180.0 - 1.0e-9 DO                 (* meridians *)
+      pts := '' ; points := 0 ;
+      FOR i := 0 TO 2 * Steps DO
+        b := -90.0 + 180.0 * F64 (i) / F64 (2 * Steps) ;
+        IF Seen (v, f, a, b, x, y) THEN pts := Point (pts, x, y) ; points := points + 1
+        ELSE Path (pool, marks, n, color, pts, points) ; pts := '' ; points := 0 END
+      END ;
+      Path (pool, marks, n, color, pts, points) ;
+      a := a + g
+    END ;
+    a := Math.Ceil (-90.0 / g) * g ;
+    WHILE a <= 90.0 + 1.0e-9 DO                 (* parallels *)
+      pts := '' ; points := 0 ;
+      FOR i := 0 TO 4 * Steps DO
+        b := -180.0 + 360.0 * F64 (i) / F64 (4 * Steps) ;
+        IF Seen (v, f, b, a, x, y) THEN pts := Point (pts, x, y) ; points := points + 1
+        ELSE Path (pool, marks, n, color, pts, points) ; pts := '' ; points := 0 END
+      END ;
+      Path (pool, marks, n, color, pts, points) ;
+      a := a + g
+    END
+  END ;
+  pts := '' ;                                   (* the rim *)
+  FOR i := 0 TO 4 * Steps DO
+    a := 2.0 * Math.Pi * F64 (i) / F64 (4 * Steps) ;
+    pts := Point (pts, f.w / 2.0 + (Math.Cos (a) - f.cx) * f.s, f.h / 2.0 - (Math.Sin (a) - f.cy) * f.s)
+  END ;
+  Path (pool, marks, n, rim, pts, 4 * Steps + 1)
+END GlobeLines ;
 
 PROCEDURE Graticule (VAR pool: POOL ; VAR marks: SLICE OF Chart.Mark ; VAR n: I64 ; RO v: View ; RO f: Fit ;
                      RO color: STR) RAISES ValueRange =
@@ -513,12 +656,10 @@ BEGIN
   marks := NEW (pool, Chart.Mark, 64) ;
   n := 0 ;
   f := Fitted (v, w, h) ;
-  IF v.dark THEN
-    Graticule (pool, marks, n, v, f, DarkLines)
-  ELSE
-    Add (pool, marks, n, Chart.Mark (Chart.Shape.Box, Sea, 0, 0, w, h, '', 1)) ;
-    Graticule (pool, marks, n, v, f, Graticules)
-  END ;
+  IF NOT v.dark THEN Add (pool, marks, n, Chart.Mark (Chart.Shape.Box, Sea, 0, 0, w, h, '', 1)) END ;
+  IF v.proj = Projection.Orthographic THEN GlobeLines (pool, marks, n, v, f, Shade (v, Graticules, DarkLines), Shade (v, Coast, DarkCoast))
+  ELSIF v.dark THEN Graticule (pool, marks, n, v, f, DarkLines)
+  ELSE Graticule (pool, marks, n, v, f, Graticules) END ;
   IF v.detail = Detail.Coarse THEN
     Follow (pool, marks, n, v, f, CoarseLines (scratch), Which.Shore, Shade (v, Coast, DarkCoast))
   ELSE
@@ -527,13 +668,13 @@ BEGIN
   IF v.lakes THEN Follow (pool, marks, n, v, f, lines, Which.Lake, Shade (v, LakeInk, DarkLake)) END ;
   IF v.borders THEN Follow (pool, marks, n, v, f, lines, Which.Border, Shade (v, BorderInk, DarkBorder)) END ;
   FOR k := 0 TO LEN (markers) - 1 DO
-    Place (v, f, markers[k].lon, markers[k].lat, x, y) ;
-    r := Radius (markers[k]) ;
-    Add (pool, marks, n, Chart.Mark (Chart.Shape.Dot, markers[k].color, Px (x), Px (y), r, 0, '', 1))
+    IF Seen (v, f, markers[k].lon, markers[k].lat, x, y) THEN
+      r := Radius (markers[k]) ;
+      Add (pool, marks, n, Chart.Mark (Chart.Shape.Dot, markers[k].color, Px (x), Px (y), r, 0, '', 1))
+    END
   END ;
   FOR k := 0 TO LEN (markers) - 1 DO
-    IF Text.BLen (markers[k].label) > 0 THEN
-      Place (v, f, markers[k].lon, markers[k].lat, x, y) ;
+    IF Text.BLen (markers[k].label) > 0 AND Seen (v, f, markers[k].lon, markers[k].lat, x, y) THEN
       x0 := Px (x) + Radius (markers[k]) + 3 ;
       y0 := Px (y) - 8 ;
       (* over a picture, the label on a ground of its own *)
@@ -555,6 +696,34 @@ BEGIN
   RETURN light
 END Shade ;
 
+(* the globe's backdrop: each pixel of the disc the picture's nearest at
+   its longitude and latitude; black off it (Sky, after) *)
+PROCEDURE GlobeBackdrop (VAR pool: POOL ; RO earth: Picture ; RO f: Fit ; w, h: I64) : SLICE OF BYTE RAISES ValueRange, IndexError =
+VAR
+  out : SLICE OF BYTE ;
+  i, j, c, r, at : I64 ;
+  x, y, rel, lat, lon : F64 ;
+BEGIN
+  out := NEW (pool, BYTE, w * h * 3) ;
+  IF earth.w <= 0 OR earth.h <= 0 THEN RETURN out END ;
+  FOR j := 0 TO h - 1 DO
+    FOR i := 0 TO w - 1 DO
+      x := f.cx + (F64 (i) + 0.5 - f.w / 2.0) / f.s ;
+      y := f.cy - (F64 (j) + 0.5 - f.h / 2.0) / f.s ;
+      IF GlobeBack (x, y, f.lat0, rel, lat) THEN
+        lon := Rel (f.lon0 + rel, 0.0) ;
+        c := Math.ClampI64 (I64 (Math.Floor ((lon + 180.0) / 360.0 * F64 (earth.w))), 0, earth.w - 1) ;
+        r := Math.ClampI64 (I64 (Math.Floor ((90.0 - lat) / 180.0 * F64 (earth.h))), 0, earth.h - 1) ;
+        at := 3 * (r * earth.w + c) ;
+        out[3 * (j * w + i)] := earth.rgb[at] ;
+        out[3 * (j * w + i) + 1] := earth.rgb[at + 1] ;
+        out[3 * (j * w + i) + 2] := earth.rgb[at + 2]
+      END
+    END
+  END ;
+  RETURN out
+END GlobeBackdrop ;
+
 PROCEDURE Backdrop (VAR pool: POOL ; RO v: View ; RO earth: Picture ; w, h: I64) : SLICE OF BYTE
   RAISES ValueRange =
 VAR
@@ -564,6 +733,7 @@ VAR
 BEGIN
   f := Fitted (v, w, h) ;
   CASE v.proj OF
+  | Orthographic : out := GlobeBackdrop (pool, earth, f, w, h)
   | NaturalEarth :
     out := Map.Warp (pool, earth.rgb, earth.w, earth.h, Map.NaturalEarthInverse, f.lon0,
                      f.cx - f.w / 2.0 / f.s, f.cx + f.w / 2.0 / f.s, f.cy - f.h / 2.0 / f.s, f.cy + f.h / 2.0 / f.s, w, h)
@@ -591,7 +761,7 @@ VAR
 BEGIN
   f := Fitted (v, w, h) ;
   FOR k := LEN (markers) - 1 TO 0 BY -1 DO
-    Place (v, f, markers[k].lon, markers[k].lat, px, py) ;
+    IF NOT Seen (v, f, markers[k].lon, markers[k].lat, px, py) THEN px := -1.0e9 END ;
     dx := F64 (x) - F64 (Px (px)) ;
     dy := F64 (y) - F64 (Px (py)) ;
     r := F64 (Radius (markers[k]) + 2) ;

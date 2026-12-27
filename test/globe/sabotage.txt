@@ -1,0 +1,4 @@
+# what~a text the gate must print~text in src/MapDraw.m9 (once)~its replacement
+the hidden half seen~is seen by MapDraw, hidden for PROJ~  RETURN Math.Sin (q) * Math.Sin (p) + Math.Cos (q) * Math.Cos (p) * Math.Cos (d) >= 0.0~  RETURN Math.Sin (q) * Math.Sin (p) + Math.Cos (q) * Math.Cos (p) * Math.Cos (d) >= -0.2
+the latitude it is seen above ignored~is hidden by MapDraw, seen by PROJ~  p := lat * Rad ; q := lat0 * Rad ; d := rel * Rad ;~  p := lat * Rad ; q := 0.0 ; d := rel * Rad ;
+the way back turned~is~  rel := Math.Atan2 (x * Math.Sin (c), r * Math.Cos (q) * Math.Cos (c) - y * Math.Sin (q) * Math.Sin (c)) / Rad ;~  rel := -Math.Atan2 (x * Math.Sin (c), r * Math.Cos (q) * Math.Cos (c) - y * Math.Sin (q) * Math.Sin (c)) / Rad ;

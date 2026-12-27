@@ -12,7 +12,7 @@ export const Kinds = ('Window Label Edit Button Panel Memo CheckBox RadioButton 
   'MainMenu PopupMenu MenuItem ActionList Action Timer OpenDialog SaveDialog Chart ' +
   'SelectDirectoryDialog CodeEdit ToolBar ToolButton StatusBar Process Surface ' +
   'Connection Query DBGrid DBEdit DBMemo DBCheckBox DBText DBNavigator ' +
-  'MapChart PlotChart DBComboBox Card Alert Badge').split (' ')   // Connection to DBNavigator are Gui's alone: it makes them as others
+  'MapChart PlotChart DBComboBox Card Alert Badge ColorButton').split (' ')   // Connection to DBNavigator are Gui's alone: it makes them as others
 const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint PopupMenu ' +
   'Alignment VerticalAlign WordWrap AutoSize ReadOnly MaxLength TextHint EchoMode ' +
   'Default Cancel Action BevelOuter Checked Items ItemIndex Columns ComboStyle ' +
@@ -100,6 +100,11 @@ export function control (kindName) {
     c.prop.Variant = [(v) => { c.el.dataset.variant = variants[v] ?? '' }, () => Math.max (variants.indexOf (c.el.dataset.variant ?? ''), 0)]
     c.prop.Outline = [(v) => { c.el.classList.toggle ('m9-outline', v !== 0) }, () => +c.el.classList.contains ('m9-outline')]
     c.el.addEventListener ('click', () => say ('Click'))
+    break
+  case 'ColorButton':                          // a colour to choose: the browser's own picker
+    c.el = c.focus = make ('input', name) ; c.el.type = 'color' ; c.el.value = '#000000'
+    c.prop.Text = [(s) => { if (/^#[0-9a-f]{6}$/i.test (s)) c.el.value = s.toLowerCase () }, () => c.el.value]
+    c.el.addEventListener ('change', () => say ('Change'))
     break
   case 'Alert': case 'Badge': {                 // Bootstrap's alert and badge, in a variant (none: secondary)
     const shades = ['secondary', 'primary', 'secondary', 'success', 'danger', 'warning', 'info', 'light', 'dark']

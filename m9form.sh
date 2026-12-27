@@ -8,8 +8,10 @@ cd "$(dirname "$0")"; HERE=$(pwd)
 BIN=$HERE/build/tools/m9form
 if [ ! -x "$BIN" ] || [ -n "$(find tools/m9form.m9 src/Forms.m9 src/Layout.m9 src/Catalog.m9 src/Project.m9 -newer "$BIN")" ]; then
   . ./m9env.sh
-  mkdir -p build/tools/m9form.d; cd build/tools/m9form.d
+  # a folder of this run's own: two builds at once (stage3 builds a form
+  # for the desktop and the page together) each make it, and the last mv wins
+  D=build/tools/m9form.d.$$; mkdir -p "$D"; cd "$D"
   "$M9C" -I "$HERE/src" --make --dev -o m9form "$HERE/tools/m9form.m9" > log 2>&1 || { cat log; exit 1; }
-  mv m9form "$BIN"
+  mv -f m9form "$BIN"; cd "$HERE"; rm -rf "$D"
 fi
 exec "$BIN" "$FORM"

@@ -215,7 +215,8 @@ BEGIN
     n := Figure.Num (spec, path, Fmt.ParseF64 (f.default)) ;
     Gui.SetNumber (f.control, Gui.Prop.Value, I64 (n + 0.5))
   | Choice : Gui.SetNumber (f.control, Gui.Prop.ItemIndex, Place (f.items, Figure.Str (spec, path, f.default)))
-  | Words, Colour, Bound, Step : Gui.SetText (f.control, TextAt (path))
+  | Colour : Gui.SetText (f.control, Figure.Hex (Figure.Str (spec, path, f.default)))
+  | Words, Bound, Step : Gui.SetText (f.control, TextAt (path))
   END
 EXCEPT
 | ValueRange : Io.ErrLine ('ChartEditor: no number at ' + f.path)
@@ -237,6 +238,8 @@ BEGIN
   Gui.SetString (list, Gui.Prop.Items, items) ;
   IF chosen >= n THEN chosen := n - 1 END ;
   Gui.SetNumber (list, Gui.Prop.ItemIndex, chosen) ;
+  series := chosen ;               (* what the fields show: not read back from the list, which
+                                      some systems answer late *)
   Gui.SetOn (remove, Gui.Prop.Enabled, chosen >= 0) ;
   Gui.SetOn (up, Gui.Prop.Enabled, chosen > 0) ;
   Gui.SetOn (down, Gui.Prop.Enabled, chosen >= 0 AND chosen < n - 1)
@@ -248,8 +251,6 @@ VAR
   i : I64 ;
 BEGIN
   filling := TRUE ;
-  IF scope # Scope.Axis THEN series := Chosen () END ;
-  IF scope # Scope.Series THEN axisAt := Gui.GetNumber (axis, Gui.Prop.ItemIndex) END ;
   FOR i := 0 TO nfields - 1 DO
     IF scope = Scope.Whole OR fields[i].scope = scope THEN FillOne (fields[i]) END
   END ;
@@ -350,7 +351,13 @@ BEGIN
     IF Text.Eq (t, Figure.Str (spec, path, f.default)) THEN RETURN spec END ;
     IF Text.Eq (t, f.default) THEN RETURN Figure.Drop (spec, path) END ;
     RETURN Figure.PutStr (spec, path, t)
-  | Words, Colour, Bound, Step :
+  | Colour :
+    (* a colour chosen: written as it is, a #rrggbb; one that is what the
+       spec shows already (a palette name's colour) changes nothing *)
+    t := Gui.GetText (f.control) ;
+    IF Text.Eq (t, Figure.Hex (Figure.Str (spec, path, f.default))) OR NOT IsColour (t) THEN RETURN spec END ;
+    RETURN Figure.PutStr (spec, path, t)
+  | Words, Bound, Step :
   END ;
   t := Text.Trim (Gui.GetText (f.control)) ;
   IF Text.Eq (t, TextAt (path)) THEN RETURN spec END ;
@@ -360,7 +367,7 @@ BEGIN
   END ;
   CASE f.sort OF
   | Words : RETURN Figure.PutStr (spec, path, t)
-  | Colour : IF IsColour (t) THEN RETURN Figure.PutStr (spec, path, Text.Lower (t)) END
+  | Colour :
   | Bound :
     IF TimeAxis () AND IsTime (t) THEN RETURN Figure.PutStr (Manual (), path, t) END ;
     IF NOT TimeAxis () AND IsNumber (t) THEN RETURN Figure.Put (Manual (), path, t) END
@@ -438,7 +445,7 @@ BEGIN
   IF control = list AND event = Gui.Event.Selection THEN FillList (Chosen ()) ; Fill (Scope.Series) ; RETURN END ;
   IF event # Gui.Event.Change AND event # Gui.Event.Click THEN RETURN END ;
   IF control = add OR control = remove OR control = up OR control = down THEN Listed (control) ; RETURN END ;
-  IF control = axis THEN Fill (Scope.Axis) ; RETURN END ;
+  IF control = axis THEN axisAt := Gui.GetNumber (axis, Gui.Prop.ItemIndex) ; Fill (Scope.Axis) ; RETURN END ;
   IF control = auto THEN Automatic () ; RETURN END ;
   at := -1 ;
   FOR i := 0 TO nfields - 1 DO
@@ -495,6 +502,18 @@ BEGIN
   RETURN c
 END Words ;
 
+(* a colour field: a button in its colour, which opens the system's picker;
+   default is what it shows while the spec has none *)
+PROCEDURE Picker (parent: I64 ; scope: Scope ; RO label, path, default: STR ; x, y: I64) : I64 RAISES Gui.GuiError =
+VAR
+  c : I64 ;
+BEGIN
+  Caption (parent, label, x, y) ;
+  c := Gui.Add (Gui.Kind.ColorButton, parent, '', x + 100, y, 48, 26) ;
+  Keep (c, scope, path, Sort.Colour, '', default) ;
+  RETURN c
+END Picker ;
+
 PROCEDURE Check (parent: I64 ; scope: Scope ; RO label, path, default: STR ; x, y, w: I64) : I64 RAISES Gui.GuiError =
 VAR
   c : I64 ;
@@ -545,7 +564,7 @@ BEGIN
   c := Check (page, Scope.Whole, 'Show the title', 'Title.Visible', 'TRUE', 110, 44, 200) ;
   c := Count (page, Scope.Whole, 'Title size', 'Title.Font.Size', '12', 10, 72, 6, 48) ;
   c := Words (page, Scope.Whole, 'Subtitle', 'SubTitle.Text', Sort.Words, 10, 108, 320) ;
-  c := Words (page, Scope.Whole, 'Background', 'Color', Sort.Colour, 10, 144, 100) ;
+  c := Picker (page, Scope.Whole, 'Background', 'Color', '#fcfcfb', 10, 144) ;
   c := Check (page, Scope.Whole, 'Show the legend', 'Legend.Visible', 'TRUE', 110, 180, 200) ;
   c := Choice (page, Scope.Whole, 'Legend at', 'Legend.Alignment', places, 'Top', 10, 208) ;
   c := Check (page, Scope.Whole, 'Values under the mouse', 'Hover.Visible', 'TRUE', 110, 244, 300) ;
@@ -566,7 +585,7 @@ BEGIN
   c := Words (page, Scope.Axis, 'Label format', 'Labels.Format', Sort.Words, 10, 218, 100) ;
   c := Check (page, Scope.Axis, 'Show the grid', 'Grid.Visible', 'TRUE', 110, 248, 200) ;
   c := Choice (page, Scope.Axis, 'Grid line', 'Grid.Style', styles, 'Solid', 10, 276) ;
-  c := Words (page, Scope.Axis, 'Grid colour', 'Grid.Color', Sort.Colour, 10, 308, 100) ;
+  c := Picker (page, Scope.Axis, 'Grid colour', 'Grid.Color', '#e1e0d9', 10, 308) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Series', 0, 0, 0, 0) ;
   list := Gui.Add (Gui.Kind.ListBox, page, '', 8, 8, 140, 250) ;
@@ -579,7 +598,7 @@ BEGIN
   c := Words (page, Scope.Series, 'Name', 'Name', Sort.Words, 160, 8, 176) ;
   c := Words (page, Scope.Series, 'Title', 'Title', Sort.Words, 160, 40, 176) ;
   c := Choice (page, Scope.Series, 'Kind', 'Kind', 'Line' + Nl + 'Points' + Nl + 'Band', 'Line', 160, 72) ;
-  c := Words (page, Scope.Series, 'Colour', 'Color', Sort.Colour, 160, 104, 90) ;
+  c := Picker (page, Scope.Series, 'Colour', 'Color', '#898781', 160, 104) ;
   c := Check (page, Scope.Series, 'Shown', 'Visible', 'TRUE', 260, 136, 120) ;
   c := Check (page, Scope.Series, 'Line', 'LinePen.Visible', 'TRUE', 260, 164, 120) ;
   c := Count (page, Scope.Series, 'Line width', 'LinePen.Width', '2', 160, 192, 0, 20) ;
@@ -612,6 +631,7 @@ BEGIN
   was := spec ;
   filling := TRUE ;
   Gui.SetNumber (axis, Gui.Prop.ItemIndex, 0) ;
+  axisAt := 0 ;
   FillList (0) ;
   filling := FALSE ;
   Fill (Scope.Whole) ;

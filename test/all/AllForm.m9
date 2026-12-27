@@ -156,6 +156,7 @@ BEGIN
   f.value := Gui.GetNumber (f.ui.Track, Gui.Prop.Value) ;
   f.hovered := -1 ;
   f.column := -1 ;
+  String ('Swatch', f.ui.Swatch, Gui.Prop.Text, '#ff8800') ;   (* a ColorButton's colour *)
   Say ('made')
 EXCEPT
 | ValueRange : Say ('no such control')

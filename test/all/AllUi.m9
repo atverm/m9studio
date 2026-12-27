@@ -10,19 +10,19 @@ TYPE
      several: it is told which one called. *)
   Control = (All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions,
              OpenAction, Popup, PopItem, Clock, Opener, Saver, Title, Field,
-             Go, Act, Check, One, Two, Spin, Notes, List, Group, Combo, Pick,
-             Day, Bar, Track, Picture1, Paint1, Grid, Figure1, Curve, Globe,
-             Right1, Box, InBox, Tied, Hider, Upper, Tree, Split, Pages,
-             First, OnFirst, Second, Scroller, OnSecond, Deep) ;
+             Go, Act, Check, One, Two, Spin, Swatch, Notes, List, Group,
+             Combo, Pick, Day, Bar, Track, Picture1, Paint1, Grid, Figure1,
+             Curve, Globe, Right1, Box, InBox, Tied, Hider, Upper, Tree,
+             Split, Pages, First, OnFirst, Second, Scroller, OnSecond, Deep) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
     All, Menu, FileMenu, OpenItem, Rule, QuietItem, Actions, OpenAction,
     Popup, PopItem, Clock, Opener, Saver, Title, Field, Go, Act, Check, One,
-    Two, Spin, Notes, List, Group, Combo, Pick, Day, Bar, Track, Picture1,
-    Paint1, Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied, Hider,
-    Upper, Tree, Split, Pages, First, OnFirst, Second, Scroller, OnSecond,
-    Deep : I64 ;
+    Two, Spin, Swatch, Notes, List, Group, Combo, Pick, Day, Bar, Track,
+    Picture1, Paint1, Grid, Figure1, Curve, Globe, Right1, Box, InBox, Tied,
+    Hider, Upper, Tree, Split, Pages, First, OnFirst, Second, Scroller,
+    OnSecond, Deep : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -80,6 +80,8 @@ BEGIN
   Gui.SetNumber (ui.Spin, Gui.Prop.MinValue, -5) ;
   Gui.SetNumber (ui.Spin, Gui.Prop.MaxValue, 9) ;
   Gui.SetNumber (ui.Spin, Gui.Prop.Value, 3) ;
+  ui.Swatch := Gui.Add (Gui.Kind.ColorButton, ui.All, '', 340, 76, 40, 20) ;
+  Gui.SetString (ui.Swatch, Gui.Prop.Text, '#336699') ;
   ui.Notes := Gui.Add (Gui.Kind.Memo, ui.All, 'first' + 0AC + 'second', 12, 100, 150, 60) ;
   ui.List := Gui.Add (Gui.Kind.ListBox, ui.All, '', 170, 100, 100, 80) ;
   Gui.SetString (ui.List, Gui.Prop.Items, 'alpha' + 0AC + 'beta' + 0AC + 'gamma') ;

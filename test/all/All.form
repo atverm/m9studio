@@ -33,6 +33,7 @@ form All
   RadioButton One Left = 120 Top = 66 Width = 60 Height = 22 Caption = 'One' Checked = TRUE OnClick = Clicked end
   RadioButton Two Left = 190 Top = 66 Width = 60 Height = 22 Caption = 'Two' OnClick = Clicked end
   SpinEdit Spin Left = 260 Top = 66 Width = 66 Height = 26 MinValue = -5 MaxValue = 9 Value = 3 OnChange = Changed end
+  ColorButton Swatch Left = 340 Top = 76 Width = 40 Height = 20 ButtonColor = '#336699' OnChange = Changed end
   Memo Notes Left = 12 Top = 100 Width = 150 Height = 60 Lines = ['first', 'second'] OnChange = Changed end
   ListBox List Left = 170 Top = 100 Width = 100 Height = 80 Items = ['alpha', 'beta', 'gamma'] OnSelectionChange = Selected end
   RadioGroup Group Left = 280 Top = 100 Width = 100 Height = 90 Caption = 'Group' Items = ['x', 'y', 'z'] ItemIndex = 0 OnClick = Clicked end

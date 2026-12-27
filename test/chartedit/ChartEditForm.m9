@@ -26,7 +26,7 @@ CONST
   NanosADay = 86400.0E9 ;
   Day0 = 20089.0 ;               (* 2025-01-01, in days since the epoch *)
   Mark = 'cv-mark' ;
-  Red = '#ff0000' ;
+  Black = '#000000' ;
   Dashed = 'stroke-dasharray' ;
 
 (* the figure spec and two series of twelve months: a line with a gap,
@@ -72,7 +72,7 @@ BEGIN
 END Times ;
 
 (* the spec as the user left it, and what the figure drawn from it shows:
-   its title, its markers, red, and dashed lines *)
+   its title, its markers, black (the colour chosen), and dashed lines *)
 PROCEDURE ReportClick (VAR f: Form ; sender: ChartEditUi.Control) RAISES Gui.GuiError =
 VAR
   svg, title : STR ;
@@ -88,7 +88,7 @@ BEGIN
     n := Text.FindChar (title, '<') ;
     title := SLICE (title, at, n - at)
   END ;
-  Io.WriteLine ($'figure title "${title}" markers ${Times (svg, Mark)} red ${Times (svg, Red)} dashed ${Times (svg, Dashed)}') ;
+  Io.WriteLine ($'figure title "${title}" markers ${Times (svg, Mark)} black ${Times (svg, Black)} dashed ${Times (svg, Dashed)}') ;
   Io.Flush ()
 EXCEPT
 | IndexError : Io.WriteLine ('figure none') ; Io.Flush ()

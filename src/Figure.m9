@@ -75,6 +75,10 @@ PROCEDURE Swap (RO spec: STR ; i, j: I64) : STR RAISES BadPath ;
 PROCEDURE Pretty (RO spec: STR) : STR ;
   (* the spec indented, a member a line; '' when it is no JSON *)
 
+PROCEDURE Hex (RO color: STR) : STR ;
+  (* the #rrggbb of a colour: a palette name's colour (net, s1 .. s6, ink,
+     grey), as Plot draws it on a light surface, else the colour as it is *)
+
 (* An overlay is what a user changed in a spec, to be laid on the next one
    a program gives: a spec's shape, but its Series an object keyed by each
    series' Name, and null where something was taken away.  A program that
@@ -373,6 +377,18 @@ EXCEPT
 | Json.TypeMismatch (msg) : RETURN ''
 | ValueRange : RETURN ''
 END Pretty ;
+
+PROCEDURE Hex (RO color: STR) : STR =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO LEN (Palette) - 1 DO
+    IF Text.Eq (color, Palette[i]) THEN RETURN KeyHex[i] END
+  END ;
+  RETURN color
+EXCEPT
+| IndexError : RETURN color
+END Hex ;
 
 (* --- overlays --- *)
 
