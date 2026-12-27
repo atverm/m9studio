@@ -1,0 +1,37 @@
+offset 0 27
+resize 780 560
+until checked Probe.m9
+move 352 332
+until tip [PROCEDURE Text.TrimUtf (RO s: UTF) : UTF]
+move 310 332
+until tip [MODULE Text]
+move 700 400
+key Control+g
+window Go to line
+type 14
+key Enter
+gone
+key End
+key Enter
+type IF Text.Eq (
+until call Text.Eq ([RO a: UTF] ; RO b: UTF) : BOOL
+type s,
+until call Text.Eq (RO a: UTF ; [RO b: UTF]) : BOOL
+key Escape
+type s) THEN END ;
+key Control+r
+window Find and replace
+type Text\.(\w+) \(
+click 200 59
+type Text.\1(
+click 40 150
+click 360 94
+until replaced 3
+shot
+key Escape
+gone
+key Control+s
+until saved Probe.m9
+shell grep -q 'Text.Trim(' Probe.m9
+shell grep -q 'IF Text.Eq(s,s) THEN END' Probe.m9
+shell grep -q 'Text.Upper(s)' Probe.m9

@@ -1,0 +1,9 @@
+# property ~ text in src/Search.m9 (once) ~ its replacement
+caseless letters both ways~    IF NOT Text.Eq (lo, up) AND Text.CpCount (lo) = 1 AND Text.CpCount (up) = 1 THEN~    IF FALSE THEN
+whole word~  IF NOT s.wholeWord THEN RETURN TRUE END ;~  RETURN TRUE ;
+an empty match where the last ended is passed~      IF (moved AND p.at = from AND p.past = from) OR NOT Stands (s, text, p) THEN~      IF NOT Stands (s, text, p) THEN
+previous begins before~  WHILE First (re, s, text, k, Text.BLen (text), FALSE, q) AND q.at < before DO~  WHILE First (re, s, text, k, Text.BLen (text), FALSE, q) AND q.at <= before DO
+an octal escape in what replaces~          d := d + CHR (v) ;\n          i := i + 4~          i := i + 4
+an extended tab~      | 't' : d := d + 09C\n      | '0' : d := d + 0C~      | 't' : d := d + ' '\n      | '0' : d := d + 0C
+replace all within the part~    IF p.at >= lo AND p.past <= hi AND Stands (s, text, p) THEN~    IF p.at >= lo AND p.at < hi AND Stands (s, text, p) THEN
+. matches a line end~    IF s.dotAll THEN flags := flags + 's' END ;~    IF FALSE THEN flags := flags + 's' END ;

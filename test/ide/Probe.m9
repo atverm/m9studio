@@ -1,0 +1,16 @@
+MODULE Probe ;
+
+(* test/ide/insight.steps: what the IDE says of its words and calls,
+   and a replacement by a regular expression *)
+
+IMPORT Io ;
+IMPORT Text ;
+
+VAR
+  s : STR ;
+
+BEGIN
+  s := Text.Trim ('  x  ') ;
+  Io.WriteLine (s) ;
+  Io.WriteLine (Text.Upper (s))
+END Probe.

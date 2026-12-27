@@ -1,0 +1,446 @@
+STATEFUL DEFINITION MODULE Search ;
+
+(* Search finds and replaces in a text, as the editors of Notepad++ and
+   Delphi do: plain text, text with escapes, or a regular expression.
+   It knows nothing of an editor: places are BYTE offsets in the text.
+
+   The regular expressions are Regex's, which are Python's re (its
+   subset that needs no backtracking), with ^ and $ at every line.  Plain
+   and extended text are made into one, so the three are found alike.
+
+     Normal     the text as it is
+     Extended   with the escapes \n \r \t \0 \\ \xHH and \uHHHH, in what
+                is found and in what replaces it
+     Pattern    a regular expression; in what replaces it \1 .. \99,
+                \g<n> and \g<name> are the groups, and \n \t \r \a \b \f
+                \v \\ are escapes, as in Python's re.sub
+
+   Match case off: for Normal and Extended text every letter that has two
+   cases matches either (é and É too); in a regular expression it is
+   re's flag i, which knows ASCII letters only.  Whole word: the match
+   has no letter, digit or _ just before or after it, in Unicode's sense
+   (Python's \w).  A match may be empty: ^, \b, or x followed by a star. Next moves past one
+   that stands where the last ended, as an editor does.               *)
+
+IMPORT Regex ;
+
+TYPE
+  Mode = (Normal, Extended, Pattern) ;
+
+  Spec = RECORD
+    what : STR ;
+    mode : Mode ;
+    sameCase, wholeWord, dotAll : BOOL ;     (* dotAll: . matches a line end too *)
+  END ;
+
+  Place = RECORD
+    at, past : I64 ;          (* the match is text[at .. past) *)
+  END ;
+
+PROCEDURE Compile (VAR pool: POOL ; RO s: Spec) : PTR Regex.Re IN pool RAISES Regex.BadPattern ;
+  (* Compile answers the expression that finds s.what; BadPattern for a
+     regular expression or an escape that is wrong. *)
+
+PROCEDURE Next (re: PTR Regex.Re ; RO s: Spec ; RO text: STR ; from: I64 ; moved, wrap: BOOL ;
+                VAR p: Place) : BOOL ;
+  (* Next finds the first match at or after from; moved: not an empty one
+     at from itself (the last ended there).  wrap: when there is none
+     after, the first from the beginning.  FALSE when there is none. *)
+
+PROCEDURE Previous (re: PTR Regex.Re ; RO s: Spec ; RO text: STR ; before: I64 ; wrap: BOOL ;
+                    VAR p: Place) : BOOL ;
+  (* Previous finds the last match that begins before `before'; wrap:
+     when there is none, the last of all. *)
+
+PROCEDURE Replacing (re: PTR Regex.Re ; RO s: Spec ; RO text: STR ; RO p: Place ; RO by: STR) : STR
+  RAISES Regex.BadPattern ;
+  (* Replacing answers what the match at p is replaced with: by as it is,
+     by with its escapes, or by with its groups. *)
+
+PROCEDURE ReplaceAll (re: PTR Regex.Re ; RO s: Spec ; RO text: STR ; lo, hi: I64 ; RO by: STR ;
+                      VAR n: I64) : STR RAISES Regex.BadPattern ;
+  (* ReplaceAll answers text with every match that lies within
+     text[lo .. hi) replaced, of those re.finditer finds in all of the
+     text, and n how many. *)
+
+END Search.
+
+
+IMPLEMENTATION MODULE Search ;
+
+IMPORT Text ;
+
+VAR
+  pool : POOL ;
+  word : PTR Regex.Re IN pool ;          (* one letter, digit or _ *)
+  ready : BOOL ;
+
+(* ---- the expression ---- *)
+
+PROCEDURE HexDigit (c: CHAR) : I64 =
+BEGIN
+  CASE c OF
+  | '0' .. '9' : RETURN ORD (c) - ORD ('0')
+  | 'a' .. 'f' : RETURN ORD (c) - ORD ('a') + 10
+  | 'A' .. 'F' : RETURN ORD (c) - ORD ('A') + 10
+  ELSE RETURN -1
+  END
+END HexDigit ;
+
+(* the number of n hex digits at cs[k], or a BadPattern *)
+PROCEDURE Hex (RO cs: SLICE OF CHAR ; k, n: I64) : CHAR RAISES Regex.BadPattern =
+VAR
+  i, v, d : I64 ;
+BEGIN
+  v := 0 ;
+  FOR i := k TO k + n - 1 DO
+    d := -1 ;
+    IF i < LEN (cs) THEN d := HexDigit (cs[i]) END ;
+    IF d < 0 THEN RAISE Regex.BadPattern ('\x is two hex digits and \u four', k - 2) END ;
+    v := v * 16 + d
+  END ;
+  RETURN CHR (v)
+EXCEPT
+| ValueRange, IndexError : RAISE Regex.BadPattern ('that is no character', k - 2)
+END Hex ;
+
+(* Extended text as it is meant: its escapes made into the characters *)
+PROCEDURE Unescape (RO s: STR) : STR RAISES Regex.BadPattern =
+VAR
+  cs : SLICE OF CHAR ;
+  d : STR ;
+  i : I64 ;
+BEGIN
+  cs := Text.Chars (s) ;
+  d := '' ;
+  i := 0 ;
+  WHILE i < LEN (cs) DO
+    IF cs[i] = '\' AND i + 1 < LEN (cs) THEN
+      CASE cs[i + 1] OF
+      | 'n' : d := d + 0AC
+      | 'r' : d := d + 0DC
+      | 't' : d := d + 09C
+      | '0' : d := d + 0C
+      | '\' : d := d + '\'
+      | 'x' : d := d + Hex (cs, i + 2, 2) ; i := i + 2
+      | 'u' : d := d + Hex (cs, i + 2, 4) ; i := i + 4
+      ELSE d := d + cs[i] + cs[i + 1]
+      END ;
+      i := i + 2
+    ELSE
+      d := d + cs[i] ;
+      i := i + 1
+    END
+  END ;
+  RETURN d
+EXCEPT
+| IndexError : RAISE Regex.BadPattern ('an escape is cut short', -1)
+END Unescape ;
+
+(* one character of literal text, as a regular expression *)
+PROCEDURE Literal (c: CHAR ; sameCase: BOOL) : STR =
+VAR
+  one, lo, up : STR ;
+BEGIN
+  one := '' + c ;
+  IF NOT sameCase THEN
+    lo := Text.Lower (one) ;
+    up := Text.Upper (one) ;
+    IF NOT Text.Eq (lo, up) AND Text.CpCount (lo) = 1 AND Text.CpCount (up) = 1 THEN
+      RETURN '[' + lo + up + ']'
+    END
+  END ;
+  CASE c OF
+  | '.', '^', '$', '*', '+', '?', '{', '}', '[', ']', '\', '|', '(', ')' : RETURN '\' + one
+  | 0AC : RETURN '\n'
+  | 0DC : RETURN '\r'
+  | 09C : RETURN '\t'
+  | 0C : RETURN '\x00'
+  ELSE RETURN one
+  END
+END Literal ;
+
+PROCEDURE Compile (VAR pool: POOL ; RO s: Spec) : PTR Regex.Re IN pool RAISES Regex.BadPattern =
+VAR
+  plain, flags, pat : STR ;
+  c : CHAR ;
+BEGIN
+  IF s.mode = Mode.Pattern THEN
+    flags := 'm' ;
+    IF NOT s.sameCase THEN flags := flags + 'i' END ;
+    IF s.dotAll THEN flags := flags + 's' END ;
+    RETURN Regex.Compile (pool, s.what, flags)
+  END ;
+  plain := s.what ;
+  IF s.mode = Mode.Extended THEN plain := Unescape (s.what) END ;
+  pat := '' ;
+  FOR c IN plain DO pat := pat + Literal (c, s.sameCase) END ;
+  RETURN Regex.Compile (pool, pat, 'm')
+END Compile ;
+
+(* ---- finding ---- *)
+
+PROCEDURE Ready () =
+BEGIN
+  IF ready THEN RETURN END ;
+  word := Regex.Compile (pool, '\w', 'u') ;
+  ready := TRUE
+EXCEPT
+| Regex.BadPattern (msg, pos) : ready := FALSE
+END Ready ;
+
+(* the character that ends at byte `at' of text, or 0C at the beginning *)
+PROCEDURE Before (RO text: STR ; at: I64) : STR =
+VAR
+  k : I64 ;
+BEGIN
+  IF at <= 0 THEN RETURN '' END ;
+  k := at - 1 ;
+  WHILE k > 0 AND I64 (Text.BAt (text, k)) >= 128 AND I64 (Text.BAt (text, k)) < 192 DO k := k - 1 END ;
+  RETURN SLICE (text, k, at - k)
+EXCEPT
+| IndexError, ValueRange : RETURN ''
+END Before ;
+
+PROCEDURE After (RO text: STR ; at: I64) : STR =
+VAR
+  k : I64 ;
+  c : CHAR ;
+BEGIN
+  IF at >= Text.BLen (text) THEN RETURN '' END ;
+  k := at ;
+  c := Text.NextCp (text, k) ;
+  RETURN SLICE (text, at, k - at)
+EXCEPT
+| IndexError : RETURN ''
+END After ;
+
+PROCEDURE IsWord (RO ch: STR) : BOOL =
+BEGIN
+  IF Text.Eq (ch, '') THEN RETURN FALSE END ;
+  Ready () ;
+  RETURN Regex.FullMatch (word, ch) IS SOME
+END IsWord ;
+
+(* the match at p stands as a word, when one is asked for *)
+PROCEDURE Stands (RO s: Spec ; RO text: STR ; RO p: Place) : BOOL =
+BEGIN
+  IF NOT s.wholeWord THEN RETURN TRUE END ;
+  RETURN NOT IsWord (Before (text, p.at)) AND NOT IsWord (After (text, p.past))
+END Stands ;
+
+(* one character on from byte at *)
+PROCEDURE Step (RO text: STR ; at: I64) : I64 =
+VAR
+  k : I64 ;
+  c : CHAR ;
+BEGIN
+  k := at ;
+  c := Text.NextCp (text, k) ;
+  RETURN k
+EXCEPT
+| IndexError : RETURN at + 1
+END Step ;
+
+(* the first match at or after from that stands, up to `upto' *)
+PROCEDURE First (re: PTR Regex.Re ; RO s: Spec ; RO text: STR ; from, upto: I64 ; moved: BOOL ;
+                 VAR p: Place) : BOOL =
+VAR
+  k : I64 ;
+BEGIN
+  k := from ;
+  WHILE k <= Text.BLen (text) DO
+    IF Regex.Search (re, text, k) IS SOME m THEN
+      p.at := Regex.Start (m, 0) ;
+      p.past := Regex.End (m, 0) ;
+      IF p.at > upto THEN RETURN FALSE END ;
+      IF (moved AND p.at = from AND p.past = from) OR NOT Stands (s, text, p) THEN
+        IF p.at >= Text.BLen (text) THEN RETURN FALSE END ;
+        k := Step (text, p.at)
+      ELSE
+        RETURN TRUE
+      END
+    ELSE
+      RETURN FALSE
+    END
+  END ;
+  RETURN FALSE
+EXCEPT
+| IndexError : RETURN FALSE
+END First ;
+
+PROCEDURE Next (re: PTR Regex.Re ; RO s: Spec ; RO text: STR ; from: I64 ; moved, wrap: BOOL ;
+                VAR p: Place) : BOOL =
+BEGIN
+  IF First (re, s, text, from, Text.BLen (text), moved, p) THEN RETURN TRUE END ;
+  IF wrap THEN RETURN First (re, s, text, 0, from, FALSE, p) END ;
+  RETURN FALSE
+END Next ;
+
+PROCEDURE Previous (re: PTR Regex.Re ; RO s: Spec ; RO text: STR ; before: I64 ; wrap: BOOL ;
+                    VAR p: Place) : BOOL =
+VAR
+  q : Place ;
+  k : I64 ;
+  found : BOOL ;
+BEGIN
+  found := FALSE ;
+  k := 0 ;
+  WHILE First (re, s, text, k, Text.BLen (text), FALSE, q) AND q.at < before DO
+    p := q ;
+    found := TRUE ;
+    IF q.at >= Text.BLen (text) THEN EXIT END ;
+    k := Step (text, q.at)
+  END ;
+  IF found OR NOT wrap THEN RETURN found END ;
+  (* the last of all *)
+  k := 0 ;
+  WHILE First (re, s, text, k, Text.BLen (text), FALSE, q) DO
+    p := q ;
+    found := TRUE ;
+    IF q.at >= Text.BLen (text) THEN EXIT END ;
+    k := Step (text, q.at)
+  END ;
+  RETURN found
+END Previous ;
+
+(* ---- replacing ---- *)
+
+PROCEDURE IsOct (c: CHAR) : BOOL = BEGIN RETURN '0' <= c AND c <= '7' END IsOct ;
+PROCEDURE IsDigit (c: CHAR) : BOOL = BEGIN RETURN '0' <= c AND c <= '9' END IsDigit ;
+
+(* group g's text of the match at p, as re.sub gives it: '' for one that
+   took no part *)
+PROCEDURE Group (re: PTR Regex.Re ; RO text: STR ; m: PTR Regex.Found ; g, pos: I64) : STR
+  RAISES Regex.BadPattern =
+BEGIN
+  IF g < 0 OR g > Regex.Groups (re) THEN RAISE Regex.BadPattern ($'invalid group reference ${g}', pos) END ;
+  RETURN Regex.Group (text, m, g)
+EXCEPT
+| IndexError : RAISE Regex.BadPattern ('invalid group reference', pos)
+END Group ;
+
+(* by with its groups and escapes, for the match m in text: Python's
+   template, as sre_parse.parse_template reads it *)
+PROCEDURE Expand (re: PTR Regex.Re ; RO text: STR ; m: PTR Regex.Found ; RO by: STR) : STR
+  RAISES Regex.BadPattern =
+VAR
+  cs : SLICE OF CHAR ;
+  d, name : STR ;
+  i, j, g, v : I64 ;
+  c : CHAR ;
+BEGIN
+  cs := Text.Chars (by) ;
+  d := '' ;
+  i := 0 ;
+  WHILE i < LEN (cs) DO
+    IF cs[i] # '\' THEN d := d + cs[i] ; i := i + 1
+    ELSIF i + 1 >= LEN (cs) THEN RAISE Regex.BadPattern ('bad escape (end of pattern)', i)
+    ELSE
+      c := cs[i + 1] ;
+      IF c = 'g' THEN
+        IF i + 2 >= LEN (cs) OR cs[i + 2] # '<' THEN RAISE Regex.BadPattern ('missing <', i + 2) END ;
+        j := i + 3 ;
+        name := '' ;
+        WHILE j < LEN (cs) AND cs[j] # '>' DO name := name + cs[j] ; j := j + 1 END ;
+        IF j >= LEN (cs) THEN RAISE Regex.BadPattern ('missing >, unterminated name', i + 3) END ;
+        IF Text.Eq (name, '') THEN RAISE Regex.BadPattern ('missing group name', i + 3) END ;
+        IF Text.AllDigits (name) THEN
+          g := 0 ;
+          FOR c IN name DO g := g * 10 + ORD (c) - ORD ('0') END
+        ELSE
+          g := Regex.GroupIndex (re, name) ;
+          IF g < 0 THEN RAISE Regex.BadPattern ('unknown group name ' + name, i + 3) END
+        END ;
+        d := d + Group (re, text, m, g, i) ;
+        i := j + 1
+      ELSIF c = '0' THEN
+        (* an octal escape of up to three digits *)
+        v := 0 ;
+        j := i + 1 ;
+        WHILE j < LEN (cs) AND j < i + 4 AND IsOct (cs[j]) DO v := v * 8 + ORD (cs[j]) - ORD ('0') ; j := j + 1 END ;
+        d := d + CHR (v) ;
+        i := j
+      ELSIF IsDigit (c) THEN
+        IF i + 3 < LEN (cs) AND IsOct (c) AND IsOct (cs[i + 2]) AND IsOct (cs[i + 3]) THEN
+          v := (ORD (c) - ORD ('0')) * 64 + (ORD (cs[i + 2]) - ORD ('0')) * 8 + ORD (cs[i + 3]) - ORD ('0') ;
+          IF v > 255 THEN RAISE Regex.BadPattern ('octal escape value outside of range 0-0o377', i) END ;
+          d := d + CHR (v) ;
+          i := i + 4
+        ELSE
+          g := ORD (c) - ORD ('0') ;
+          j := i + 2 ;
+          IF j < LEN (cs) AND IsDigit (cs[j]) THEN g := g * 10 + ORD (cs[j]) - ORD ('0') ; j := j + 1 END ;
+          d := d + Group (re, text, m, g, i) ;
+          i := j
+        END
+      ELSE
+        CASE c OF
+        | 'a' : d := d + 07C
+        | 'b' : d := d + 08C
+        | 'f' : d := d + 0CC
+        | 'n' : d := d + 0AC
+        | 'r' : d := d + 0DC
+        | 't' : d := d + 09C
+        | 'v' : d := d + 0BC
+        | '\' : d := d + '\'
+        | 'A' .. 'Z', 'c' .. 'e', 'h' .. 'm', 'o' .. 'q', 's', 'u', 'w' .. 'z' :
+            RAISE Regex.BadPattern ('bad escape \' + c, i)
+        ELSE d := d + '\' + c
+        END ;
+        i := i + 2
+      END
+    END
+  END ;
+  RETURN d
+EXCEPT
+| ValueRange, IndexError : RAISE Regex.BadPattern ('that is no character', -1)
+END Expand ;
+
+PROCEDURE Replacing (re: PTR Regex.Re ; RO s: Spec ; RO text: STR ; RO p: Place ; RO by: STR) : STR
+  RAISES Regex.BadPattern =
+BEGIN
+  CASE s.mode OF
+  | Normal : RETURN by
+  | Extended : RETURN Unescape (by)
+  | Pattern :
+      IF Regex.Match (re, text, p.at) IS SOME m THEN
+        IF Regex.End (m, 0) = p.past THEN RETURN Expand (re, text, m, by) END
+      END ;
+      RAISE Regex.BadPattern ('the text chosen is not what is found', -1)
+  END
+EXCEPT
+| IndexError : RAISE Regex.BadPattern ('the text chosen is not what is found', -1)
+END Replacing ;
+
+PROCEDURE ReplaceAll (re: PTR Regex.Re ; RO s: Spec ; RO text: STR ; lo, hi: I64 ; RO by: STR ;
+                      VAR n: I64) : STR RAISES Regex.BadPattern =
+VAR
+  scratch : POOL ;
+  ms : SLICE OF PTR Regex.Found ;
+  p : Place ;
+  d, plain : STR ;
+  i, kept : I64 ;
+BEGIN
+  n := 0 ;
+  plain := by ;
+  IF s.mode = Mode.Extended THEN plain := Unescape (by) END ;
+  d := '' ;
+  kept := 0 ;                 (* text[0 .. kept) is in d *)
+  ms := Regex.FindAll (re, text) ;
+  FOR i := 0 TO LEN (ms) - 1 DO
+    p.at := Regex.Start (ms[i], 0) ;
+    p.past := Regex.End (ms[i], 0) ;
+    IF p.at >= lo AND p.past <= hi AND Stands (s, text, p) THEN
+      d := d + SLICE (text, kept, p.at - kept) ;
+      IF s.mode = Mode.Pattern THEN d := d + Expand (re, text, ms[i], by) ELSE d := d + plain END ;
+      kept := p.past ;
+      n := n + 1
+    END
+  END ;
+  RETURN d + SLICE (text, kept, Text.BLen (text) - kept)
+EXCEPT
+| IndexError : RAISE Regex.BadPattern ('the text cannot be read', -1)
+END ReplaceAll ;
+
+END Search.

@@ -1,7 +1,7 @@
 form Find
   Caption = 'Find and replace'
-  ClientWidth = 420
-  ClientHeight = 150
+  ClientWidth = 436
+  ClientHeight = 284
   OnShow = FindShow
   Label WhatLabel
     Left = 12
@@ -17,9 +17,9 @@ form Find
     Height = 26
   end
   Label ByLabel
-    Left = 12
+    Left = 8
     Top = 50
-    Width = 80
+    Width = 90
     Height = 20
     Caption = 'Replace with'
   end
@@ -29,32 +29,70 @@ form Find
     Width = 200
     Height = 26
   end
+  RadioGroup Mode
+    Left = 12
+    Top = 80
+    Width = 288
+    Height = 88
+    Caption = 'Search mode'
+    Items = ['Normal', 'Extended (\n, \t, \x41, \u00e9)', 'Regular expression']
+    ItemIndex = 0
+  end
   CheckBox SameCase
-    Left = 100
-    Top = 82
-    Width = 200
+    Left = 12
+    Top = 176
+    Width = 140
     Height = 22
-    Caption = 'Capitals matter'
+    Caption = 'Match case'
+  end
+  CheckBox WholeWord
+    Left = 176
+    Top = 176
+    Width = 124
+    Height = 22
+    Caption = 'Whole word'
+  end
+  CheckBox DotAll
+    Left = 12
+    Top = 200
+    Width = 162
+    Height = 22
+    Caption = '. matches a line end'
+  end
+  CheckBox Wrap
+    Left = 176
+    Top = 200
+    Width = 124
+    Height = 22
+    Caption = 'Wrap around'
+    Checked = TRUE
+  end
+  CheckBox InSelection
+    Left = 12
+    Top = 224
+    Width = 288
+    Height = 22
+    Caption = 'Replace all in the selection only'
   end
   Label Said
     Left = 12
-    Top = 118
-    Width = 290
+    Top = 254
+    Width = 412
     Height = 20
   end
   Button NextButton
     Left = 312
     Top = 12
-    Width = 96
+    Width = 112
     Height = 28
-    Caption = 'Next'
+    Caption = 'Find next'
     Default = TRUE
     OnClick = NextClick
   end
   Button ReplaceButton
     Left = 312
     Top = 46
-    Width = 96
+    Width = 112
     Height = 28
     Caption = 'Replace'
     OnClick = ReplaceClick
@@ -62,15 +100,31 @@ form Find
   Button AllButton
     Left = 312
     Top = 80
-    Width = 96
+    Width = 112
     Height = 28
     Caption = 'Replace all'
     OnClick = AllClick
   end
-  Button CloseButton
+  Button PreviousButton
     Left = 312
     Top = 114
-    Width = 96
+    Width = 112
+    Height = 28
+    Caption = 'Find previous'
+    OnClick = PreviousClick
+  end
+  Button CountButton
+    Left = 312
+    Top = 148
+    Width = 112
+    Height = 28
+    Caption = 'Count'
+    OnClick = CountClick
+  end
+  Button CloseButton
+    Left = 312
+    Top = 218
+    Width = 112
     Height = 28
     Caption = 'Close'
     Cancel = TRUE

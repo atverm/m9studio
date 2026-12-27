@@ -21,9 +21,9 @@ const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint P
   'ShortCut Interval Title Filter DefaultExt ChartStyle BottomTitle LeftTitle ' +
   'ModalResult Modified SelText Executable Parameters CurrentDirectory Environment ExitCode ' +
   'Projection West East South North Graticule Backdrop Detail Borders Lakes Zoom ' +
-  'Style Variant Outline Dismissible Size').split (' ')   // the last are Gui's alone, of a MapChart
+  'Style Variant Outline Dismissible Size Tip Scheme').split (' ')   // the last are Gui's alone, of a MapChart
 const Events = ('Click DblClick Change EditingDone Selection Enter Exit MouseDown MouseMove ' +
-  'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed Answer Wheel').split (' ')   // Scroll to Answer are Data's
+  'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed Answer Wheel Hover').split (' ')   // Scroll to Answer are Data's
 // Gui's own
 Props[100] = 'Cell' ; Props[101] = 'Width' ; Props[102] = 'Content' ; Props[103] = 'Run'
 Props[104] = 'WantW' ; Props[105] = 'WantH' ; Props[106] = 'Moved'
@@ -589,6 +589,10 @@ function code (c, name, say) {
   c.prop.Col = [(v) => { const a = offset (cursor ()[0], v) ; choose (a, a) }, () => cursor ()[1]]
   c.prop.Select = [(s) => { const [r, k, r2, k2] = s.split (' ').map (Number) ; choose (offset (r, k), offset (r2, k2)) }]
   c.prop.SelText = [(s) => { cell.insert (s) ; where = place () }, () => area.value.slice (area.selectionStart, area.selectionEnd)]
+  // the desktop's alone (Gui.Prop): taken, and nothing changes here
+  let tip = '', scheme = ''
+  c.prop.Tip = [(s) => { tip = s }, () => tip]
+  c.prop.Scheme = [(s) => { scheme = s }, () => scheme]
   c.prop.Colors = [(s) => {
     const l = all ()
     cell.paint (s.split ('\n').filter (Boolean).map ((x) => {

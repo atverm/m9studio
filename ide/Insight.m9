@@ -1,0 +1,626 @@
+STATEFUL DEFINITION MODULE Insight ;
+
+(* Insight is what the IDE says of the code under the mouse and of the
+   call the cursor is in, as Delphi's Code Insight: a word's declaration
+   and its comment, and a call's parameters with the one being written in
+   bold.  All of it is the compiler's: the words are found by its lexer
+   (Lex), and what they are by m9c --doc --json, which describes a module
+   as the VS Code extension's hover does.  So a name is known when it is
+   one a module exports: Module.Name, or a name of the file's own
+   DEFINITION.  m9c describes no other.
+
+   m9c runs beside the IDE, one module at a time, in a folder of its
+   own; a description is kept until the module's source changes.  The
+   modules a file imports are described when it has been checked, so
+   that a hover on them is answered at once. *)
+
+IMPORT Gui ;
+
+PROCEDURE Begin (window: I64 ; RO compiler, folder: STR ; talk: BOOL) RAISES Gui.GuiError ;
+  (* Begin makes the process that runs compiler; folder is where it
+     writes, with a / at its end.  talk: each tip is said on standard
+     output, its first line, the bold part in [ ], for the tests. *)
+
+PROCEDURE Hover (edit: I64 ; RO path: STR ; RO dirs: SLICE OF STR) RAISES Gui.GuiError ;
+  (* the edit heard Hover: the tip of the word under the mouse, now or
+     when the compiler has described its module.  path is the file's,
+     dirs where its modules are looked for, in the compiler's order. *)
+
+PROCEDURE Typed (edit: I64 ; RO path: STR ; RO dirs: SLICE OF STR ; asked: BOOL) RAISES Gui.GuiError ;
+  (* the text changed or the cursor moved: the parameters of the call
+     the cursor is in, when a tip of them shows, when ( or , was just
+     typed, or when asked (Ctrl+Shift+Space). *)
+
+PROCEDURE Key (edit: I64 ; RO key: STR) ;
+  (* a key went down in edit: Escape puts the parameters away until they
+     are asked for or ( is typed again *)
+
+PROCEDURE Ahead (RO text: STR ; RO dirs: SLICE OF STR) RAISES Gui.GuiError ;
+  (* Ahead describes the modules text imports, those not described yet. *)
+
+PROCEDURE Asked () : STR ;
+  (* the module being described, or '': for the tests *)
+
+END Insight.
+
+
+IMPLEMENTATION MODULE Insight ;
+
+IMPORT Io ;
+IMPORT Json ;
+IMPORT Lex ;
+IMPORT Text ;
+
+CONST
+  (* Lex's codes, which it promises never to change *)
+  KEOF = 0 ; KIdent = 2 ; KLParen = 214 ; KRParen = 215 ; KLBrack = 216 ; KRBrack = 217 ;
+  KComma = 218 ; KDot = 221 ;
+  Most = 64 ;             (* modules described at once *)
+  Wide = 76 ;             (* the width a comment is wrapped to *)
+  Tall = 14 ;             (* its lines at most *)
+
+TYPE
+  State = (Asked, Ready, Failed) ;
+
+  Doc = RECORD
+    name, path : STR ;
+    stamp : I64 ;            (* the source's time when it was described *)
+    state : State ;
+    tree : OPT PTR Json.Node ;
+  END ;
+
+  Want = (Nothing, ForHover, ForCall) ;
+
+  (* a ( or [ that is open, with the name before it and its commas *)
+  Open = RECORD
+    paren, named, qualified : BOOL ;
+    qual, name : Lex.Token ;
+    commas : I64 ;
+  END ;
+
+VAR
+  pool : POOL ;
+  docs : ARRAY 64 OF Doc ;
+  count : I64 ;
+  queue : ARRAY 64 OF I64 ;      (* docs to describe, in order *)
+  queued : I64 ;
+  running : I64 ;                (* the doc being described, or -1 *)
+  process : I64 ;
+  m9c, out : STR ;             (* the compiler, and where it writes, with a / *)
+  started : BOOL ;
+  want : Want ;                  (* what is waiting for the doc `wanted' *)
+  wanted, wantEdit : I64 ;
+  wantName, wantPath : STR ;
+  wantDirs : SLICE OF STR ;
+  shown : I64 ;                  (* the edit whose call is shown, or -1 *)
+  quiet : I64 ;                  (* the edit where Escape put it away, or -1 *)
+  talks : BOOL ;
+
+(* ---- the descriptions ---- *)
+
+(* tip beside edit, and said: what for a word, call for parameters *)
+PROCEDURE Show (edit: I64 ; RO what, tip: STR) RAISES Gui.GuiError =
+VAR
+  first : STR ;
+  at : I64 ;
+BEGIN
+  Gui.SetString (edit, Gui.Prop.Tip, tip) ;
+  IF NOT talks OR Text.Eq (tip, '') THEN RETURN END ;
+  first := tip ;
+  at := Text.FindChar (first, 0AC) ;
+  IF at >= 0 THEN first := SLICE (first, 0, at) END ;
+  first := Text.Replace (Text.Replace (first, '' + 01C, '['), '' + 02C, ']') ;
+  Io.WriteLine (what + ' ' + first) ;
+  Io.Flush ()
+END Show ;
+
+PROCEDURE Begin (window: I64 ; RO compiler, folder: STR ; talk: BOOL) RAISES Gui.GuiError =
+BEGIN
+  talks := talk ;
+  m9c := Text.Keep (pool, compiler) ;
+  out := Text.Keep (pool, folder) ;
+  process := Gui.Add (Gui.Kind.Process, window, '', 0, 0, 0, 0) ;
+  Gui.Listen (process, Heard) ;
+  running := -1 ;
+  shown := -1 ;
+  quiet := -1 ;
+  started := TRUE
+END Begin ;
+
+PROCEDURE Asked () : STR =
+BEGIN
+  IF running < 0 THEN RETURN '' END ;
+  RETURN docs[running].name
+END Asked ;
+
+(* where module m's source is, or '' *)
+PROCEDURE Source (RO m: STR ; RO dirs: SLICE OF STR) : STR =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO LEN (dirs) - 1 DO
+    IF NOT Text.Eq (dirs[i], '') THEN
+      IF Io.Exists (dirs[i] + '/' + m + '.m9') THEN RETURN dirs[i] + '/' + m + '.m9' END
+    END
+  END ;
+  RETURN ''
+EXCEPT
+| ValueRange : RETURN ''
+END Source ;
+
+PROCEDURE Stamp (RO path: STR) : I64 =
+BEGIN
+  RETURN Io.ModTime (path)
+EXCEPT
+| Io.IOError (p) : RETURN -1
+| ValueRange : RETURN -1
+END Stamp ;
+
+(* the doc of module m as its source is now: ready, failed, or asked for
+   (and then queued); -1 when there is no source *)
+PROCEDURE Need (RO m: STR ; RO dirs: SLICE OF STR) : I64 RAISES Gui.GuiError =
+VAR
+  path : STR ;
+  k, i, stamp : I64 ;
+BEGIN
+  path := Source (m, dirs) ;
+  IF Text.Eq (path, '') OR NOT started THEN RETURN -1 END ;
+  stamp := Stamp (path) ;
+  k := -1 ;
+  FOR i := 0 TO count - 1 DO
+    IF Text.Eq (docs[i].name, m) THEN k := i END
+  END ;
+  IF k >= 0 THEN
+    IF Text.Eq (docs[k].path, path) AND docs[k].stamp = stamp THEN RETURN k END ;
+    IF docs[k].state = State.Asked THEN RETURN k END
+  ELSE
+    IF count = Most THEN RETURN -1 END ;
+    k := count ;
+    count := count + 1 ;
+    docs[k].name := Text.Keep (pool, m)
+  END ;
+  docs[k].path := Text.Keep (pool, path) ;
+  docs[k].stamp := stamp ;
+  docs[k].state := State.Asked ;
+  IF queued < Most THEN queue[queued] := k ; queued := queued + 1 END ;
+  Next (dirs) ;
+  RETURN k
+END Need ;
+
+(* the next in the queue to the compiler, when it is idle *)
+PROCEDURE Next (RO dirs: SLICE OF STR) RAISES Gui.GuiError =
+VAR
+  args : STR ;
+  i, k : I64 ;
+BEGIN
+  IF running >= 0 OR queued = 0 THEN RETURN END ;
+  k := queue[0] ;
+  FOR i := 1 TO queued - 1 DO queue[i - 1] := queue[i] END ;
+  queued := queued - 1 ;
+  running := k ;
+  args := '--doc' + 0AC + '--json' ;
+  FOR i := 0 TO LEN (dirs) - 1 DO
+    IF NOT Text.Eq (dirs[i], '') THEN args := args + 0AC + '-I' + 0AC + dirs[i] END
+  END ;
+  Io.MkDirs (Bare (out)) ;
+  Gui.SetString (process, Gui.Prop.Executable, m9c) ;
+  Gui.SetString (process, Gui.Prop.CurrentDirectory, Bare (out)) ;
+  Gui.SetString (process, Gui.Prop.Parameters, args + 0AC + docs[k].path) ;
+  Gui.Start (process)
+EXCEPT
+| Io.IOError (p) : docs[k].state := State.Failed ; running := -1
+| ValueRange : docs[k].state := State.Failed ; running := -1
+END Next ;
+
+PROCEDURE Bare (RO f: STR) : STR =
+BEGIN
+  IF Text.EndsWith (f, '/') THEN RETURN SLICE (f, 0, Text.BLen (f) - 1) END ;
+  RETURN f
+END Bare ;
+
+(* the process's events: when it ended, what it wrote is read *)
+PROCEDURE Heard (control: I64 ; event: Gui.Event) =
+VAR
+  k : I64 ;
+  json : STR ;
+BEGIN
+  IF event # Gui.Event.Ended OR running < 0 THEN RETURN END ;
+  k := running ;
+  running := -1 ;
+  docs[k].state := State.Failed ;
+  json := out + docs[k].name + '.json' ;
+  IF Gui.GetNumber (process, Gui.Prop.ExitCode) = 0 AND Io.Exists (json) THEN
+    (* the tree's strings stand in the text: it is kept as long *)
+    docs[k].tree := SOME (Json.ParseIn (pool, Text.Keep (pool, Io.ReadFile (json)))) ;
+    docs[k].state := State.Ready
+  END ;
+  IF wanted = k AND want # Want.Nothing THEN Answer () END ;
+  Next (wantDirs)
+EXCEPT
+| Gui.GuiError (why) : Io.ErrLine ('Ide: ' + why)
+| Io.IOError (p) : Io.ErrLine ('Ide: cannot read ' + p)
+| Json.ParseError, ValueRange : Io.ErrLine ('Ide: what m9c wrote of ' + docs[k].name + ' cannot be read')
+END Heard ;
+
+(* what waited for a doc, now that it is there *)
+PROCEDURE Answer () RAISES Gui.GuiError =
+VAR
+  w : Want ;
+BEGIN
+  w := want ;
+  want := Want.Nothing ;
+  IF w = Want.ForHover THEN
+    IF Gui.GetNumber (wantEdit, Gui.Prop.Tip) = 1 THEN Show (wantEdit, 'tip', Tell (wanted, wantName)) END
+  ELSIF w = Want.ForCall THEN
+    Typed (wantEdit, wantPath, wantDirs, TRUE)
+  END
+END Answer ;
+
+(* ---- what a doc says ---- *)
+
+PROCEDURE Str (n: PTR Json.Node ; RO field: STR) : STR =
+BEGIN
+  IF Json.Field (n, field) IS SOME v THEN RETURN Json.Text (v) END ;
+  RETURN ''
+EXCEPT
+| Json.TypeMismatch, ValueRange : RETURN ''
+END Str ;
+
+(* the declaration `name' of doc k, if it has one; else nameUtf, which
+   the compiler calls for name when the module has it *)
+PROCEDURE Decl (k: I64 ; RO name: STR) : OPT PTR Json.Node =
+BEGIN
+  IF Named (k, name) IS SOME d THEN RETURN SOME (d) END ;
+  RETURN Named (k, name + 'Utf')
+END Decl ;
+
+PROCEDURE Named (k: I64 ; RO name: STR) : OPT PTR Json.Node =
+VAR
+  c : OPT PTR Json.Node ;
+BEGIN
+  IF k < 0 OR docs[k].state # State.Ready THEN RETURN NONE END ;
+  IF docs[k].tree IS SOME t THEN
+    IF Json.Field (t, 'declarations') IS SOME list THEN
+      c := Json.First (list) ;
+      WHILE c IS SOME d DO
+        IF Text.Eq (Str (d, 'name'), name) THEN RETURN SOME (d) END ;
+        c := Json.After (d)
+      END
+    END
+  END ;
+  RETURN NONE
+EXCEPT
+| Json.TypeMismatch : RETURN NONE
+END Named ;
+
+(* a comment as lines of at most Wide characters, Tall at most *)
+PROCEDURE Wrap (RO text: STR) : STR =
+VAR
+  words : SLICE OF STR ;
+  out, line : STR ;
+  i, lines : I64 ;
+BEGIN
+  words := Text.Fields (Text.Replace (text, '' + 0AC, ' '), ' ') ;
+  out := '' ;
+  line := '' ;
+  lines := 0 ;
+  FOR i := 0 TO LEN (words) - 1 DO
+    IF NOT Text.Eq (words[i], '') THEN
+      IF Text.CpCount (line) + 1 + Text.CpCount (words[i]) > Wide AND NOT Text.Eq (line, '') THEN
+        out := out + 0AC + line ;
+        line := '' ;
+        lines := lines + 1 ;
+        IF lines = Tall THEN RETURN out + 0AC + '...' END
+      END ;
+      IF Text.Eq (line, '') THEN line := words[i] ELSE line := line + ' ' + words[i] END
+    END
+  END ;
+  IF NOT Text.Eq (line, '') THEN out := out + 0AC + line END ;
+  RETURN out
+END Wrap ;
+
+PROCEDURE Raises (d: PTR Json.Node) : STR =
+VAR
+  c : OPT PTR Json.Node ;
+  all : STR ;
+BEGIN
+  all := '' ;
+  IF Json.Field (d, 'raises') IS SOME list THEN
+    c := Json.First (list) ;
+    WHILE c IS SOME r DO
+      IF Text.Eq (all, '') THEN all := ' RAISES ' ELSE all := all + ', ' END ;
+      all := all + Json.Text (r) ;
+      c := Json.After (r)
+    END
+  END ;
+  RETURN all
+EXCEPT
+| Json.TypeMismatch, ValueRange : RETURN all
+END Raises ;
+
+(* the tip of name in doc k: its heading in bold, then its comment *)
+PROCEDURE Tell (k: I64 ; RO name: STR) : STR =
+VAR
+  kind, head, sig : STR ;
+BEGIN
+  IF Text.Eq (name, '') THEN          (* the module itself *)
+    IF docs[k].tree IS SOME t THEN RETURN 01C + 'MODULE ' + docs[k].name + 02C + Wrap (Str (t, 'doc')) END ;
+    RETURN ''
+  END ;
+  IF Decl (k, name) IS SOME d THEN
+    kind := Text.Upper (Str (d, 'kind')) ;
+    sig := Str (d, 'signature') ;
+    IF Text.Eq (sig, '') THEN sig := name END ;
+    head := kind + ' ' + docs[k].name + '.' + sig ;
+    IF Text.Eq (kind, 'PROCEDURE') THEN head := head + Raises (d) END ;
+    RETURN 01C + head + 02C + Wrap (Str (d, 'doc'))
+  END ;
+  RETURN ''
+END Tell ;
+
+(* a call's parameters, one name each, the arg-th in bold *)
+PROCEDURE Params (k: I64 ; RO name: STR ; arg: I64) : STR =
+VAR
+  c, n : OPT PTR Json.Node ;
+  out, mode, type, result : STR ;
+  i : I64 ;
+BEGIN
+  IF Decl (k, name) IS SOME d THEN
+    IF NOT Text.Eq (Text.Upper (Str (d, 'kind')), 'PROCEDURE') THEN RETURN '' END ;
+    out := docs[k].name + '.' + name + ' (' ;
+    i := 0 ;
+    IF Json.Field (d, 'params') IS SOME list THEN
+      c := Json.First (list) ;
+      WHILE c IS SOME p DO
+        mode := Str (p, 'mode') ;
+        type := Str (p, 'type') ;
+        IF Json.Field (p, 'names') IS SOME names THEN
+          n := Json.First (names) ;
+          WHILE n IS SOME one DO
+            IF i > 0 THEN out := out + ' ; ' END ;
+            IF i = arg THEN out := out + 01C END ;
+            IF NOT Text.Eq (mode, '') THEN out := out + mode + ' ' END ;
+            out := out + Json.Text (one) + ': ' + type ;
+            IF i = arg THEN out := out + 02C END ;
+            i := i + 1 ;
+            n := Json.After (one)
+          END
+        END ;
+        c := Json.After (p)
+      END
+    END ;
+    out := out + ')' ;
+    result := Str (d, 'result') ;
+    IF NOT Text.Eq (result, '') THEN out := out + ' : ' + result END ;
+    RETURN out + Raises (d)
+  END ;
+  RETURN ''
+EXCEPT
+| Json.TypeMismatch, ValueRange : RETURN ''
+END Params ;
+
+(* ---- the words, by the compiler's lexer ---- *)
+
+(* the file's module, and whether it has a DEFINITION *)
+PROCEDURE Own (RO text: STR ; VAR defines: BOOL) : STR =
+VAR
+  lx : Lex.Lexer ;
+  t : Lex.Token ;
+  takeNext : BOOL ;
+BEGIN
+  defines := FALSE ;
+  takeNext := FALSE ;
+  Lex.InitUtf (lx, text) ;
+  LOOP
+    Lex.Next (lx, t) ;
+    IF t.kind = KEOF THEN RETURN '' END ;
+    IF takeNext THEN
+      IF t.kind = KIdent THEN RETURN UTF (pool, t.text) END ;
+      RETURN ''
+    END ;
+    IF Text.Eq (t.text, 'DEFINITION') THEN defines := TRUE END ;
+    IF Text.Eq (t.text, 'MODULE') THEN takeNext := TRUE END
+  END
+EXCEPT
+| ValueRange : RETURN ''
+END Own ;
+
+(* a keyword that begins a statement or a declaration *)
+PROCEDURE Starts (RO t: Lex.Token) : BOOL =
+BEGIN
+  RETURN Text.Eq (t.text, 'BEGIN') OR Text.Eq (t.text, 'END') OR Text.Eq (t.text, 'VAR')
+         OR Text.Eq (t.text, 'CONST') OR Text.Eq (t.text, 'TYPE') OR Text.Eq (t.text, 'PROCEDURE')
+         OR Text.Eq (t.text, 'MODULE') OR Text.Eq (t.text, 'IMPORT') OR Text.Eq (t.text, 'EXCEPTION')
+END Starts ;
+
+(* the token before: a place in the order of the text *)
+PROCEDURE Before (RO t: Lex.Token ; row, col: I64) : BOOL =
+BEGIN
+  RETURN t.line < row OR t.line = row AND t.col < col
+END Before ;
+
+(* the word at row, col: name, and its module when it is qualified;
+   name '' with qual a module that is hovered itself *)
+PROCEDURE Word (RO text: STR ; row, col: I64 ; VAR qual, name: STR) : BOOL =
+VAR
+  lx : Lex.Lexer ;
+  t, p1, p2 : Lex.Token ;
+  w : STR ;
+BEGIN
+  qual := '' ;
+  name := '' ;
+  p1.kind := KEOF ;
+  p2.kind := KEOF ;
+  Lex.InitUtf (lx, text) ;
+  LOOP
+    Lex.Next (lx, t) ;
+    IF t.kind = KEOF OR t.line > row THEN RETURN FALSE END ;
+    IF t.kind = KIdent AND t.line = row THEN
+      IF t.col <= col AND col < t.col + Text.CpCount (t.text) THEN
+        w := UTF (pool, t.text) ;
+        IF p1.kind = KDot AND p2.kind = KIdent THEN
+          qual := UTF (pool, p2.text) ;
+          name := w
+        ELSE
+          (* a module before its dot *)
+          Lex.Next (lx, t) ;
+          IF t.kind = KDot THEN qual := w ELSE name := w END
+        END ;
+        RETURN TRUE
+      END
+    END ;
+    p2 := p1 ;
+    p1 := t
+  END
+EXCEPT
+| ValueRange : RETURN FALSE
+END Word ;
+
+(* the call the cursor at row, col is in: its name, module and which
+   parameter; and whether ( or , is just before the cursor *)
+PROCEDURE Call (RO text: STR ; row, col: I64 ; VAR qual, name: STR ; VAR arg: I64 ; VAR fresh: BOOL) : BOOL =
+VAR
+  lx : Lex.Lexer ;
+  t, p1, p2, p3 : Lex.Token ;
+  stack : ARRAY 64 OF Open ;
+  depth, i : I64 ;
+BEGIN
+  depth := 0 ;
+  p1.kind := KEOF ; p2.kind := KEOF ; p3.kind := KEOF ;
+  Lex.InitUtf (lx, text) ;
+  LOOP
+    Lex.Next (lx, t) ;
+    IF t.kind = KEOF OR NOT Before (t, row, col) THEN EXIT END ;
+    CASE t.kind OF
+    | KLParen, KLBrack :
+        IF depth = 64 THEN RETURN FALSE END ;
+        stack[depth].paren := t.kind = KLParen ;
+        stack[depth].named := t.kind = KLParen AND p1.kind = KIdent ;
+        stack[depth].qualified := stack[depth].named AND p2.kind = KDot AND p3.kind = KIdent ;
+        stack[depth].name := p1 ;
+        stack[depth].qual := p3 ;
+        stack[depth].commas := 0 ;
+        depth := depth + 1
+    | KRParen, KRBrack : IF depth > 0 THEN depth := depth - 1 END
+    | KComma : IF depth > 0 THEN stack[depth - 1].commas := stack[depth - 1].commas + 1 END
+    ELSE
+      (* a statement or a declaration begins: what was open was a mistake *)
+      IF Starts (t) THEN depth := 0 END
+    END ;
+    p3 := p2 ; p2 := p1 ; p1 := t
+  END ;
+  fresh := p1.kind = KLParen OR p1.kind = KComma ;
+  FOR i := depth - 1 TO 0 BY -1 DO
+    IF stack[i].paren THEN
+      IF NOT stack[i].named THEN RETURN FALSE END ;
+      qual := '' ;
+      IF stack[i].qualified THEN qual := UTF (pool, stack[i].qual.text) END ;
+      name := UTF (pool, stack[i].name.text) ;
+      arg := stack[i].commas ;
+      RETURN TRUE
+    END
+  END ;
+  RETURN FALSE
+EXCEPT
+| ValueRange : RETURN FALSE
+END Call ;
+
+(* ---- the events ---- *)
+
+PROCEDURE Hover (edit: I64 ; RO path: STR ; RO dirs: SLICE OF STR) RAISES Gui.GuiError =
+VAR
+  text, qual, name, own, tip : STR ;
+  k : I64 ;
+  defines : BOOL ;
+BEGIN
+  text := Gui.GetText (edit) ;
+  IF NOT Word (text, Gui.MouseX (), Gui.MouseY (), qual, name) THEN Gui.SetString (edit, Gui.Prop.Tip, '') ; RETURN END ;
+  IF Text.Eq (qual, '') THEN
+    own := Own (text, defines) ;
+    IF NOT defines THEN Gui.SetString (edit, Gui.Prop.Tip, '') ; RETURN END ;
+    qual := own
+  END ;
+  k := Need (qual, dirs) ;
+  IF k < 0 THEN Gui.SetString (edit, Gui.Prop.Tip, '') ; RETURN END ;
+  IF docs[k].state = State.Asked THEN
+    Wait (Want.ForHover, k, edit, name, path, dirs) ;
+    RETURN
+  END ;
+  tip := Tell (k, name) ;
+  Show (edit, 'tip', tip)
+END Hover ;
+
+PROCEDURE Wait (w: Want ; k, edit: I64 ; RO name, path: STR ; RO dirs: SLICE OF STR) =
+VAR
+  i : I64 ;
+BEGIN
+  want := w ;
+  wanted := k ;
+  wantEdit := edit ;
+  wantName := Text.Keep (pool, name) ;
+  wantPath := Text.Keep (pool, path) ;
+  wantDirs := NEW (pool, STR, LEN (dirs)) ;
+  FOR i := 0 TO LEN (dirs) - 1 DO wantDirs[i] := Text.Keep (pool, dirs[i]) END
+END Wait ;
+
+PROCEDURE Typed (edit: I64 ; RO path: STR ; RO dirs: SLICE OF STR ; asked: BOOL) RAISES Gui.GuiError =
+VAR
+  text, qual, name, own, tip : STR ;
+  k, arg : I64 ;
+  fresh, defines : BOOL ;
+BEGIN
+  IF Gui.GetNumber (edit, Gui.Prop.Tip) = 1 THEN RETURN END ;      (* a word's is coming *)
+  text := Gui.GetText (edit) ;
+  IF NOT Call (text, Gui.GetNumber (edit, Gui.Prop.Row), Gui.GetNumber (edit, Gui.Prop.Col), qual, name, arg, fresh) THEN
+    IF shown = edit THEN Gui.SetString (edit, Gui.Prop.Tip, '') ; shown := -1 END ;
+    RETURN
+  END ;
+  IF asked OR fresh THEN quiet := -1 END ;
+  IF quiet = edit OR NOT (asked OR fresh OR shown = edit) THEN RETURN END ;
+  IF Text.Eq (qual, '') THEN
+    own := Own (text, defines) ;
+    IF NOT defines THEN RETURN END ;
+    qual := own
+  END ;
+  k := Need (qual, dirs) ;
+  IF k < 0 THEN RETURN END ;
+  IF docs[k].state = State.Asked THEN Wait (Want.ForCall, k, edit, name, path, dirs) ; RETURN END ;
+  tip := Params (k, name, arg) ;
+  IF Text.Eq (tip, '') THEN
+    IF shown = edit THEN Gui.SetString (edit, Gui.Prop.Tip, '') ; shown := -1 END ;
+    RETURN
+  END ;
+  Show (edit, 'call', tip) ;
+  shown := edit
+END Typed ;
+
+PROCEDURE Key (edit: I64 ; RO key: STR) =
+BEGIN
+  IF Text.Eq (key, 'Esc') OR Text.Eq (key, 'Escape') THEN
+    IF shown = edit THEN quiet := edit ; shown := -1 END
+  END
+END Key ;
+
+PROCEDURE Ahead (RO text: STR ; RO dirs: SLICE OF STR) RAISES Gui.GuiError =
+VAR
+  lx : Lex.Lexer ;
+  t : Lex.Token ;
+  k : I64 ;
+  importing : BOOL ;
+BEGIN
+  importing := FALSE ;
+  Lex.InitUtf (lx, text) ;
+  LOOP
+    Lex.Next (lx, t) ;
+    IF t.kind = KEOF THEN EXIT END ;
+    IF Text.Eq (t.text, 'IMPORT') THEN importing := TRUE
+    ELSIF importing AND t.kind = KIdent THEN k := Need (UTF (pool, t.text), dirs)
+    ELSIF t.kind # KComma THEN importing := FALSE END ;
+    (* past the imports nothing more is imported *)
+    IF Starts (t) AND NOT Text.Eq (t.text, 'IMPORT') AND NOT Text.Eq (t.text, 'MODULE') THEN EXIT END
+  END
+EXCEPT
+| ValueRange :
+END Ahead ;
+
+END Insight.

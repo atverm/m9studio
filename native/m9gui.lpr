@@ -50,11 +50,11 @@ type
     pShortCut, pInterval, pTitle, pFilter, pDefaultExt, pChartStyle, pBottomTitle, pLeftTitle,
     pModalResult, pModified, pSelText, pExecutable, pParameters, pCurrentDirectory, pEnvironment, pExitCode,
     pProjection, pWest, pEast, pSouth, pNorth, pGraticule, pBackdrop, pDetail, pBorders, pLakes, pZoom,
-    pStyle, pVariant, pOutline, pDismissible, pSize);   { the last are Gui's alone, of a MapChart }
+    pStyle, pVariant, pOutline, pDismissible, pSize, pTip, pScheme);   { the last are Gui's alone, of a MapChart }
 
   TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
     eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn,
-    eCloseQuery, eKeyDown, eOutput, eEnded, eScroll, ePosted, eFailed, eAnswer, eWheel);   { Scroll to Answer are Data's }
+    eCloseQuery, eKeyDown, eOutput, eEnded, eScroll, ePosted, eFailed, eAnswer, eWheel, eHover);   { Scroll to Answer are Data's }
 
 const
   EvResized = 100;      { Gui's own }
@@ -200,6 +200,9 @@ type
     procedure Status(Sender: TObject; Changes: TSynStatusChanges);
     procedure LineLook(Sender: TObject; Line: Integer; var Special: Boolean; Look: TSynSelectedColor);
     procedure Why(Sender: TObject; Info: PHintInfo);
+    procedure CodeMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure CodeKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure CodeExit(Sender: TObject);
     {$ENDIF}
   end;
 
@@ -220,12 +223,13 @@ type
     Rows: array of array of TSpan;
     Marks: array of TMark;
     Look: array[0..5, Boolean] of TSynHighlighterAttributes;   { by ink, and with a mark }
+    Scheme: string;                    { '' the desktop's colours, or 'Classic' }
     Text: string;
     Here, Past, K, Ink: Integer;       { the token is Text from Here up to Past }
     MarkA, MarkB: Integer;             { the marked word, in bytes }
     AtEnd, Marked: Boolean;
     constructor Create(AOwner: TComponent); override;
-    procedure Colour(Dark: Boolean);
+    procedure Colour(E: TSynEdit);
     procedure PutColors(const S: string);
     procedure PutMarks(const S: string);
     function MarkOf(Row: Integer): Integer;
@@ -239,6 +243,16 @@ type
     function GetTokenKind: Integer; override;
     function GetTokenPos: Integer; override;
     function GetDefaultAttribute(Index: Integer): TSynHighlighterAttributes; override;
+  end;
+
+  { A note beside a code editor: what the word under the mouse is, or the
+    parameters of the call the cursor is in.  Lines end with #10; a part
+    between #1 and #2 is bold (the parameter that is being written). }
+  TTip = class(THintWindow)
+  public
+    Said: string;
+    procedure Paint; override;
+    procedure Say(const S: string; const At: TPoint; AFont: TFont);
   end;
   {$ENDIF}
 
@@ -575,6 +589,7 @@ end;
 
 procedure TItem.Leave(Sender: TObject);
 begin
+  {$IFDEF CODEEDIT} if Kind = kCodeEdit then CodeExit(Sender); {$ENDIF}
   Push(Id, Ord(eExit));
   if BootField and (Control.Parent <> nil) then Control.Parent.Invalidate;
 end;
@@ -1639,6 +1654,7 @@ begin
     T := TItem(Items[I]);
     if (T <> nil) and (T.Kind in [kPaintBox, kChart, kMapChart, kPlotChart]) then PushOnce(T.Id, Ord(ePaint));
     if (T <> nil) and (T.Kind = kCard) then TCard(T.C).Invalidate;
+    {$IFDEF CODEEDIT} if (T <> nil) and (T.Kind = kCodeEdit) then TInk(TSynEdit(T.C).Highlighter).Colour(TSynEdit(T.C)); {$ENDIF}
     {$IFDEF LCLgtk3} if (T <> nil) and T.GtkStyled and (BootCss <> nil) and (BootCssDark <> D) then LoadBootCss; {$ENDIF}
     if (T <> nil) and (T.Kind = kWindow) and T.Boot then TForm(T.C).Color := BootBody;
   end;
@@ -1648,6 +1664,7 @@ end;
 { the key as a short cut is written; Shift alone is no key }
 procedure TItem.KeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
+  {$IFDEF CODEEDIT} if Kind = kCodeEdit then CodeKey(Sender, Key, Shift); {$ENDIF}
   if Key in [VK_UNKNOWN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_LSHIFT..VK_RMENU, VK_CAPITAL] then Exit;
   Push(Id, Ord(eKeyDown), 0, 0, 0, ShortCutToText(ShortCut(Key, Shift)));
 end;
@@ -2206,22 +2223,61 @@ begin
     end;
 end;
 
-{ the colours that the page has: see .m9-codeedit in web/gui.css }
-procedure TInk.Colour(Dark: Boolean);
+{ The colours of a scheme.  '' is the page's (see .m9-codeedit in
+  web/gui.css), light or dark as the desktop is.  'Classic' is Delphi's
+  Classic: yellow on dark blue, keywords white and bold, comments silver
+  and in italics, strings aqua. }
+procedure TInk.Colour(E: TSynEdit);
 const
   Inks: array[Boolean, 1..5] of TColor = (($a03010, $6a5a00, $206020, $808080, $2020c0),
                                          ($ffa870, $90c8e0, $90d090, $909090, $8080ff));
+  Classic: array[0..5] of TColor = ($00ffff, $ffffff, $00ffff, $ffff00, $c0c0c0, $8080ff);
 var
   I: Integer;
-  M: Boolean;
+  M, D: Boolean;
 begin
-  for I := 1 to 5 do
-    for M := False to True do Look[I, M].Foreground := Inks[Dark, I];
+  D := Dark;
+  for I := 0 to 5 do
+    for M := False to True do
+    begin
+      if Scheme = 'Classic' then Look[I, M].Foreground := Classic[I]
+      else if I = 0 then Look[I, M].Foreground := clNone
+      else Look[I, M].Foreground := Inks[D, I];
+      if M or (I = 5) then
+        if Scheme = 'Classic' then Look[I, M].FrameColor := $6060ff else Look[I, M].FrameColor := $3030d0;
+    end;
   for M := False to True do
   begin
     Look[1, M].Style := [fsBold];
     Look[4, M].Style := [fsItalic];
   end;
+  if E = nil then Exit;
+  if Scheme = 'Classic' then
+  begin
+    E.Color := $800000;
+    E.Font.Color := $00ffff;
+    E.SelectedColor.Background := $c0c0c0;
+    E.SelectedColor.Foreground := $800000;
+    E.Gutter.Color := clBtnFace;
+    E.Gutter.LineNumberPart.MarkupInfo.Background := clBtnFace;
+    E.Gutter.LineNumberPart.MarkupInfo.Foreground := clBlack;
+    E.BracketMatchColor.Background := clNone;
+    E.BracketMatchColor.Foreground := clWhite;
+  end
+  else
+  begin
+    E.Color := clWindow;
+    E.Font.Color := clWindowText;
+    E.SelectedColor.Background := clHighlight;
+    E.SelectedColor.Foreground := clHighlightText;
+    E.Gutter.Color := clBtnFace;
+    E.Gutter.LineNumberPart.MarkupInfo.Background := clBtnFace;
+    E.Gutter.LineNumberPart.MarkupInfo.Foreground := clBtnText;
+    E.BracketMatchColor.Background := clNone;
+    E.BracketMatchColor.Foreground := clNone;
+  end;
+  E.BracketMatchColor.Style := [fsBold];
+  E.Invalidate;
 end;
 
 { the numbers at the beginning of a line of ours }
@@ -2385,6 +2441,112 @@ begin
   Result := nil;
 end;
 
+var
+  Tip: TTip = nil;
+  TipOf: TItem = nil;           { the code editor it stands beside }
+  TipAtMouse: Boolean;          { for a word under the mouse; else at the cursor }
+  TipLine: Integer;             { the cursor's line when it was shown there }
+  Hovered: TItem = nil;         { a Hover told and not answered yet }
+  HoverAt: TPoint;              { where its tip goes, on the screen }
+  HoverRect: TRect;             { the word, in the editor }
+
+procedure TTip.Paint;
+var
+  I, X, Y, H: Integer;
+  L: TStringList;
+  procedure Part(const S: string);
+  begin
+    Canvas.TextOut(X, Y, S);
+    Inc(X, Canvas.TextWidth(S));
+  end;
+  procedure Line(const S: string);
+  var
+    P, From: Integer;
+  begin
+    X := 4;
+    From := 1;
+    for P := 1 to Length(S) do
+      if S[P] in [#1, #2] then
+      begin
+        Part(Copy(S, From, P - From));
+        if S[P] = #1 then Canvas.Font.Style := [fsBold] else Canvas.Font.Style := [];
+        From := P + 1;
+      end;
+    Part(Copy(S, From, Length(S) - From + 1));
+    Canvas.Font.Style := [];
+  end;
+begin
+  { Delphi's colours, the same on every desktop: a theme's tooltip colours
+    can be dark on dark }
+  Canvas.Brush.Color := $e1ffff;
+  Canvas.FillRect(ClientRect);
+  Canvas.Pen.Color := $808080;
+  Canvas.Frame(ClientRect);
+  Canvas.Font.Color := clBlack;
+  Canvas.Brush.Style := bsClear;
+  H := Canvas.TextHeight('Ay');
+  L := TStringList.Create;
+  try
+    L.Text := Said;
+    Y := 3;
+    for I := 0 to L.Count - 1 do
+    begin
+      Line(L[I]);
+      Inc(Y, H);
+    end;
+  finally
+    L.Free;
+  end;
+end;
+
+procedure TTip.Say(const S: string; const At: TPoint; AFont: TFont);
+var
+  L: TStringList;
+  I, W, H: Integer;
+  T: string;
+  R: TRect;
+  M: TMonitor;
+begin
+  Said := S;
+  Canvas.Font.Assign(AFont);
+  Canvas.Font.Color := clBlack;
+  Font.Assign(AFont);
+  Color := $e1ffff;
+  L := TStringList.Create;
+  try
+    L.Text := S;
+    W := 0;
+    for I := 0 to L.Count - 1 do
+    begin
+      { bold is wider: measured so, as a whole }
+      Canvas.Font.Style := [];
+      T := StringReplace(StringReplace(L[I], #1, '', [rfReplaceAll]), #2, '', [rfReplaceAll]);
+      if Pos(#1, L[I]) > 0 then Canvas.Font.Style := [fsBold];
+      W := Max(W, Canvas.TextWidth(T));
+    end;
+    Canvas.Font.Style := [];
+    H := Max(L.Count, 1) * Canvas.TextHeight('Ay') + 6;
+  finally
+    L.Free;
+  end;
+  R := Rect(At.X, At.Y, At.X + W + 10, At.Y + H);
+  { on the screen it is shown on, all of it }
+  M := Screen.MonitorFromPoint(At);
+  if M <> nil then
+  begin
+    if R.Right > M.WorkareaRect.Right then R := Rect(M.WorkareaRect.Right - (R.Right - R.Left), R.Top, M.WorkareaRect.Right, R.Bottom);
+    if R.Left < M.WorkareaRect.Left then R := Rect(M.WorkareaRect.Left, R.Top, M.WorkareaRect.Left + (R.Right - R.Left), R.Bottom);
+  end;
+  ActivateHint(R, StringReplace(StringReplace(S, #1, '', [rfReplaceAll]), #2, '', [rfReplaceAll]));
+  Invalidate;
+end;
+
+procedure HideTip;
+begin
+  if (Tip <> nil) and Tip.Visible then Tip.Hide;
+  TipOf := nil;
+end;
+
 function InkOf(T: TItem): TInk;
 begin
   Result := TInk(TSynEdit(T.C).Highlighter);
@@ -2392,6 +2554,7 @@ end;
 
 procedure TItem.Status(Sender: TObject; Changes: TSynStatusChanges);
 begin
+  if (TipOf = Self) and (scCaretY in Changes) and (TipAtMouse or (TSynEdit(C).CaretY <> TipLine)) then HideTip;
   if (Changes * [scCaretX, scCaretY, scSelection] <> []) and not Setting then PushOnce(Id, Ord(eSelection));
 end;
 
@@ -2400,23 +2563,9 @@ procedure TItem.LineLook(Sender: TObject; Line: Integer; var Special: Boolean; L
 begin
   if InkOf(Self).MarkOf(Line) < 0 then Exit;
   Special := True;
-  if Dark then Look.Background := $30305a else Look.Background := $e4e4ff;
+  if InkOf(Self).Scheme = 'Classic' then Look.Background := $500060
+  else if Dark then Look.Background := $30305a else Look.Background := $e4e4ff;
   Look.Foreground := clNone;     { the words keep their own; it was white }
-end;
-
-{ under the mouse, what a mark says }
-procedure TItem.Why(Sender: TObject; Info: PHintInfo);
-var
-  E: TSynEdit;
-  Row, M, Top: Integer;
-begin
-  E := TSynEdit(C);
-  Row := E.PixelsToRowColumn(Info^.CursorPos).Y;
-  M := InkOf(Self).MarkOf(Row);
-  Top := E.RowColumnToPixels(Point(1, Row)).Y;
-  { only here: on another line it is asked again }
-  Info^.CursorRect := Rect(0, Top, E.Width, Top + E.LineHeight);
-  if M >= 0 then Info^.HintStr := InkOf(Self).Marks[M].Why;
 end;
 
 { a column that counts characters, for one that counts bytes, and back }
@@ -2452,6 +2601,98 @@ begin
   E.EnsureCursorPosVisible;
 end;
 
+{ S beside code editor T: where the mouse rests after a Hover, else
+  under the cursor.  '' takes it away. }
+procedure ShowTip(T: TItem; const S: string);
+var
+  E: TSynEdit;
+  P: TPoint;
+begin
+  E := TSynEdit(T.C);
+  if S = '' then
+  begin
+    if Hovered = T then Hovered := nil;
+    if TipOf = T then HideTip;
+    Exit;
+  end;
+  if Tip = nil then Tip := TTip.Create(Application);
+  if Hovered = T then
+  begin
+    P := HoverAt;
+    TipAtMouse := True;
+    Hovered := nil;
+  end
+  else
+  begin
+    P := E.RowColumnToPixels(E.CaretXY);
+    P := E.ClientToScreen(Point(P.X, P.Y + E.LineHeight + 2));
+    TipAtMouse := False;
+    TipLine := E.CaretY;
+  end;
+  TipOf := T;
+  Tip.Say(S, P, E.Font);
+end;
+
+{ under the mouse, what a mark says; on a word, a Hover for the program,
+  which may answer with a Tip }
+procedure TItem.Why(Sender: TObject; Info: PHintInfo);
+var
+  E: TSynEdit;
+  Row, M, Top, A, B: Integer;
+  L: TPoint;
+  S: string;
+begin
+  E := TSynEdit(C);
+  Row := E.PixelsToRowColumn(Info^.CursorPos).Y;
+  M := InkOf(Self).MarkOf(Row);
+  Top := E.RowColumnToPixels(Point(1, Row)).Y;
+  { only here: on another line it is asked again }
+  Info^.CursorRect := Rect(0, Top, E.Width, Top + E.LineHeight);
+  if M >= 0 then
+  begin
+    Info^.HintStr := InkOf(Self).Marks[M].Why;
+    Exit;
+  end;
+  Info^.HintStr := '';
+  if (Row < 1) or (Row > E.Lines.Count) then Exit;
+  L := E.PixelsToLogicalPos(Info^.CursorPos);
+  S := E.Lines[Row - 1];
+  A := L.X;
+  if (A < 1) or (A > Length(S)) or not (S[A] in ['0'..'9', 'A'..'Z', 'a'..'z', '_', #128..#255]) then Exit;
+  while (A > 1) and (S[A - 1] in ['0'..'9', 'A'..'Z', 'a'..'z', '_', #128..#255]) do Dec(A);
+  B := L.X;
+  while (B < Length(S)) and (S[B + 1] in ['0'..'9', 'A'..'Z', 'a'..'z', '_', #128..#255]) do Inc(B);
+  { the word: when the mouse leaves it, it is asked again }
+  HoverRect := Rect(E.LogicalToPhysicalPos(Point(A, Row)).X, Row, E.LogicalToPhysicalPos(Point(B + 1, Row)).X, Row);
+  HoverRect.TopLeft := E.RowColumnToPixels(HoverRect.TopLeft);
+  HoverRect.BottomRight := E.RowColumnToPixels(HoverRect.BottomRight);
+  Inc(HoverRect.Bottom, E.LineHeight);
+  Info^.CursorRect := HoverRect;
+  HoverAt := E.ClientToScreen(Point(Info^.CursorPos.X, HoverRect.Bottom + 2));
+  Hovered := Self;
+  Push(Id, Ord(eHover), Row, ToColumn(E, L));
+end;
+
+{ a tip for a word goes when the mouse leaves it }
+procedure TItem.CodeMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+begin
+  if (TipOf = Self) and TipAtMouse and not PtInRect(HoverRect, Point(X, Y)) then HideTip;
+  if (Hovered = Self) and not PtInRect(HoverRect, Point(X, Y)) then Hovered := nil;
+end;
+
+{ Escape takes a tip away, and so does a key under the mouse's }
+procedure TItem.CodeKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if TipOf <> Self then Exit;
+  if (Key = VK_ESCAPE) or TipAtMouse then HideTip;
+end;
+
+procedure TItem.CodeExit(Sender: TObject);
+begin
+  if TipOf = Self then HideTip;
+  if Hovered = Self then Hovered := nil;
+end;
+
 procedure MakeCodeEdit(T: TItem; F: TForm);
 var
   E: TSynEdit;
@@ -2460,12 +2701,9 @@ begin
   E := TSynEdit.Create(F);
   T.C := E;
   E.Highlighter := TInk.Create(E);
-  InkOf(T).Colour(Dark);
   E.Font.Name := {$IF DEFINED(MSWINDOWS)} 'Consolas' {$ELSEIF DEFINED(DARWIN)} 'Menlo' {$ELSE} 'Monospace' {$ENDIF};
   E.Font.Height := -13;
   E.Font.Quality := fqDefault;
-  E.Font.Color := clWindowText;
-  E.Color := clWindow;
   E.TabWidth := 2;
   E.BlockIndent := 2;
   E.MaxUndo := 100000;
@@ -2474,6 +2712,7 @@ begin
   { line numbers, and what was changed; no marks, and nothing to fold }
   E.Gutter.MarksPart.Visible := False;
   E.Gutter.CodeFoldPart.Visible := False;
+  InkOf(T).Colour(E);
   { these are the menu's in most programs }
   for I := E.Keystrokes.Count - 1 downto 0 do
     if (E.Keystrokes[I].ShortCut = ShortCut(VK_N, [ssCtrl])) or (E.Keystrokes[I].ShortCut = ShortCut(VK_F, [ssCtrl])) then
@@ -2482,6 +2721,7 @@ begin
   E.OnStatusChange := @T.Status;
   E.OnSpecialLineMarkup := @T.LineLook;
   E.OnShowHint := @T.Why;
+  E.OnMouseMove := @T.CodeMove;
   E.ShowHint := True;
   E.Hint := ' ';                 { with none it would not be asked }
 end;
@@ -3267,6 +3507,12 @@ begin
   end;
   if (Prop < 0) or (Prop > Ord(High(TProp))) then Exit(False);
   case TProp(Prop) of
+    {$IFDEF CODEEDIT}
+    pTip: if T.Kind = kCodeEdit then ShowTip(T, S) else Exit(False);
+    pScheme:
+      if (T.Kind <> kCodeEdit) or ((S <> '') and (S <> 'Classic')) then Exit(False)
+      else begin InkOf(T).Scheme := S; InkOf(T).Colour(TSynEdit(T.C)); end;
+    {$ENDIF}
     pSelText:
       {$IFDEF CODEEDIT} if T.Kind = kCodeEdit then TSynEdit(T.C).SelText := S else {$ENDIF}
       if T.C is TCustomEdit then TCustomEdit(T.C).SelText := S else Exit(False);
@@ -3858,6 +4104,7 @@ begin
       {$IFDEF CODEEDIT} else if T.Kind = kCodeEdit then Result := ToColumn(TSynEdit(T.C), TSynEdit(T.C).LogicalCaretXY) {$ENDIF};
     {$IFDEF CODEEDIT}
     pModified: if T.Kind = kCodeEdit then Result := Ord(TSynEdit(T.C).Modified);
+    {$IFDEF CODEEDIT} pTip: if T.Kind = kCodeEdit then Result := Ord(Hovered = T); {$ENDIF}
     {$ENDIF}
     pExitCode: if T.Kind = kProcess then Result := TRunner(T.C).Code;
     pInterval: if T.Kind = kTimer then Result := TTimer(T.C).Interval;

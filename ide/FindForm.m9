@@ -10,12 +10,17 @@ TYPE
 
 PROCEDURE FindShow (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
 PROCEDURE NextClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
+PROCEDURE PreviousClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
 PROCEDURE ReplaceClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
 PROCEDURE AllClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
+PROCEDURE CountClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
 PROCEDURE CloseClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError ;
 
-PROCEDURE Next () RAISES Gui.GuiError ;
-  (* Next finds the next place again, for F3. *)
+PROCEDURE Next (back: BOOL) RAISES Gui.GuiError ;
+  (* Next finds the next place again, for F3, or the one before, for
+     Shift+F3. *)
+PROCEDURE ToReplace () RAISES Gui.GuiError ;
+  (* ToReplace shows the window with the replacement to be typed. *)
 
 END FindForm.
 
@@ -23,21 +28,61 @@ END FindForm.
 IMPLEMENTATION MODULE FindForm ;
 
 IMPORT Fmt ;
+IMPORT Search ;
 IMPORT Text ;
 IMPORT Work ;
 
-PROCEDURE Told (found: BOOL) RAISES Gui.GuiError =
-BEGIN
-  IF found THEN Gui.SetText (FindUi.Get ().Said, '') ELSE Gui.SetText (FindUi.Get ().Said, 'not found') END
-END Told ;
+VAR
+  replacing : BOOL ;        (* shown by ToReplace *)
 
-PROCEDURE Next () RAISES Gui.GuiError =
+(* what the window asks for *)
+PROCEDURE Spec () : Search.Spec RAISES Gui.GuiError =
 VAR
   ui : FindUi.Ui ;
+  s : Search.Spec ;
 BEGIN
   ui := FindUi.Get () ;
-  Told (Work.Find (Gui.GetText (ui.What), Gui.GetOn (ui.SameCase, Gui.Prop.Checked)))
+  s.what := Gui.GetText (ui.What) ;
+  CASE Gui.GetNumber (ui.Mode, Gui.Prop.ItemIndex) OF
+  | 1 : s.mode := Search.Mode.Extended
+  | 2 : s.mode := Search.Mode.Pattern
+  ELSE s.mode := Search.Mode.Normal
+  END ;
+  s.sameCase := Gui.GetOn (ui.SameCase, Gui.Prop.Checked) ;
+  s.wholeWord := Gui.GetOn (ui.WholeWord, Gui.Prop.Checked) ;
+  s.dotAll := Gui.GetOn (ui.DotAll, Gui.Prop.Checked) ;
+  RETURN s
+END Spec ;
+
+PROCEDURE Wraps () : BOOL RAISES Gui.GuiError =
+BEGIN
+  RETURN Gui.GetOn (FindUi.Get ().Wrap, Gui.Prop.Checked)
+END Wraps ;
+
+PROCEDURE Told (found: BOOL ; RO why: STR) RAISES Gui.GuiError =
+VAR
+  said : STR ;
+BEGIN
+  said := '' ;
+  IF NOT Text.Eq (why, '') THEN said := 'the expression is wrong: ' + why
+  ELSIF NOT found THEN said := 'not found' END ;
+  Gui.SetText (FindUi.Get ().Said, said)
+END Told ;
+
+PROCEDURE Next (back: BOOL) RAISES Gui.GuiError =
+VAR
+  why : STR ;
+  found : BOOL ;
+BEGIN
+  found := Work.Find (Spec (), back, Wraps (), why) ;
+  Told (found, why)
 END Next ;
+
+PROCEDURE ToReplace () RAISES Gui.GuiError =
+BEGIN
+  replacing := TRUE ;
+  Gui.Show (FindUi.Get ().Find)
+END ToReplace ;
 
 PROCEDURE FindShow (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
 VAR
@@ -46,26 +91,49 @@ BEGIN
   chosen := Work.Chosen () ;
   IF NOT Text.Eq (chosen, '') AND NOT Text.Contains (chosen, '' + 0AC) THEN Gui.SetText (f.ui.What, chosen) END ;
   Gui.SetText (f.ui.Said, '') ;
-  Gui.Focus (f.ui.What)
+  IF replacing AND NOT Text.Eq (Gui.GetText (f.ui.What), '') THEN Gui.Focus (f.ui.By) ELSE Gui.Focus (f.ui.What) END ;
+  replacing := FALSE
 END FindShow ;
 
 PROCEDURE NextClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
 BEGIN
-  Next ()
+  Next (FALSE)
 END NextClick ;
 
-PROCEDURE ReplaceClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
+PROCEDURE PreviousClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
 BEGIN
-  Told (Work.Replace (Gui.GetText (f.ui.What), Gui.GetText (f.ui.By), Gui.GetOn (f.ui.SameCase, Gui.Prop.Checked)))
+  Next (TRUE)
+END PreviousClick ;
+
+PROCEDURE ReplaceClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
+VAR
+  why : STR ;
+  found : BOOL ;
+BEGIN
+  found := Work.Replace (Spec (), Gui.GetText (f.ui.By), Wraps (), why) ;
+  Told (found, why)
 END ReplaceClick ;
 
 PROCEDURE AllClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
 VAR
+  why : STR ;
   n : I64 ;
 BEGIN
-  n := Work.ReplaceAll (Gui.GetText (f.ui.What), Gui.GetText (f.ui.By), Gui.GetOn (f.ui.SameCase, Gui.Prop.Checked)) ;
-  Gui.SetText (f.ui.Said, Fmt.I64Str (n) + ' replaced')
+  n := Work.ReplaceAll (Spec (), Gui.GetText (f.ui.By), Gui.GetOn (f.ui.InSelection, Gui.Prop.Checked), why) ;
+  IF NOT Text.Eq (why, '') THEN Told (FALSE, why)
+  ELSE Gui.SetText (f.ui.Said, Fmt.I64Str (n) + ' replaced') END
 END AllClick ;
+
+PROCEDURE CountClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
+VAR
+  why : STR ;
+  n : I64 ;
+BEGIN
+  n := Work.Count (Spec (), why) ;
+  IF NOT Text.Eq (why, '') THEN Told (FALSE, why)
+  ELSIF n = 1 THEN Gui.SetText (f.ui.Said, '1 match')
+  ELSE Gui.SetText (f.ui.Said, Fmt.I64Str (n) + ' matches') END
+END CountClick ;
 
 PROCEDURE CloseClick (VAR f: Form ; sender: FindUi.Control) RAISES Gui.GuiError =
 BEGIN

@@ -23,6 +23,10 @@ PROCEDURE QuitClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE EditClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE FindClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE NextClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ReplaceClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE PreviousClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ParamsClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ClassicClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE LineClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE FlipClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE TextClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
@@ -155,8 +159,28 @@ END FindClick ;
 
 PROCEDURE NextClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
-  FindForm.Next ()
+  FindForm.Next (FALSE)
 END NextClick ;
+
+PROCEDURE ReplaceClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  FindForm.ToReplace ()
+END ReplaceClick ;
+
+PROCEDURE PreviousClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  FindForm.Next (TRUE)
+END PreviousClick ;
+
+PROCEDURE ParamsClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Parameters ()
+END ParamsClick ;
+
+PROCEDURE ClassicClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.Classic (NOT Work.IsClassic ())
+END ClassicClick ;
 
 PROCEDURE LineClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN

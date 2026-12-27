@@ -23,6 +23,12 @@
 #              and the file it changed, which the IDE takes in
 #   dock       Mean.form in the IDE: a click where its docked field is
 #              drawn picks that field (test/ide/dock.steps)
+#   insight    test/ide/Probe.m9 in the IDE: the tip of a word and of a
+#              module under the mouse, a call's parameters with the one
+#              being written in bold, a replacement by a regular
+#              expression, saved (test/ide/insight.steps)
+#   search     the IDE's find and replace held to Python's re
+#              (test/search.sh)
 #   data       a form with data in the IDE: a field chosen from its query's
 #              columns, the data shown in the drawing, a mistake in a
 #              query's SQL told in the database's words
@@ -80,12 +86,16 @@ sh test/ide.sh test/ide/design.steps $(shot ide-design) > "$W/id" 2>&1 & C=$!
 sh test/ide.sh test/ide/data.steps $(shot ide-data) > "$W/idd" 2>&1 & D=$!
 sh test/ide.sh test/ide/assist.steps $(shot ide-assist) > "$W/ias" 2>&1 & E=$!
 M9IDE_OPEN=examples/Mean.form sh test/ide.sh test/ide/dock.steps > "$W/ik" 2>&1 & F=$!
+M9IDE_OPEN=test/ide/Probe.m9 sh test/ide.sh test/ide/insight.steps > "$W/ii" 2>&1 & G=$!
+sh test/search.sh > "$W/is" 2>&1 & H=$!
 wait $A || fail "the IDE on its own source" "$W/ie"
 wait $B || fail "the IDE and a new project" "$W/ip"
 wait $C || fail "a form of the IDE drawn in it" "$W/id"
 wait $D || fail "a form with data drawn in the IDE" "$W/idd"
 wait $E || fail "the assistant" "$W/ias"
 wait $F || fail "a docked control where the designer draws it" "$W/ik"
+wait $G || fail "the tips of words and calls" "$W/ii"
+wait $H || fail "find and replace against Python's re" "$W/is"
 # LineForm used what only Work's unsaved text had
 ! grep '^error LineForm.*Extra' "$W/ie" || fail "a text that was not saved is not seen by another"
 echo "stage5: $(wc -l < test/Tools.expect) lines of new controls and $(wc -l < test/Draw.expect) of drawing on the desktop, in the browser$where; the editor in web/$same; the IDE edited, checked, built and ran itself, drew one of its forms and one with data, asked the assistant, and made a new page"

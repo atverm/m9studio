@@ -41,7 +41,7 @@ type 44
 key Enter
 gone
 type PROCEDURE Extra () ; 
-until error Work.m9:82:1  Work.Extra: declared in the definition but not implemented fix: implement it, or remove it from the definition; the signature is the contract (par 3)
+until error Work.m9:95:1  Work.Extra: declared in the definition but not implemented fix: implement it, or remove it from the definition; the signature is the contract (par 3)
 until checked Work.m9
 dblclick 60 257
 until checked LineForm.m9

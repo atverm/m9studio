@@ -1,0 +1,89 @@
+MODULE SearchRun ;
+
+(* SearchRun CASES.jsonl answers each case of test/search/oracle.py with
+   src/Search.m9, one JSON line each, in the oracle's form:
+   ["next", at, past], ["prev", at, past], ["none"], ["error"],
+   ["all", n, text], ["rep", text]. *)
+
+IMPORT Io ;
+IMPORT Json ;
+IMPORT Regex ;
+IMPORT Search ;
+IMPORT System ;
+IMPORT Text ;
+
+PROCEDURE Int (c: PTR Json.Node ; RO name: STR) : I64 RAISES Json.TypeMismatch, ValueRange =
+BEGIN
+  IF Json.Field (c, name) IS SOME v THEN RETURN Json.AsI64 (v) END ;
+  RETURN 0
+END Int ;
+
+PROCEDURE Bool (c: PTR Json.Node ; RO name: STR) : BOOL RAISES Json.TypeMismatch =
+BEGIN
+  IF Json.Field (c, name) IS SOME v THEN RETURN Json.AsBool (v) END ;
+  RETURN FALSE
+END Bool ;
+
+PROCEDURE Str (c: PTR Json.Node ; RO name: STR) : STR RAISES Json.TypeMismatch, ValueRange =
+BEGIN
+  IF Json.Field (c, name) IS SOME v THEN RETURN Json.Text (v) END ;
+  RETURN ''
+END Str ;
+
+PROCEDURE Answer (c: PTR Json.Node) : STR RAISES Json.TypeMismatch, ValueRange =
+VAR
+  scratch : POOL ;
+  s : Search.Spec ;
+  re : PTR Regex.Re IN scratch ;
+  p : Search.Place ;
+  text, op, by, got : STR ;
+  n : I64 ;
+  found : BOOL ;
+BEGIN
+  text := Str (c, 'text') ;
+  op := Str (c, 'op') ;
+  s.what := Str (c, 'what') ;
+  CASE Int (c, 'mode') OF
+  | 0 : s.mode := Search.Mode.Normal
+  | 1 : s.mode := Search.Mode.Extended
+  ELSE s.mode := Search.Mode.Pattern
+  END ;
+  s.sameCase := Bool (c, 'case') ;
+  s.wholeWord := Bool (c, 'word') ;
+  s.dotAll := Bool (c, 'dot') ;
+  re := Search.Compile (scratch, s) ;
+  IF Text.Eq (op, 'next') THEN
+    found := Search.Next (re, s, text, Int (c, 'from'), Bool (c, 'moved'), Bool (c, 'wrap'), p)
+  ELSIF Text.Eq (op, 'prev') THEN
+    found := Search.Previous (re, s, text, Int (c, 'from'), Bool (c, 'wrap'), p)
+  ELSIF Text.Eq (op, 'all') THEN
+    got := Search.ReplaceAll (re, s, text, Int (c, 'lo'), Int (c, 'hi'), Str (c, 'by'), n) ;
+    RETURN $'["all", ${n}, ${Json.Quote (got)}]'
+  ELSE
+    IF NOT Search.Next (re, s, text, 0, FALSE, FALSE, p) THEN RETURN '["none"]' END ;
+    by := Str (c, 'by') ;
+    got := Search.Replacing (re, s, text, p, by) ;
+    RETURN $'["rep", ${Json.Quote (got)}]'
+  END ;
+  IF NOT found THEN RETURN '["none"]' END ;
+  RETURN $'[${Json.Quote (op)}, ${p.at}, ${p.past}]'
+EXCEPT
+| Regex.BadPattern (msg, pos) : RETURN '["error"]'
+END Answer ;
+
+VAR
+  pool : POOL ;
+  args, lines : SLICE OF STR ;
+  i : I64 ;
+
+BEGIN
+  args := System.Positional (pool) ;
+  lines := Text.Split (Io.ReadFile (args[0]), 0AC) ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    IF NOT Text.Eq (lines[i], '') THEN Io.WriteLine (Answer (Json.Parse (lines[i]))) END
+  END
+EXCEPT
+| ValueRange, IndexError : Io.ErrLine ('SearchRun: the cases cannot be read') ; Io.Halt (1)
+| Io.IOError (p) : Io.ErrLine ('SearchRun: cannot read ' + p) ; Io.Halt (1)
+| Json.TypeMismatch, Json.ParseError : Io.ErrLine ($'SearchRun: case ${i + 1} is not as the oracle writes it') ; Io.Halt (1)
+END SearchRun.

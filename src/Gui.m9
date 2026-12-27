@@ -44,7 +44,7 @@ TYPE
 
   Event = (Click, DblClick, Change, EditingDone, Selection, Enter, Exit, MouseDown, MouseMove,
            MouseUp, Paint, Timer, Accept, Resize, Closed, Show, Return,
-           CloseQuery, KeyDown, Output, Ended, Scroll, Posted, Failed, Answer, Wheel) ;
+           CloseQuery, KeyDown, Output, Ended, Scroll, Posted, Failed, Answer, Wheel, Hover) ;
   (* What the USER did; a program's own SetText or SetNumber sends
      nothing.
        Click        pressed, by mouse or keyboard; an Action executed
@@ -72,6 +72,10 @@ TYPE
        Answer       the server answered what Fetch asked for this control
        Wheel        the mouse's wheel turned over it: MouseButton is 1
                     for a turn away from the user (in), -1 towards
+       Hover        the mouse rests on a word of a CodeEdit: MouseX is
+                    its line and MouseY its column, from 1.  A Tip set
+                    now is shown there, and goes when the mouse leaves
+                    the word (the desktop only)
      Of a CodeEdit, Selection says that the cursor is elsewhere.
      Resize, Closed, Show, Return and CloseQuery are a Window's; Resize
      is a PlotChart's too, when the layout gave it another size. *)
@@ -84,7 +88,7 @@ TYPE
           ShortCut, Interval, Title, Filter, DefaultExt, ChartStyle, BottomTitle, LeftTitle,
           ModalResult, Modified, SelText, Executable, Parameters, CurrentDirectory, Environment, ExitCode,
           Projection, West, East, South, North, Graticule, Backdrop, Detail, Borders, Lakes, Zoom,
-          Style, Variant, Outline, Dismissible, Size) ;
+          Style, Variant, Outline, Dismissible, Size, Tip, Scheme) ;
   (* A Prop is a property that SetString, SetNumber or SetOn sets.  Those
      Catalog has are as there; Row and Col are the chosen cell of a
      StringGrid.  Items are lines, each but the last with a line end; in
@@ -95,7 +99,14 @@ TYPE
      as the compiler counts them; Modified says that the user changed the
      text since it was set.  SelText is the chosen text of a CodeEdit, an
      Edit or a Memo.  Setting it puts another in its place, which the user
-     can undo in a CodeEdit. *)
+     can undo in a CodeEdit.
+     Tip is a note beside a CodeEdit: where the mouse rests after a Hover,
+     else under the cursor, where it stays on the cursor's line until
+     Escape; '' takes it away.  Lines end with a line feed; a part between
+     the characters 01C and 02C is bold.  Scheme is a CodeEdit's colours:
+     '' the desktop's, light or dark, or 'Classic', Delphi's yellow on
+     dark blue.  Tip and Scheme are the desktop's: a page takes them
+     and shows neither. *)
 
   Edge = (Left, Top, Right, Bottom) ;
 

@@ -84,15 +84,33 @@ form Main
         ShortCut = 'Ctrl+F'
         OnClick = FindClick
       end
+      MenuItem ReplaceItem
+        Caption = 'Replace...'
+        ShortCut = 'Ctrl+R'
+        OnClick = ReplaceClick
+      end
       MenuItem NextItem
         Caption = 'Find next'
         ShortCut = 'F3'
         OnClick = NextClick
       end
+      MenuItem PreviousItem
+        Caption = 'Find previous'
+        ShortCut = 'Shift+F3'
+        OnClick = PreviousClick
+      end
       MenuItem LineItem
         Caption = 'Go to line...'
         ShortCut = 'Ctrl+G'
         OnClick = LineClick
+      end
+      MenuItem Line5
+        Caption = '-'
+      end
+      MenuItem ParamsItem
+        Caption = 'Parameters'
+        ShortCut = 'Ctrl+Shift+Space'
+        OnClick = ParamsClick
       end
     end
     MenuItem ViewMenu
@@ -111,6 +129,13 @@ form Main
         Caption = 'Show the data'
         ShortCut = 'Ctrl+Alt+D'
         OnClick = LiveClick
+      end
+      MenuItem Line6
+        Caption = '-'
+      end
+      MenuItem ClassicItem
+        Caption = 'Classic colours'
+        OnClick = ClassicClick
       end
     end
     MenuItem RunMenu

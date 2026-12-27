@@ -11,8 +11,9 @@ TYPE
   Control = (Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem,
              SaveAllItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
              RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem,
-             Line4, FindItem, NextItem, LineItem, ViewMenu, FlipItem,
-             TextItem, LiveItem, RunMenu, RunItem, BuildItem, PageItem,
+             Line4, FindItem, ReplaceItem, NextItem, PreviousItem, LineItem,
+             Line5, ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem,
+             Line6, ClassicItem, RunMenu, RunItem, BuildItem, PageItem,
              StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
              SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool,
              Palette, Status, Files, Split1, Below, ErrorsPage, Errors,
@@ -25,14 +26,15 @@ TYPE
   Ui = RECORD
     Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, NextItem, LineItem,
-    ViewMenu, FlipItem, TextItem, LiveItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Files, Split1, Below, ErrorsPage, Errors, OutputPage, Output,
-    AssistPage, AskBar, SendButton, Question, Talk, Split2, Inspector, Parts,
-    Sides, PropsPage, Props, EventsPage, Events, Pages, Opening, Making,
-    CheckTimer, DiskTimer, Checker, Builder, Runner, Claude : I64 ;
+    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
+    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
+    LiveItem, Line6, ClassicItem, RunMenu, RunItem, BuildItem, PageItem,
+    StopItem, HelpMenu, AboutItem, Tools, OpenTool, SaveTool, SaveAllTool,
+    Gap1, BuildTool, RunTool, PageTool, StopTool, Palette, Status, Files,
+    Split1, Below, ErrorsPage, Errors, OutputPage, Output, AssistPage,
+    AskBar, SendButton, Question, Talk, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, Claude : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -81,10 +83,17 @@ BEGIN
   ui.Line4 := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, '-', 0, 0, 0, 0) ;
   ui.FindItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Find...', 0, 0, 0, 0) ;
   Gui.SetString (ui.FindItem, Gui.Prop.ShortCut, 'Ctrl+F') ;
+  ui.ReplaceItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Replace...', 0, 0, 0, 0) ;
+  Gui.SetString (ui.ReplaceItem, Gui.Prop.ShortCut, 'Ctrl+R') ;
   ui.NextItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Find next', 0, 0, 0, 0) ;
   Gui.SetString (ui.NextItem, Gui.Prop.ShortCut, 'F3') ;
+  ui.PreviousItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Find previous', 0, 0, 0, 0) ;
+  Gui.SetString (ui.PreviousItem, Gui.Prop.ShortCut, 'Shift+F3') ;
   ui.LineItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Go to line...', 0, 0, 0, 0) ;
   Gui.SetString (ui.LineItem, Gui.Prop.ShortCut, 'Ctrl+G') ;
+  ui.Line5 := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, '-', 0, 0, 0, 0) ;
+  ui.ParamsItem := Gui.Add (Gui.Kind.MenuItem, ui.EditMenu, 'Parameters', 0, 0, 0, 0) ;
+  Gui.SetString (ui.ParamsItem, Gui.Prop.ShortCut, 'Ctrl+Shift+Space') ;
   ui.ViewMenu := Gui.Add (Gui.Kind.MenuItem, ui.Menu, 'View', 0, 0, 0, 0) ;
   ui.FlipItem := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, 'Form or code', 0, 0, 0, 0) ;
   Gui.SetString (ui.FlipItem, Gui.Prop.ShortCut, 'F12') ;
@@ -92,6 +101,8 @@ BEGIN
   Gui.SetString (ui.TextItem, Gui.Prop.ShortCut, 'Alt+F12') ;
   ui.LiveItem := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, 'Show the data', 0, 0, 0, 0) ;
   Gui.SetString (ui.LiveItem, Gui.Prop.ShortCut, 'Ctrl+Alt+D') ;
+  ui.Line6 := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, '-', 0, 0, 0, 0) ;
+  ui.ClassicItem := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, 'Classic colours', 0, 0, 0, 0) ;
   ui.RunMenu := Gui.Add (Gui.Kind.MenuItem, ui.Menu, 'Run', 0, 0, 0, 0) ;
   ui.RunItem := Gui.Add (Gui.Kind.MenuItem, ui.RunMenu, 'Run', 0, 0, 0, 0) ;
   Gui.SetString (ui.RunItem, Gui.Prop.ShortCut, 'F9') ;

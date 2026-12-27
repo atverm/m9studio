@@ -9,6 +9,7 @@ STATEFUL DEFINITION MODULE Work ;
    IDE's own, where m9c finds them before the files on disk. *)
 
 IMPORT Gui ;
+IMPORT Search ;
 
 PROCEDURE Begin () RAISES Gui.GuiError ;
   (* Begin opens what the command line names. *)
@@ -44,14 +45,26 @@ PROCEDURE GoTo (row, col: I64) RAISES Gui.GuiError ;
 PROCEDURE GoToLine (RO number: STR) RAISES Gui.GuiError ;
 PROCEDURE Chosen () : STR RAISES Gui.GuiError ;
   (* the text chosen in the file in front *)
-PROCEDURE Find (RO what: STR ; sameCase: BOOL) : BOOL RAISES Gui.GuiError ;
-  (* Find chooses the next `what' after the cursor, going on at the
-     beginning after the end.  FALSE: there is none. *)
-PROCEDURE Replace (RO what, by: STR ; sameCase: BOOL) : BOOL RAISES Gui.GuiError ;
-  (* Replace puts `by' in the place of a `what' that is chosen, and finds
-     the next. *)
-PROCEDURE ReplaceAll (RO what, by: STR ; sameCase: BOOL) : I64 RAISES Gui.GuiError ;
-  (* ReplaceAll answers how many.  One undo takes them all back. *)
+PROCEDURE Find (RO s: Search.Spec ; back, wrap: BOOL ; VAR why: STR) : BOOL RAISES Gui.GuiError ;
+  (* Find chooses the next match after the cursor (back: the one before
+     what is chosen), going on at the other end when wrap.  FALSE: there is
+     none, or the expression is wrong, and why says so. *)
+PROCEDURE Replace (RO s: Search.Spec ; RO by: STR ; wrap: BOOL ; VAR why: STR) : BOOL RAISES Gui.GuiError ;
+  (* Replace puts what by makes of a match that is chosen in its place,
+     and finds the next. *)
+PROCEDURE ReplaceAll (RO s: Search.Spec ; RO by: STR ; inSelection: BOOL ; VAR why: STR) : I64 RAISES Gui.GuiError ;
+  (* ReplaceAll answers how many: in the file, or in what is chosen.  One
+     undo takes them all back. *)
+PROCEDURE Count (RO s: Search.Spec ; VAR why: STR) : I64 RAISES Gui.GuiError ;
+  (* Count answers how many matches the file in front has. *)
+
+PROCEDURE Parameters () RAISES Gui.GuiError ;
+  (* Parameters shows those of the call the cursor is in (Insight). *)
+PROCEDURE Classic (on: BOOL) RAISES Gui.GuiError ;
+PROCEDURE IsClassic () : BOOL ;
+  (* Classic gives every editor Delphi's Classic colours, or the desktop's
+     again, and keeps the choice for the next time (ide.conf beside the
+     unsaved texts' folder; M9IDE_SCHEME=Classic chooses too). *)
 
 PROCEDURE Check () RAISES Gui.GuiError ;
 PROCEDURE Checked () RAISES Gui.GuiError ;
@@ -88,15 +101,18 @@ IMPORT DynStr ;
 IMPORT Fmt ;
 IMPORT Forms ;
 IMPORT Handlers ;
+IMPORT Insight ;
 IMPORT Io ;
 IMPORT Layout ;
 IMPORT Project ;
+IMPORT Regex ;
 IMPORT System ;
 IMPORT Text ;
 IMPORT AskUi ;
 IMPORT MainUi ;
 
 CONST
+  Lib = ['../corpus', '../lib/m9', '../share/m9/lib'] ;     (* m9c's library, from its bin *)
   Most = 100 ;            (* files open at once *)
   MostErrors = 300 ;
   Week = 604800 ;         (* seconds *)
@@ -142,6 +158,8 @@ VAR
   stopping : BOOL ;                (* asked to; it may still end as if by itself *)
   checked : STR ;                  (* the path being checked *)
   goal : Goal ;
+  classic : BOOL ;                 (* Delphi's Classic colours *)
+  conf : STR ;                     (* where the IDE keeps its choices *)
 
 (* ---- small things ---- *)
 
@@ -412,14 +430,20 @@ END Read ;
 (* an editor's own events *)
 PROCEDURE Typed (control: I64 ; event: Gui.Event) =
 VAR
+  scratch : POOL ;
   k : I64 ;
 BEGIN
   FOR k := 0 TO count - 1 DO
     IF files[k].edit = control THEN
       IF event = Gui.Event.Change THEN
         Edited (k) ;
-        Design.Retext (control, Gui.GetText (control))
-      ELSIF event = Gui.Event.Selection THEN Status () END
+        Design.Retext (control, Gui.GetText (control)) ;
+        Insight.Typed (control, files[k].path, Dirs (scratch, k), FALSE)
+      ELSIF event = Gui.Event.Selection THEN
+        Status () ;
+        Insight.Typed (control, files[k].path, Dirs (scratch, k), FALSE)
+      ELSIF event = Gui.Event.Hover THEN Insight.Hover (control, files[k].path, Dirs (scratch, k))
+      ELSIF event = Gui.Event.KeyDown THEN Insight.Key (control, Gui.Key ()) END
     END
   END
 EXCEPT
@@ -471,6 +495,7 @@ BEGIN
   Gui.Dock (files[k].edit, Layout.Align.Client) ;
   Gui.SetOn (files[k].edit, Gui.Prop.ReadOnly, files[k].made) ;
   Gui.Listen (files[k].edit, Typed) ;
+  IF classic THEN Gui.SetString (files[k].edit, Gui.Prop.Scheme, 'Classic') END ;
   Paint (k) ;
   Mark (k) ;
   IF Text.EndsWith (path, '.form') THEN Design.Open (files[k].tab, files[k].edit, files[k].path, text) END ;
@@ -1023,97 +1048,171 @@ BEGIN
   RETURN Gui.GetString (files[k].edit, Gui.Prop.SelText)
 END Chosen ;
 
-(* s to be compared: in small letters, when that is as long *)
-PROCEDURE Plain (RO s: STR ; sameCase: BOOL) : STR =
+(* the byte at which row and column (from 1, in characters) begin in text *)
+PROCEDURE Offset (RO text: STR ; row, col: I64) : I64 =
 VAR
-  low : STR ;
+  at, r, c : I64 ;
+  ch : CHAR ;
 BEGIN
-  IF sameCase THEN RETURN s END ;
-  low := Text.Lower (s) ;
-  IF Text.BLen (low) # Text.BLen (s) THEN RETURN s END ;
-  RETURN low
-END Plain ;
-
-PROCEDURE Find (RO what: STR ; sameCase: BOOL) : BOOL RAISES Gui.GuiError =
-VAR
-  lines : SLICE OF STR ;
-  line, key : STR ;
-  k, i, row, at, from, col, n : I64 ;
-  c : CHAR ;
-BEGIN
-  k := Front () ;
-  IF k < 0 OR Text.Eq (what, '') THEN RETURN FALSE END ;
-  lines := Text.Split (Gui.GetText (files[k].edit), 0AC) ;
-  key := Plain (what, sameCase) ;
-  row := Gui.GetNumber (files[k].edit, Gui.Prop.Row) - 1 ;
-  col := Gui.GetNumber (files[k].edit, Gui.Prop.Col) ;
-  FOR i := 0 TO LEN (lines) DO                (* the first line twice: its end, and all of it *)
-    n := (row + i) MOD LEN (lines) ;
-    line := Plain (lines[n], sameCase) ;
-    from := 0 ;
-    IF i = 0 THEN
-      WHILE col > 1 AND from < Text.BLen (line) DO c := Text.NextCp (line, from) ; col := col - 1 END
-    END ;
-    at := Text.Find (SLICE (line, from, Text.BLen (line) - from), key) ;
-    IF at >= 0 THEN
-      col := Text.CpCount (SLICE (line, 0, from + at)) + 1 ;
-      Gui.Select (files[k].edit, n + 1, col, n + 1, col + Text.CpCount (key)) ;
-      Status () ;
-      Say ('found at ' + Fmt.I64Str (n + 1) + ':' + Fmt.I64Str (col)) ;
-      RETURN TRUE
-    END
+  at := 0 ;
+  r := 1 ;
+  WHILE r < row AND at < Text.BLen (text) DO
+    IF Text.BIs (text, at, 0AC) THEN r := r + 1 END ;
+    at := at + 1
   END ;
-  RETURN FALSE
-END Find ;
-
-PROCEDURE Replace (RO what, by: STR ; sameCase: BOOL) : BOOL RAISES Gui.GuiError =
-VAR
-  k : I64 ;
-BEGIN
-  k := Front () ;
-  IF k < 0 OR files[k].made THEN RETURN FALSE END ;
-  IF NOT Text.Eq (what, '') AND Text.Eq (Plain (Chosen (), sameCase), Plain (what, sameCase)) THEN
-    Gui.SetString (files[k].edit, Gui.Prop.SelText, by) ;
-    Edited (k)
+  c := 1 ;
+  WHILE c < col AND at < Text.BLen (text) AND NOT Text.BIs (text, at, 0AC) DO
+    ch := Text.NextCp (text, at) ;
+    c := c + 1
   END ;
-  RETURN Find (what, sameCase)
-END Replace ;
+  RETURN at
+EXCEPT
+| IndexError : RETURN Text.BLen (text)
+END Offset ;
 
-PROCEDURE ReplaceAll (RO what, by: STR ; sameCase: BOOL) : I64 RAISES Gui.GuiError =
+(* the row and column of a byte of text *)
+PROCEDURE Spot (RO text: STR ; at: I64 ; VAR row, col: I64) =
+VAR
+  k, start : I64 ;
+BEGIN
+  row := 1 ;
+  start := 0 ;
+  FOR k := 0 TO at - 1 DO
+    IF Text.BIs (text, k, 0AC) THEN row := row + 1 ; start := k + 1 END
+  END ;
+  col := Text.CpCount (SLICE (text, start, at - start)) + 1
+EXCEPT
+| IndexError : col := 1
+END Spot ;
+
+(* what is chosen in file k's text, in bytes *)
+PROCEDURE Span (k: I64 ; RO text: STR ; VAR lo, hi: I64) RAISES Gui.GuiError =
+VAR
+  sel : STR ;
+  caret, n : I64 ;
+BEGIN
+  caret := Offset (text, Gui.GetNumber (files[k].edit, Gui.Prop.Row), Gui.GetNumber (files[k].edit, Gui.Prop.Col)) ;
+  sel := Gui.GetString (files[k].edit, Gui.Prop.SelText) ;
+  n := Text.BLen (sel) ;
+  lo := caret ;
+  hi := caret ;
+  IF n = 0 THEN RETURN END ;
+  IF caret >= n THEN
+    IF Text.Eq (SLICE (text, caret - n, n), sel) THEN lo := caret - n ; RETURN END
+  END ;
+  IF caret + n <= Text.BLen (text) THEN
+    IF Text.Eq (SLICE (text, caret, n), sel) THEN hi := caret + n END
+  END
+EXCEPT
+| IndexError :
+END Span ;
+
+PROCEDURE Choose (k: I64 ; RO text: STR ; RO p: Search.Place) RAISES Gui.GuiError =
+VAR
+  row, col, row2, col2 : I64 ;
+BEGIN
+  Spot (text, p.at, row, col) ;
+  Spot (text, p.past, row2, col2) ;
+  Gui.Select (files[k].edit, row, col, row2, col2) ;
+  Status () ;
+  Say ('found at ' + Fmt.I64Str (row) + ':' + Fmt.I64Str (col))
+END Choose ;
+
+PROCEDURE Find (RO s: Search.Spec ; back, wrap: BOOL ; VAR why: STR) : BOOL RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
-  d : PTR DynStr.DString IN scratch ;
-  text, low, key : STR ;
-  k, n, from, at, row, col : I64 ;
+  re : PTR Regex.Re IN scratch ;
+  p : Search.Place ;
+  text : STR ;
+  k, lo, hi : I64 ;
+  found : BOOL ;
 BEGIN
+  why := '' ;
   k := Front () ;
-  IF k < 0 OR Text.Eq (what, '') THEN RETURN 0 END ;
-  IF files[k].made THEN RETURN 0 END ;
+  IF k < 0 OR Text.Eq (s.what, '') THEN RETURN FALSE END ;
+  re := Search.Compile (scratch, s) ;
+  text := Gui.GetText (files[k].edit) ;
+  Span (k, text, lo, hi) ;
+  IF back THEN found := Search.Previous (re, s, text, lo, wrap, p)
+  ELSE found := Search.Next (re, s, text, hi, TRUE, wrap, p) END ;
+  IF found THEN Choose (k, text, p) END ;
+  RETURN found
+EXCEPT
+| Regex.BadPattern (msg, pos) : why := msg ; RETURN FALSE
+END Find ;
+
+PROCEDURE Replace (RO s: Search.Spec ; RO by: STR ; wrap: BOOL ; VAR why: STR) : BOOL RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  re : PTR Regex.Re IN scratch ;
+  p : Search.Place ;
+  text : STR ;
+  k, lo, hi : I64 ;
+BEGIN
+  why := '' ;
+  k := Front () ;
+  IF k < 0 OR files[k].made OR Text.Eq (s.what, '') THEN RETURN FALSE END ;
+  re := Search.Compile (scratch, s) ;
+  text := Gui.GetText (files[k].edit) ;
+  Span (k, text, lo, hi) ;
+  (* what is chosen is a match: it is replaced *)
+  IF hi > lo AND Search.Next (re, s, text, lo, FALSE, FALSE, p) THEN
+    IF p.at = lo AND p.past = hi THEN
+      Gui.SetString (files[k].edit, Gui.Prop.SelText, Search.Replacing (re, s, text, p, by)) ;
+      Edited (k)
+    END
+  END ;
+  RETURN Find (s, FALSE, wrap, why)
+EXCEPT
+| Regex.BadPattern (msg, pos) : why := msg ; RETURN FALSE
+END Replace ;
+
+PROCEDURE ReplaceAll (RO s: Search.Spec ; RO by: STR ; inSelection: BOOL ; VAR why: STR) : I64 RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  re : PTR Regex.Re IN scratch ;
+  text, made : STR ;
+  k, n, lo, hi, row, col : I64 ;
+BEGIN
+  why := '' ;
+  k := Front () ;
+  IF k < 0 OR Text.Eq (s.what, '') OR files[k].made THEN RETURN 0 END ;
+  re := Search.Compile (scratch, s) ;
   row := Gui.GetNumber (files[k].edit, Gui.Prop.Row) ;
   col := Gui.GetNumber (files[k].edit, Gui.Prop.Col) ;
   text := Gui.GetText (files[k].edit) ;
-  low := Plain (text, sameCase) ;
-  key := Plain (what, sameCase) ;
-  d := DynStr.New (scratch) ;
-  n := 0 ;
-  from := 0 ;
-  LOOP
-    at := Text.Find (SLICE (low, from, Text.BLen (low) - from), key) ;
-    IF at < 0 THEN EXIT END ;
-    DynStr.Append (d, SLICE (text, from, at)) ;
-    DynStr.Append (d, by) ;
-    from := from + at + Text.BLen (key) ;
-    n := n + 1
-  END ;
+  lo := 0 ;
+  hi := Text.BLen (text) ;
+  IF inSelection THEN Span (k, text, lo, hi) END ;
+  made := Search.ReplaceAll (re, s, text, lo, hi, by, n) ;
   IF n = 0 THEN RETURN 0 END ;
-  DynStr.Append (d, SLICE (text, from, Text.BLen (text) - from)) ;
   Gui.Perform (files[k].edit, Gui.Command.SelectAll) ;
-  Gui.SetString (files[k].edit, Gui.Prop.SelText, DynStr.View (d)) ;
+  Gui.SetString (files[k].edit, Gui.Prop.SelText, made) ;
   Gui.Select (files[k].edit, row, col, row, col) ;
   Edited (k) ;
   Say ('replaced ' + Fmt.I64Str (n)) ;
   RETURN n
+EXCEPT
+| Regex.BadPattern (msg, pos) : why := msg ; RETURN 0
 END ReplaceAll ;
+
+PROCEDURE Count (RO s: Search.Spec ; VAR why: STR) : I64 RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  re : PTR Regex.Re IN scratch ;
+  text, made : STR ;
+  k, n : I64 ;
+BEGIN
+  why := '' ;
+  k := Front () ;
+  IF k < 0 OR Text.Eq (s.what, '') THEN RETURN 0 END ;
+  re := Search.Compile (scratch, s) ;
+  text := Gui.GetText (files[k].edit) ;
+  made := Search.ReplaceAll (re, s, text, 0, Text.BLen (text), '', n) ;
+  RETURN n
+EXCEPT
+| Regex.BadPattern (msg, pos) : why := msg ; RETURN 0
+END Count ;
 
 (* ---- checking ---- *)
 
@@ -1188,6 +1287,7 @@ END Shown ;
 
 PROCEDURE Checked () RAISES Gui.GuiError =
 VAR
+  scratch : POOL ;
   output : STR ;
   k : I64 ;
 BEGIN
@@ -1199,10 +1299,106 @@ BEGIN
     IF ReadErrors (output) = 0 AND Gui.GetNumber (ui.Checker, Gui.Prop.ExitCode) # 0 THEN
       AddError (checked, 1, 1, Text.Trim (output))
     END ;
-    Shown (k)
+    Shown (k) ;
+    Insight.Ahead (Gui.GetText (files[k].edit), Dirs (scratch, k))
   END ;
   IF again THEN again := FALSE ; Check () END
 END Checked ;
+
+(* where file k's modules are, in the compiler's order: the texts not
+   saved, the file's folder, the project's, the Studio's, and m9c's
+   library *)
+PROCEDURE Dirs (VAR p: POOL ; k: I64) : SLICE OF STR =
+VAR
+  lib : SLICE OF STR ;
+  all : SLICE OF STR ;
+  env : STR ;
+  i : I64 ;
+  sep : CHAR ;
+BEGIN
+  env := Io.Env (p, 'M9LIBRARY') ;
+  sep := ':' ;
+  IF Text.Contains (env, ';') THEN sep := ';' END ;
+  all := NEW (p, STR, 4) ;
+  IF NOT Text.Eq (env, '') THEN
+    lib := Text.Split (env, sep) ;
+    all := NEW (p, STR, 4 + LEN (lib)) ;
+    FOR i := 0 TO LEN (lib) - 1 DO all[4 + i] := Text.Keep (p, lib[i]) END
+  END ;
+  all[0] := Text.Keep (p, Bare (shadow)) ;
+  all[1] := Text.Keep (p, Bare (Folder (files[k].path))) ;
+  all[2] := '' ;
+  IF NOT Text.Eq (project, '') THEN all[2] := Text.Keep (p, Bare (Folder (project))) END ;
+  all[3] := Text.Keep (p, home + 'src') ;
+  IF Text.Eq (env, '') THEN
+    all := NEW (p, STR, 5) ;
+    all[0] := Text.Keep (p, Bare (shadow)) ;
+    all[1] := Text.Keep (p, Bare (Folder (files[k].path))) ;
+    all[2] := '' ;
+    IF NOT Text.Eq (project, '') THEN all[2] := Text.Keep (p, Bare (Folder (project))) END ;
+    all[3] := Text.Keep (p, home + 'src') ;
+    all[4] := Text.Keep (p, Library (p))
+  END ;
+  RETURN all
+EXCEPT
+| ValueRange : RETURN NEW (p, STR, 0)
+END Dirs ;
+
+(* m9c's own library, where it finds it with no M9LIBRARY: beside the
+   compiler, as install.sh looks for it; '' when there is none *)
+PROCEDURE Library (VAR p: POOL) : STR RAISES ValueRange =
+VAR
+  path, bin : STR ;
+  dirs : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  path := compiler ;
+  IF NOT Text.Contains (path, '/') THEN
+    dirs := Text.Split (Io.Env (p, 'PATH'), ':') ;
+    path := '' ;
+    FOR i := 0 TO LEN (dirs) - 1 DO
+      IF Text.Eq (path, '') AND Io.Exists (dirs[i] + '/' + compiler) THEN path := dirs[i] + '/' + compiler END
+    END
+  END ;
+  IF Text.Eq (path, '') THEN RETURN '' END ;
+  bin := Folder (path) ;
+  FOR i := 0 TO 2 DO
+    IF Io.Exists (bin + Lib[i] + '/Io.m9') THEN RETURN bin + Lib[i] END
+  END ;
+  RETURN ''
+END Library ;
+
+PROCEDURE Parameters () RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  IF k < 0 THEN RETURN END ;
+  Insight.Typed (files[k].edit, files[k].path, Dirs (scratch, k), TRUE)
+END Parameters ;
+
+PROCEDURE IsClassic () : BOOL =
+BEGIN
+  RETURN classic
+END IsClassic ;
+
+PROCEDURE Classic (on: BOOL) RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+  scheme : STR ;
+BEGIN
+  classic := on ;
+  scheme := '' ;
+  IF on THEN scheme := 'Classic' END ;
+  FOR k := 0 TO count - 1 DO Gui.SetString (files[k].edit, Gui.Prop.Scheme, scheme) END ;
+  Gui.SetOn (ui.ClassicItem, Gui.Prop.Checked, on) ;
+  IF NOT Text.Eq (conf, '') THEN Io.WriteFile (conf, 'scheme=' + scheme + 0AC) END ;
+  Say ('colours ' + scheme)
+EXCEPT
+| Io.IOError (p) : Io.ErrLine ('Ide: cannot write ' + p)
+| ValueRange : Io.ErrLine ('Ide: cannot write ' + conf)
+END Classic ;
 
 (* ---- building and running ---- *)
 
@@ -1364,6 +1560,26 @@ BEGIN
   IF NOT Io.Remove (at + 'now') THEN Io.ErrLine ('Ide: cannot remove ' + at + 'now') END
 END FindShadow ;
 
+(* the colours chosen: by M9IDE_SCHEME, else as ide.conf keeps them *)
+PROCEDURE Colours (RO env: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  at, kept : STR ;
+BEGIN
+  at := Io.Env (scratch, 'XDG_CACHE_HOME') ;
+  IF Text.Eq (at, '') THEN at := Text.Replace (Io.Env (scratch, 'LOCALAPPDATA'), '\', '/') END ;
+  IF Text.Eq (at, '') THEN at := Io.Env (scratch, 'HOME') + '/.cache' END ;
+  conf := Text.Keep (pool, at + '/m9studio/ide.conf') ;
+  kept := '' ;
+  IF Io.Exists (conf) THEN kept := Text.Trim (Io.ReadFile (conf)) END ;
+  classic := Text.Eq (env, 'Classic') OR Text.Eq (env, '') AND Text.Eq (kept, 'scheme=Classic') ;
+  Gui.SetOn (ui.ClassicItem, Gui.Prop.Checked, classic) ;
+  IF classic THEN Say ('colours Classic') END
+EXCEPT
+| Io.IOError (p) : classic := FALSE
+| ValueRange : classic := FALSE
+END Colours ;
+
 PROCEDURE Begin () RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
@@ -1381,6 +1597,8 @@ BEGIN
   IF Text.Eq (compiler, '') THEN compiler := 'm9c' END ;
   FindHome () ;
   FindShadow () ;
+  Insight.Begin (ui.Main, compiler, shadow + 'doc/', talks) ;
+  Colours (Io.Env (scratch, 'M9IDE_SCHEME')) ;
   Design.Begin (ui, Designing, talks) ;
   args := System.Positional (scratch) ;
   FOR i := 0 TO LEN (args) - 1 DO Open (Given (args[i])) END

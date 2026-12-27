@@ -8,13 +8,15 @@ IMPORT Gui ;
 TYPE
   (* Control names the form and its controls, for a handler that serves
      several: it is told which one called. *)
-  Control = (Find, WhatLabel, What, ByLabel, By, SameCase, Said, NextButton,
-             ReplaceButton, AllButton, CloseButton) ;
+  Control = (Find, WhatLabel, What, ByLabel, By, Mode, SameCase, WholeWord,
+             DotAll, Wrap, InSelection, Said, NextButton, ReplaceButton,
+             AllButton, PreviousButton, CountButton, CloseButton) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
-    Find, WhatLabel, What, ByLabel, By, SameCase, Said, NextButton,
-    ReplaceButton, AllButton, CloseButton : I64 ;
+    Find, WhatLabel, What, ByLabel, By, Mode, SameCase, WholeWord, DotAll,
+    Wrap, InSelection, Said, NextButton, ReplaceButton, AllButton,
+    PreviousButton, CountButton, CloseButton : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -35,18 +37,28 @@ VAR
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError =
 BEGIN
-  ui.Find := Gui.Form ('Find and replace', 420, 150) ;
+  ui.Find := Gui.Form ('Find and replace', 436, 284) ;
   ui.WhatLabel := Gui.Label (ui.Find, 'Find', 12, 16, 80, 20) ;
   ui.What := Gui.Edit (ui.Find, '', 100, 12, 200, 26) ;
   ui.ByLabel := Gui.Label (ui.Find, 'Replace with', 12, 50, 80, 20) ;
   ui.By := Gui.Edit (ui.Find, '', 100, 46, 200, 26) ;
-  ui.SameCase := Gui.Add (Gui.Kind.CheckBox, ui.Find, 'Capitals matter', 100, 82, 200, 22) ;
-  ui.Said := Gui.Label (ui.Find, '', 12, 118, 290, 20) ;
-  ui.NextButton := Gui.Button (ui.Find, 'Next', 312, 12, 96, 28) ;
+  ui.Mode := Gui.Add (Gui.Kind.RadioGroup, ui.Find, 'Search mode', 12, 80, 288, 88) ;
+  Gui.SetString (ui.Mode, Gui.Prop.Items, 'Normal' + 0AC + 'Extended (\n, \t, \x41, \u00e9)' + 0AC + 'Regular expression') ;
+  Gui.SetNumber (ui.Mode, Gui.Prop.ItemIndex, 0) ;
+  ui.SameCase := Gui.Add (Gui.Kind.CheckBox, ui.Find, 'Match case', 12, 176, 140, 22) ;
+  ui.WholeWord := Gui.Add (Gui.Kind.CheckBox, ui.Find, 'Whole word', 160, 176, 140, 22) ;
+  ui.DotAll := Gui.Add (Gui.Kind.CheckBox, ui.Find, '. matches a line end', 12, 200, 140, 22) ;
+  ui.Wrap := Gui.Add (Gui.Kind.CheckBox, ui.Find, 'Wrap around', 160, 200, 140, 22) ;
+  Gui.SetOn (ui.Wrap, Gui.Prop.Checked, TRUE) ;
+  ui.InSelection := Gui.Add (Gui.Kind.CheckBox, ui.Find, 'Replace all in the selection only', 12, 224, 288, 22) ;
+  ui.Said := Gui.Label (ui.Find, '', 12, 254, 412, 20) ;
+  ui.NextButton := Gui.Button (ui.Find, 'Find next', 312, 12, 112, 28) ;
   Gui.SetOn (ui.NextButton, Gui.Prop.Default, TRUE) ;
-  ui.ReplaceButton := Gui.Button (ui.Find, 'Replace', 312, 46, 96, 28) ;
-  ui.AllButton := Gui.Button (ui.Find, 'Replace all', 312, 80, 96, 28) ;
-  ui.CloseButton := Gui.Button (ui.Find, 'Close', 312, 114, 96, 28) ;
+  ui.ReplaceButton := Gui.Button (ui.Find, 'Replace', 312, 46, 112, 28) ;
+  ui.AllButton := Gui.Button (ui.Find, 'Replace all', 312, 80, 112, 28) ;
+  ui.PreviousButton := Gui.Button (ui.Find, 'Find previous', 312, 114, 112, 28) ;
+  ui.CountButton := Gui.Button (ui.Find, 'Count', 312, 148, 112, 28) ;
+  ui.CloseButton := Gui.Button (ui.Find, 'Close', 312, 218, 112, 28) ;
   Gui.SetOn (ui.CloseButton, Gui.Prop.Cancel, TRUE) ;
   made := ui
 END Build ;
