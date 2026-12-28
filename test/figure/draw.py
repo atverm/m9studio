@@ -23,10 +23,21 @@ until PlotSpec does:
       no Plot dots on them, and a square in the legend;
     a marker for each value of a series with Pointer.Visible, however
       many, in its Pointer.Style's shape and Pointer.Size (2.8 when it has
-      none), each centred on a point of the series' own line, as Plot
-      drew it (a vertex of its path, within 0.15 pixels); and one in the
-      legend on the middle of its line's swatch, at most 6 across from its
-      centre, unless Pointer.Legend is false;
+      none: a circle's radius, a square's half width, a triangle's corners
+      on the circle of that radius, a diamond's and a cross' arms that
+      long), each on a point of the series' own line, as Plot drew it (a
+      vertex of its path, within 0.15 pixels), or where the axes put the
+      point when the line has no pen; filled with Pointer.Color (else the
+      line's colour) and edged in Pointer.Pen's colour and width (else
+      the surface, 1.5), a cross unfilled in its pen or its fill colour;
+      and one in the legend on the middle of its line's swatch, at most 6
+      across from its centre, unless Pointer.Legend is false;
+    the frame (frame*.txt): the title's, the subtitle's, the axis
+      titles', the tick labels' and the legend's Font (size and colour);
+      SubTitle and the bottom axis' title drawn, a hidden subtitle not;
+      Color as the background; the Frame round the plot's clip in its
+      colour and width, none when hidden; the legend's titles above the
+      plot, under it (Bottom) or right of it (Right), none when hidden;
     the first Band series as a band, and each series' title in the legend;
     a fixed left axis from Minimum to Maximum: no tick outside them, and
       one above the highest value;
@@ -78,11 +89,16 @@ def unescape(s):
     return s.replace('&lt;', '<').replace('&gt;', '>').replace('&quot;', '"').replace('&#39;', "'").replace('&amp;', '&')
 
 
-SHAPES = {'Circle': 'circle', 'Rectangle': 'rect', 'Triangle': 'polygon',
-          'Diamond': 'polygon', 'Cross': 'path', 'DiagCross': 'path'}
+SHAPES = {'Circle': 'circle', 'Rectangle': 'rect', 'Triangle': 'path',
+          'Diamond': 'path', 'Cross': 'path', 'DiagCross': 'path'}
+SURFACE = '#fcfcfb'                # Plot's light surface: a marker's edge where the spec has no Pen
 
 
 def centre(tag, kind):
+    # a marker's point and its Size: a circle's radius, a square's half
+    # width, a triangle's corners on the circle of that radius about the
+    # point (the circle through its three corners), a diamond's and a
+    # cross' arms reaching that far from it
     num = lambda n: float(re.search(r' %s="([-0-9.]+)"' % n, tag).group(1))
     if kind == 'circle':
         return num('cx'), num('cy'), num('r')
@@ -90,12 +106,32 @@ def centre(tag, kind):
         return num('x') + num('width') / 2, num('y') + num('height') / 2, num('width') / 2
     pts = [float(v) for v in re.findall(r'[-0-9.]+', re.search(r' (?:points|d)="([^"]*)"', tag).group(1))]
     xs, ys = pts[0::2], pts[1::2]
-    if kind == 'path':                     # the crosses: M x y H x M x y V y, or two diagonals
-        return None
+    if len(xs) == 3:
+        (ax, ay), (bx, by), (cx, cy) = zip(xs, ys)
+        d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+        ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d
+        uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d
+        return ux, uy, ((ax - ux) ** 2 + (ay - uy) ** 2) ** 0.5
     return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (max(xs) - min(xs)) / 2
 
 
-def legend(s, key, svg, pointer):
+def ink(s, key_hex, tag):
+    # a marker's fill and edge: Pointer.Color, else the line's colour;
+    # Pointer.Pen's colour and width, else the surface's and 1.5; a cross
+    # has no fill and its edge, without a Pen, is its fill colour
+    p = s.get('Pointer', {})
+    attr = lambda n: (re.search(r' %s="([^"]*)"' % n, tag) or re.search('()', '')).group(1)
+    fill = p.get('Color', key_hex)
+    pen = p.get('Pen', {}).get('Color')
+    width = float(p.get('Pen', {}).get('Width', 1.5))
+    cross = p.get('Style') in ('Cross', 'DiagCross')
+    want = ('none', pen or fill) if cross else (fill, pen or SURFACE)
+    got = (attr('fill'), attr('stroke'))
+    check(got == want and abs(float(attr('stroke-width') or 0) - width) < 0.01,
+          '%s: a marker filled %s edged %s %s wide, not %s %s %s' % (s['Name'], got[0], got[1], attr('stroke-width'), want[0], want[1], width))
+
+
+def legend(s, key, svg, pointer, key_hex=None):
     # the line's swatch in the legend, d="Mx yh22", with the marker on its middle
     head = svg.split('<g clip-path="url(#cv-clip)">', 1)[0]
     kind = SHAPES[pointer.get('Style', 'Circle')]
@@ -112,13 +148,15 @@ def legend(s, key, svg, pointer):
     if c is None:
         return
     x, y, r = c
+    if key_hex:
+        ink(s, key_hex, tags[0])
     size = min(pointer.get('Size', 2.8), 6)
     check(abs(r - size) < 0.11, '%s: the legend\'s marker %.2f from its centre to its edge, not %s' % (s['Name'], r, size))
     check(abs(x - float(sw.group(1)) - 11) <= 0.15 and abs(y - float(sw.group(2))) <= 0.15,
           '%s: the legend\'s marker off its swatch' % s['Name'])
 
 
-def markers(s, key, lines, svg):
+def markers(s, key, lines, svg, key_hex=None, spec=None):
     pointer = s.get('Pointer', {})
     clip = svg.split('<g clip-path="url(#cv-clip)">', 1)[1]
     found = re.findall(r'<(circle|rect|polygon|path) class="cv-mark %s"[^>]*>' % key, clip)
@@ -133,19 +171,25 @@ def markers(s, key, lines, svg):
         check(len(tags) == alone, '%s: %d markers, not %d' % (s['Name'], len(tags), alone))
         return
     want = sum(1 for y in ys if y is not None)
-    legend(s, key, svg, pointer)
+    legend(s, key, svg, pointer, key_hex)
     check(len(tags) == want, '%s: %d markers, not %d' % (s['Name'], len(tags), want))
     kind = SHAPES[pointer.get('Style', 'Circle')]
     check(all(k == kind for k in found), '%s: markers drawn as %s, not %s' % (s['Name'], sorted(set(found)), kind))
     size = pointer.get('Size', 2.8)            # Plot's own circle when the spec has no Size
     vertices = [(float(x), float(y)) for l in lines
                 for x, y in re.findall(r'[ML]([-0-9.]+) ([-0-9.]+)', re.search(r'd="([^"]*)"', l).group(1))]
+    if not lines and spec is not None:
+        # no line to stand on: each point where the axes put it
+        px, py = geo(spec, svg)
+        vertices = [(px(days(x)), py(y)) for x, y in zip(s['Data']['X'], s['Data']['Y']) if y is not None]
     for t in tags:
         c = centre(t, kind) if t.startswith('<' + kind) else None
         if c is None:
             continue
         x, y, r = c
         check(abs(r - size) < 0.11, '%s: a marker %.2f from its centre to its edge, not %s' % (s['Name'], r, size))
+        if key_hex:
+            ink(s, key_hex, t)
         check(any(abs(x - vx) <= 0.15 and abs(y - vy) <= 0.15 for vx, vy in vertices),
               '%s: a marker at %.1f, %.1f, on no point of its line' % (s['Name'], x, y))
 
@@ -293,8 +337,82 @@ def barred(spec, svg, bars):
                   '%s: the error bar of %s +- %s from %s to %s' % (name, v, e, wa, wb))
 
 
+def element(svg, cls):
+    # the first element of a class, and its text
+    m = re.search(r'<(\w+) [^>]*class="%s"[^>]*>([^<]*)' % cls, svg)
+    return (m.group(0), m.group(2)) if m else (None, None)
+
+
+def font(name, tag, f):
+    # a Font as the spec says it: font-size in points, fill its colour
+    if tag is None:
+        check(False, '%s: not drawn' % name)
+        return
+    if 'Size' in f:
+        got = re.search(r' font-size="([-0-9.]+)"', tag)
+        check(got and float(got.group(1)) == f['Size'], '%s: font size %s, not %s' % (name, got and got.group(1), f['Size']))
+    if 'Color' in f:
+        got = re.search(r' fill="([^"]+)"', tag)
+        check(got and got.group(1) == f['Color'], '%s: in %s, not %s' % (name, got and got.group(1), f['Color']))
+
+
+def frame(spec, svg):
+    # the chart's frame: what each key says, where the spec says it
+    clip = re.search(r'<clipPath id="cv-clip"><rect x="([-0-9.]+)" y="([-0-9.]+)" width="([-0-9.]+)" height="([-0-9.]+)"', svg)
+    l, t, w, h = (float(v) for v in clip.groups())
+    tag, text = element(svg, 'cv-title')
+    font('the title', tag, spec.get('Title', {}).get('Font', {}))
+    sub = spec.get('SubTitle', {})
+    tag, text = element(svg, 'cv-subtitle')
+    if sub.get('Text') and sub.get('Visible', True):
+        check(unescape(text or '') == sub['Text'], 'the subtitle %r, not %r' % (text, sub['Text']))
+        font('the subtitle', tag, sub.get('Font', {}))
+    else:
+        check(tag is None, 'a subtitle the spec does not show')
+    bt = spec.get('BottomAxis', {}).get('Title', {})
+    tag, text = element(svg, 'cv-xlabel')
+    if bt.get('Text') and bt.get('Visible', True):
+        check(unescape(text or '') == bt['Text'], "the bottom axis' title %r, not %r" % (text, bt['Text']))
+    lt = spec.get('LeftAxis', {}).get('Title', {}).get('Font', {})
+    for cls in ('cv-ylabel', 'cv-xlabel'):
+        tag, text = element(svg, cls)
+        if tag is not None:
+            font('the axis title ' + cls, tag, lt)
+    ticks = spec.get('LeftAxis', {}).get('Labels', {}).get('Font', {})
+    for tag in re.findall(r'<text [^>]*class="cv-tick"[^>]*>', svg):
+        font('a tick label', tag, ticks)
+    if 'Color' in spec:
+        bg = re.search(r'<rect class="cv-bg" fill="([^"]+)"', svg)
+        check(bg and bg.group(1) == spec['Color'], 'the background %s, not %s' % (bg and bg.group(1), spec['Color']))
+    fr = spec.get('Frame', {})
+    box = re.search(r'<rect class="cv-frame" fill="none" stroke="([^"]+)" stroke-width="([-0-9.]+)" x="([-0-9.]+)" y="([-0-9.]+)" width="([-0-9.]+)" height="([-0-9.]+)"', svg)
+    if fr.get('Visible', True) is False:
+        check(box is None, 'a frame the spec does not show')
+    else:
+        check(box is not None and [float(v) for v in box.groups()[2:]] == [l, t, w, h], 'no frame around the plot')
+        if box is not None and 'Color' in fr:
+            check(box.group(1) == fr['Color'], 'the frame in %s, not %s' % (box.group(1), fr['Color']))
+        if box is not None and 'Width' in fr:
+            check(float(box.group(2)) == fr['Width'], 'the frame %s wide, not %s' % (box.group(2), fr['Width']))
+    lg = spec.get('Legend', {})
+    head = svg.split('<g clip-path="url(#cv-clip)">', 1)[0]
+    titles = [s.get('Title', s['Name']) for s in spec.get('Series', []) if s.get('Visible', True)]
+    items = [(float(x), float(y), tag) for tag, x, y, txt in re.findall(r'(<text x="([-0-9.]+)" y="([-0-9.]+)"[^>]*>)([^<]*)</text>', head)
+             if unescape(txt) in titles]
+    if lg.get('Visible', True) is False:
+        check(not items, 'a legend the spec does not show: %d items' % len(items))
+        return
+    check(len(items) == len(titles), 'the legend has %d of %d titles' % (len(items), len(titles)))
+    at = lg.get('Alignment', 'Top')
+    where = {'Bottom': lambda x, y: y > t + h, 'Right': lambda x, y: x > l + w}.get(at, lambda x, y: y < t)
+    check(items and all(where(x, y) for x, y, _ in items), 'the legend not at the %s: %s' % (at, [(x, y) for x, y, _ in items]))
+    for x, y, tag in items:
+        font('a legend title', tag, lg.get('Font', {}))
+
+
 def timed(spec, svg):
     words = [unescape(t) for t in texts(svg)]
+    frame(spec, svg)
     check(spec['Title']['Text'] in words, 'the title is not drawn')
     check(spec['LeftAxis']['Title']['Text'] in words, "the left axis' title is not drawn")
     slot = 0
@@ -309,12 +427,15 @@ def timed(spec, svg):
         key = 'cv-k-' + named if named else 'cv-k-s%d' % (slot + 1)
         kind = s.get('Kind', 'Line')
         title = s.get('Title', s['Name'])
-        check(title in words, 'the legend has no %r' % title)
+        if spec.get('Legend', {}).get('Visible', True) is not False:
+            check(title in words, 'the legend has no %r' % title)
         if kind == 'Line':
             ys = s['Data']['Y']
             runs = sum(1 for i, y in enumerate(ys) if y is not None and (i == 0 or ys[i - 1] is None))
             if s.get('TreatNulls') == 'Join':
                 runs = 1 if any(y is not None for y in ys) else 0
+            if s.get('LinePen', {}).get('Visible') is False:
+                runs = 0                       # its markers alone
             # the line, not its swatch in the legend (a stroke 22 long); a
             # piece starts at each move (M) of its path
             lines = [l for l in re.findall(r'<path class="cv-line %s"[^>]*>' % key, svg)
@@ -324,7 +445,8 @@ def timed(spec, svg):
             if s.get('LinePen', {}).get('Style') == 'Dash':
                 check(all('stroke-dasharray="7 5"' in l for l in lines) and lines,
                       '%s: not dashed 7 5' % s['Name'])
-            markers(s, key, lines, svg)
+            hexes = s.get('Color') if 'Color' in s and not named else PALETTE.get(s.get('Color')) if named else SLOT_HEX[slot]
+            markers(s, key, lines, svg, hexes, spec)
             if s.get('Stairs'):
                 stairs(spec, svg, s, key, lines)
             errors(spec, svg, s, key)

@@ -10,9 +10,12 @@ DEFINITION MODULE Figure ;
    PlotSpec does both (Read, Text), and the Studio takes them from there
    once PlotSpec is released, rather than keep a second copy.  Until then
    Draw draws the part of a spec that m9's Plot draws now:
-     on a time axis (BottomAxis.DateTime) Plot.Chart: the title, the left
-       axis' title, both ranges, Line series with their width, line style,
-       markers (Pointer: Visible, Style, Size, Legend) and end label, a
+     on a time axis (BottomAxis.DateTime) Plot.Chart: the title and
+       SubTitle, both axis titles, the Fonts of titles, axis titles, tick
+       labels and legend, the background Color, the Frame, the Legend
+       (Visible, Alignment), both ranges, Line series with their width,
+       line style, markers (Pointer: Visible, Style, Size, Color, Pen,
+       Legend) and end label, a
        band in two depths (Band series with a Depth: Inner, Outer or
        Both), Bar series with error bars (Data.Error), one Points series, each series' Color, and the readout under the mouse
        (Hover: its heading's Format, Decimals, Unit, a series' HoverTitle);
@@ -139,13 +142,13 @@ IMPORT Text ;
 IMPORT Time ;
 
 TYPE
-  Marks = RECORD               (* a line's markers, as its spec asks for them *)
-    on : BOOL ;
+  Marks = RECORD               (* what Figure draws of a line: Plot draws its markers *)
     shape : STR ;                (* Pointer.Style: Circle, Rectangle, Triangle, Diamond, Cross, DiagCross *)
-    r : F64 ;                    (* Pointer.Size: from the centre to the edge, in pixels *)
+    r : F64 ;                    (* Pointer.Size: from the centre to a corner, in pixels *)
     hex : STR ;                  (* its key's colour, which Draw swaps as the line's *)
-    plain : BOOL ;               (* neither a Style nor a Size: Plot's circles where it draws them *)
-    legend : BOOL ;              (* the marker on its line in the legend too (Pointer.Legend) *)
+    fill, pen : STR ;            (* Pointer.Color and Pointer.Pen.Color; '' the key's and the surface's *)
+    penw : F64 ;                 (* Pointer.Pen.Width; 0 is 1.5 *)
+    legend : BOOL ;              (* the marker on its line's swatch in the legend (Pointer.Legend) *)
     bar : BOOL ;                 (* a Bar series: Figure's bars in the place of the line *)
     elo, ehi : SLICE OF F64 ;    (* a bar's error bar, from elo to ehi at each value; NaN none *)
     ecolor : STR ;               (* ErrorBar.Color *)
@@ -164,7 +167,6 @@ TYPE
 
 CONST
   PlotR = 2.8 ;                (* Plot's marker, from its centre to its edge *)
-  MaxMarks = 40 ;              (* Plot's: past this many points in the window it marks no line *)
   LegendR = 6.0 ;              (* the largest marker the legend's row holds *)
   ErrorInk = '#0b0b0b' ;       (* an error bar's colour when its ErrorBar has none *)
   Cap = 3.0 ;                  (* half an error bar's cap, in pixels *)
@@ -871,46 +873,44 @@ BEGIN
   RETURN z / z
 END ValueAt ;
 
-(* the points of l in the window from x0 to x1, as Plot counts them *)
-PROCEDURE InWindow (RO l: Plot.Trace ; x0, x1: F64) : I64 =
-VAR
-  i, n : I64 ;
-BEGIN
-  n := 0 ;
-  FOR i := 0 TO LEN (l.x) - 1 DO
-    IF l.y[i] = l.y[i] AND l.x[i] >= x0 AND l.x[i] <= x1 THEN n := n + 1 END
-  END ;
-  RETURN n
-EXCEPT
-| IndexError : RETURN n
-END InWindow ;
-
 (* a number as Plot writes one in its figures *)
 PROCEDURE N (v: F64) : STR RAISES ValueRange =
 BEGIN
   RETURN Fmt.Fixed (v, 1)
 END N ;
 
-(* a marker of shape at x, y, r from its centre to its edge: filled with
-   hex and rimmed with the surface, as Plot's circle; the crosses in hex
-   alone *)
-PROCEDURE Shape (RO shape, hex, key: STR ; x, y, r: F64) : STR RAISES ValueRange =
+(* a marker as Plot draws one (its Mark), for the legend's swatch: of
+   m's shape at x, y, r from the centre to a corner, filled with m's fill
+   (else hex) and rimmed with its pen (else the surface); a cross unfilled,
+   in its pen or else its fill *)
+PROCEDURE Shape (RO m: Marks ; RO key: STR ; x, y, r: F64) : STR RAISES ValueRange =
 VAR
-  rim : STR ;
+  fill, pen, w, rim, sh : STR ;
 BEGIN
-  rim := $'class="cv-mark cv-k-${key}" fill="${hex}" stroke="#fcfcfb" stroke-width="1.5"' ;
-  IF Text.Eq (shape, 'Rectangle') THEN
+  fill := m.hex ;
+  IF Text.BLen (m.fill) > 0 THEN fill := m.fill END ;
+  pen := '#fcfcfb' ;
+  IF Text.BLen (m.pen) > 0 THEN pen := m.pen END ;
+  w := '1.5' ;
+  IF m.penw > 0.0 THEN w := Fmt.Fixed (m.penw, 1) END ;
+  sh := Text.Lower (m.shape) ;
+  rim := $'class="cv-mark cv-k-${key}" fill="${fill}" stroke="${pen}" stroke-width="${w}"' ;
+  IF Text.Eq (sh, 'rectangle') THEN
     RETURN $'<rect ${rim} x="${N (x - r)}" y="${N (y - r)}" width="${N (2.0 * r)}" height="${N (2.0 * r)}"/>'
-  ELSIF Text.Eq (shape, 'Triangle') THEN
-    RETURN $'<polygon ${rim} points="${N (x)},${N (y - r)} ${N (x + r)},${N (y + 0.8 * r)} ${N (x - r)},${N (y + 0.8 * r)}"/>'
-  ELSIF Text.Eq (shape, 'Diamond') THEN
-    RETURN $'<polygon ${rim} points="${N (x)},${N (y - r)} ${N (x + r)},${N (y)} ${N (x)},${N (y + r)} ${N (x - r)},${N (y)}"/>'
-  ELSIF Text.Eq (shape, 'Cross') THEN
-    RETURN $'<path class="cv-mark cv-k-${key}" fill="none" stroke="${hex}" stroke-width="1.5" d="M${N (x - r)} ${N (y)}H${N (x + r)}M${N (x)} ${N (y - r)}V${N (y + r)}"/>'
-  ELSIF Text.Eq (shape, 'DiagCross') THEN
-    RETURN $'<path class="cv-mark cv-k-${key}" fill="none" stroke="${hex}" stroke-width="1.5" d="M${N (x - r)} ${N (y - r)}L${N (x + r)} ${N (y + r)}M${N (x - r)} ${N (y + r)}L${N (x + r)} ${N (y - r)}"/>'
+  ELSIF Text.Eq (sh, 'triangle') THEN
+    RETURN $'<path ${rim} d="M${N (x)} ${N (y - r)}L${N (x + 0.866 * r)} ${N (y + 0.5 * r)}L${N (x - 0.866 * r)} ${N (y + 0.5 * r)}Z"/>'
+  ELSIF Text.Eq (sh, 'diamond') THEN
+    RETURN $'<path ${rim} d="M${N (x)} ${N (y - r)}L${N (x + r)} ${N (y)}L${N (x)} ${N (y + r)}L${N (x - r)} ${N (y)}Z"/>'
+  ELSIF NOT Text.Eq (sh, 'cross') AND NOT Text.Eq (sh, 'diagcross') THEN
+    RETURN $'<circle ${rim} cx="${N (x)}" cy="${N (y)}" r="${N (r)}"/>'
   END ;
-  RETURN $'<circle ${rim} cx="${N (x)}" cy="${N (y)}" r="${N (r)}"/>'
+  (* a cross is drawn in its fill, its pen when it has one *)
+  IF Text.BLen (m.pen) = 0 THEN pen := fill END ;
+  rim := $'class="cv-mark cv-k-${key}" fill="none" stroke="${pen}" stroke-width="${w}"' ;
+  IF Text.Eq (sh, 'cross') THEN
+    RETURN $'<path ${rim} d="M${N (x - r)} ${N (y)}L${N (x + r)} ${N (y)}M${N (x)} ${N (y - r)}L${N (x)} ${N (y + r)}"/>'
+  END ;
+  RETURN $'<path ${rim} d="M${N (x - r)} ${N (y - r)}L${N (x + r)} ${N (y + r)}M${N (x - r)} ${N (y + r)}L${N (x + r)} ${N (y - r)}"/>'
 END Shape ;
 
 (* the number in an attribute of a tag, or NaN *)
@@ -945,7 +945,7 @@ BEGIN
     rest := SLICE (rest, at, Text.BLen (rest) - at) ;
     e := Text.Find (rest, '/>') + 2 ;
     tag := SLICE (rest, 0, e) ;
-    IF shaped THEN out := out + Shape (m.shape, m.hex, key, AttrNum (tag, 'cx'), AttrNum (tag, 'cy'), Math.Min (m.r, LegendR)) END ;
+    IF shaped THEN out := out + Shape (m, key, AttrNum (tag, 'cx'), AttrNum (tag, 'cy'), Math.Min (m.r, LegendR)) END ;
     rest := SLICE (rest, e, Text.BLen (rest) - e)
   END ;
   RETURN out + rest
@@ -974,11 +974,11 @@ BEGIN
         IF LEN (parts) = 2 THEN
           IF instead THEN
             RETURN SLICE (doc, 0, at)
-                   + Shape (m.shape, m.hex, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), Math.Min (m.r, LegendR))
+                   + Shape (m, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), Math.Min (m.r, LegendR))
                    + SLICE (doc, at + e, Text.BLen (doc) - at - e)
           END ;
           RETURN SLICE (doc, 0, at + e)
-                 + Shape (m.shape, m.hex, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), Math.Min (m.r, LegendR))
+                 + Shape (m, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), Math.Min (m.r, LegendR))
                  + SLICE (doc, at + e, Text.BLen (doc) - at - e)
         END
       END
@@ -1273,10 +1273,10 @@ BEGIN
   c.y1 := hi
 END Barred ;
 
-(* Marked draws the markers that the lines of c ask for (m, a line
-   each) into svg, Plot's figure of c: on every point in the window, in
-   their shape and size, over the lines inside the plot's clip.  Plot's
-   own circles for such a line go, those of its legend become the shape.
+(* Marked draws into svg, Plot's figure of c, what Plot does not: the
+   bars and their error bars, the layers (error bars on lines and points,
+   a band's edges), a line's stairs, and a marker on a drawn line's swatch
+   in the legend (m, a line each).  Plot draws the markers on the points.
    A point is where Plot puts it: the clip's rectangle and the value
    axis' ends, data-y0 and data-y1, as the figure has them. *)
 PROCEDURE Marked (RO svg: STR ; RO c: Plot.ChartSpec ; RO m: SLICE OF Marks ; RO layers: SLICE OF Layer) : STR RAISES ValueRange =
@@ -1292,7 +1292,7 @@ VAR
 BEGIN
   any := FALSE ;
   any := LEN (layers) > 0 ;
-  FOR i := 0 TO LEN (m) - 1 DO IF m[i].on OR m[i].legend OR m[i].bar OR m[i].stairs THEN any := TRUE END END ;
+  FOR i := 0 TO LEN (m) - 1 DO IF m[i].legend OR m[i].bar OR m[i].stairs THEN any := TRUE END END ;
   IF NOT any THEN RETURN svg END ;
   at := Text.Find (svg, Rect) ;
   IF at < 0 THEN RETURN svg END ;
@@ -1339,20 +1339,6 @@ BEGIN
       body := Unmarked (body, c.lines[i].key, FALSE, m[i])
     END ;
     IF m[i].legend AND c.lines[i].width > 0.0 THEN head := Swatched (head, c.lines[i].key, m[i], FALSE) END ;
-    IF m[i].on THEN
-      key := c.lines[i].key ;
-      head := Unmarked (head, key, TRUE, m[i]) ;
-      body := Unmarked (body, key, FALSE, m[i]) ;
-      FOR j := 0 TO LEN (c.lines[i].x) - 1 DO
-        x := c.lines[i].x[j] ;
-        y := c.lines[i].y[j] ;
-        IF y = y AND x >= c.x0 AND x <= c.x1 THEN
-          more := more + Shape (m[i].shape, m[i].hex, key,
-                                l + (x - c.x0) / (c.x1 - c.x0) * (r - l),
-                                b - (y - y0) / (y1 - y0) * (b - t), m[i].r)
-        END
-      END
-    END
   END ;
   RETURN head + bars + body + more + tail
 EXCEPT
@@ -1400,6 +1386,51 @@ BEGIN
   RETURN TRUE
 END Window ;
 
+(* a Font of the spec at path (Size, Color) as Plot's; zero is the role's own *)
+PROCEDURE FontAt (RO spec, path: STR) : Plot.Font =
+VAR
+  f : Plot.Font ;
+BEGIN
+  f.size := Num (spec, path + '.Size', 0.0) ;
+  f.color := '' ;
+  IF Has (spec, path + '.Color') THEN f.color := Hex (Str (spec, path + '.Color', '')) END ;
+  RETURN f
+END FontAt ;
+
+(* the chart's frame as the spec says it: the subtitle, the bottom axis'
+   title, the background, the fonts, the frame and the legend.  What the
+   spec leaves out stays Plot's own *)
+PROCEDURE Framed (RO spec: STR ; VAR c: Plot.ChartSpec) =
+VAR
+  at : STR ;
+BEGIN
+  c.subtitle := '' ;
+  IF On (spec, 'SubTitle.Visible', TRUE) THEN c.subtitle := Str (spec, 'SubTitle.Text', '') END ;
+  c.xlabel := '' ;
+  IF On (spec, 'BottomAxis.Title.Visible', TRUE) THEN c.xlabel := Str (spec, 'BottomAxis.Title.Text', '') END ;
+  c.surface := '' ;
+  IF Has (spec, 'Color') THEN c.surface := Hex (Str (spec, 'Color', '')) END ;
+  c.titleFont := FontAt (spec, 'Title.Font') ;
+  c.subtitleFont := FontAt (spec, 'SubTitle.Font') ;
+  (* Plot has one font for both axis titles and one for both axes' labels:
+     the left axis' where it says one, else the bottom's *)
+  IF Has (spec, 'LeftAxis.Title.Font') THEN c.labelFont := FontAt (spec, 'LeftAxis.Title.Font')
+  ELSE c.labelFont := FontAt (spec, 'BottomAxis.Title.Font') END ;
+  IF Has (spec, 'LeftAxis.Labels.Font') THEN c.tickFont := FontAt (spec, 'LeftAxis.Labels.Font')
+  ELSE c.tickFont := FontAt (spec, 'BottomAxis.Labels.Font') END ;
+  c.legendFont := FontAt (spec, 'Legend.Font') ;
+  c.noFrame := NOT On (spec, 'Frame.Visible', TRUE) ;
+  c.frameColor := '' ;
+  IF Has (spec, 'Frame.Color') THEN c.frameColor := Hex (Str (spec, 'Frame.Color', '')) END ;
+  c.frameWidth := Num (spec, 'Frame.Width', 0.0) ;
+  c.noLegend := NOT On (spec, 'Legend.Visible', TRUE) ;
+  (* Plot's places: above the plot, under it, or a column at its right;
+     Left is drawn above, Plot having no column at the left *)
+  at := Str (spec, 'Legend.Alignment', 'Top') ;
+  c.legendAt := '' ;
+  IF Text.Eq (at, 'Bottom') THEN c.legendAt := 'bottom' ELSIF Text.Eq (at, 'Right') THEN c.legendAt := 'right' END
+END Framed ;
+
 (* the figure on a time axis, by Plot.Chart *)
 PROCEDURE Timed (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange =
 VAR
@@ -1434,6 +1465,7 @@ BEGIN
   c.title := Heading (spec) ;
   c.ylabel := Str (spec, 'LeftAxis.Title.Text', '') ;
   c.style := FALSE ;
+  Framed (spec, c) ;
   lines := NEW (Plot.Trace, n) ;
   taken := NEW (BOOL, LEN (Keys)) ;
   swap := NEW (STR, LEN (Keys)) ;
@@ -1521,14 +1553,29 @@ BEGIN
         lines[k].width := 0.0 ;
         IF On (spec, s + '.LinePen.Visible', TRUE) THEN lines[k].width := Num (spec, s + '.LinePen.Width', 2.0) END ;
         lines[k].dash := Dash (Str (spec, s + '.LinePen.Style', 'Solid')) ;
-        (* markers asked for are Figure's own (Marked), but for Plot's
-           circles on a short line, as m9curve draws them (below) *)
-        lines[k].marks := FALSE ;
-        marks[k].on := On (spec, s + '.Pointer.Visible', FALSE) ;
-        marks[k].shape := Str (spec, s + '.Pointer.Style', 'Circle') ;
+        (* its markers are Plot's, on every point: the shape, its size,
+           fill and pen as the Pointer says, Plot's own where it is silent *)
+        lines[k].marks := On (spec, s + '.Pointer.Visible', FALSE) ;
+        lines[k].every := TRUE ;
+        lines[k].shape := Text.Lower (Str (spec, s + '.Pointer.Style', 'Circle')) ;
+        lines[k].markR := Num (spec, s + '.Pointer.Size', 0.0) ;
+        lines[k].markFill := '' ;
+        IF Has (spec, s + '.Pointer.Color') THEN lines[k].markFill := Hex (Str (spec, s + '.Pointer.Color', '')) END ;
+        lines[k].markPen := '' ;
+        IF Has (spec, s + '.Pointer.Pen.Color') THEN lines[k].markPen := Hex (Str (spec, s + '.Pointer.Pen.Color', '')) END ;
+        lines[k].markPenWidth := Num (spec, s + '.Pointer.Pen.Width', 0.0) ;
+        (* a cross with no pen in its fill: Plot (0.34.0-dev db8777eb)
+           strokes it in the surface's colour, unseen *)
+        IF (Text.Eq (lines[k].shape, 'cross') OR Text.Eq (lines[k].shape, 'diagcross')) AND Text.BLen (lines[k].markPen) = 0 THEN
+          lines[k].markPen := lines[k].markFill ;
+          IF Text.BLen (lines[k].markPen) = 0 THEN lines[k].markPen := KeyHex[key] END
+        END ;
+        marks[k].shape := lines[k].shape ;
         marks[k].r := Num (spec, s + '.Pointer.Size', PlotR) ;
-        marks[k].plain := NOT Has (spec, s + '.Pointer.Style') AND NOT Has (spec, s + '.Pointer.Size') ;
-        marks[k].legend := marks[k].on AND On (spec, s + '.Pointer.Legend', TRUE) ;
+        marks[k].fill := lines[k].markFill ;
+        marks[k].pen := lines[k].markPen ;
+        marks[k].penw := lines[k].markPenWidth ;
+        marks[k].legend := lines[k].marks AND On (spec, s + '.Pointer.Legend', TRUE) ;
         marks[k].hex := KeyHex[key] ;
         marks[k].bar := Text.Eq (kind, 'Bar') ;
         marks[k].stairs := On (spec, s + '.Stairs', FALSE) ;
@@ -1557,7 +1604,8 @@ BEGIN
           (* to Plot a line with no pen: its legend, its readout and its
              values on the axis; Marked draws its bars *)
           lines[k].width := 0.0 ;
-          marks[k].on := FALSE ;
+          lines[k].marks := FALSE ;
+          lines[k].shape := '' ;
           marks[k].legend := FALSE
         END ;
         names[k] := Str (spec, s + '.HoverTitle', lines[k].label) ;
@@ -1589,14 +1637,6 @@ BEGIN
   END ;
   Span (spec, data, c.x0, c.x1) ;
   Barred (spec, c, SLICE (marks, 0, k)) ;
-  (* plain markers on a line of at most MaxMarks points in the window are
-     Plot's: the very figure m9curve draws *)
-  FOR j := 0 TO k - 1 DO
-    IF marks[j].on AND marks[j].plain AND InWindow (c.lines[j], c.x0, c.x1) <= MaxMarks THEN
-      c.lines[j].marks := TRUE ;
-      marks[j].on := FALSE
-    END
-  END ;
   IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN
     c.y0 := Num (spec, 'LeftAxis.Minimum', 0.0) ;
     c.y1 := Num (spec, 'LeftAxis.Maximum', 0.0)

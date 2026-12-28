@@ -1,0 +1,8 @@
+# test/figure.sh: no legend
+str Title.Text No legend
+put Legend.Visible false
+str LeftAxis.Title.Text ppm
+put BottomAxis.DateTime true
+add Weekly Line
+str Series[0].Title weekly
+put Series[0].Data {"X":["2025-01-06T00:00:00Z","2025-01-13T00:00:00Z","2025-01-20T00:00:00Z"],"Y":[421.0,422.5,423.1]}

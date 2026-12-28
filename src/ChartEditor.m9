@@ -568,6 +568,11 @@ BEGIN
   c := Check (page, Scope.Whole, 'Show the legend', 'Legend.Visible', 'TRUE', 110, 180, 200) ;
   c := Choice (page, Scope.Whole, 'Legend at', 'Legend.Alignment', places, 'Top', 10, 208) ;
   c := Check (page, Scope.Whole, 'Values under the mouse', 'Hover.Visible', 'TRUE', 110, 244, 300) ;
+  c := Picker (page, Scope.Whole, 'Title colour', 'Title.Font.Color', '#111111', 210, 72) ;
+  c := Check (page, Scope.Whole, 'Show the frame', 'Frame.Visible', 'TRUE', 110, 276, 200) ;
+  c := Picker (page, Scope.Whole, 'Frame colour', 'Frame.Color', '#c3c2b7', 10, 304) ;
+  c := Count (page, Scope.Whole, 'Frame width', 'Frame.Width', '1', 210, 304, 1, 8) ;
+  c := Count (page, Scope.Whole, 'Legend size', 'Legend.Font.Size', '11', 456, 222, 6, 32) ;
   (* a scatter: two series by Name, one against the other *)
   c := Words (page, Scope.Whole, 'Scatter X', 'Scatter.X', Sorts.Words, 456, 12, 130) ;
   c := Words (page, Scope.Whole, 'Scatter Y', 'Scatter.Y', Sorts.Words, 456, 44, 130) ;
@@ -616,6 +621,8 @@ BEGIN
                'Circle' + Nl + 'Rectangle' + Nl + 'Triangle' + Nl + 'Diamond' + Nl + 'Cross' + Nl + 'DiagCross', 'Circle', 160, 286) ;
   c := Count (page, Scope.Series, 'Marker size', 'Pointer.Size', '3', 160, 318, 1, 12) ;
   (* a third column: gaps, stairs, error bars, a band's fill and edge *)
+  c := Picker (page, Scope.Series, 'Marker colour', 'Pointer.Color', '#898781', 450, 8) ;
+  c := Picker (page, Scope.Series, 'Marker edge', 'Pointer.Pen.Color', '#fcfcfb', 450, 40) ;
   c := Choice (page, Scope.Series, 'Gaps', 'TreatNulls', 'Skip' + Nl + 'Join', 'Skip', 420, 72) ;
   c := Check (page, Scope.Series, 'Stairs', 'Stairs', 'FALSE', 520, 104, 140) ;
   c := Check (page, Scope.Series, 'Error bars', 'ErrorBar.Visible', 'TRUE', 520, 136, 140) ;

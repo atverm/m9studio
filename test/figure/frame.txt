@@ -1,0 +1,22 @@
+# test/figure.sh: a time chart's frame, fonts and legend (Plot's layout), and markers with their own fill and pen
+str Title.Text Frame and fonts
+put Title.Font {"Size":17,"Color":"#aa0000"}
+str SubTitle.Text a line under the title
+put SubTitle.Font {"Size":12,"Color":"#0000aa"}
+str Color #f4f0e8
+put Frame {"Visible":true,"Color":"#336699","Width":2}
+put Legend {"Visible":true,"Alignment":"Bottom","Font":{"Size":13,"Color":"#225522"}}
+str LeftAxis.Title.Text ppm
+put LeftAxis.Title.Font {"Size":14,"Color":"#550055"}
+put LeftAxis.Labels.Font {"Size":9,"Color":"#665544"}
+str BottomAxis.Title.Text time (UTC)
+put BottomAxis.DateTime true
+add Weekly Line
+str Series[0].Title weekly
+put Series[0].Pointer {"Visible":true,"Style":"Triangle","Size":6,"Color":"#ffcc00","Pen":{"Color":"#000000","Width":2}}
+put Series[0].Data {"X":["2025-01-06T00:00:00Z","2025-01-13T00:00:00Z","2025-01-20T00:00:00Z","2025-01-27T00:00:00Z"],"Y":[421.0,422.5,null,423.1]}
+add Crosses Line
+str Series[1].Title crosses
+put Series[1].LinePen.Visible false
+put Series[1].Pointer {"Visible":true,"Style":"Cross","Size":5}
+put Series[1].Data {"X":["2025-01-08T00:00:00Z","2025-01-15T00:00:00Z","2025-01-22T00:00:00Z"],"Y":[420.5,421.7,422.9]}
