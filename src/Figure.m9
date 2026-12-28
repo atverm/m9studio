@@ -1844,6 +1844,20 @@ EXCEPT
 | Stats.TooFew, Faults.SizeError, Faults.BadArg, IndexError : RAISE ValueRange
 END Taylored ;
 
+(* a series' values as one of Plot's point series: its colour, marker
+   and size, Plot's own circle of 3 pixels where the spec says nothing *)
+PROCEDURE Pointed (RO spec, s: STR ; RO x, y: SLICE OF F64 ; k: I64) RAISES ValueRange =
+VAR
+  color : STR ;
+BEGIN
+  Plot.AddPoints (x, y, k, TitleOf (spec, s)) ;
+  color := Str (spec, s + '.Color', '') ;
+  IF Text.BLen (color) > 0 THEN Plot.SetPointsColor (k, Hex (color)) END ;
+  IF Has (spec, s + '.Pointer.Style') OR Has (spec, s + '.Pointer.Size') THEN
+    Plot.SetPointsStyle (k, Text.Lower (Str (spec, s + '.Pointer.Style', 'Circle')), Num (spec, s + '.Pointer.Size', 3.0))
+  END
+END Pointed ;
+
 (* a Scatter: Scatter.X's and Scatter.Y's values paired by period, one
    against the other, with their regression *)
 PROCEDURE Scattered (RO spec: STR ; RO data: SLICE OF Data) : STR RAISES ValueRange =
@@ -1863,9 +1877,9 @@ BEGIN
     IF Text.BLen (xt) = 0 THEN xt := TitleOf (spec, 'Series[' + Fmt.I64Str (ix) + ']') END ;
     IF Text.BLen (yt) = 0 THEN yt := TitleOf (spec, 'Series[' + Fmt.I64Str (iy) + ']') END ;
     n := Paired (dx, dy, pair, px, py) ;
-    Plot.SetDots (SLICE (px, 0, n), SLICE (py, 0, n)) ;
+    Pointed (spec, 'Series[' + Fmt.I64Str (iy) + ']', SLICE (px, 0, n), SLICE (py, 0, n), 0) ;
     IF On (spec, 'Scatter.Regression.Visible', TRUE) THEN
-      IF Fitted (SLICE (px, 0, n), SLICE (py, 0, n), 0) THEN END
+      IF Fitted (SLICE (px, 0, n), SLICE (py, 0, n), 1) THEN END   (* C1, over C0 points *)
     END
   END ;
   RETURN Plot.Render (Heading (spec), xt, yt)
@@ -1877,21 +1891,21 @@ END Scattered ;
 PROCEDURE Numbered (RO spec: STR ; RO data: SLICE OF Data) : STR RAISES ValueRange =
 VAR
   d : Data ;
-  n, i, k, nbar : I64 ;
+  n, i, k, nbar, npt : I64 ;
   s, kind, color : STR ;
-  dots : BOOL ;
 BEGIN
   Plot.ClearFigure () ;
   n := Count (spec) ;
   k := 0 ;
   nbar := 0 ;
-  dots := FALSE ;
+  npt := 0 ;
   FOR i := 0 TO n - 1 DO
     s := 'Series[' + Fmt.I64Str (i) + ']' ;
     kind := Str (spec, s + '.Kind', 'Line') ;
     IF On (spec, s + '.Visible', TRUE) AND Values (spec, data, i, FALSE, d) THEN
-      IF Text.Eq (kind, 'Points') THEN
-        IF NOT dots THEN Plot.SetDots (d.x, d.y) ; dots := TRUE END ;
+      IF Text.Eq (kind, 'Points') AND npt < 4 THEN
+        Pointed (spec, s, d.x, d.y, npt) ;
+        npt := npt + 1 ;
         IF On (spec, s + '.Regression.Visible', FALSE) AND k < 4 THEN
           IF Fitted (d.x, d.y, k) THEN k := k + 1 END
         END

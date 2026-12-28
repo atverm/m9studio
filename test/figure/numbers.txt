@@ -14,3 +14,8 @@ add C Bar
 str Series[2].Title third
 str Series[2].Color #aa3377
 put Series[2].Data {"X":[1,2,3,4],"Y":[3.0,6.0,2.0,8.0],"Error":[0.5,1.0,0.0,2.0]}
+add D Points
+str Series[3].Title fourth
+str Series[3].Color #228833
+put Series[3].Pointer {"Style":"Triangle","Size":5}
+put Series[3].Data {"X":[1.5,2.5,3.5],"Y":[2.0,5.0,null]}
