@@ -58,9 +58,11 @@ pictures () {
 
 # mapfiles SRC DIR copies to DIR/map/ the viewer kit's files that the
 # program's maps ask for (src/MapChart.m9), from build/mapdata, which
-# tools/mapdata.sh fills: the Blue Marble for Backdrop = BlueMarble, its
-# finer JPEG for BlueMarbleFine, the
-# 1:10m lines for Detail = Finest, the 1:50m ones for Detail = Fine,
+# tools/mapdata.sh fills.  A map whose user may open its settings (the
+# default; not UserEdit = FALSE) can ask for any of them there, so it
+# takes them all.  A map without that takes what its form says: the Blue
+# Marble for Backdrop = BlueMarble, its finer JPEG for BlueMarbleFine,
+# the 1:10m lines for Detail = Finest, the 1:50m ones for Detail = Fine,
 # Borders or Lakes (and as Finest's fallback).  It says what it cannot
 # find; the map then draws without it.  The current folder has a NAME.h
 # for each of the program's modules.
@@ -69,10 +71,13 @@ mapfiles () {
   _d=$(dirname "$1"); _want=
   for _h in ./*Ui.h; do
     _f=$_d/$(basename "$_h" Ui.h).form; [ -f "$_f" ] || continue
+    if grep -q '^ *MapChart ' "$_f" && ! grep -q 'UserEdit = FALSE' "$_f"; then
+      _want="$_want bluemarble.png mid.jpg lines10.csv.gz lines.txt"
+    fi
     ! grep -q 'Backdrop = BlueMarble$' "$_f" || _want="$_want bluemarble.png"
     ! grep -q 'Backdrop = BlueMarbleFine' "$_f" || _want="$_want mid.jpg"
     ! grep -q 'Detail = Finest' "$_f" || _want="$_want lines10.csv.gz lines.txt"
-    ! grep -q 'Detail = Fine$\|Borders = TRUE\|Lakes = TRUE' "$_f" || _want="$_want lines.txt"
+    ! grep -Eq 'Detail = Fine$|Borders = TRUE|Lakes = TRUE' "$_f" || _want="$_want lines.txt"
   done
   [ -n "$_want" ] || return 0
   mkdir -p "$2/map"

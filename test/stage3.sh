@@ -51,6 +51,9 @@ rc=0; sh test/boot.sh > "$W/boot" 2>&1 || rc=$?
 cat "$W/boot"
 sh test/mapedit.sh > "$W/mapedit" 2>&1 || fail "a map's settings window" "$W/mapedit"
 cat "$W/mapedit"
+rc=0; sh test/mapfiles.sh > "$W/mapfiles" 2>&1 || rc=$?
+[ $rc -eq 0 ] || [ $rc -eq 77 ] || fail "the map kit's files a program takes" "$W/mapfiles"
+cat "$W/mapfiles"
 sh test/chartedit.sh > "$W/chartedit" 2>&1 || fail "a chart's settings window" "$W/chartedit"
 cat "$W/chartedit"
 rc=0; sh test/wintls.sh > "$W/wintls" 2>&1 || rc=$?

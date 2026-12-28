@@ -1,0 +1,17 @@
+STATEFUL DEFINITION MODULE FixedForm ;
+
+IMPORT Gui ;
+IMPORT FixedUi ;
+
+TYPE
+  Form = RECORD
+    ui : FixedUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+
+END FixedForm.
+
+
+IMPLEMENTATION MODULE FixedForm ;
+
+END FixedForm.

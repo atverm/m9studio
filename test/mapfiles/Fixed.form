@@ -1,0 +1,15 @@
+(* test/mapfiles.sh: a map its user cannot change, which takes the kit's
+   files its own settings ask for and no more *)
+form Fixed
+  Caption = 'M9: fixed map'
+  ClientWidth = 420
+  ClientHeight = 300
+  MapChart Map
+    Left = 8
+    Top = 8
+    Width = 400
+    Height = 280
+    Detail = Fine
+    UserEdit = FALSE
+  end
+end
