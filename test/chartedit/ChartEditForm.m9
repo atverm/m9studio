@@ -28,7 +28,7 @@ CONST
   Day0 = 20089.0 ;               (* 2025-01-01, in days since the epoch *)
   Mark = 'cv-mark' ;
   Black = '#000000' ;
-  Diamonds = '<polygon class="cv-mark' ;   (* Figure's diamond markers *)
+  Shaped = '<path class="cv-mark' ;   (* Plot's triangles, diamonds and crosses *)
   Bars = '<rect class="cv-bar' ;   (* Figure's bars on a time axis *)
   Dashed = 'stroke-dasharray' ;
 
@@ -73,6 +73,31 @@ BEGIN
   END ;
   RETURN n
 END Times ;
+
+(* how many markers of the figure are diamonds: Plot's path of four
+   corners, M then three L, closed by Z *)
+PROCEDURE Diamonds (RO svg: STR) : I64 =
+VAR
+  n, at, e, ls : I64 ;
+  rest, tag : STR ;
+  c : CHAR ;
+BEGIN
+  n := 0 ;
+  rest := svg ;
+  LOOP
+    at := Text.Find (rest, Shaped) ;
+    IF at < 0 THEN EXIT END ;
+    rest := SLICE (rest, at, Text.BLen (rest) - at) ;
+    e := Text.Find (rest, '/>') ;
+    IF e < 0 THEN EXIT END ;
+    tag := SLICE (rest, 0, e) ;
+    ls := 0 ;
+    FOR c IN tag DO IF c = 'L' THEN ls := ls + 1 END END ;
+    IF ls = 3 AND Text.Find (tag, 'Z') >= 0 THEN n := n + 1 END ;
+    rest := SLICE (rest, e, Text.BLen (rest) - e)
+  END ;
+  RETURN n
+END Diamonds ;
 
 (* how many lines of the figure are stairs: a line's path with a V in it *)
 PROCEDURE Steps (RO svg: STR) : I64 =
@@ -144,7 +169,7 @@ BEGIN
   IF y0 > 420.0 AND y1 < 430.0 AND y1 > 428.0 AND y0 < y1 AND marks >= 3 AND marks <= 6 THEN inside := 'yes' ELSE inside := 'no' END ;
   Io.WriteLine ($'axis ${y0:.1} ${y1:.1}') ;
   Io.WriteLine ('zoom ' + inside) ;
-  Io.WriteLine ($'shapes ${Times (svg, Diamonds)} diamonds') ;
+  Io.WriteLine ($'shapes ${Diamonds (svg)} diamonds') ;
   Io.WriteLine ($'bars ${Times (svg, Bars)}') ;
   Io.WriteLine ($'stairs ${Steps (svg)}') ;
   Io.Flush ()
