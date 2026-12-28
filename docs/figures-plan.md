@@ -1,0 +1,100 @@
+# Figures: the rest of the chart spec, map heat maps, scatter, Taylor
+
+Plan of 2026-12-28.  Four parts, in this order of work.  Each part ends
+with its gate green and its sabotages red, and is committed by itself.
+What m9's library must do goes to the m9 session at the start of a part,
+so that both sides work at once.
+
+## A. The rest of the JSON shape, for time-series charts and the frame
+
+docs/chart-editor-plan.md ("The JSON shape") lists what a spec may say.
+Figure.Draw draws, on a time axis: `Title.Text`, `LeftAxis.Title.Text`,
+both ranges, Line series (`LinePen`, `Color`, `EndLabel`, `HoverTitle`),
+`Pointer` (`Visible`, `Style`, `Size`, `Legend`), `Band` with `Depth`, one
+`Points` series, `Bar` with `Data.Error`, and `Hover`.
+
+Still to draw:
+
+| Part of the spec | Where it is drawn |
+|---|---|
+| `SubTitle`; `Font` (`Size`, `Color`) of titles, axis titles, labels and the legend | Plot's layout |
+| `Color` (the background); `Frame` (`Visible`, `Color`, `Width`) | Plot's layout |
+| `Legend` (`Visible`, `Alignment` Left/Right/Top/Bottom, `Font`) | Plot's layout |
+| axis `Visible`; `Increment` (`P1Y`, `P3M`, `P7D`, `PT6H` ...) or `Count` | Plot's layout |
+| axis `Ticks` (`Visible`, `Length`, `Inner`); `Labels` (`Visible`, `Format` in the time tokens, `Angle`, `Font`) | Plot's layout |
+| axis `Grid` (`Visible`, `Style`, `Color`, `Width`); `MinorTickCount`, `MinorGrid` | Plot's layout |
+| `LeftAxis.Logarithmic` | Plot's layout |
+| `RightAxis`, `TopAxis`; a series' `VertAxis = Right`, `HorizAxis = Top` | Plot's layout |
+| series `Stairs`; `TreatNulls = Join` | the line's path |
+| `Pointer.Color` (fill) and `Pointer.Pen` (edge colour, width) | Figure's marker layer |
+| band `Transparency` and `Pen` (edge line) | the band's path |
+| `ErrorBar` (`Visible`, `Color`, `Width`) on a Line or Points series, from `Data.Error` or `Data.Low`/`Data.High` | Figure, as for bars |
+
+The split, agreed with the m9 session on 2026-12-28 (it starts once
+Alex confirms the route there): everything marked "Plot's layout"
+becomes widened Plot.ChartSpec fields that Figure fills, and Plot.Chart's
+own markers take every point, a shape, a size, `Pointer.Color` and
+`Pen`, so Figure's marker layer goes.  Figure draws the layers: bars,
+error bars, `Stairs`, `TreatNulls = Join`, a band's `Transparency` and
+`Pen`.  For the right and top axes Plot exposes each axis' mapping, so
+Figure's layers place points on them.  m9's order: frame, background,
+fonts, subtitle, legend; then the axes (increment, ticks, labels,
+grid, minor); then the logarithmic axis and the right and top axes.
+Each lands in m9 develop with its field names, and Figure fills it
+then.  PlotSpec.Read and Render follow over the same fields.
+
+The Studio side, for every element: the editor's field (the Chart and
+Axes tabs have most of them already, drawn by nothing so far), Figure's
+mapping, and the checks in test/figure/draw.py.  The oracle reads the
+SVG for what the spec says: a tick at each `Increment` from the axis'
+start, labels in `Format` as Python's strftime writes the same tokens, a
+grid line per tick with its dash, the frame's rectangle and colour, the
+legend's place.  test/curvespec.sh stays byte for byte: a spec without
+these keys draws as now.
+
+## B. Heat maps on the map
+
+A see-through colour grid on a longitude-latitude grid, under the
+markers, with a colour legend.
+
+- **m9 (corpus)**: Map.Render draws such a grid now, in viridis, with
+  percentile ends, linear or logarithmic, an opacity and a colour band.
+  Asked of the m9 session: the palettes the ICOS zarr viewers offer
+  (Viridis, Cividis, Turbo, Thermal, RdBu reversed) as Plot.Cmap
+  entries; a Scale with fixed ends or percentiles, symmetric around 0
+  or not, linear or logarithmic.  Oracle: matplotlib's colour maps
+  (the hex at t), numpy's percentile.
+- **Studio**: MapChart gets a grid layer, drawn by MapDraw in every
+  projection, the globe too: `MapChart.SetGrid (map, lons, lats,
+  values)`, the cell edges halfway between centres, a NaN cell not
+  drawn.  The map's settings window gets the layer's opacity, palette,
+  scale (ends, symmetric, log) and units; the colour legend is drawn on
+  the map.  Oracle for places: PROJ, as test/globe.sh; for colours,
+  matplotlib.
+- **Data**: the gate and the demo use public data,
+  `socat-gridded.zarr` (monthly 1 x 1 degree fCO2).  The demo reads
+  FLUXCOM-X NEE, hourly at 0.5 degree (`fluxcom-x-europe.zarr`, group
+  `hourly_050`, 10 members x 5114 days x 24 hours x 84 x 164), from a
+  URL given when it runs (an environment variable): that store is
+  served inside ICOS only until MPI-BGC agrees to publication, and
+  this repository is public, so no internal host name is in it.
+
+## C. Scatter plots with a linear regression
+
+- Two kinds: X-Y pairs, and two series on one time axis paired by time
+  (the same instant, day or month, chosen in the spec).
+- A series' regression line, chosen per series (TeeChart's trend
+  function); the legend gives slope, intercept, r squared, n and p.
+- The numbers are m9's Stats.LinReg, scipy.stats.linregress's; the gate
+  holds them to scipy.  Plot.Render has one dot layer: more scatter
+  series are m9's, or Figure's layer until they are.
+
+## D. Taylor diagrams
+
+- A chart kind Taylor: one series is the reference, the others are
+  models; Figure pairs each with the reference by time and computes the
+  ratio of standard deviations and the correlation (Stats.Std,
+  Stats.Corr); Plot.RenderTaylor draws them.
+- Gate: the two numbers held to numpy's std and corrcoef; the places by
+  Plot.TaylorXY, whose geometry m9's own gate holds.
+- In Curve: stations against the network's median, or against NOAA.
