@@ -85,10 +85,25 @@ cp "$M9RUNTIME/m9rt.c" .
 # (which Map, under Gui's MapChart, imports) call it
 [ ! -f "$M9RUNTIME/fmtshim.c" ] || { [ ! -f ./Fmt.h ] && [ ! -f ./Plot.h ]; } || cp "$M9RUNTIME/fmtshim.c" .
 # sockets for a program that names Tcp or Http (Zip does, under MapChart):
-# the runtime's, which Windows has, and no TLS (native/notls_win64.c)
-if [ -f ./Tcp.h ] || [ -f ./Http.h ]; then cp "$M9RUNTIME/tcpshim.c" "$HERE/native/notls_win64.c" . ; fi
-# no Blosc on Windows: ZarrStore refuses a chunk packed with it (native/noblosc_win64.c)
-[ ! -f ./ZarrStore.h ] || cp "$HERE/native/noblosc_win64.c" .
+# the runtime's, with its TLS, on the OpenSSL of m9's Windows package
+# (tools/m9win.sh), which verifies servers with Windows' own certificates.
+# Blosc for one that names ZarrStore: its DLL, and those it loads, go
+# beside the program.  M9WIN_NONE=1 builds without them, as before:
+# https and Blosc chunks are refused (native/notls_win64.c, noblosc_win64.c)
+MW=$HERE/build/m9win; EXTRA=; DLLS=
+if [ -f ./Tcp.h ] || [ -f ./Http.h ] || [ -f ./ZarrStore.h ]; then
+  [ -n "${M9WIN_NONE:-}" ] || sh "$HERE/tools/m9win.sh" || exit 1
+fi
+if [ -f ./Tcp.h ] || [ -f ./Http.h ]; then
+  cp "$M9RUNTIME/tcpshim.c" .
+  if [ -n "${M9WIN_NONE:-}" ]; then cp "$HERE/native/notls_win64.c" .
+  else cp "$M9RUNTIME/tlsshim.c" . ; EXTRA="$MW/lib/libssl.a $MW/lib/libcrypto.a -lcrypt32 -luser32 -ladvapi32"; fi
+fi
+if [ -f ./ZarrStore.h ]; then
+  if [ -n "${M9WIN_NONE:-}" ]; then cp "$HERE/native/noblosc_win64.c" .
+  else EXTRA="$EXTRA $MW/lib/libblosc.dll.a"; DLLS=$MW/bin; fi
+fi
+[ -n "${M9WIN_NONE:-}" ] || CDEF="$CDEF -I$MW/include"
 # SHA-256 (Hash): the runtime's shim has a portable loop for Windows
 [ ! -f ./Hash.h ] || cp "$M9RUNTIME/sha256shim.c" .
 # SQLite: its amalgamation compiled in, with the runtime's shim (tools/sqlite.sh)
@@ -101,15 +116,16 @@ fi
 export M9RUNTIME CC64 CDEF
 ls ./*.c | xargs -P "$J" -I{} sh -c '$CC64 -std=gnu11 -O2 -w $CDEF -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
 if [ -n "$CONSOLE" ]; then
-  $CC64 ./*.o $STATIC $LIBS -s -o "$OUT/$NAME.exe"
+  $CC64 ./*.o $EXTRA $STATIC $LIBS -s -o "$OUT/$NAME.exe"
 else
   if command -v $RC64 > /dev/null; then
     echo "1 24 \"$HERE/native/m9gui.manifest\"" > manifest.rc
     $RC64 manifest.rc -o manifest.o
   fi
-  $CC64 ./*.o "$LIB/$GUI.dll" $STATIC $LIBS -s $WINDOWS -o "$OUT/$NAME.exe"
+  $CC64 ./*.o "$LIB/$GUI.dll" $EXTRA $STATIC $LIBS -s $WINDOWS -o "$OUT/$NAME.exe"
   cp "$LIB/$GUI.dll" "$OUT/"
 fi
+[ -z "$DLLS" ] || cp "$DLLS"/*.dll "$OUT/"
 pictures "$SRC" "$OUT"
 mapfiles "$SRC" "$OUT"
 echo "build-windows.sh: built $OUT/$NAME.exe"

@@ -1006,10 +1006,12 @@ export async function start (url, root) {
       const look = getComputedStyle (c.el)
       c.ink = look.color ; c.pen2.strokeStyle = c.ink ; c.pen2.lineWidth = 1 ; c.pen2.textBaseline = 'top'
       c.pen2.font = `${look.fontStyle} ${look.fontWeight} ${look.fontSize} ${look.fontFamily}`
-      c.line = true ; c.fill = ''
+      c.line = true ; c.fill = '' ; c.later = null
       return 0
     }
     if (what === 8) return 0
+    // what is drawn after an SVG document waits for it, which is read later
+    if (c.later) { c.later.push ([what, x1, y1, x2, y2, s]) ; return 0 }
     const g = c.pen2 ; if (!g) return 0          // before the first Paint: it draws then
     const half = g.lineWidth % 2 ? 0.5 : 0
     const paint = () => { if (c.fill) { g.fillStyle = c.fill ; g.fill () } ; if (c.line) g.stroke () }
@@ -1026,7 +1028,12 @@ export async function start (url, root) {
       g.beginPath () ; p.forEach (([x, y], i) => i ? g.lineTo (x, y) : g.moveTo (x, y)) ; g.closePath () ; paint () ; break }
     case 14: {                                // an SVG document, as the browser draws it, at the top left
       const img = new Image (), at = c.drawn = (c.drawn || 0) + 1
-      img.onload = () => { if (c.drawn === at) g.drawImage (img, 0, 0) }   // only the latest, once it is read
+      const later = c.later = []
+      img.onload = () => {                    // only the latest, once it is read; then what came after it
+        if (c.drawn !== at) return
+        g.drawImage (img, 0, 0)
+        if (c.later === later) { c.later = null ; for (const a of later) draw (c, ...a) }
+      }
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent (s)
       break }
     case 12: { const p = s.trim ().split (/ +/).map (v => v.split (',').map (Number))   // x,y x,y ..., a line

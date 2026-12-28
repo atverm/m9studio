@@ -1,0 +1,5 @@
+# what~a text the gate must print~text in build-windows.sh (once)~its replacement
+no TLS on Windows~Windows printed other lines than here~  else cp "$M9RUNTIME/tlsshim.c" . ;~  else cp "$HERE/native/notls_win64.c" . ;
+no Blosc on Windows~Windows printed other lines than here~  else EXTRA="$EXTRA $MW/lib/libblosc.dll.a"; DLLS=$MW/bin; fi~  else cp "$HERE/native/noblosc_win64.c" . ; fi
+servers not verified~Windows printed other lines than here~  else cp "$M9RUNTIME/tlsshim.c" . ;~  else sed 's/SSL_VERIFY_PEER/SSL_VERIFY_NONE/' "$M9RUNTIME/tlsshim.c" > tlsshim.c ;
+Blosc's DLLs left behind~Windows printed other lines than here~[ -z "$DLLS" ] || cp "$DLLS"/*.dll "$OUT/"~:

@@ -16,6 +16,7 @@ END ChartEditForm.
 
 IMPLEMENTATION MODULE ChartEditForm ;
 
+IMPORT Fmt ;
 IMPORT Io ;
 IMPORT PlotChart ;
 IMPORT Text ;
@@ -71,12 +72,29 @@ BEGIN
   RETURN n
 END Times ;
 
+(* an attribute of the document's root, <svg ...>, or '' *)
+PROCEDURE Root (RO svg, name: STR) : STR =
+VAR
+  head, rest : STR ;
+  at, n : I64 ;
+BEGIN
+  head := SLICE (svg, 0, Text.FindChar (svg, '>')) ;
+  at := Text.Find (head, ' ' + name + '="') ;
+  IF at < 0 THEN RETURN '' END ;
+  rest := SLICE (head, at + Text.BLen (name) + 3, Text.BLen (head) - at - Text.BLen (name) - 3) ;
+  n := Text.FindChar (rest, '"') ;
+  RETURN SLICE (rest, 0, n)
+EXCEPT
+| IndexError : RETURN ''
+END Root ;
+
 (* the spec as the user left it, and what the figure drawn from it shows:
    its title, its markers, black (the colour chosen), and dashed lines *)
 PROCEDURE ReportClick (VAR f: Form ; sender: ChartEditUi.Control) RAISES Gui.GuiError =
 VAR
-  svg, title : STR ;
-  at, n : I64 ;
+  svg, title, inside : STR ;
+  at, n, marks : I64 ;
+  y0, y1 : F64 ;
 BEGIN
   Io.WriteLine ('spec ' + PlotChart.Spec (f.ui.Plot)) ;
   svg := PlotChart.Figure (f.ui.Plot) ;
@@ -89,9 +107,21 @@ BEGIN
     title := SLICE (title, at, n - at)
   END ;
   Io.WriteLine ($'figure title "${title}" markers ${Times (svg, Mark)} black ${Times (svg, Black)} dashed ${Times (svg, Dashed)}') ;
+  (* the value axis drawn, and whether the figure is the zoom that
+     ChartEdit.steps drags: an axis inside 420 to 430 whose top is above
+     428, for the drag starts in the plot's upper tenth (an axis Plot
+     chooses itself for these months ends lower, near 427), and 3 to 6
+     of the 11 months marked, as many as the drag is wide (180 pixels of
+     the plot's 400, a month without a value among them) *)
+  y0 := Fmt.ParseF64 (Root (svg, 'data-y0')) ;
+  y1 := Fmt.ParseF64 (Root (svg, 'data-y1')) ;
+  marks := Times (svg, Mark) ;
+  IF y0 > 420.0 AND y1 < 430.0 AND y1 > 428.0 AND y0 < y1 AND marks >= 3 AND marks <= 6 THEN inside := 'yes' ELSE inside := 'no' END ;
+  Io.WriteLine ($'axis ${y0:.1} ${y1:.1}') ;
+  Io.WriteLine ('zoom ' + inside) ;
   Io.Flush ()
 EXCEPT
-| IndexError : Io.WriteLine ('figure none') ; Io.Flush ()
+| IndexError, ValueRange : Io.WriteLine ('figure none') ; Io.Flush ()
 END ReportClick ;
 
 END ChartEditForm.

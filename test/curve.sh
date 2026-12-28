@@ -161,7 +161,7 @@ echo "curve: Windows printed Curve.expect, $(wc -l < "$W/windows.out") lines, on
 # the page in Edge there, from CurveServer built for Windows (test/winpage.sh)
 sh build-windows.sh examples/Curve/CurveServer.m9 > "$W/winserver.log" 2>&1 || fail "building CurveServer for Windows" "$W/winserver.log"
 E=build/winvm/CurvePage; mkdir -p "$E/page" "$E/data" "$E/web"
-cp build/windows/CurveServer/CurveServer.exe "$E/"; cp -R build/web/Curve/. "$E/page/"
+cp build/windows/CurveServer/*.exe build/windows/CurveServer/*.dll "$E/"; cp -R build/web/Curve/. "$E/page/"
 cp -R "$FIX/." "$E/data/"; cp "$WEB/index.html" "$E/web/"
 sh test/winpage.sh "$E" CurveServer.exe "$W/Curve.steps" CURVE_DATA=data CURVE_WEB=web CURVE_TODAY=$TODAY \
   > "$W/edge.out" 2> "$W/edge.err" || fail "driving the page in Edge on $M9_WINVM" "$W/edge.err"

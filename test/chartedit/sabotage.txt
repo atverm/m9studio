@@ -5,3 +5,8 @@ a colour not taken~"Title":"monthly mean","Pointer"~src/ChartEditor.m9~  RETURN 
 Up that moves nothing~"Series":[{"Name":"Monthly","Title":"monthly mean","Color"~src/ChartEditor.m9~    Give (Figure.Swap (spec, i, i - 1)) ;~    Give (spec) ;
 a change not drawn again~it never said: figure title "CO2, edited"~src/PlotChart.m9~  held[p].stale := TRUE ;                  (* drawn again, at the control's size *)~
 a bound not taken~"Automatic":false},"BottomAxis"~src/ChartEditor.m9~    IF NOT TimeAxis () AND IsNumber (t) THEN RETURN Figure.Put (Manual (), path, t) END~
+a zoom not drawn~it never said: zoom yes~src/PlotChart.m9~  IF NOT held[p].zoomed THEN RETURN s END ;~  IF TRUE THEN RETURN s END ;
+a zoom from the left edge~it never said: zoom yes~src/PlotChart.m9~  held[p].zx0 := x0 + (u0 - l) / (r - l) * (x1 - x0) ;~  held[p].zx0 := x0 - (x1 - x0) ;
+values turned over~it never said: zoom yes~src/PlotChart.m9~  held[p].zy1 := y1 - (v0 - t) / (b - t) * (y1 - y0) ;~  held[p].zy1 := y0 + (v0 - t) / (b - t) * (y1 - y0) ;
+a double click not heard~it never said: figure title "CO2, edited" markers 11~src/Gui.m9~OR event = ORD (Event.DblClick) ~
+a drag back that keeps the zoom~it never said: figure title "CO2, edited" markers 11~src/PlotChart.m9~        ELSIF held[p].bx < held[p].ax - 3 AND held[p].zoomed THEN held[p].zoomed := FALSE ; held[p].stale := TRUE END ;~        END ;

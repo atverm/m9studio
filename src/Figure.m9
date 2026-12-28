@@ -98,6 +98,12 @@ PROCEDURE Overlaid (RO spec, overlay: STR) : STR ;
      null takes a member or a series away; a series the spec has not, which
      the overlay has whole (with its Kind), is added at the end *)
 
+PROCEDURE Window (RO spec: STR ; RO data: SLICE OF Data ; VAR x0, x1: F64) : BOOL RAISES ValueRange ;
+  (* Window gives the time axis' window that Draw draws, in days since
+     1970-01-01: the bottom axis' Minimum and Maximum, or the times of the
+     shown series when it is Automatic.  FALSE when the bottom axis is no
+     time axis. *)
+
 PROCEDURE Draw (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange ;
   (* Draw answers the figure, an SVG document width by height pixels.  A
      series' values are the data of its Name, even empty, else its own
@@ -817,6 +823,47 @@ BEGIN
   RETURN z / z
 END ValueAt ;
 
+(* the time window of a time-axis figure, in days: the axis' own when it
+   is not Automatic, else from the first to the last time of the series
+   shown, and a day wide at least *)
+PROCEDURE Span (RO spec: STR ; RO data: SLICE OF Data ; VAR x0, x1: F64) RAISES ValueRange =
+VAR
+  d : Data ;
+  i, j : I64 ;
+  lo, hi : F64 ;
+  any : BOOL ;
+BEGIN
+  IF On (spec, 'BottomAxis.Automatic', TRUE) THEN
+    any := FALSE ;
+    lo := 0.0 ;
+    hi := 0.0 ;
+    FOR i := 0 TO Count (spec) - 1 DO
+      IF On (spec, 'Series[' + Fmt.I64Str (i) + '].Visible', TRUE) AND Values (spec, data, i, TRUE, d) THEN
+        FOR j := 0 TO LEN (d.x) - 1 DO
+          IF NOT any OR d.x[j] < lo THEN lo := d.x[j] END ;
+          IF NOT any OR d.x[j] > hi THEN hi := d.x[j] END ;
+          any := TRUE
+        END
+      END
+    END ;
+    x0 := lo / NanosADay ;
+    x1 := hi / NanosADay
+  ELSE
+    x0 := DayAt (spec, 'BottomAxis.Minimum') ;
+    x1 := DayAt (spec, 'BottomAxis.Maximum')
+  END ;
+  IF x1 <= x0 THEN x1 := x0 + 1.0 END
+EXCEPT
+| IndexError : x1 := x0 + 1.0
+END Span ;
+
+PROCEDURE Window (RO spec: STR ; RO data: SLICE OF Data ; VAR x0, x1: F64) : BOOL RAISES ValueRange =
+BEGIN
+  IF NOT On (spec, 'BottomAxis.DateTime', FALSE) THEN RETURN FALSE END ;
+  Span (spec, data, x0, x1) ;
+  RETURN TRUE
+END Window ;
+
 (* the figure on a time axis, by Plot.Chart *)
 PROCEDURE Timed (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange =
 VAR
@@ -830,7 +877,7 @@ VAR
   n, i, k, j, key, nb, cols, dec, bi, bo, unit : I64 ;
   s, kind, svg, format, color, depth : STR ;
   lo, hi : F64 ;
-  any, swaps : BOOL ;
+  swaps : BOOL ;
 BEGIN
   n := Count (spec) ;
   c.width := width ;
@@ -849,18 +896,10 @@ BEGIN
   nb := 0 ;
   bi := -1 ;
   bo := -1 ;
-  any := FALSE ;
-  lo := 0.0 ;
-  hi := 0.0 ;
   FOR i := 0 TO n - 1 DO
     s := 'Series[' + Fmt.I64Str (i) + ']' ;
     kind := Str (spec, s + '.Kind', 'Line') ;
     IF On (spec, s + '.Visible', TRUE) AND Values (spec, data, i, TRUE, d) THEN
-      FOR j := 0 TO LEN (d.x) - 1 DO
-        IF NOT any OR d.x[j] < lo THEN lo := d.x[j] END ;
-        IF NOT any OR d.x[j] > hi THEN hi := d.x[j] END ;
-        any := TRUE
-      END ;
       color := Str (spec, s + '.Color', '') ;
       key := KeyOf (color, taken, swaps) ;
       IF swaps THEN swap[key] := color END ;
@@ -911,14 +950,7 @@ BEGIN
     nb := 2 ;
     IF bi = bo THEN nb := 1 ; lo1 := lo0 ; hi1 := hi0 END
   END ;
-  IF On (spec, 'BottomAxis.Automatic', TRUE) THEN
-    c.x0 := lo / NanosADay ;
-    c.x1 := hi / NanosADay
-  ELSE
-    c.x0 := DayAt (spec, 'BottomAxis.Minimum') ;
-    c.x1 := DayAt (spec, 'BottomAxis.Maximum')
-  END ;
-  IF c.x1 <= c.x0 THEN c.x1 := c.x0 + 1.0 END ;
+  Span (spec, data, c.x0, c.x1) ;
   IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN
     c.y0 := Num (spec, 'LeftAxis.Minimum', 0.0) ;
     c.y1 := Num (spec, 'LeftAxis.Maximum', 0.0)

@@ -53,6 +53,9 @@ sh test/mapedit.sh > "$W/mapedit" 2>&1 || fail "a map's settings window" "$W/map
 cat "$W/mapedit"
 sh test/chartedit.sh > "$W/chartedit" 2>&1 || fail "a chart's settings window" "$W/chartedit"
 cat "$W/chartedit"
+rc=0; sh test/wintls.sh > "$W/wintls" 2>&1 || rc=$?
+[ $rc -eq 0 ] || [ $rc -eq 77 ] || fail "https and Blosc on Windows" "$W/wintls"
+cat "$W/wintls"
 
 sh m9form.sh test/data/Notes.form > "$W/gen" 2>&1 || fail "m9form on Notes.form" "$W/gen"
 [ ! -s "$W/gen" ] || fail "test/data: what m9form writes is not what is committed" "$W/gen"

@@ -422,7 +422,7 @@ PROCEDURE Adopt (kind: Kind ; paint: Painter ; hear: Hearer ; set: Setter ; get:
      MapChart does: a form with one imports it, and its module body
      adopts the kind.  Gui then has paint draw the control, w by h, in
      its Paint event; tells hear first of the mouse in it (MouseDown,
-     MouseMove, MouseUp, Wheel, with MouseX and MouseY) and of an
+     MouseMove, MouseUp, DblClick, Wheel, with MouseX and MouseY) and of an
      Answer to it; and asks set and get first for the control's
      numbers, which are theirs when they answer TRUE.  A kind nobody
      adopted is drawn empty. *)
@@ -1928,7 +1928,7 @@ BEGIN
   END ;
   IF event = ORD (Event.CloseQuery) THEN stays := FALSE END ;
   IF control > 0 AND (event = ORD (Event.MouseDown) OR event = ORD (Event.MouseMove) OR event = ORD (Event.MouseUp)
-                       OR event = ORD (Event.Wheel) OR event = ORD (Event.Answer)) THEN
+                       OR event = ORD (Event.DblClick) OR event = ORD (Event.Wheel) OR event = ORD (Event.Answer)) THEN
     IF adopted[ORD (owns[control - 1].kind)].hear IS SOME hear THEN
       done := hear (control, Event (event), MouseX (), MouseY (), items[control - 1].at.w, items[control - 1].at.h) ;
       IF done DIV Redraws MOD 2 = 1 THEN Invalidate (control) END ;

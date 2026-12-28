@@ -27,9 +27,11 @@ rclick 250 300
 window Chart settings
 click 170 25
 click 60 89
-click 314 163
-all
-type grey
+click 284 163
+window Select color
+click 459 164
+click 438 276
+window Chart settings
 click 320 416
 gone
 until query gas=co2&stations=CBW207&start=2020-01-01&end=2025-06-16&band=gray&lo=50&hi=90

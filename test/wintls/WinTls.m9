@@ -1,0 +1,75 @@
+MODULE WinTls ;
+
+(* WinTls reads what Curve reads, over https: three values of one array
+   of the ICOS ObsPack zarr store, whose chunks are packed with Blosc,
+   and the status of one of NOAA's files.  Then it asks each server its
+   arguments name, whose certificate is wrong, and says it was refused.  test/wintls.sh builds
+   it for Linux and for Windows and compares what the two print. *)
+
+IMPORT Http ;
+IMPORT Io ;
+IMPORT System ;
+IMPORT ZarrStore ;
+
+CONST
+  Store = 'https://zarr.icos-cp.eu/icos-obspack.zarr' ;
+  Noaa = 'https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_mm_mlo.txt' ;
+  At = [0, 1000, 24839] ;
+
+PROCEDURE Zarr () =
+VAR
+  st : SHARED PTR ZarrStore.Store ;
+  a : PTR ZarrStore.Array ;
+  n, i : I64 ;
+BEGIN
+  st := ZarrStore.Open (Store) ;
+  a := ZarrStore.OpenArray (st, 'ARN10/co2') ;
+  n := ZarrStore.Extent (a, 0) ;
+  Io.WriteLine ($'zarr ARN10/co2: ${n} values') ;
+  FOR i IN At DO
+    Io.WriteLine ($'zarr ARN10/co2[${i}] = ${ZarrStore.GetF64 (a, [i])}')
+  END
+EXCEPT
+| ZarrStore.StoreError (why) : Io.WriteLine ('zarr: the store could not be read: ' + why)
+| ZarrStore.FormatError (why) : Io.WriteLine ('zarr: the store is not understood: ' + why)
+END Zarr ;
+
+PROCEDURE Text () =
+VAR
+  pool : POOL ;
+  status : I64 ;
+  body : STR ;
+BEGIN
+  body := Http.GetText (pool, Noaa, 'text/plain', '', 4000000, status) ;
+  Io.WriteLine ($'noaa: status ${status}')
+EXCEPT
+| Http.TransportError (why) : Io.WriteLine ('noaa: not reached: ' + why)
+| ValueRange : Io.WriteLine ('noaa: too long')
+END Text ;
+
+PROCEDURE Refused (RO url: STR) =
+VAR
+  pool : POOL ;
+  status : I64 ;
+  body : STR ;
+BEGIN
+  body := Http.GetText (pool, url, 'text/html', '', 100000, status) ;
+  Io.WriteLine ($'${url}: answered ${status}, NOT REFUSED')
+EXCEPT
+| Http.TransportError : Io.WriteLine (url + ': refused')
+| ValueRange : Io.WriteLine (url + ': too long, NOT REFUSED')
+END Refused ;
+
+VAR
+  pool : POOL ;
+  bad : SLICE OF STR ;
+  u : STR ;
+
+BEGIN
+  bad := System.Positional (pool) ;
+  Zarr () ;
+  Text () ;
+  FOR u IN bad DO Refused (u) END
+EXCEPT
+| ValueRange : Io.WriteLine ('the arguments could not be read')
+END WinTls.

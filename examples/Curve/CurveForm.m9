@@ -391,13 +391,55 @@ BEGIN
   RETURN SLICE (t, 0, 10)
 END DayOf ;
 
+(* a hex digit's value, or -1 *)
+PROCEDURE Nibble (RO s: STR ; i: I64) : I64 =
+VAR
+  b : BYTE ;
+BEGIN
+  b := Text.BAt (s, i) ;
+  CASE b OF
+  | '0' .. '9' : RETURN I64 (b) - 48
+  | 'a' .. 'f' : RETURN I64 (b) - 87
+  | 'A' .. 'F' : RETURN I64 (b) - 55
+  ELSE RETURN -1
+  END
+EXCEPT
+| IndexError, ValueRange : RETURN -1
+END Nibble ;
+
+(* the Band choice a band colour from the chart's settings stands for:
+   0 for the network's colour, 1 for a grey (red, green and blue within
+   24 of each other: the app's band has these two only), -1 for any
+   other colour, which stays the user's own *)
+PROCEDURE BandOf (RO color: STR) : I64 =
+VAR
+  hex : STR ;
+  i, c, lo, hi : I64 ;
+BEGIN
+  IF Text.BLen (color) = 0 THEN RETURN -1 END ;
+  hex := Figure.Hex (color) ;
+  IF Text.Eq (hex, Figure.Hex ('net')) THEN RETURN 0 END ;
+  IF Text.BLen (hex) # 7 THEN RETURN -1 END ;
+  lo := 255 ; hi := 0 ;
+  FOR i := 0 TO 2 DO
+    IF Nibble (hex, 1 + 2 * i) < 0 OR Nibble (hex, 2 + 2 * i) < 0 THEN RETURN -1 END ;
+    c := 16 * Nibble (hex, 1 + 2 * i) + Nibble (hex, 2 + 2 * i) ;
+    IF c < lo THEN lo := c END ;
+    IF c > hi THEN hi := c END
+  END ;
+  IF hi - lo <= 24 THEN RETURN 1 END ;
+  RETURN -1
+END BandOf ;
+
 (* the user changed the chart's settings (ChartEditor, OK): what the app
-   sets itself becomes the app's (the window's dates, the band's net or
-   grey), and a new request; the rest is kept, for every spec to come *)
+   sets itself becomes the app's (the window's dates, the band's
+   network colour or a grey), and a new request; the rest is kept, for
+   every spec to come *)
 PROCEDURE PlotChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
   d, v : STR ;
+  band : I64 ;
   again : BOOL ;
 BEGIN
   d := Figure.Changes (f.given, PlotChart.Spec (f.ui.Plot)) ;
@@ -408,9 +450,9 @@ BEGIN
   IF Text.BLen (v) > 0 THEN Gui.SetText (f.ui.Finish, v) ; again := TRUE END ;
   d := Unset (Unset (Unset (d, 'BottomAxis.Minimum'), 'BottomAxis.Maximum'), 'BottomAxis.Automatic') ;
   v := Figure.Str (d, 'Series.outer.Color', Figure.Str (d, 'Series.inner.Color', '')) ;
-  IF Text.Eq (v, 'net') OR Text.Eq (v, 'grey') THEN
-    IF Text.Eq (v, 'net') THEN Gui.SetNumber (f.ui.Band, Gui.Prop.ItemIndex, 0)
-    ELSE Gui.SetNumber (f.ui.Band, Gui.Prop.ItemIndex, 1) END ;
+  band := BandOf (v) ;
+  IF band >= 0 THEN
+    Gui.SetNumber (f.ui.Band, Gui.Prop.ItemIndex, band) ;
     d := Unset (Unset (d, 'Series.inner.Color'), 'Series.outer.Color') ;
     again := TRUE
   END ;

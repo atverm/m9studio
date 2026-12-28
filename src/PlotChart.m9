@@ -30,7 +30,13 @@ STATEFUL DEFINITION MODULE PlotChart ;
    (ChartEditor), where the user changes them, unless the program has
    set its UserEdit off.  The program hears Change on the chart when the
    user has changed them (OK), and Spec answers what the user made of
-   it. *)
+   it.
+
+   On a figure from a spec with a time axis the user zooms with the
+   mouse: a rectangle dragged from left to right shows the times and
+   values inside it, a drag from right to left or a double click shows
+   the whole figure again.  The zoom is the chart's own: Spec does not
+   have it, and a new spec from the program ends it. *)
 
 IMPORT Gui ;
 
@@ -75,8 +81,10 @@ IMPORT Faults ;
 IMPORT Figure ;
 IMPORT Fmt ;
 IMPORT Gui ;
+IMPORT Math ;
 IMPORT Png ;
 IMPORT Text ;
+IMPORT Time ;
 
 CONST
   Nl = 0AC ;
@@ -107,6 +115,10 @@ TYPE
     drawnW, drawnH : I64 ;       (* the size svg was last drawn for from spec, 0 never *)
     stale : BOOL ;               (* spec or data changed since *)
     userEdit : BOOL ;            (* a right click opens ChartEditor *)
+    zoomed : BOOL ;              (* drawn in the zoom's window *)
+    zx0, zx1, zy0, zy1 : F64 ;   (* the zoom: days since the epoch, and values *)
+    dragging : BOOL ;            (* a rectangle is being dragged *)
+    ax, ay, bx, by : I64 ;       (* its corners, in the control's pixels *)
   END ;
 
 VAR
@@ -148,6 +160,8 @@ BEGIN
   held[count].drawnH := 0 ;
   held[count].stale := FALSE ;
   held[count].userEdit := TRUE ;
+  held[count].zoomed := FALSE ;
+  held[count].dragging := FALSE ;
   count := count + 1 ;
   RETURN count - 1
 EXCEPT
@@ -170,6 +184,7 @@ VAR
 BEGIN
   Only (chart) ;
   p := Of (chart) ;
+  IF NOT Text.Eq (spec, held[p].spec) THEN held[p].zoomed := FALSE END ;
   held[p].spec := Text.Keep (pool, spec) ;
   held[p].stale := TRUE ;                  (* drawn again, at the control's size *)
   Gui.Invalidate (chart)
@@ -253,6 +268,71 @@ EXCEPT
 | IndexError : RAISE Gui.GuiError ('the figure has no place')
 END SetBand ;
 
+(* an RFC 3339 time of a day since the epoch *)
+PROCEDURE Stamp (day: F64) : STR RAISES ValueRange =
+BEGIN
+  RETURN Time.Iso (Time.Instant (day * 86400.0), 0)
+END Stamp ;
+
+(* the spec as it is drawn: held[p]'s, in the zoom's window when it is zoomed *)
+PROCEDURE Shown (p: I64) : STR RAISES ValueRange, IndexError =
+VAR
+  s : STR ;
+BEGIN
+  s := held[p].spec ;
+  IF NOT held[p].zoomed THEN RETURN s END ;
+  s := Figure.Put (s, 'BottomAxis.Automatic', 'false') ;
+  s := Figure.PutStr (s, 'BottomAxis.Minimum', Stamp (held[p].zx0)) ;
+  s := Figure.PutStr (s, 'BottomAxis.Maximum', Stamp (held[p].zx1)) ;
+  s := Figure.Put (s, 'LeftAxis.Automatic', 'false') ;
+  s := Figure.Put (s, 'LeftAxis.Minimum', Fmt.Short (held[p].zy0)) ;
+  RETURN Figure.Put (s, 'LeftAxis.Maximum', Fmt.Short (held[p].zy1))
+EXCEPT
+| Figure.BadPath : RETURN held[p].spec
+END Shown ;
+
+(* the plot's area in the drawn document, in its units: Plot's clip *)
+PROCEDURE Area (RO svg: STR ; VAR l, t, r, b: F64) : BOOL =
+VAR
+  at : I64 ;
+  tag : STR ;
+BEGIN
+  at := Text.Find (svg, '<clipPath id="cv-clip"><rect ') ;
+  IF at < 0 THEN RETURN FALSE END ;
+  tag := SLICE (svg, at + 23, Text.BLen (svg) - at - 23) ;
+  tag := SLICE (tag, 0, Text.FindChar (tag, '>') + 1) ;
+  l := Num (tag, 'x') ;
+  t := Num (tag, 'y') ;
+  r := l + Num (tag, 'width') ;
+  b := t + Num (tag, 'height') ;
+  RETURN r > l AND b > t
+EXCEPT
+| ValueRange, IndexError : RETURN FALSE
+END Area ;
+
+(* Zoom makes the rectangle dragged on held[p], w by h pixels, its zoom *)
+PROCEDURE Zoom (p, w, h: I64) RAISES ValueRange, IndexError =
+VAR
+  k, l, t, r, b, x0, x1, y0, y1, u0, u1, v0, v1 : F64 ;
+BEGIN
+  IF NOT Area (held[p].svg, l, t, r, b) THEN RETURN END ;
+  IF NOT Figure.Window (Shown (p), SLICE (held[p].data, 0, held[p].ndata), x0, x1) THEN RETURN END ;
+  y0 := Fmt.ParseF64 (Attr (held[p].svg, 'data-y0')) ;
+  y1 := Fmt.ParseF64 (Attr (held[p].svg, 'data-y1')) ;
+  k := Scale (held[p].svg, w, h) ;
+  u0 := Math.Clamp (F64 (Math.MinI64 (held[p].ax, held[p].bx)) / k, l, r) ;
+  u1 := Math.Clamp (F64 (Math.MaxI64 (held[p].ax, held[p].bx)) / k, l, r) ;
+  v0 := Math.Clamp (F64 (Math.MinI64 (held[p].ay, held[p].by)) / k, t, b) ;
+  v1 := Math.Clamp (F64 (Math.MaxI64 (held[p].ay, held[p].by)) / k, t, b) ;
+  IF u1 - u0 < 2.0 OR v1 - v0 < 2.0 THEN RETURN END ;
+  held[p].zx0 := x0 + (u0 - l) / (r - l) * (x1 - x0) ;
+  held[p].zx1 := x0 + (u1 - l) / (r - l) * (x1 - x0) ;
+  held[p].zy1 := y1 - (v0 - t) / (b - t) * (y1 - y0) ;   (* the top edge *)
+  held[p].zy0 := y1 - (v1 - t) / (b - t) * (y1 - y0) ;
+  held[p].zoomed := TRUE ;
+  held[p].stale := TRUE
+END Zoom ;
+
 (* the figure of held[p]'s spec, drawn w by h when it was drawn for
    another size or not at all *)
 PROCEDURE Drawn (p, w, h: I64) RAISES Gui.GuiError, IndexError =
@@ -261,7 +341,7 @@ BEGIN
   held[p].stale := FALSE ;
   held[p].drawnW := w ;
   held[p].drawnH := h ;
-  held[p].svg := Text.Keep (pool, Figure.Draw (held[p].spec, SLICE (held[p].data, 0, held[p].ndata), w, h)) ;
+  held[p].svg := Text.Keep (pool, Figure.Draw (Shown (p), SLICE (held[p].data, 0, held[p].ndata), w, h)) ;
   held[p].page := '' ;
   held[p].w := 0 ;
   held[p].refused := '' ;
@@ -505,6 +585,14 @@ EXCEPT
 | IndexError : RAISE Gui.GuiError ('the figure has no place')
 END Hovered ;
 
+(* the rectangle being dragged, over the figure *)
+PROCEDURE Band (control, p: I64) RAISES Gui.GuiError, IndexError =
+BEGIN
+  IF NOT held[p].dragging OR held[p].bx <= held[p].ax THEN RETURN END ;
+  Gui.Pen (control, '#336699', 1) ;
+  Gui.DrawBox (control, held[p].ax, held[p].ay, held[p].bx, held[p].by)
+END Band ;
+
 PROCEDURE Paint (control, w, h: I64) RAISES Gui.GuiError =
 VAR
   p : I64 ;
@@ -515,6 +603,7 @@ BEGIN
   BEGIN
     IF Text.BLen (held[p].page) > 0 THEN Gui.DrawSvg (control, Sized (held[p].page, w, h))    (* a page *)
     ELSE Gui.DrawSvg (control, Sized (held[p].svg, w, h)) END ;
+    Band (control, p) ;
     RETURN
   EXCEPT
   | Gui.GuiError (no) :                           (* the desktop: pixels *)
@@ -525,7 +614,8 @@ BEGIN
     held[p].forH := h ;
     held[p].pixels := Png.Raster (pool, held[p].svg, 72.0 * Scale (held[p].svg, w, h), held[p].w, held[p].h)
   END ;
-  IF held[p].w > 0 THEN Gui.DrawPixels (control, 0, 0, held[p].w, held[p].h, held[p].pixels) END
+  IF held[p].w > 0 THEN Gui.DrawPixels (control, 0, 0, held[p].w, held[p].h, held[p].pixels) END ;
+  Band (control, p)
 EXCEPT
 | Faults.BadArg (why) : held[p].refused := Text.Keep (pool, why) ; held[p].w := 0 ;
                         RAISE Gui.GuiError ('the figure cannot be drawn here: ' + why)
@@ -547,6 +637,32 @@ BEGIN
       RETURN Gui.Keeps
     END ;
     RETURN 0
+  END ;
+  IF Text.BLen (held[p].spec) > 0 AND Figure.On (held[p].spec, 'BottomAxis.DateTime', FALSE) THEN
+    CASE event OF
+    | MouseDown :
+      IF Gui.MouseButton () = 0 THEN
+        held[p].dragging := TRUE ;
+        held[p].ax := x ; held[p].ay := y ; held[p].bx := x ; held[p].by := y
+      END ;
+      RETURN 0
+    | MouseMove :
+      IF held[p].dragging THEN held[p].bx := x ; held[p].by := y ; RETURN Gui.Redraws + Gui.Keeps END
+    | MouseUp :
+      IF held[p].dragging THEN
+        held[p].dragging := FALSE ;
+        held[p].bx := x ; held[p].by := y ;
+        IF held[p].bx > held[p].ax + 3 THEN Zoom (p, w, h)
+        ELSIF held[p].bx < held[p].ax - 3 AND held[p].zoomed THEN held[p].zoomed := FALSE ; held[p].stale := TRUE END ;
+        RETURN Gui.Redraws
+      END ;
+      RETURN 0
+    | DblClick :
+      held[p].dragging := FALSE ;
+      IF held[p].zoomed THEN held[p].zoomed := FALSE ; held[p].stale := TRUE ; RETURN Gui.Redraws END ;
+      RETURN 0
+    ELSE
+    END
   END ;
   IF event # Gui.Event.MouseMove THEN RETURN 0 END ;
   IF held[p].ncols = 0 THEN RETURN 0 END ;
