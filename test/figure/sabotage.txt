@@ -7,7 +7,7 @@ a missing series passed over~put Series[3].Color "#000000": json refused it~  IF
 a default read as given~get Title.Text: Figure says~  RETURN default\nEXCEPT\n| Json.TypeMismatch (msg) : RETURN default\n| ValueRange : RETURN default~  RETURN 'x'\nEXCEPT\n| Json.TypeMismatch (msg) : RETURN default\n| ValueRange : RETURN default
 a series' colour not drawn~its colour #ff0000 is not drawn~    IF Text.BLen (swap[i]) > 0 THEN svg := Text.Replace (svg, KeyHex[i], swap[i]) END~    IF FALSE THEN svg := Text.Replace (svg, KeyHex[i], swap[i]) END
 a dash of another pattern~Trend: not dashed 7 5~  IF Text.Eq (style, 'Dash') THEN RETURN '7 5' END ;~  IF Text.Eq (style, 'Dash') THEN RETURN '4,2' END ;
-markers without Pointer.Visible~markers, not~        lines[k].marks := On (spec, s + '.Pointer.Visible', FALSE) ;~        lines[k].marks := TRUE ;
+markers without Pointer.Visible~markers, not~        marks[k].on := On (spec, s + '.Pointer.Visible', FALSE) ;~        marks[k].on := TRUE ;
 a hidden series drawn~a hidden series is drawn~    IF On (spec, s + '.Visible', TRUE) AND Values (spec, data, i, TRUE, d) THEN~    IF Values (spec, data, i, TRUE, d) THEN
 a fixed range not kept~no tick above the highest value~  IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN~  IF FALSE THEN
 no band~Spread: no band~        IF NOT c.band THEN c.band := TRUE ; c.bandX := Days (d.x) END~
@@ -15,3 +15,7 @@ a colour on a number axis not drawn~A: its colour #123456 is not drawn~        I
 the left title on a number axis lost~the left axis' title is not drawn~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), Str (spec, 'LeftAxis.Title.Text', ''))~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), '')
 a series taken away by the user back in the next spec~fresh {"Title":{"Text":"CO2 at two stations"~      IF Json.IsNull (mine) THEN t := ''\n      ELSIF IsObject (mine) THEN t := Laid (it, mine) END~      IF IsObject (mine) THEN t := Laid (it, mine) END
 a change to a series lost from the overlay~delta: Figure~    IF Named (a, NameOf (it)) IS SOME old THEN t := Delta (old, it, FALSE)~    IF Named (a, NameOf (it)) IS SOME old THEN t := ''
+markers left to Plot past 40 points~Daily: 0 markers, not 45~    IF marks[j].on AND marks[j].plain AND InWindow (c.lines[j], c.x0, c.x1) <= MaxMarks THEN~    IF marks[j].on THEN
+the marker's style not taken~markers drawn as~        marks[k].shape := Str (spec, s + '.Pointer.Style', 'Circle') ;~        marks[k].shape := 'Circle' ;
+the marker's size not taken~from its centre to its edge~        marks[k].r := Num (spec, s + '.Pointer.Size', PlotR) ;~        marks[k].r := PlotR ;
+a marker beside its point~on no point of its line~                                l + (x - c.x0) / (c.x1 - c.x0) * (r - l),~                                l + (x - c.x0) / (c.x1 - c.x0) * (r - l) + 2.0,

@@ -122,6 +122,19 @@ IMPORT Plot ;
 IMPORT Text ;
 IMPORT Time ;
 
+TYPE
+  Marks = RECORD               (* a line's markers, as its spec asks for them *)
+    on : BOOL ;
+    shape : STR ;                (* Pointer.Style: Circle, Rectangle, Triangle, Diamond, Cross, DiagCross *)
+    r : F64 ;                    (* Pointer.Size: from the centre to the edge, in pixels *)
+    hex : STR ;                  (* its key's colour, which Draw swaps as the line's *)
+    plain : BOOL ;               (* neither a Style nor a Size: Plot's circles where it draws them *)
+  END ;
+
+CONST
+  PlotR = 2.8 ;                (* Plot's marker, from its centre to its edge *)
+  MaxMarks = 40 ;              (* Plot's: past this many points in the window it marks no line *)
+
 CONST
   NanosADay = 86400.0E9 ;
   (* Plot.Chart's colour keys and the colour it draws each in (Plot.m9 of
@@ -823,6 +836,157 @@ BEGIN
   RETURN z / z
 END ValueAt ;
 
+(* the points of l in the window from x0 to x1, as Plot counts them *)
+PROCEDURE InWindow (RO l: Plot.Trace ; x0, x1: F64) : I64 =
+VAR
+  i, n : I64 ;
+BEGIN
+  n := 0 ;
+  FOR i := 0 TO LEN (l.x) - 1 DO
+    IF l.y[i] = l.y[i] AND l.x[i] >= x0 AND l.x[i] <= x1 THEN n := n + 1 END
+  END ;
+  RETURN n
+EXCEPT
+| IndexError : RETURN n
+END InWindow ;
+
+(* a number as Plot writes one in its figures *)
+PROCEDURE N (v: F64) : STR RAISES ValueRange =
+BEGIN
+  RETURN Fmt.Fixed (v, 1)
+END N ;
+
+(* a marker of shape at x, y, r from its centre to its edge: filled with
+   hex and rimmed with the surface, as Plot's circle; the crosses in hex
+   alone *)
+PROCEDURE Shape (RO shape, hex, key: STR ; x, y, r: F64) : STR RAISES ValueRange =
+VAR
+  rim : STR ;
+BEGIN
+  rim := $'class="cv-mark cv-k-${key}" fill="${hex}" stroke="#fcfcfb" stroke-width="1.5"' ;
+  IF Text.Eq (shape, 'Rectangle') THEN
+    RETURN $'<rect ${rim} x="${N (x - r)}" y="${N (y - r)}" width="${N (2.0 * r)}" height="${N (2.0 * r)}"/>'
+  ELSIF Text.Eq (shape, 'Triangle') THEN
+    RETURN $'<polygon ${rim} points="${N (x)},${N (y - r)} ${N (x + r)},${N (y + 0.8 * r)} ${N (x - r)},${N (y + 0.8 * r)}"/>'
+  ELSIF Text.Eq (shape, 'Diamond') THEN
+    RETURN $'<polygon ${rim} points="${N (x)},${N (y - r)} ${N (x + r)},${N (y)} ${N (x)},${N (y + r)} ${N (x - r)},${N (y)}"/>'
+  ELSIF Text.Eq (shape, 'Cross') THEN
+    RETURN $'<path class="cv-mark cv-k-${key}" fill="none" stroke="${hex}" stroke-width="1.5" d="M${N (x - r)} ${N (y)}H${N (x + r)}M${N (x)} ${N (y - r)}V${N (y + r)}"/>'
+  ELSIF Text.Eq (shape, 'DiagCross') THEN
+    RETURN $'<path class="cv-mark cv-k-${key}" fill="none" stroke="${hex}" stroke-width="1.5" d="M${N (x - r)} ${N (y - r)}L${N (x + r)} ${N (y + r)}M${N (x - r)} ${N (y + r)}L${N (x + r)} ${N (y - r)}"/>'
+  END ;
+  RETURN $'<circle ${rim} cx="${N (x)}" cy="${N (y)}" r="${N (r)}"/>'
+END Shape ;
+
+(* the number in an attribute of a tag, or NaN *)
+PROCEDURE AttrNum (RO tag, name: STR) : F64 =
+VAR
+  at, n : I64 ;
+  rest : STR ;
+BEGIN
+  at := Text.Find (tag, ' ' + name + '="') ;
+  IF at < 0 THEN RETURN Missing () END ;
+  rest := SLICE (tag, at + Text.BLen (name) + 3, Text.BLen (tag) - at - Text.BLen (name) - 3) ;
+  n := Text.FindChar (rest, '"') ;
+  RETURN Fmt.ParseF64 (SLICE (rest, 0, n))
+EXCEPT
+| ValueRange, IndexError : RETURN Missing ()
+END AttrNum ;
+
+(* doc without its circles of class cv-mark cv-k-key; with the shape in
+   their place when shaped, each at the circle's centre *)
+PROCEDURE Unmarked (RO doc, key: STR ; shaped: BOOL ; RO m: Marks) : STR RAISES ValueRange, IndexError =
+VAR
+  out, rest, tag, mark : STR ;
+  at, e : I64 ;
+BEGIN
+  mark := '<circle class="cv-mark cv-k-' + key + '"' ;
+  out := '' ;
+  rest := doc ;
+  LOOP
+    at := Text.Find (rest, mark) ;
+    IF at < 0 THEN EXIT END ;
+    out := out + SLICE (rest, 0, at) ;
+    rest := SLICE (rest, at, Text.BLen (rest) - at) ;
+    e := Text.Find (rest, '/>') + 2 ;
+    tag := SLICE (rest, 0, e) ;
+    IF shaped THEN out := out + Shape (m.shape, m.hex, key, AttrNum (tag, 'cx'), AttrNum (tag, 'cy'), m.r) END ;
+    rest := SLICE (rest, e, Text.BLen (rest) - e)
+  END ;
+  RETURN out + rest
+END Unmarked ;
+
+(* Marked draws the markers that the lines of c ask for (m, a line
+   each) into svg, Plot's figure of c: on every point in the window, in
+   their shape and size, over the lines inside the plot's clip.  Plot's
+   own circles for such a line go, those of its legend become the shape.
+   A point is where Plot puts it: the clip's rectangle and the value
+   axis' ends, data-y0 and data-y1, as the figure has them. *)
+PROCEDURE Marked (RO svg: STR ; RO c: Plot.ChartSpec ; RO m: SLICE OF Marks) : STR RAISES ValueRange =
+CONST
+  Clip = '<g clip-path="url(#cv-clip)">' ;
+  Rect = '<clipPath id="cv-clip"><rect ' ;
+VAR
+  head, body, tail, rest, tag, key, more : STR ;
+  i, j, at, e, depth : I64 ;
+  l, t, r, b, y0, y1, x, y : F64 ;
+  any : BOOL ;
+BEGIN
+  any := FALSE ;
+  FOR i := 0 TO LEN (m) - 1 DO IF m[i].on THEN any := TRUE END END ;
+  IF NOT any THEN RETURN svg END ;
+  at := Text.Find (svg, Rect) ;
+  IF at < 0 THEN RETURN svg END ;
+  tag := SLICE (svg, at + 23, Text.BLen (svg) - at - 23) ;
+  tag := SLICE (tag, 0, Text.FindChar (tag, '>') + 1) ;
+  l := AttrNum (tag, 'x') ;
+  t := AttrNum (tag, 'y') ;
+  r := l + AttrNum (tag, 'width') ;
+  b := t + AttrNum (tag, 'height') ;
+  tag := SLICE (svg, 0, Text.FindChar (svg, '>') + 1) ;
+  y0 := AttrNum (tag, 'data-y0') ;
+  y1 := AttrNum (tag, 'data-y1') ;
+  IF NOT (r > l AND b > t AND y1 > y0) OR NOT (c.x1 > c.x0) THEN RETURN svg END ;
+  (* the clip's group, to its own end *)
+  at := Text.Find (svg, Clip) ;
+  IF at < 0 THEN RETURN svg END ;
+  at := at + Text.BLen (Clip) ;
+  head := SLICE (svg, 0, at) ;
+  rest := SLICE (svg, at, Text.BLen (svg) - at) ;
+  depth := 0 ;
+  e := 0 ;
+  LOOP
+    i := Text.Find (SLICE (rest, e, Text.BLen (rest) - e), '</g>') ;
+    IF i < 0 THEN RETURN svg END ;
+    j := Text.Find (SLICE (rest, e, Text.BLen (rest) - e), '<g ') ;
+    IF j >= 0 AND j < i THEN depth := depth + 1 ; e := e + j + 3
+    ELSIF depth > 0 THEN depth := depth - 1 ; e := e + i + 4
+    ELSE e := e + i ; EXIT END
+  END ;
+  body := SLICE (rest, 0, e) ;
+  tail := SLICE (rest, e, Text.BLen (rest) - e) ;
+  more := '' ;
+  FOR i := 0 TO LEN (m) - 1 DO
+    IF m[i].on THEN
+      key := c.lines[i].key ;
+      head := Unmarked (head, key, TRUE, m[i]) ;
+      body := Unmarked (body, key, FALSE, m[i]) ;
+      FOR j := 0 TO LEN (c.lines[i].x) - 1 DO
+        x := c.lines[i].x[j] ;
+        y := c.lines[i].y[j] ;
+        IF y = y AND x >= c.x0 AND x <= c.x1 THEN
+          more := more + Shape (m[i].shape, m[i].hex, key,
+                                l + (x - c.x0) / (c.x1 - c.x0) * (r - l),
+                                b - (y - y0) / (y1 - y0) * (b - t), m[i].r)
+        END
+      END
+    END
+  END ;
+  RETURN head + body + more + tail
+EXCEPT
+| IndexError : RETURN svg
+END Marked ;
+
 (* the time window of a time-axis figure, in days: the axis' own when it
    is not Automatic, else from the first to the last time of the series
    shown, and a day wide at least *)
@@ -878,8 +1042,10 @@ VAR
   s, kind, svg, format, color, depth : STR ;
   lo, hi : F64 ;
   swaps : BOOL ;
+  marks : SLICE OF Marks ;         (* the markers Figure draws, a line each *)
 BEGIN
   n := Count (spec) ;
+  marks := NEW (Marks, n) ;
   c.width := width ;
   c.height := height ;
   c.title := Heading (spec) ;
@@ -927,7 +1093,14 @@ BEGIN
         lines[k].width := 0.0 ;
         IF On (spec, s + '.LinePen.Visible', TRUE) THEN lines[k].width := Num (spec, s + '.LinePen.Width', 2.0) END ;
         lines[k].dash := Dash (Str (spec, s + '.LinePen.Style', 'Solid')) ;
-        lines[k].marks := On (spec, s + '.Pointer.Visible', FALSE) ;
+        (* markers asked for are Figure's own (Marked), but for Plot's
+           circles on a short line, as m9curve draws them (below) *)
+        lines[k].marks := FALSE ;
+        marks[k].on := On (spec, s + '.Pointer.Visible', FALSE) ;
+        marks[k].shape := Str (spec, s + '.Pointer.Style', 'Circle') ;
+        marks[k].r := Num (spec, s + '.Pointer.Size', PlotR) ;
+        marks[k].plain := NOT Has (spec, s + '.Pointer.Style') AND NOT Has (spec, s + '.Pointer.Size') ;
+        marks[k].hex := KeyHex[key] ;
         names[k] := Str (spec, s + '.HoverTitle', lines[k].label) ;
         keys[k] := lines[k].key ;
         k := k + 1
@@ -951,6 +1124,14 @@ BEGIN
     IF bi = bo THEN nb := 1 ; lo1 := lo0 ; hi1 := hi0 END
   END ;
   Span (spec, data, c.x0, c.x1) ;
+  (* plain markers on a line of at most MaxMarks points in the window are
+     Plot's: the very figure m9curve draws *)
+  FOR j := 0 TO k - 1 DO
+    IF marks[j].on AND marks[j].plain AND InWindow (c.lines[j], c.x0, c.x1) <= MaxMarks THEN
+      c.lines[j].marks := TRUE ;
+      marks[j].on := FALSE
+    END
+  END ;
   IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN
     c.y0 := Num (spec, 'LeftAxis.Minimum', 0.0) ;
     c.y1 := Num (spec, 'LeftAxis.Maximum', 0.0)
@@ -993,7 +1174,7 @@ BEGIN
     c.hoverHead := heads ;
     c.hoverVals := vals
   END ;
-  svg := Plot.Chart (c) ;
+  svg := Marked (Plot.Chart (c), c, SLICE (marks, 0, k)) ;
   FOR i := 0 TO LEN (Keys) - 1 DO
     IF Text.BLen (swap[i]) > 0 THEN svg := Text.Replace (svg, KeyHex[i], swap[i]) END
   END ;

@@ -606,6 +606,7 @@ BEGIN
   c := Check (page, Scope.Series, 'Markers', 'Pointer.Visible', 'FALSE', 260, 258, 120) ;
   c := Choice (page, Scope.Series, 'Marker',  'Pointer.Style',
                'Circle' + Nl + 'Rectangle' + Nl + 'Triangle' + Nl + 'Diamond' + Nl + 'Cross' + Nl + 'DiagCross', 'Circle', 160, 286) ;
+  c := Count (page, Scope.Series, 'Marker size', 'Pointer.Size', '3', 160, 318, 1, 12) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Export', 0, 0, 0, 0) ;
   export := Gui.Add (Gui.Kind.Memo, page, '', 8, 8, 430, 334) ;

@@ -9,7 +9,10 @@ until PlotSpec does:
       split where a value is missing, and none for a hidden series;
     a series' Color in the place of its slot's colour, which is gone;
     LinePen.Style Dash as Plot's dash 7 5;
-    a marker for each value of a series with Pointer.Visible;
+    a marker for each value of a series with Pointer.Visible, however
+      many, in its Pointer.Style's shape and Pointer.Size (2.8 when it has
+      none), each centred on a point of the series' own line, as Plot
+      drew it (a vertex of its path, within 0.15 pixels);
     the first Band series as a band, and each series' title in the legend;
     a fixed left axis from Minimum to Maximum: no tick outside them, and
       one above the highest value;
@@ -55,6 +58,52 @@ def unescape(s):
     return s.replace('&lt;', '<').replace('&gt;', '>').replace('&quot;', '"').replace('&#39;', "'").replace('&amp;', '&')
 
 
+SHAPES = {'Circle': 'circle', 'Rectangle': 'rect', 'Triangle': 'polygon',
+          'Diamond': 'polygon', 'Cross': 'path', 'DiagCross': 'path'}
+
+
+def centre(tag, kind):
+    num = lambda n: float(re.search(r' %s="([-0-9.]+)"' % n, tag).group(1))
+    if kind == 'circle':
+        return num('cx'), num('cy'), num('r')
+    if kind == 'rect':
+        return num('x') + num('width') / 2, num('y') + num('height') / 2, num('width') / 2
+    pts = [float(v) for v in re.findall(r'[-0-9.]+', re.search(r' (?:points|d)="([^"]*)"', tag).group(1))]
+    xs, ys = pts[0::2], pts[1::2]
+    if kind == 'path':                     # the crosses: M x y H x M x y V y, or two diagonals
+        return None
+    return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (max(xs) - min(xs)) / 2
+
+
+def markers(s, key, lines, svg):
+    pointer = s.get('Pointer', {})
+    clip = svg.split('<g clip-path="url(#cv-clip)">', 1)[1]
+    found = re.findall(r'<(circle|rect|polygon|path) class="cv-mark %s"[^>]*>' % key, clip)
+    tags = re.findall(r'<(?:circle|rect|polygon|path) class="cv-mark %s"[^>]*>' % key, clip)
+    ys = s['Data']['Y']
+    if not pointer.get('Visible'):
+        # Plot's circle on a point with no value on either side, alone
+        alone = sum(1 for i, y in enumerate(ys) if y is not None
+                    and (i == 0 or ys[i - 1] is None) and (i == len(ys) - 1 or ys[i + 1] is None))
+        check(len(tags) == alone, '%s: %d markers, not %d' % (s['Name'], len(tags), alone))
+        return
+    want = sum(1 for y in ys if y is not None)
+    check(len(tags) == want, '%s: %d markers, not %d' % (s['Name'], len(tags), want))
+    kind = SHAPES[pointer.get('Style', 'Circle')]
+    check(all(k == kind for k in found), '%s: markers drawn as %s, not %s' % (s['Name'], sorted(set(found)), kind))
+    size = pointer.get('Size', 2.8)            # Plot's own circle when the spec has no Size
+    vertices = [(float(x), float(y)) for l in lines
+                for x, y in re.findall(r'[ML]([-0-9.]+) ([-0-9.]+)', re.search(r'd="([^"]*)"', l).group(1))]
+    for t in tags:
+        c = centre(t, kind) if t.startswith('<' + kind) else None
+        if c is None:
+            continue
+        x, y, r = c
+        check(abs(r - size) < 0.11, '%s: a marker %.2f from its centre to its edge, not %s' % (s['Name'], r, size))
+        check(any(abs(x - vx) <= 0.15 and abs(y - vy) <= 0.15 for vx, vy in vertices),
+              '%s: a marker at %.1f, %.1f, on no point of its line' % (s['Name'], x, y))
+
+
 def timed(spec, svg):
     words = [unescape(t) for t in texts(svg)]
     check(spec['Title']['Text'] in words, 'the title is not drawn')
@@ -80,9 +129,7 @@ def timed(spec, svg):
             if s.get('LinePen', {}).get('Style') == 'Dash':
                 check(all('stroke-dasharray="7 5"' in l for l in lines) and lines,
                       '%s: not dashed 7 5' % s['Name'])
-            marks = len(re.findall(r'<circle class="cv-mark %s"' % key, svg))
-            want = sum(1 for y in ys if y is not None) if s.get('Pointer', {}).get('Visible') else 0
-            check(marks == want, '%s: %d markers, not %d' % (s['Name'], marks, want))
+            markers(s, key, lines, svg)
         elif kind == 'Band' and not band:
             band = True
             check(re.search(r'<path class="cv-outer %s"' % key, svg) is not None, '%s: no band' % s['Name'])

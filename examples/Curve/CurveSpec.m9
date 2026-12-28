@@ -47,6 +47,7 @@ IMPORT Time ;
 CONST
   Margin = 45 ;                (* days read beyond each end, as View's *)
   NanosADay = 86400.0E9 ;
+  MaxMarks = 40 ;             (* m9curve's: past this many points a line has no markers *)
   Net = 'net' ;                (* Plot's palette, by name: the page's light and
                                   dark stylesheet colours them *)
   Gray = 'grey' ;
@@ -102,6 +103,23 @@ BEGIN
   END ;
   RETURN n
 END Rows ;
+
+(* how many of the values y at days x are in the window from start to
+   end: m9curve marks a station's line when it has at most MaxMarks
+   there (Plot.Chart's rule, which Figure.Draw does not keep: a series
+   whose spec has Pointer.Visible is marked on every point) *)
+PROCEDURE Shown (RO x, y: SLICE OF F64 ; start, end: I64) : I64 =
+VAR
+  i, n : I64 ;
+BEGIN
+  n := 0 ;
+  FOR i := 0 TO LEN (x) - 1 DO
+    IF y[i] = y[i] AND x[i] >= F64 (start) AND x[i] <= F64 (end) THEN n := n + 1 END
+  END ;
+  RETURN n
+EXCEPT
+| IndexError : RETURN n
+END Shown ;
 
 PROCEDURE Column (VAR pool: POOL ; RO m: Product.Monthly ; j, a, n: I64) : SLICE OF F64 =
 VAR
@@ -235,7 +253,7 @@ VAR
   st : SLICE OF Obs.Station ;
   glob, mlo : Product.Line ;
   hours : Product.Hourly ;
-  x, hx, none : SLICE OF F64 ;
+  x, hx, none, col : SLICE OF F64 ;
   a, n, i, k, at, known, nd, dec : I64 ;
   spec, sp, gasText, unit, bandColor, title, longTitle : STR ;
 BEGIN
@@ -316,9 +334,12 @@ BEGIN
     IF at >= 0 THEN
       spec := Series (spec, st[at].id, 'Line', st[at].site + ' level ' + Fmt.I64Str (st[at].height) + 'm', Stations[i], sp) ;
       spec := Figure.Put (spec, sp + '.LinePen', '{"Width":' + Fmt.Short (q.lw) + '}') ;
-      spec := Figure.Put (spec, sp + '.Pointer', '{"Visible":true}') ;
+      col := Column (pool, m, 5 + i, a, n) ;
+      IF Shown (x, col, q.start, q.end) <= MaxMarks THEN
+        spec := Figure.Put (spec, sp + '.Pointer', '{"Visible":true}')
+      END ;
       spec := Figure.PutStr (spec, sp + '.EndLabel', st[at].site) ;
-      Give (pool, data, nd, st[at].id, x, Column (pool, m, 5 + i, a, n), none, none) ;
+      Give (pool, data, nd, st[at].id, x, col, none, none) ;
       known := known + 1 ;
       IF known = 1 THEN
         longTitle := gasText + ' at ' + st[at].name + ' (' + st[at].site + ', ' + Fmt.I64Str (st[at].height)

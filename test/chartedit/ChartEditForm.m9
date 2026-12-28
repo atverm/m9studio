@@ -28,6 +28,7 @@ CONST
   Day0 = 20089.0 ;               (* 2025-01-01, in days since the epoch *)
   Mark = 'cv-mark' ;
   Black = '#000000' ;
+  Diamonds = '<polygon class="cv-mark' ;   (* Figure's diamond markers *)
   Dashed = 'stroke-dasharray' ;
 
 (* the figure spec and two series of twelve months: a line with a gap,
@@ -119,6 +120,7 @@ BEGIN
   IF y0 > 420.0 AND y1 < 430.0 AND y1 > 428.0 AND y0 < y1 AND marks >= 3 AND marks <= 6 THEN inside := 'yes' ELSE inside := 'no' END ;
   Io.WriteLine ($'axis ${y0:.1} ${y1:.1}') ;
   Io.WriteLine ('zoom ' + inside) ;
+  Io.WriteLine ($'shapes ${Times (svg, Diamonds)} diamonds') ;
   Io.Flush ()
 EXCEPT
 | IndexError, ValueRange : Io.WriteLine ('figure none') ; Io.Flush ()
