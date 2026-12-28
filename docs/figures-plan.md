@@ -5,6 +5,33 @@ with its gate green and its sabotages red, and is committed by itself.
 What m9's library must do goes to the m9 session at the start of a part,
 so that both sides work at once.
 
+## The branch m9-develop (2026-12-29)
+
+What m9 develop has added since 0.33.1 is connected on the branch
+`m9-develop`, built with m9c from m9 develop (db8777eb, 0.34.0-dev):
+`M9C=<m9 develop>/out/m9c`, the corpus and runtime beside it.  main
+keeps building with the released 0.33.1.  The branch merges into main
+when m9 0.34.0 is released and `tools/m9win.pin` names its Windows zip.
+Until then the Windows builds of the branch cannot be made: they take
+the corpus from 0.33.1's zip.
+
+On the branch:
+- the map grid's six palettes (Plot.Cmap: Viridis, Coolwarm, Cividis,
+  Turbo, Thermal, RdBu_r, matplotlib's 256 colours) and the whole scale
+  handed to Map.Range; heat.py holds them to matplotlib's own maps;
+- Scatter pairs and Points series as Plot's point series (AddPoints),
+  in their colour and marker, with a legend entry;
+- on a time axis, Plot.Chart draws the markers (every point, shape,
+  size, Pointer.Color, Pointer.Pen) and the frame: SubTitle, the bottom
+  axis' title, the background, the Fonts, Frame and Legend.  Figure
+  keeps its layers: bars, error bars, stairs, joins, band opacity and
+  edges, the inner band's colour, a marker on a drawn line's legend
+  swatch (asked of m9 as a Trace field).
+
+Still to come from m9: the axes batch (Increment, ticks, label formats,
+grid, minor ticks), then the logarithmic time chart and the right and
+top axes.
+
 ## A. The rest of the JSON shape, for time-series charts and the frame
 
 docs/chart-editor-plan.md ("The JSON shape") lists what a spec may say.
