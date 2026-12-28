@@ -38,6 +38,7 @@ TYPE
     detail : Detail ;
     borders, lakes : BOOL ;            (* drawn from the lines handed in *)
     dark : BOOL ;                      (* a picture is under it: light lines *)
+    painted : BOOL ;                   (* a picture is under it (a grid's): no sea drawn *)
     zoom : F64 ;                       (* 1: the window fills the control *)
     panX, panY : F64 ;                 (* the middle's move, projected units *)
   END ;
@@ -58,6 +59,34 @@ TYPE
   Picture = RECORD             (* the whole globe, plate carree, row 0 at 90 N, column 0 at 180 W *)
     rgb : SLICE OF BYTE ;      (* three bytes a pixel, rows from the top *)
     w, h : I64 ;               (* 0 by 0: none *)
+  END ;
+
+  (* a grid of values on longitudes and latitudes, drawn as a colour
+     layer: lons and lats are the centres of its cells, ascending and
+     evenly spaced, a cell reaching halfway to its neighbours; values
+     row by row, a row a latitude: values[r * LEN (lons) + c]; NaN is a
+     cell not drawn.  Longitudes in -180 .. 180 or 0 .. 360. *)
+  Grid = RECORD
+    lons, lats : SLICE OF F64 ;
+    values : SLICE OF F64 ;
+  END ;
+
+  Palette = (Viridis, Coolwarm) ;
+    (* Plot's colour maps (m9's Plot.Cmap) *)
+
+  (* how values become colours.  The ends are low and high as values
+     when fixed, else as percentiles of the values present (numpy's
+     linear rule, m9's Map.Range); symmetric makes them -m .. m, m the
+     larger of the two ends' sizes, for a field around 0 (not with log);
+     log maps by the base-10 logarithm, values <= 0 left out *)
+  Scale = RECORD
+    palette : Palette ;
+    fixed : BOOL ;
+    low, high : F64 ;
+    symmetric : BOOL ;
+    log : BOOL ;
+    alpha : F64 ;              (* the layer's opacity, 0 .. 1 *)
+    units : STR ;              (* under the colour legend *)
   END ;
 
 CONST
@@ -106,6 +135,25 @@ PROCEDURE Backdrop (VAR pool: POOL ; RO v: View ; RO earth: Picture ; w, h: I64)
   (* the picture warped under the view, w by h pixels, three bytes each,
      rows from the top; Sky round the world's shape *)
 
+PROCEDURE Plain () : Scale ;
+  (* viridis, from the 1st to the 99th percentile, linear, at 0.65 *)
+
+PROCEDURE Ends (RO s: Scale ; RO g: Grid ; VAR lo, hi: F64) : BOOL RAISES ValueRange ;
+  (* the scale's ends for this grid; FALSE when there is nothing to
+     colour: no value present, or ends that do not rise *)
+
+PROCEDURE Heat (VAR pool: POOL ; RO v: View ; RO g: Grid ; RO s: Scale ; RO under: SLICE OF BYTE ; w, h: I64)
+  : SLICE OF BYTE RAISES ValueRange ;
+  (* the grid as a picture w by h pixels, three bytes each, rows from
+     the top: every pixel whose place falls in a cell with a value is
+     the cell's colour laid over under (the backdrop, w by h too; when
+     it is not that size, the sea) at the scale's opacity; the rest is
+     under as it is *)
+
+PROCEDURE Legend (VAR pool: POOL ; RO s: Scale ; lo, hi: F64 ; w, h: I64) : SLICE OF Chart.Mark RAISES ValueRange ;
+  (* the colour legend: a bar from lo to hi at the bottom left, its two
+     ends written under it and the units after them *)
+
 PROCEDURE Hit (RO v: View ; RO markers: SLICE OF Marker ; w, h, x, y: I64) : I64 RAISES ValueRange ;
   (* the marker under x, y, the one drawn last when several are: within
      its radius and two pixels more; -1 when none is *)
@@ -128,6 +176,7 @@ IMPORT Faults ;
 IMPORT Fmt ;
 IMPORT Map ;
 IMPORT Math ;
+IMPORT Plot ;
 IMPORT Text ;
 
 CONST
@@ -159,7 +208,7 @@ BEGIN
   v.west := -180.0 ; v.east := 180.0 ; v.south := -90.0 ; v.north := 90.0 ;
   v.graticule := 30.0 ;
   v.detail := Detail.Coarse ;
-  v.borders := FALSE ; v.lakes := FALSE ; v.dark := FALSE ;
+  v.borders := FALSE ; v.lakes := FALSE ; v.dark := FALSE ; v.painted := FALSE ;
   v.zoom := 1.0 ; v.panX := 0.0 ; v.panY := 0.0 ;
   RETURN v
 END World ;
@@ -656,7 +705,7 @@ BEGIN
   marks := NEW (pool, Chart.Mark, 64) ;
   n := 0 ;
   f := Fitted (v, w, h) ;
-  IF NOT v.dark THEN Add (pool, marks, n, Chart.Mark (Chart.Shape.Box, Sea, 0, 0, w, h, '', 1)) END ;
+  IF NOT v.dark AND NOT v.painted THEN Add (pool, marks, n, Chart.Mark (Chart.Shape.Box, Sea, 0, 0, w, h, '', 1)) END ;
   IF v.proj = Projection.Orthographic THEN GlobeLines (pool, marks, n, v, f, Shade (v, Graticules, DarkLines), Shade (v, Coast, DarkCoast))
   ELSIF v.dark THEN Graticule (pool, marks, n, v, f, DarkLines)
   ELSE Graticule (pool, marks, n, v, f, Graticules) END ;
@@ -771,5 +820,242 @@ BEGIN
 EXCEPT
 | IndexError : RETURN -1
 END Hit ;
+
+
+(* ---- the grid's colour layer ---- *)
+
+CONST
+  Levels = 256 ;               (* colour steps of a palette *)
+  BarW = 160 ;                 (* the legend's bar, pixels *)
+  BarH = 10 ;
+
+PROCEDURE Plain () : Scale =
+VAR
+  s : Scale ;
+BEGIN
+  s.palette := Palette.Viridis ;
+  s.fixed := FALSE ;
+  s.low := 1.0 ;
+  s.high := 99.0 ;
+  s.symmetric := FALSE ;
+  s.log := FALSE ;
+  s.alpha := 0.65 ;
+  s.units := '' ;
+  RETURN s
+END Plain ;
+
+PROCEDURE Ends (RO s: Scale ; RO g: Grid ; VAR lo, hi: F64) : BOOL RAISES ValueRange =
+VAR
+  m : Map.Scale ;
+  vals : SLICE OF F64 ;
+  big : F64 ;
+BEGIN
+  IF s.fixed THEN
+    lo := s.low ;
+    hi := s.high
+  ELSE
+    IF LEN (g.lons) * LEN (g.lats) # LEN (g.values) OR LEN (g.values) = 0 THEN RETURN FALSE END ;
+    m.log := s.log ;
+    m.low := s.low ;
+    m.high := s.high ;
+    m.alpha := s.alpha ;
+    vals := g.values ;
+    IF NOT Map.Range (m, GRID (vals, LEN (g.lats), LEN (g.lons)), lo, hi) THEN RETURN FALSE END
+  END ;
+  IF s.symmetric AND NOT s.log THEN
+    big := Math.Max (Math.Abs (lo), Math.Abs (hi)) ;
+    lo := -big ;
+    hi := big
+  END ;
+  IF s.log AND NOT (lo > 0.0) THEN RETURN FALSE END ;
+  RETURN hi > lo
+EXCEPT
+| Faults.BadArg, Faults.SizeError : RETURN FALSE
+END Ends ;
+
+(* a palette's colours, Levels of them, three bytes each *)
+PROCEDURE Ramp (VAR pool: POOL ; p: Palette) : SLICE OF BYTE RAISES ValueRange =
+VAR
+  out : SLICE OF BYTE ;
+  k : I64 ;
+  hex : STR ;
+BEGIN
+  out := NEW (pool, BYTE, 3 * Levels) ;
+  FOR k := 0 TO Levels - 1 DO
+    CASE p OF
+    | Viridis : hex := Plot.CmapHex (Plot.Cmap.Viridis, F64 (k) / F64 (Levels - 1))
+    | Coolwarm : hex := Plot.CmapHex (Plot.Cmap.Coolwarm, F64 (k) / F64 (Levels - 1))
+    END ;
+    out[3 * k] := BYTE (16 * Hexit (hex, 1) + Hexit (hex, 2)) ;
+    out[3 * k + 1] := BYTE (16 * Hexit (hex, 3) + Hexit (hex, 4)) ;
+    out[3 * k + 2] := BYTE (16 * Hexit (hex, 5) + Hexit (hex, 6))
+  END ;
+  RETURN out
+EXCEPT
+| IndexError : RETURN out
+END Ramp ;
+
+PROCEDURE Hexit (RO s: STR ; i: I64) : I64 =
+VAR
+  b : BYTE ;
+BEGIN
+  b := Text.BAt (s, i) ;
+  CASE b OF
+  | '0' .. '9' : RETURN I64 (b) - 48
+  | 'a' .. 'f' : RETURN I64 (b) - 87
+  | 'A' .. 'F' : RETURN I64 (b) - 55
+  ELSE RETURN 0
+  END
+EXCEPT
+| IndexError, ValueRange : RETURN 0
+END Hexit ;
+
+(* the step of a value, 0 .. Levels - 1, or -1 for a value not drawn *)
+PROCEDURE Step (RO s: Scale ; lo, hi, v: F64) : I64 RAISES ValueRange =
+VAR
+  t : F64 ;
+BEGIN
+  IF NOT (v = v) THEN RETURN -1 END ;
+  IF s.log THEN
+    IF NOT (v > 0.0) THEN RETURN -1 END ;
+    t := (Math.Log10 (v) - Math.Log10 (lo)) / (Math.Log10 (hi) - Math.Log10 (lo))
+  ELSE
+    t := (v - lo) / (hi - lo)
+  END ;
+  t := Math.Clamp (t, 0.0, 1.0) ;
+  RETURN I64 (Math.Floor (t * F64 (Levels - 1) + 0.5))
+END Step ;
+
+(* the place under pixel i, j (its centre), in any projection; FALSE off
+   the world *)
+PROCEDURE PixelPlace (RO v: View ; RO f: Fit ; i, j: I64 ; VAR lon, lat: F64) : BOOL =
+VAR
+  x, y, rel : F64 ;
+BEGIN
+  x := f.cx + (F64 (i) + 0.5 - f.w / 2.0) / f.s ;
+  y := f.cy - (F64 (j) + 0.5 - f.h / 2.0) / f.s ;
+  CASE v.proj OF
+  | Orthographic : IF NOT GlobeBack (x, y, f.lat0, rel, lat) THEN RETURN FALSE END
+  | NaturalEarth : Map.NaturalEarthInverse (x, y, rel, lat)
+  | PlateCarree : Map.PlateCarreeInverse (x, y, rel, lat)
+  END ;
+  IF NOT (lat = lat) OR NOT (rel = rel) OR Math.Abs (lat) > 90.0 OR Math.Abs (rel) > 180.0 THEN RETURN FALSE END ;
+  lon := f.lon0 + rel ;
+  RETURN TRUE
+EXCEPT
+| ValueRange : RETURN FALSE
+END PixelPlace ;
+
+(* the cell of an evenly spaced axis that holds a, -1 for none: within
+   half a step of a centre *)
+PROCEDURE Cell (RO axis: SLICE OF F64 ; a: F64) : I64 RAISES ValueRange =
+VAR
+  n, k : I64 ;
+  d : F64 ;
+BEGIN
+  n := LEN (axis) ;
+  IF n = 0 THEN RETURN -1 END ;
+  IF n = 1 THEN d := 1.0 ELSE d := (axis[n - 1] - axis[0]) / F64 (n - 1) END ;
+  IF NOT (d > 0.0) THEN RETURN -1 END ;
+  k := I64 (Math.Floor ((a - axis[0]) / d + 0.5)) ;
+  IF k < 0 OR k >= n THEN RETURN -1 END ;
+  RETURN k
+EXCEPT
+| IndexError : RETURN -1
+END Cell ;
+
+PROCEDURE Heat (VAR pool: POOL ; RO v: View ; RO g: Grid ; RO s: Scale ; RO under: SLICE OF BYTE ; w, h: I64)
+  : SLICE OF BYTE RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  out, ramp : SLICE OF BYTE ;
+  f : Fit ;
+  i, j, c, r, k, at, nl : I64 ;
+  lon, lat, lo, hi, a, span : F64 ;
+  drawn : BOOL ;
+BEGIN
+  out := NEW (pool, BYTE, 3 * w * h) ;
+  IF LEN (under) = 3 * w * h THEN
+    FOR i := 0 TO 3 * w * h - 1 DO out[i] := under[i] END
+  ELSE
+    FOR i := 0 TO w * h - 1 DO out[3 * i] := 238 ; out[3 * i + 1] := 244 ; out[3 * i + 2] := 247 END   (* Sea *)
+  END ;
+  IF NOT Ends (s, g, lo, hi) THEN RETURN out END ;
+  ramp := Ramp (scratch, s.palette) ;
+  f := Fitted (v, w, h) ;
+  a := Math.Clamp (s.alpha, 0.0, 1.0) ;
+  nl := LEN (g.lons) ;
+  span := 360.0 ;
+  FOR j := 0 TO h - 1 DO
+    FOR i := 0 TO w - 1 DO
+      IF PixelPlace (v, f, i, j, lon, lat) THEN
+        (* the longitude as the grid counts it: -180 .. 180 or 0 .. 360 *)
+        WHILE lon < g.lons[0] - 180.0 DO lon := lon + span END ;
+        WHILE lon >= g.lons[0] + 180.0 DO lon := lon - span END ;
+        c := Cell (g.lons, lon) ;
+        IF c < 0 THEN c := Cell (g.lons, lon + span) END ;
+        r := Cell (g.lats, lat) ;
+        drawn := FALSE ;
+        IF c >= 0 AND r >= 0 THEN
+          k := Step (s, lo, hi, g.values[r * nl + c]) ;
+          IF k >= 0 THEN
+            at := 3 * (j * w + i) ;
+            out[at] := BYTE (I64 (Math.Floor (F64 (I64 (out[at])) * (1.0 - a) + F64 (I64 (ramp[3 * k])) * a + 0.5))) ;
+            out[at + 1] := BYTE (I64 (Math.Floor (F64 (I64 (out[at + 1])) * (1.0 - a) + F64 (I64 (ramp[3 * k + 1])) * a + 0.5))) ;
+            out[at + 2] := BYTE (I64 (Math.Floor (F64 (I64 (out[at + 2])) * (1.0 - a) + F64 (I64 (ramp[3 * k + 2])) * a + 0.5)))
+          END
+        END
+      END
+    END
+  END ;
+  RETURN out
+EXCEPT
+| IndexError : RETURN out
+END Heat ;
+
+PROCEDURE Legend (VAR pool: POOL ; RO s: Scale ; lo, hi: F64 ; w, h: I64) : SLICE OF Chart.Mark RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  marks : SLICE OF Chart.Mark ;
+  ramp : SLICE OF BYTE ;
+  n, k, x0, y0, step : I64 ;
+  ends : STR ;
+BEGIN
+  marks := NEW (pool, Chart.Mark, 8) ;
+  n := 0 ;
+  ramp := Ramp (scratch, s.palette) ;
+  x0 := 12 ;
+  y0 := h - 40 ;
+  Add (pool, marks, n, Chart.Mark (Chart.Shape.Box, '#ffffff', x0 - 6, y0 - 6, x0 + BarW + 6, h - 6, '', 1)) ;
+  step := 4 ;
+  FOR k := 0 TO BarW - 1 BY 4 DO
+    Add (pool, marks, n, Chart.Mark (Chart.Shape.Box, Rgb (ramp, (k * (Levels - 1)) DIV (BarW - 1)), x0 + k, y0, x0 + k + step, y0 + BarH, '', 1))
+  END ;
+  Add (pool, marks, n, Chart.Mark (Chart.Shape.Word, '', x0, y0 + BarH + 2, 0, 0, Pretty (lo), 1)) ;
+  ends := Pretty (hi) ;
+  IF Text.BLen (s.units) > 0 THEN ends := ends + ' ' + s.units END ;
+  Add (pool, marks, n, Chart.Mark (Chart.Shape.Word, '', x0 + BarW - 7 * Text.CpCount (ends), y0 + BarH + 2, 0, 0, ends, 1)) ;
+  RETURN SLICE (marks, 0, n)
+END Legend ;
+
+(* a scale's end for the legend, to three significant digits *)
+PROCEDURE Pretty (v: F64) : STR RAISES ValueRange =
+VAR
+  d : I64 ;
+BEGIN
+  IF v = 0.0 OR NOT (v = v) THEN RETURN '0' END ;
+  d := 2 - I64 (Math.Floor (Math.Log10 (Math.Abs (v)))) ;
+  IF d < 0 THEN d := 0 END ;
+  IF d > 8 THEN RETURN Fmt.Short (v) END ;
+  RETURN Fmt.Fixed (v, d)
+END Pretty ;
+
+(* a ramp's colour k as #rrggbb *)
+PROCEDURE Rgb (RO ramp: SLICE OF BYTE ; k: I64) : STR =
+BEGIN
+  RETURN '#' + Fmt.Hex (I64 (ramp[3 * k]), 2) + Fmt.Hex (I64 (ramp[3 * k + 1]), 2) + Fmt.Hex (I64 (ramp[3 * k + 2]), 2)
+EXCEPT
+| IndexError, ValueRange : RETURN '#000000'
+END Rgb ;
 
 END MapDraw.

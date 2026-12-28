@@ -61,6 +61,21 @@ PROCEDURE HintOf (RO m: MapDraw.Marker) : STR ;
   (* what the Hint says over marker m: its label, and its place in
      degrees with two decimals *)
 
+PROCEDURE SetGrid (map: I64 ; RO lons, lats, values: SLICE OF F64) RAISES Gui.GuiError ;
+  (* SetGrid gives the map a grid of values to draw as a colour layer
+     between the backdrop and the lines (MapDraw.Grid: the cells'
+     centres, evenly spaced and ascending; values row by row, a row a
+     latitude; NaN a cell not drawn), with a colour legend.  No
+     longitudes takes the layer away.  GuiError names a grid whose
+     values are not LEN lats by LEN lons. *)
+
+PROCEDURE SetScale (map: I64 ; RO s: MapDraw.Scale) RAISES Gui.GuiError ;
+  (* SetScale says how the grid's values become colours (MapDraw.Scale);
+     MapDraw.Plain until it is given *)
+
+PROCEDURE Scale (map: I64) : MapDraw.Scale RAISES Gui.GuiError ;
+  (* the scale, as the program or the user (the map's settings) left it *)
+
 END MapChart.
 
 
@@ -103,6 +118,11 @@ TYPE
     lastX, lastY : I64 ;
     warped : SLICE OF BYTE ;     (* the picture under the view of key *)
     key : STR ;
+    grid : MapDraw.Grid ;        (* its colour layer; no longitudes, none *)
+    scale : MapDraw.Scale ;
+    gridVersion : I64 ;          (* counts the grids and scales given *)
+    heat : SLICE OF BYTE ;       (* the layer over what is under it, for heatKey *)
+    heatKey : STR ;
   END ;
 
 VAR
@@ -143,6 +163,13 @@ BEGIN
   places[placeCount].dragging := FALSE ;
   places[placeCount].warped := NEW (pool, BYTE, 0) ;
   places[placeCount].key := '' ;
+  places[placeCount].grid.lons := NEW (pool, F64, 0) ;
+  places[placeCount].grid.lats := NEW (pool, F64, 0) ;
+  places[placeCount].grid.values := NEW (pool, F64, 0) ;
+  places[placeCount].scale := MapDraw.Plain () ;
+  places[placeCount].gridVersion := 0 ;
+  places[placeCount].heat := NEW (pool, BYTE, 0) ;
+  places[placeCount].heatKey := '' ;
   placeCount := placeCount + 1 ;
   RETURN placeCount - 1
 EXCEPT
@@ -258,7 +285,8 @@ END Drawable ;
 PROCEDURE Paint (control, w, h: I64) RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
-  marks : SLICE OF Chart.Mark ;
+  marks, legend, more : SLICE OF Chart.Mark ;
+  lo, hi : F64 ;
   lines : MapDraw.Lines ;
   v : MapDraw.View ;
   i, p : I64 ;
@@ -270,8 +298,8 @@ BEGIN
   places[p].h := h ;
   Needs (p) ;
   v := Drawable (p, lines) ;
+  key := $'${ORD (states[FineEarth])} ${ORD (v.proj)} ${v.west} ${v.east} ${v.south} ${v.north} ${v.zoom} ${v.panX} ${v.panY} ${w} ${h}' ;
   IF v.dark THEN
-    key := $'${ORD (states[FineEarth])} ${ORD (v.proj)} ${v.west} ${v.east} ${v.south} ${v.north} ${v.zoom} ${v.panX} ${v.panY} ${w} ${h}' ;
     IF NOT Text.Eq (key, places[p].key) THEN
       IF places[p].backdrop = 2 AND states[FineEarth] = State.Have THEN
         places[p].warped := MapDraw.Backdrop (pool, v, fineEarth, w, h)
@@ -279,10 +307,29 @@ BEGIN
         places[p].warped := MapDraw.Backdrop (pool, v, earth, w, h)
       END ;
       places[p].key := Text.Keep (pool, key)
+    END
+  END ;
+  IF LEN (places[p].grid.lons) > 0 THEN
+    (* the grid's layer over the backdrop, or over the sea *)
+    key := $'${key} ${ORD (v.dark)} ${places[p].gridVersion}' ;
+    IF NOT Text.Eq (key, places[p].heatKey) THEN
+      IF v.dark THEN places[p].heat := MapDraw.Heat (pool, v, places[p].grid, places[p].scale, places[p].warped, w, h)
+      ELSE places[p].heat := MapDraw.Heat (pool, v, places[p].grid, places[p].scale, NEW (scratch, BYTE, 0), w, h) END ;
+      places[p].heatKey := Text.Keep (pool, key)
     END ;
+    Gui.DrawPixels (control, 0, 0, w, h, places[p].heat) ;
+    v.painted := TRUE
+  ELSIF v.dark THEN
     Gui.DrawPixels (control, 0, 0, w, h, places[p].warped)
   END ;
   marks := MapDraw.Draw (scratch, v, lines, SLICE (places[p].markers, 0, places[p].count), w, h) ;
+  IF LEN (places[p].grid.lons) > 0 AND MapDraw.Ends (places[p].scale, places[p].grid, lo, hi) THEN
+    legend := MapDraw.Legend (scratch, places[p].scale, lo, hi, w, h) ;
+    more := NEW (scratch, Chart.Mark, LEN (marks) + LEN (legend)) ;
+    FOR i := 0 TO LEN (marks) - 1 DO more[i] := marks[i] END ;
+    FOR i := 0 TO LEN (legend) - 1 DO more[LEN (marks) + i] := legend[i] END ;
+    marks := more
+  END ;
   FOR i := 0 TO LEN (marks) - 1 DO
     m := marks[i] ;
     CASE m.shape OF
@@ -490,6 +537,64 @@ EXCEPT
 | IndexError : RAISE Gui.GuiError ('the map has no place')
 END MarkerPlace ;
 
+PROCEDURE Copy (RO v: SLICE OF F64) : SLICE OF F64 =
+VAR
+  out : SLICE OF F64 ;
+  i : I64 ;
+BEGIN
+  out := NEW (pool, F64, LEN (v)) ;
+  FOR i := 0 TO LEN (v) - 1 DO out[i] := v[i] END ;
+  RETURN out
+EXCEPT
+| IndexError : RETURN out
+END Copy ;
+
+PROCEDURE SetGrid (map: I64 ; RO lons, lats, values: SLICE OF F64) RAISES Gui.GuiError =
+VAR
+  p : I64 ;
+BEGIN
+  Only (map) ;
+  IF LEN (lons) * LEN (lats) # LEN (values) THEN
+    RAISE Gui.GuiError ($'a grid of ${LEN (lats)} by ${LEN (lons)} with ${LEN (values)} values')
+  END ;
+  p := Of (map) ;
+  places[p].grid.lons := Copy (lons) ;
+  places[p].grid.lats := Copy (lats) ;
+  places[p].grid.values := Copy (values) ;
+  places[p].gridVersion := places[p].gridVersion + 1 ;
+  Gui.Invalidate (map)
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the map has no place')
+END SetGrid ;
+
+PROCEDURE SetScale (map: I64 ; RO s: MapDraw.Scale) RAISES Gui.GuiError =
+VAR
+  p : I64 ;
+BEGIN
+  Only (map) ;
+  p := Of (map) ;
+  places[p].scale.palette := s.palette ;
+  places[p].scale.fixed := s.fixed ;
+  places[p].scale.low := s.low ;
+  places[p].scale.high := s.high ;
+  places[p].scale.symmetric := s.symmetric ;
+  places[p].scale.log := s.log ;
+  places[p].scale.alpha := s.alpha ;
+  places[p].scale.units := Text.Keep (pool, s.units) ;
+  places[p].gridVersion := places[p].gridVersion + 1 ;
+  Gui.Invalidate (map)
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the map has no place')
+END SetScale ;
+
+PROCEDURE Scale (map: I64) : MapDraw.Scale RAISES Gui.GuiError =
+BEGIN
+  Only (map) ;
+  RETURN places[Of (map)].scale
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the map has no place')
+END Scale ;
+
 BEGIN
   places := NEW (pool, Held, 0) ;
   states := NEW (pool, State, 4) ;
@@ -498,4 +603,5 @@ BEGIN
   fine := MapDraw.NoLines (pool) ;
   finest := MapDraw.NoLines (pool) ;
   Gui.Adopt (Gui.Kind.MapChart, Paint, Hear, Set, Get)
+
 END MapChart.

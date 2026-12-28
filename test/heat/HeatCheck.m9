@@ -1,0 +1,85 @@
+MODULE HeatCheck ;
+
+(* HeatCheck prints MapDraw's colour layer of a grid (MapDraw.Heat) for
+   test/heat.sh, whose heat.py works the same pixels out with PROJ,
+   numpy and matplotlib:
+     grid NLON NLAT LON0 DLON LAT0 DLAT     the grid's cells' centres
+     case PROJ W E S N WIDTH HEIGHT PALETTE FIXED LOW HIGH SYM LOG ALPHA
+     ends LO HI OK                          the scale's ends
+     px I J R G B                           a pixel of the layer
+   The grid is 5 degrees, the whole globe, its values a field of known
+   shape: negative and positive, cells without a value north of 70 N. *)
+
+IMPORT Io ;
+IMPORT Math ;
+IMPORT MapDraw ;
+
+CONST
+  W = 360 ; H = 240 ;
+  NLon = 72 ; NLat = 36 ;
+  Every = 7 ;                  (* the pixels printed: every 7th of each row and column *)
+  Names = ['NaturalEarth', 'PlateCarree', 'Orthographic'] ;
+  Palettes = ['Viridis', 'Coolwarm'] ;
+
+VAR
+  pool : POOL ;
+  g : MapDraw.Grid ;
+  v : MapDraw.View ;
+  s : MapDraw.Scale ;
+  out : SLICE OF BYTE ;
+  k, i, j, at : I64 ;
+  lo, hi : F64 ;
+  ok : BOOL ;
+
+PROCEDURE One (b: BOOL) : I64 = BEGIN IF b THEN RETURN 1 END ; RETURN 0 END One ;
+
+PROCEDURE Field (lon, lat: F64) : F64 RAISES ValueRange =
+VAR
+  z : F64 ;
+BEGIN
+  z := 0.0 ;
+  IF lat > 70.0 THEN RETURN z / z END ;      (* NaN: no value *)
+  RETURN 10.0 * Math.Sin (lon * 0.017453292519943295) * Math.Cos (lat * 0.017453292519943295) + lat / 10.0
+END Field ;
+
+BEGIN
+  g.lons := NEW (pool, F64, NLon) ;
+  g.lats := NEW (pool, F64, NLat) ;
+  g.values := NEW (pool, F64, NLon * NLat) ;
+  FOR i := 0 TO NLon - 1 DO g.lons[i] := -177.5 + 5.0 * F64 (i) END ;
+  FOR j := 0 TO NLat - 1 DO g.lats[j] := -87.5 + 5.0 * F64 (j) END ;
+  FOR j := 0 TO NLat - 1 DO
+    FOR i := 0 TO NLon - 1 DO g.values[j * NLon + i] := Field (g.lons[i], g.lats[j]) END
+  END ;
+  Io.WriteLine ($'grid ${NLon} ${NLat} -177.5 5.0 -87.5 5.0') ;
+  FOR k := 0 TO 3 DO
+    v := MapDraw.World () ;
+    s := MapDraw.Plain () ;
+    CASE k OF
+    | 0 :                        (* the world, viridis from the 1st to the 99th percentile *)
+    | 1 : v.proj := MapDraw.Projection.PlateCarree ;       (* Europe, coolwarm fixed and around 0 *)
+          v.west := -20.0 ; v.east := 40.0 ; v.south := 30.0 ; v.north := 75.0 ;
+          s.palette := MapDraw.Palette.Coolwarm ; s.fixed := TRUE ; s.low := -4.0 ; s.high := 8.0 ;
+          s.symmetric := TRUE ; s.alpha := 0.8
+    | 2 : v.proj := MapDraw.Projection.Orthographic ;      (* the globe over the Atlantic, log *)
+          v.west := -60.0 ; v.east := 20.0 ; v.south := 0.0 ; v.north := 60.0 ;
+          s.log := TRUE ; s.low := 5.0 ; s.high := 95.0 ; s.alpha := 1.0
+    ELSE v.proj := MapDraw.Projection.NaturalEarth ;       (* across the date line, coolwarm by percentiles *)
+          v.west := 120.0 ; v.east := 260.0 ; v.south := -60.0 ; v.north := 60.0 ;
+          s.palette := MapDraw.Palette.Coolwarm ; s.low := 10.0 ; s.high := 90.0 ; s.alpha := 0.5
+    END ;
+    Io.WriteLine ($'case ${Names[ORD (v.proj)]} ${v.west} ${v.east} ${v.south} ${v.north} ${W} ${H} ${Palettes[ORD (s.palette)]} ${One (s.fixed)} ${s.low} ${s.high} ${One (s.symmetric)} ${One (s.log)} ${s.alpha}') ;
+    ok := MapDraw.Ends (s, g, lo, hi) ;
+    Io.WriteLine ($'ends ${lo} ${hi} ${One (ok)}') ;
+    out := MapDraw.Heat (pool, v, g, s, NEW (pool, BYTE, 0), W, H) ;
+    FOR j := 0 TO H - 1 BY Every DO
+      FOR i := 0 TO W - 1 BY Every DO
+        at := 3 * (j * W + i) ;
+        Io.WriteLine ($'px ${i} ${j} ${I64 (out[at])} ${I64 (out[at + 1])} ${I64 (out[at + 2])}')
+      END
+    END
+  END
+EXCEPT
+| ValueRange : Io.ErrLine ('HeatCheck: a value out of range') ; Io.Halt (2)
+| IndexError : Io.ErrLine ('HeatCheck: an index out of range') ; Io.Halt (2)
+END HeatCheck.
