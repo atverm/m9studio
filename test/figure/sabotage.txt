@@ -10,7 +10,7 @@ a dash of another pattern~Trend: not dashed 7 5~  IF Text.Eq (style, 'Dash') THE
 markers without Pointer.Visible~markers, not~        marks[k].on := On (spec, s + '.Pointer.Visible', FALSE) ;~        marks[k].on := TRUE ;
 a hidden series drawn~a hidden series is drawn~    IF On (spec, s + '.Visible', TRUE) AND Values (spec, data, i, TRUE, d) THEN~    IF Values (spec, data, i, TRUE, d) THEN
 a fixed range not kept~no tick above the highest value~  IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN\n    c.y0 := Num~  IF FALSE THEN\n    c.y0 := Num
-no band~Spread: no band~        IF NOT c.band THEN c.band := TRUE ; c.bandX := Days (d.x) END~
+no band~Spread: no band~        IF NOT c.band THEN c.band := TRUE ; c.bandX := Days (d.x) END~        IF FALSE THEN c.band := TRUE ; c.bandX := Days (d.x) END
 a colour on a number axis not drawn~A: its colour #123456 is not drawn~        IF Text.BLen (color) > 0 THEN Plot.SetLineColor (k, color) END ;~
 the left title on a number axis lost~the left axis' title is not drawn~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), Str (spec, 'LeftAxis.Title.Text', ''))~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), '')
 a series taken away by the user back in the next spec~fresh {"Title":{"Text":"CO2 at two stations"~      IF Json.IsNull (mine) THEN t := ''\n      ELSIF IsObject (mine) THEN t := Laid (it, mine) END~      IF IsObject (mine) THEN t := Laid (it, mine) END
@@ -23,9 +23,9 @@ no marker in the legend~markers in the legend, not 1~    IF m[i].legend AND c.li
 a legend's marker larger than its row~the legend's marker 8.00 from its centre~          RETURN SLICE (doc, 0, at + e)\n                 + Shape (m.shape, m.hex, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), Math.Min (m.r, LegendR))~          RETURN SLICE (doc, 0, at + e)\n                 + Shape (m.shape, m.hex, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), m.r)
 no bars on a time axis~bars, not~  RETURN head + bars + body + more + tail~  RETURN head + body + more + tail
 bars from the plot's edge, not from 0~not from 0 to it~  base := Math.Clamp (b - (0.0 - y0) / (y1 - y0) * (b - t), t, b) ;~  base := b ;
-error bars half as long~the error bar of~            e := m[i].err[j] ;~            e := m[i].err[j] / 2.0 ;
+error bars half as long above~an error bar not from~        hi[i] := d.y[i] + d.error[i]~        hi[i] := d.y[i] + d.error[i] / 2.0
 the window not widened for the bars~not at its time~    c.x0 := c.x0 - pad ;~
-a value axis without the error bars~leaves out 0, a value or an error bar~        IF m[i].bar AND j < LEN (m[i].err) AND m[i].err[j] = m[i].err[j] AND m[i].err[j] > 0.0 THEN e := m[i].err[j] END ;~
+a value axis without the error bars~leaves out 0, a value or an error bar~        IF m[i].bar AND j < LEN (m[i].elo) AND j < LEN (m[i].ehi) AND m[i].elo[j] = m[i].elo[j] AND m[i].ehi[j] = m[i].ehi[j] THEN~        IF FALSE THEN
 Plot's dots left on the bars~Plot's dots on the bars~      body := Unmarked (body, c.lines[i].key, FALSE, m[i])~      body := body
 no error bars on a number axis~of Plot's error bars, not~        IF LEN (d.error) > 0 THEN Plot.SetBarErrors (nbar, d.error) END ;~
 stairs ignored~a line that is no stairs~    IF m[i].stairs THEN body := Stairs (body, c.lines[i].key) END ;~
