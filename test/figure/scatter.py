@@ -1,4 +1,5 @@
-"""scatter.py OPS SVG: test/scatter.sh's oracle for a figure's regressions.
+"""scatter.py OPS SVG [FRAME]: test/scatter.sh's oracle for a figure's
+regressions and its Taylor diagram.
 
 It builds the spec from OPS with ops.py's rules (Python's json), and works
 out with numpy and scipy what src/Figure.m9 says Draw draws:
@@ -6,7 +7,11 @@ out with numpy and scipy what src/Figure.m9 says Draw draws:
     day, or the month, as Python's datetime reads the times), each a mean
     over its period, joined on the periods both have; one dot a pair; their
     least-squares fit (scipy.stats.linregress) in the legend;
-  - any other series with Regression.Visible: the fit of its own points.
+  - any other series with Regression.Visible: the fit of its own points;
+  - a Taylor diagram: each other series paired with the Reference as a
+    Scatter pairs, its standard deviation over the reference's and their
+    correlation (numpy), placed at that distance and angle in the frame
+    of Plot's origin and reference (FRAME, TaylorFrame's line).
 The legend reads 'y = SLOPE x + INTERCEPT, r² = R2, n = N, p = P': the two
 coefficients to three significant digits, r squared to three decimals, p
 to three decimals, or as 1.2e-05 below 0.001.
@@ -66,6 +71,30 @@ def means(s, pair):
     return {k: float(np.mean(vs)) for k, vs in groups.items()}
 
 
+def taylor(spec, svg, series, framefile):
+    # each other series against the reference, paired as a Scatter is:
+    # the ratio of the standard deviations and the correlation (numpy),
+    # placed at distance ratio from the origin at the angle whose cosine is
+    # the correlation, in the frame of Plot's origin and reference
+    ox, oy, rx, ry = map(float, open(framefile).read().split()[1:5])
+    k = math.hypot(rx - ox, ry - oy)
+    ref = spec['Taylor']['Reference']
+    pair = spec['Taylor'].get('Pair', 'Instant')
+    dots = [(float(a), float(b)) for a, b in re.findall(r'<circle cx="([-0-9.]+)" cy="([-0-9.]+)" r="4"', svg)]
+    cases = [s for s in spec['Series'] if s['Name'] != ref and s.get('Visible', True)]
+    check(len(dots) == len(cases), 'taylor: %d points, not %d' % (len(dots), len(cases)))
+    mr = means(series[ref], pair)
+    for (px, py), s in zip(dots, cases):
+        mm = means(s, pair)
+        keys = sorted(set(mr) & set(mm))
+        r, m = np.array([mr[q] for q in keys]), np.array([mm[q] for q in keys])
+        ratio = np.std(m, ddof=1) / np.std(r, ddof=1)
+        corr = np.corrcoef(r, m)[0, 1]
+        wx, wy = ox + k * ratio * corr, oy - k * ratio * math.sqrt(max(1 - corr * corr, 0))
+        check(abs(px - wx) <= 0.15 and abs(py - wy) <= 0.15,
+              'taylor: %s at %.1f, %.1f, not %.1f, %.1f (ratio %.3f, correlation %.3f)' % (s['Name'], px, py, wx, wy, ratio, corr))
+
+
 def texts(svg):
     return [t.replace('&lt;', '<').replace('&amp;', '&') for t in re.findall(r'>([^<>]+)</text>', svg)]
 
@@ -95,6 +124,8 @@ def main():
             pts = [(a, b) for a, b in zip(s['Data']['X'], s['Data']['Y']) if a is not None and b is not None]
             want = label([a for a, _ in pts], [b for _, b in pts])
             check(want in words, '%s: no legend %r among %r' % (s['Name'], want, [w for w in words if w.startswith('y =')]))
+    if 'Taylor' in spec and len(sys.argv) > 3:
+        taylor(spec, svg, series, sys.argv[3])
     if fail:
         print('scatter: FAIL')
         for f in fail:

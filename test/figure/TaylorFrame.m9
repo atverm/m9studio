@@ -1,0 +1,19 @@
+MODULE TaylorFrame ;
+
+(* TaylorFrame prints where Plot's Taylor diagram puts its origin and its
+   reference (Plot.TaylorXY at a ratio of 0 and of 1, correlation 1), the
+   frame test/figure/scatter.py places a case in by its own numbers *)
+
+IMPORT Io ;
+IMPORT Plot ;
+
+VAR
+  ox, oy, rx, ry : F64 ;
+
+BEGIN
+  IF Plot.TaylorXY (0.0, 1.0, ox, oy) AND Plot.TaylorXY (1.0, 1.0, rx, ry) THEN
+    Io.WriteLine ($'frame ${ox} ${oy} ${rx} ${ry}')
+  END
+EXCEPT
+| ValueRange : Io.ErrLine ('TaylorFrame: a value out of range') ; Io.Halt (2)
+END TaylorFrame.

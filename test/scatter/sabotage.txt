@@ -3,4 +3,6 @@ months not paired~dots, not~    RETURN F64 (12 * Io64 ('Scatter.Pair', SLICE (is
 sums in the place of means~scatter: no legend~    out[m] := sum / F64 (k - i) ;~    out[m] := sum ;
 r in the place of r squared~no legend~  RETURN $'${t}, r² = ${Fmt.Fixed (r.r * r.r, 3)}, n = ${r.n}, p ${p}'~  RETURN $'${t}, r² = ${Fmt.Fixed (r.r, 3)}, n = ${r.n}, p ${p}'
 a line's regression left out~A: no legend~        k := k + 1 ;\n        IF On (spec, s + '.Regression.Visible', FALSE) AND k < 4 THEN~        k := k + 1 ;\n        IF FALSE THEN
-x paired with x~scatter: no legend~      ELSE px[n] := mx[i] ; py[n] := my[j] ; n := n + 1 ; i := i + 1 ; j := j + 1 END~      ELSE px[n] := mx[i] ; py[n] := mx[i] ; n := n + 1 ; i := i + 1 ; j := j + 1 END
+x paired with x~scatter: no legend~    ELSE pa[n] := ma[i] ; pb[n] := mb[j] ; n := n + 1 ; i := i + 1 ; j := j + 1 END~    ELSE pa[n] := ma[i] ; pb[n] := ma[i] ; n := n + 1 ; i := i + 1 ; j := j + 1 END
+a Taylor ratio turned over~taylor:~          rv[k] := Stats.Std (SLICE (pm, 0, n)) / Stats.Std (SLICE (pr, 0, n)) ;~          rv[k] := Stats.Std (SLICE (pr, 0, n)) / Stats.Std (SLICE (pm, 0, n)) ;
+the reference correlated with itself~taylor:~          cv[k] := Stats.Corr (SLICE (pr, 0, n), SLICE (pm, 0, n)) ;~          cv[k] := Stats.Corr (SLICE (pr, 0, n), SLICE (pr, 0, n)) ;

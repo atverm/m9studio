@@ -573,6 +573,9 @@ BEGIN
   c := Words (page, Scope.Whole, 'Scatter Y', 'Scatter.Y', Sorts.Words, 456, 44, 130) ;
   c := Choice (page, Scope.Whole, 'Paired by', 'Scatter.Pair', 'Instant' + Nl + 'Day' + Nl + 'Month', 'Instant', 456, 76) ;
   c := Check (page, Scope.Whole, 'Regression line', 'Scatter.Regression.Visible', 'TRUE', 556, 108, 140) ;
+  (* a Taylor diagram: every other series against the reference *)
+  c := Words (page, Scope.Whole, 'Taylor ref.', 'Taylor.Reference', Sorts.Words, 456, 150, 130) ;
+  c := Choice (page, Scope.Whole, 'Paired by', 'Taylor.Pair', 'Instant' + Nl + 'Day' + Nl + 'Month', 'Instant', 456, 182) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Axes', 0, 0, 0, 0) ;
   Caption (page, 'Axis', 10, 12) ;

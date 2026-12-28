@@ -24,7 +24,11 @@ DEFINITION MODULE Figure ;
      a Scatter (X and Y, two series' Names; Pair: Instant, Day or Month;
        Regression.Visible, true by default): the two series' values
        paired by time, each a mean over its instant, day or month, drawn
-       one against the other on number axes with their regression.
+       one against the other on number axes with their regression;
+     a Taylor diagram (Taylor: Reference, a series' Name; Pair as a
+       Scatter's): every other series shown, paired with the reference,
+       a case placed by the ratio of their standard deviations and their
+       correlation (Stats.Std, Stats.Corr, Plot.RenderTaylor).
    The rest (fonts, grids, ticks, labels, the legend, the frame) is kept
    in the spec and drawn when PlotSpec is. *)
 
@@ -124,6 +128,7 @@ END Figure.
 
 IMPLEMENTATION MODULE Figure ;
 
+IMPORT Faults ;
 IMPORT Fmt ;
 IMPORT Json ;
 IMPORT Math ;
@@ -1774,13 +1779,78 @@ BEGIN
   RETURN -1
 END IndexOf ;
 
+(* the values of a and b paired by period, each a mean over its period,
+   on the periods both have, in order: how many *)
+PROCEDURE Paired (RO a, b: Data ; RO pair: STR ; VAR pa, pb: SLICE OF F64) : I64 RAISES ValueRange =
+VAR
+  ka, ma, kb, mb : SLICE OF F64 ;
+  na, nb, i, j, n : I64 ;
+BEGIN
+  na := Means (a.x, a.y, pair, ka, ma) ;
+  nb := Means (b.x, b.y, pair, kb, mb) ;
+  pa := NEW (F64, Math.MinI64 (na, nb)) ;
+  pb := NEW (F64, Math.MinI64 (na, nb)) ;
+  i := 0 ; j := 0 ; n := 0 ;
+  WHILE i < na AND j < nb DO
+    IF ka[i] < kb[j] THEN i := i + 1
+    ELSIF kb[j] < ka[i] THEN j := j + 1
+    ELSE pa[n] := ma[i] ; pb[n] := mb[j] ; n := n + 1 ; i := i + 1 ; j := j + 1 END
+  END ;
+  RETURN n
+EXCEPT
+| IndexError : RETURN 0
+END Paired ;
+
+(* a Taylor diagram: every other series shown against Taylor.Reference,
+   paired by Taylor.Pair; a case each, placed by the ratio of the two
+   standard deviations and their correlation (Plot.RenderTaylor) *)
+PROCEDURE Taylored (RO spec: STR ; RO data: SLICE OF Data) : STR RAISES ValueRange =
+VAR
+  dr, dm : Data ;
+  pr, pm : SLICE OF F64 ;
+  rv, cv, rk, ck : SLICE OF F64 ;
+  cases, names : SLICE OF STR ;
+  ir, i, k, n : I64 ;
+  pair, s : STR ;
+BEGIN
+  pair := Str (spec, 'Taylor.Pair', 'Instant') ;
+  ir := IndexOf (spec, Str (spec, 'Taylor.Reference', '')) ;
+  names := NEW (STR, 1) ;
+  names[0] := '' ;
+  rv := NEW (F64, Count (spec) + 1) ;
+  cv := NEW (F64, Count (spec) + 1) ;
+  cases := NEW (STR, Count (spec) + 1) ;
+  k := 0 ;
+  IF ir >= 0 AND Values (spec, data, ir, TRUE, dr) THEN
+    names[0] := TitleOf (spec, 'Series[' + Fmt.I64Str (ir) + ']') ;
+    FOR i := 0 TO Count (spec) - 1 DO
+      s := 'Series[' + Fmt.I64Str (i) + ']' ;
+      IF i # ir AND On (spec, s + '.Visible', TRUE) AND Values (spec, data, i, TRUE, dm) THEN
+        n := Paired (dr, dm, pair, pr, pm) ;
+        IF n >= 3 THEN
+          rv[k] := Stats.Std (SLICE (pm, 0, n)) / Stats.Std (SLICE (pr, 0, n)) ;
+          cv[k] := Stats.Corr (SLICE (pr, 0, n), SLICE (pm, 0, n)) ;
+          cases[k] := TitleOf (spec, s) ;
+          k := k + 1
+        END
+      END
+    END
+  END ;
+  rk := NEW (F64, k) ;
+  ck := NEW (F64, k) ;
+  FOR i := 0 TO k - 1 DO rk[i] := rv[i] ; ck[i] := cv[i] END ;
+  RETURN Plot.RenderTaylor (Heading (spec), GRID (rk, k, 1), GRID (ck, k, 1), SLICE (cases, 0, k), names)
+EXCEPT
+| Stats.TooFew, Faults.SizeError, Faults.BadArg, IndexError : RAISE ValueRange
+END Taylored ;
+
 (* a Scatter: Scatter.X's and Scatter.Y's values paired by period, one
    against the other, with their regression *)
 PROCEDURE Scattered (RO spec: STR ; RO data: SLICE OF Data) : STR RAISES ValueRange =
 VAR
   dx, dy : Data ;
-  kx, mx, ky, my, px, py : SLICE OF F64 ;
-  nx, ny, i, j, n, ix, iy : I64 ;
+  px, py : SLICE OF F64 ;
+  n, ix, iy : I64 ;
   pair, xt, yt : STR ;
 BEGIN
   Plot.ClearFigure () ;
@@ -1792,17 +1862,7 @@ BEGIN
   IF ix >= 0 AND iy >= 0 AND Values (spec, data, ix, TRUE, dx) AND Values (spec, data, iy, TRUE, dy) THEN
     IF Text.BLen (xt) = 0 THEN xt := TitleOf (spec, 'Series[' + Fmt.I64Str (ix) + ']') END ;
     IF Text.BLen (yt) = 0 THEN yt := TitleOf (spec, 'Series[' + Fmt.I64Str (iy) + ']') END ;
-    nx := Means (dx.x, dx.y, pair, kx, mx) ;
-    ny := Means (dy.x, dy.y, pair, ky, my) ;
-    px := NEW (F64, Math.MinI64 (nx, ny)) ;
-    py := NEW (F64, Math.MinI64 (nx, ny)) ;
-    (* the periods both have, in order *)
-    i := 0 ; j := 0 ; n := 0 ;
-    WHILE i < nx AND j < ny DO
-      IF kx[i] < ky[j] THEN i := i + 1
-      ELSIF ky[j] < kx[i] THEN j := j + 1
-      ELSE px[n] := mx[i] ; py[n] := my[j] ; n := n + 1 ; i := i + 1 ; j := j + 1 END
-    END ;
+    n := Paired (dx, dy, pair, px, py) ;
     Plot.SetDots (SLICE (px, 0, n), SLICE (py, 0, n)) ;
     IF On (spec, 'Scatter.Regression.Visible', TRUE) THEN
       IF Fitted (SLICE (px, 0, n), SLICE (py, 0, n), 0) THEN END
@@ -1860,6 +1920,7 @@ END Numbered ;
 
 PROCEDURE Draw (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange =
 BEGIN
+  IF Has (spec, 'Taylor') THEN RETURN Taylored (spec, data) END ;
   IF Has (spec, 'Scatter') THEN RETURN Scattered (spec, data) END ;
   IF On (spec, 'BottomAxis.DateTime', FALSE) THEN RETURN Timed (spec, data, width, height) END ;
   RETURN Numbered (spec, data)
