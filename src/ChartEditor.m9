@@ -56,7 +56,7 @@ CONST
 
 TYPE
   Scope = (Whole, Axis, Series) ;          (* where a field's path starts *)
-  Sort = (Words, Truth, Count, Choice, Colour, Bound, Step) ;
+  Sorts = (Words, Truth, Count, Choice, Colour, Bound, Step) ;
   (* Words a text; Truth a check box; Count a spin edit; Choice a list of
      names (items); Colour #rrggbb; Bound an axis' end, a number or on a
      time axis an RFC 3339 time; Step a number, or on a time axis a
@@ -66,7 +66,7 @@ TYPE
     control : I64 ;
     scope : Scope ;
     path : STR ;                 (* below the scope: Grid.Style *)
-    sort : Sort ;
+    sort : Sorts ;
     items : STR ;                (* a Choice's names, a line each *)
     default : STR ;              (* shown when the spec has none: TRUE, 4, Solid *)
   END ;
@@ -467,7 +467,7 @@ END Heard ;
 
 (* --- the window --- *)
 
-PROCEDURE Keep (control: I64 ; scope: Scope ; RO path: STR ; sort: Sort ; RO items, default: STR) RAISES Gui.GuiError =
+PROCEDURE Keep (control: I64 ; scope: Scope ; RO path: STR ; sort: Sorts ; RO items, default: STR) RAISES Gui.GuiError =
 VAR
   more : SLICE OF Field ;
   i : I64 ;
@@ -492,7 +492,7 @@ BEGIN
 END Caption ;
 
 (* a text field, its label at x and the field after it *)
-PROCEDURE Words (parent: I64 ; scope: Scope ; RO label, path: STR ; sort: Sort ; x, y, w: I64) : I64 RAISES Gui.GuiError =
+PROCEDURE Words (parent: I64 ; scope: Scope ; RO label, path: STR ; sort: Sorts ; x, y, w: I64) : I64 RAISES Gui.GuiError =
 VAR
   c : I64 ;
 BEGIN
@@ -510,7 +510,7 @@ VAR
 BEGIN
   Caption (parent, label, x, y) ;
   c := Gui.Add (Gui.Kind.ColorButton, parent, '', x + 100, y, 48, 26) ;
-  Keep (c, scope, path, Sort.Colour, '', default) ;
+  Keep (c, scope, path, Sorts.Colour, '', default) ;
   RETURN c
 END Picker ;
 
@@ -519,7 +519,7 @@ VAR
   c : I64 ;
 BEGIN
   c := Gui.Add (Gui.Kind.CheckBox, parent, label, x, y, w, 24) ;
-  Keep (c, scope, path, Sort.Truth, '', default) ;
+  Keep (c, scope, path, Sorts.Truth, '', default) ;
   RETURN c
 END Check ;
 
@@ -531,7 +531,7 @@ BEGIN
   c := Gui.Add (Gui.Kind.SpinEdit, parent, '', x + 100, y, 80, 26) ;
   Gui.SetNumber (c, Gui.Prop.MinValue, least) ;
   Gui.SetNumber (c, Gui.Prop.MaxValue, most) ;
-  Keep (c, scope, path, Sort.Count, '', default) ;
+  Keep (c, scope, path, Sorts.Count, '', default) ;
   RETURN c
 END Count ;
 
@@ -543,7 +543,7 @@ BEGIN
   c := Gui.Add (Gui.Kind.ComboBox, parent, '', x + 100, y, 140, 26) ;
   Gui.SetNumber (c, Gui.Prop.ComboStyle, 1) ;          (* a list to choose from, no text *)
   Gui.SetString (c, Gui.Prop.Items, items) ;
-  Keep (c, scope, path, Sort.Choice, items, default) ;
+  Keep (c, scope, path, Sorts.Choice, items, default) ;
   RETURN c
 END Choice ;
 
@@ -560,14 +560,19 @@ BEGIN
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Chart', 0, 0, 0, 0) ;
   first := page ;
-  c := Words (page, Scope.Whole, 'Title', 'Title.Text', Sort.Words, 10, 12, 320) ;
+  c := Words (page, Scope.Whole, 'Title', 'Title.Text', Sorts.Words, 10, 12, 320) ;
   c := Check (page, Scope.Whole, 'Show the title', 'Title.Visible', 'TRUE', 110, 44, 200) ;
   c := Count (page, Scope.Whole, 'Title size', 'Title.Font.Size', '12', 10, 72, 6, 48) ;
-  c := Words (page, Scope.Whole, 'Subtitle', 'SubTitle.Text', Sort.Words, 10, 108, 320) ;
+  c := Words (page, Scope.Whole, 'Subtitle', 'SubTitle.Text', Sorts.Words, 10, 108, 320) ;
   c := Picker (page, Scope.Whole, 'Background', 'Color', '#fcfcfb', 10, 144) ;
   c := Check (page, Scope.Whole, 'Show the legend', 'Legend.Visible', 'TRUE', 110, 180, 200) ;
   c := Choice (page, Scope.Whole, 'Legend at', 'Legend.Alignment', places, 'Top', 10, 208) ;
   c := Check (page, Scope.Whole, 'Values under the mouse', 'Hover.Visible', 'TRUE', 110, 244, 300) ;
+  (* a scatter: two series by Name, one against the other *)
+  c := Words (page, Scope.Whole, 'Scatter X', 'Scatter.X', Sorts.Words, 456, 12, 130) ;
+  c := Words (page, Scope.Whole, 'Scatter Y', 'Scatter.Y', Sorts.Words, 456, 44, 130) ;
+  c := Choice (page, Scope.Whole, 'Paired by', 'Scatter.Pair', 'Instant' + Nl + 'Day' + Nl + 'Month', 'Instant', 456, 76) ;
+  c := Check (page, Scope.Whole, 'Regression line', 'Scatter.Regression.Visible', 'TRUE', 556, 108, 140) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Axes', 0, 0, 0, 0) ;
   Caption (page, 'Axis', 10, 12) ;
@@ -575,14 +580,14 @@ BEGIN
   Gui.SetNumber (axis, Gui.Prop.ComboStyle, 1) ;
   Gui.SetString (axis, Gui.Prop.Items, 'Bottom' + Nl + 'Left') ;
   Gui.Listen (axis, Heard) ;
-  c := Words (page, Scope.Axis, 'Title', 'Title.Text', Sort.Words, 10, 44, 320) ;
+  c := Words (page, Scope.Axis, 'Title', 'Title.Text', Sorts.Words, 10, 44, 320) ;
   auto := Check (page, Scope.Axis, 'Range from the data', 'Automatic', 'TRUE', 110, 74, 220) ;
-  c := Words (page, Scope.Axis, 'Minimum', 'Minimum', Sort.Bound, 10, 100, 220) ;
-  c := Words (page, Scope.Axis, 'Maximum', 'Maximum', Sort.Bound, 10, 130, 220) ;
+  c := Words (page, Scope.Axis, 'Minimum', 'Minimum', Sorts.Bound, 10, 100, 220) ;
+  c := Words (page, Scope.Axis, 'Maximum', 'Maximum', Sorts.Bound, 10, 130, 220) ;
   c := Check (page, Scope.Axis, 'Time axis', 'DateTime', 'FALSE', 110, 160, 120) ;
   c := Check (page, Scope.Axis, 'Logarithmic', 'Logarithmic', 'FALSE', 240, 160, 150) ;
-  c := Words (page, Scope.Axis, 'Tick step', 'Increment', Sort.Step, 10, 188, 100) ;
-  c := Words (page, Scope.Axis, 'Label format', 'Labels.Format', Sort.Words, 10, 218, 100) ;
+  c := Words (page, Scope.Axis, 'Tick step', 'Increment', Sorts.Step, 10, 188, 100) ;
+  c := Words (page, Scope.Axis, 'Label format', 'Labels.Format', Sorts.Words, 10, 218, 100) ;
   c := Check (page, Scope.Axis, 'Show the grid', 'Grid.Visible', 'TRUE', 110, 248, 200) ;
   c := Choice (page, Scope.Axis, 'Grid line', 'Grid.Style', styles, 'Solid', 10, 276) ;
   c := Picker (page, Scope.Axis, 'Grid colour', 'Grid.Color', '#e1e0d9', 10, 308) ;
@@ -595,8 +600,8 @@ BEGIN
   down := Gui.Button (page, 'Down', 80, 296, 68, 26) ;
   Gui.Listen (list, Heard) ; Gui.Listen (add, Heard) ; Gui.Listen (remove, Heard) ;
   Gui.Listen (up, Heard) ; Gui.Listen (down, Heard) ;
-  c := Words (page, Scope.Series, 'Name', 'Name', Sort.Words, 160, 8, 176) ;
-  c := Words (page, Scope.Series, 'Title', 'Title', Sort.Words, 160, 40, 176) ;
+  c := Words (page, Scope.Series, 'Name', 'Name', Sorts.Words, 160, 8, 176) ;
+  c := Words (page, Scope.Series, 'Title', 'Title', Sorts.Words, 160, 40, 176) ;
   c := Choice (page, Scope.Series, 'Kind', 'Kind', 'Line' + Nl + 'Points' + Nl + 'Band' + Nl + 'Bar', 'Line', 160, 72) ;
   c := Picker (page, Scope.Series, 'Colour', 'Color', '#898781', 160, 104) ;
   c := Check (page, Scope.Series, 'Shown', 'Visible', 'TRUE', 260, 136, 120) ;
@@ -616,6 +621,7 @@ BEGIN
   c := Count (page, Scope.Series, 'Transparency', 'Transparency', '80', 420, 228, 0, 100) ;
   c := Check (page, Scope.Series, 'Band edge', 'Pen.Visible', 'FALSE', 520, 260, 140) ;
   c := Count (page, Scope.Series, 'Edge width', 'Pen.Width', '1', 420, 288, 1, 8) ;
+  c := Check (page, Scope.Series, 'Regression', 'Regression.Visible', 'FALSE', 520, 320, 140) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Export', 0, 0, 0, 0) ;
   export := Gui.Add (Gui.Kind.Memo, page, '', 8, 8, 680, 334) ;

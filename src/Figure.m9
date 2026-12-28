@@ -18,7 +18,13 @@ DEFINITION MODULE Figure ;
        (Hover: its heading's Format, Decimals, Unit, a series' HoverTitle);
      on a number axis Plot.Render: the title, both axes' titles, a
        logarithmic axis, up to four Line series and four Bar series (with
-       error bars) in their Color, and one Points series.
+       error bars) in their Color, and one Points series; a series'
+       Regression (Visible): its least-squares line, the legend giving
+       the slope, intercept, r squared, n and p (m9's Stats.LinReg);
+     a Scatter (X and Y, two series' Names; Pair: Instant, Day or Month;
+       Regression.Visible, true by default): the two series' values
+       paired by time, each a mean over its instant, day or month, drawn
+       one against the other on number axes with their regression.
    The rest (fonts, grids, ticks, labels, the legend, the frame) is kept
    in the spec and drawn when PlotSpec is. *)
 
@@ -122,6 +128,8 @@ IMPORT Fmt ;
 IMPORT Json ;
 IMPORT Math ;
 IMPORT Plot ;
+IMPORT Sort ;
+IMPORT Stats ;
 IMPORT Text ;
 IMPORT Time ;
 
@@ -1637,6 +1645,174 @@ EXCEPT
 | IndexError : RAISE ValueRange
 END Timed ;
 
+(* ---- regression and scatter ---- *)
+
+(* a number for the regression's legend: three significant digits *)
+PROCEDURE Sig (v: F64) : STR RAISES ValueRange =
+VAR
+  d : I64 ;
+BEGIN
+  IF v = 0.0 OR NOT (v = v) THEN RETURN '0' END ;
+  d := 2 - I64 (Math.Floor (Math.Log10 (Math.Abs (v)))) ;
+  IF d < 0 THEN d := 0 END ;
+  IF d > 10 THEN RETURN Fmt.Short (v) END ;
+  RETURN Fmt.Fixed (v, d)
+END Sig ;
+
+(* the regression's legend: y = a x + b, r squared, n and p *)
+PROCEDURE Fit (RO r: Stats.Reg) : STR RAISES ValueRange =
+VAR
+  t, p : STR ;
+BEGIN
+  t := 'y = ' + Sig (r.slope) + ' x ' ;
+  IF r.intercept < 0.0 THEN t := t + '- ' + Sig (-r.intercept) ELSE t := t + '+ ' + Sig (r.intercept) END ;
+  (* a small p in scientific notation: Plot.Render writes a legend as
+     it is given, so a '<' would break its document (m9 0.33.1) *)
+  IF r.p < 0.001 THEN p := $'= ${r.p:.1e}' ELSE p := '= ' + Fmt.Fixed (r.p, 3) END ;
+  RETURN $'${t}, r² = ${Fmt.Fixed (r.r * r.r, 3)}, n = ${r.n}, p ${p}'
+END Fit ;
+
+(* Fitted adds the least-squares line of y on x to Plot's figure as its
+   line k, from the least to the greatest x that has both values, the
+   legend saying the fit; FALSE when there is none (fewer than three
+   pairs, or every x the same) *)
+PROCEDURE Fitted (RO x, y: SLICE OF F64 ; k: I64) : BOOL RAISES ValueRange =
+VAR
+  r : Stats.Reg ;
+  lx, ly : SLICE OF F64 ;
+  lo, hi : F64 ;
+  i : I64 ;
+  any : BOOL ;
+BEGIN
+  r := Stats.LinReg (x, y) ;
+  IF r.n < 3 THEN RETURN FALSE END ;
+  any := FALSE ;
+  lo := 0.0 ;
+  hi := 0.0 ;
+  FOR i := 0 TO LEN (x) - 1 DO
+    IF x[i] = x[i] AND i < LEN (y) AND y[i] = y[i] THEN
+      IF NOT any OR x[i] < lo THEN lo := x[i] END ;
+      IF NOT any OR x[i] > hi THEN hi := x[i] END ;
+      any := TRUE
+    END
+  END ;
+  lx := NEW (F64, 2) ;
+  ly := NEW (F64, 2) ;
+  lx[0] := lo ; lx[1] := hi ;
+  ly[0] := r.intercept + r.slope * lo ;
+  ly[1] := r.intercept + r.slope * hi ;
+  Plot.AddLine (lx, ly, k, Fit (r)) ;
+  RETURN TRUE
+EXCEPT
+| Stats.TooFew, Overflow, IndexError : RETURN FALSE
+END Fitted ;
+
+(* the period a time (nanoseconds) falls in, by pair: the instant, the
+   day or the month, as a number that orders them *)
+PROCEDURE Period (ns: F64 ; RO pair: STR) : F64 RAISES ValueRange =
+VAR
+  iso : STR ;
+BEGIN
+  IF Text.Eq (pair, 'Day') THEN RETURN Math.Floor (ns / NanosADay) END ;
+  IF Text.Eq (pair, 'Month') THEN
+    iso := Time.Iso (Time.Instant (ns / 1.0E9), 0) ;
+    RETURN F64 (12 * Io64 ('Scatter.Pair', SLICE (iso, 0, 4)) + Io64 ('Scatter.Pair', SLICE (iso, 5, 2)))
+  END ;
+  RETURN ns
+EXCEPT
+| BadPath, IndexError : RAISE ValueRange
+END Period ;
+
+(* the means of y over each period of x, the periods ascending *)
+PROCEDURE Means (RO x, y: SLICE OF F64 ; RO pair: STR ; VAR keys, means: SLICE OF F64) : I64 RAISES ValueRange =
+VAR
+  per, out : SLICE OF F64 ;
+  idx : SLICE OF I64 ;
+  n, i, j, k, m : I64 ;
+  sum : F64 ;
+BEGIN
+  n := 0 ;
+  per := NEW (F64, LEN (x)) ;
+  FOR i := 0 TO LEN (x) - 1 DO
+    IF i < LEN (y) AND y[i] = y[i] AND x[i] = x[i] THEN per[n] := Period (x[i], pair) ; n := n + 1 END
+  END ;
+  keys := NEW (F64, n) ;
+  means := NEW (F64, n) ;
+  (* the values present, in the order of per *)
+  j := 0 ;
+  FOR i := 0 TO LEN (x) - 1 DO
+    IF i < LEN (y) AND y[i] = y[i] AND x[i] = x[i] THEN means[j] := y[i] ; j := j + 1 END
+  END ;
+  idx := NEW (I64, n) ;
+  out := NEW (F64, n) ;
+  Sort.ArgF64 (SLICE (per, 0, n), idx) ;
+  m := 0 ;
+  i := 0 ;
+  WHILE i < n DO
+    k := i ;
+    sum := 0.0 ;
+    WHILE k < n AND per[idx[k]] = per[idx[i]] DO sum := sum + means[idx[k]] ; k := k + 1 END ;
+    keys[m] := per[idx[i]] ;
+    out[m] := sum / F64 (k - i) ;
+    m := m + 1 ;
+    i := k
+  END ;
+  means := out ;
+  RETURN m
+EXCEPT
+| Sort.NotANumber, IndexError : RETURN 0
+END Means ;
+
+(* the series named name: its index, -1 none *)
+PROCEDURE IndexOf (RO spec, name: STR) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO Count (spec) - 1 DO
+    IF Text.Eq (Str (spec, 'Series[' + Fmt.I64Str (i) + '].Name', ''), name) THEN RETURN i END
+  END ;
+  RETURN -1
+END IndexOf ;
+
+(* a Scatter: Scatter.X's and Scatter.Y's values paired by period, one
+   against the other, with their regression *)
+PROCEDURE Scattered (RO spec: STR ; RO data: SLICE OF Data) : STR RAISES ValueRange =
+VAR
+  dx, dy : Data ;
+  kx, mx, ky, my, px, py : SLICE OF F64 ;
+  nx, ny, i, j, n, ix, iy : I64 ;
+  pair, xt, yt : STR ;
+BEGIN
+  Plot.ClearFigure () ;
+  pair := Str (spec, 'Scatter.Pair', 'Instant') ;
+  ix := IndexOf (spec, Str (spec, 'Scatter.X', '')) ;
+  iy := IndexOf (spec, Str (spec, 'Scatter.Y', '')) ;
+  xt := Str (spec, 'BottomAxis.Title.Text', '') ;
+  yt := Str (spec, 'LeftAxis.Title.Text', '') ;
+  IF ix >= 0 AND iy >= 0 AND Values (spec, data, ix, TRUE, dx) AND Values (spec, data, iy, TRUE, dy) THEN
+    IF Text.BLen (xt) = 0 THEN xt := TitleOf (spec, 'Series[' + Fmt.I64Str (ix) + ']') END ;
+    IF Text.BLen (yt) = 0 THEN yt := TitleOf (spec, 'Series[' + Fmt.I64Str (iy) + ']') END ;
+    nx := Means (dx.x, dx.y, pair, kx, mx) ;
+    ny := Means (dy.x, dy.y, pair, ky, my) ;
+    px := NEW (F64, Math.MinI64 (nx, ny)) ;
+    py := NEW (F64, Math.MinI64 (nx, ny)) ;
+    (* the periods both have, in order *)
+    i := 0 ; j := 0 ; n := 0 ;
+    WHILE i < nx AND j < ny DO
+      IF kx[i] < ky[j] THEN i := i + 1
+      ELSIF ky[j] < kx[i] THEN j := j + 1
+      ELSE px[n] := mx[i] ; py[n] := my[j] ; n := n + 1 ; i := i + 1 ; j := j + 1 END
+    END ;
+    Plot.SetDots (SLICE (px, 0, n), SLICE (py, 0, n)) ;
+    IF On (spec, 'Scatter.Regression.Visible', TRUE) THEN
+      IF Fitted (SLICE (px, 0, n), SLICE (py, 0, n), 0) THEN END
+    END
+  END ;
+  RETURN Plot.Render (Heading (spec), xt, yt)
+EXCEPT
+| IndexError : RAISE ValueRange
+END Scattered ;
+
 (* the figure on a number axis, by Plot.Render *)
 PROCEDURE Numbered (RO spec: STR ; RO data: SLICE OF Data) : STR RAISES ValueRange =
 VAR
@@ -1655,12 +1831,18 @@ BEGIN
     kind := Str (spec, s + '.Kind', 'Line') ;
     IF On (spec, s + '.Visible', TRUE) AND Values (spec, data, i, FALSE, d) THEN
       IF Text.Eq (kind, 'Points') THEN
-        IF NOT dots THEN Plot.SetDots (d.x, d.y) ; dots := TRUE END
+        IF NOT dots THEN Plot.SetDots (d.x, d.y) ; dots := TRUE END ;
+        IF On (spec, s + '.Regression.Visible', FALSE) AND k < 4 THEN
+          IF Fitted (d.x, d.y, k) THEN k := k + 1 END
+        END
       ELSIF Text.Eq (kind, 'Line') AND k < 4 THEN
         Plot.AddLine (d.x, d.y, k, TitleOf (spec, s)) ;
         color := Str (spec, s + '.Color', '') ;
         IF Text.BLen (color) > 0 THEN Plot.SetLineColor (k, color) END ;
-        k := k + 1
+        k := k + 1 ;
+        IF On (spec, s + '.Regression.Visible', FALSE) AND k < 4 THEN
+          IF Fitted (d.x, d.y, k) THEN k := k + 1 END
+        END
       ELSIF Text.Eq (kind, 'Bar') AND nbar < 4 THEN
         (* Plot's bars, and their error bars *)
         Plot.AddBars (d.x, d.y, nbar, TitleOf (spec, s)) ;
@@ -1678,6 +1860,7 @@ END Numbered ;
 
 PROCEDURE Draw (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange =
 BEGIN
+  IF Has (spec, 'Scatter') THEN RETURN Scattered (spec, data) END ;
   IF On (spec, 'BottomAxis.DateTime', FALSE) THEN RETURN Timed (spec, data, width, height) END ;
   RETURN Numbered (spec, data)
 END Draw ;

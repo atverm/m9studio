@@ -113,4 +113,6 @@ rc=0; sh test/heat.sh > "$W/heat" 2>&1 || rc=$?
 [ $rc = 0 ] || [ $rc = 77 ] || fail "the map's colour layer against PROJ, numpy and matplotlib" "$W/heat"
 rc=0; sh test/grid.sh > "$W/grid" 2>&1 || rc=$?
 [ $rc = 0 ] || [ $rc = 77 ] || fail "the Grid example's reader against Python's zarr" "$W/grid"
-echo "stage2: the door, the files, and a form drawn, one of every control, run on both sides and edited by hand; $(tail -1 "$W/numbers" | sed 's/^numbers: //'); $(tail -1 "$W/keywords" | sed 's/^keywords: //'); $(head -1 "$W/figure" | sed 's/^figure: //'); $(tail -1 "$W/curvespec" | sed 's/^curvespec: //'); $(tail -1 "$W/globe" | sed 's/^globe: //'); $(tail -1 "$W/heat" | sed 's/^heat: //'); $(tail -1 "$W/grid" | sed 's/^grid: //'), as expected"
+rc=0; sh test/scatter.sh > "$W/scatter" 2>&1 || rc=$?
+[ $rc = 0 ] || [ $rc = 77 ] || fail "a figure's regressions against scipy" "$W/scatter"
+echo "stage2: the door, the files, and a form drawn, one of every control, run on both sides and edited by hand; $(tail -1 "$W/numbers" | sed 's/^numbers: //'); $(tail -1 "$W/keywords" | sed 's/^keywords: //'); $(head -1 "$W/figure" | sed 's/^figure: //'); $(tail -1 "$W/curvespec" | sed 's/^curvespec: //'); $(tail -1 "$W/globe" | sed 's/^globe: //'); $(tail -1 "$W/heat" | sed 's/^heat: //'); $(tail -1 "$W/grid" | sed 's/^grid: //'); $(tail -1 "$W/scatter" | sed 's/^scatter: //'), as expected"
