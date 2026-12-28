@@ -6,14 +6,14 @@
 # scales (percentiles, fixed and symmetric, logarithmic; viridis and
 # coolwarm; opacities from 0.5 to 1), the scale's ends and every 7th pixel
 # worked out by test/heat/heat.py.  It needs PROJ (proj, invproj) and a
-# Python with numpy and matplotlib: HEATPY names it, else python3; exit
+# Python with numpy, matplotlib and cmocean: HEATPY names it, else python3; exit
 # status 77 without them.
 set -e
 cd "$(dirname "$0")/.."
 . ./m9env.sh
 PY=${HEATPY:-python3}
 command -v proj > /dev/null && command -v invproj > /dev/null || { echo "heat: skipped: no PROJ (proj, invproj) here"; exit 77; }
-"$PY" -I -c 'import numpy, matplotlib' 2> /dev/null || { echo "heat: skipped: no numpy and matplotlib in $PY (set HEATPY)"; exit 77; }
+"$PY" -I -c 'import numpy, matplotlib, cmocean' 2> /dev/null || { echo "heat: skipped: no numpy, matplotlib and cmocean in $PY (set HEATPY)"; exit 77; }
 W=$(mktemp -d)
 cp test/heat/HeatCheck.m9 "$W/"
 (cd "$W" && "$M9C" -I "$OLDPWD/src" --make -o check HeatCheck.m9 > build.log 2>&1) ||

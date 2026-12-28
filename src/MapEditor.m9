@@ -256,7 +256,7 @@ BEGIN
   graticule := Spin (lines, 'Every', 10, 4, 0, 90) ;
   l := Gui.Label (lines, 'degrees (0: none)', 196, 8, 180, 20) ;
   grid := Gui.Add (Gui.Kind.GroupBox, win, 'Grid colours', 424, 8, 260, 348) ;
-  palette := Choice (grid, 'Palette', 'Viridis' + Nl + 'Coolwarm', 8, 6) ;
+  palette := Choice (grid, 'Palette', 'Viridis' + Nl + 'Coolwarm' + Nl + 'Cividis' + Nl + 'Turbo' + Nl + 'Thermal' + Nl + 'Red-blue', 8, 6) ;
   opacity := Spin (grid, 'Opacity', 8, 40, 0, 100) ;
   l := Gui.Label (grid, '%', 190, 44, 30, 20) ;
   ends := Choice (grid, 'Ends', 'Percentiles' + Nl + 'Fixed values', 8, 74) ;

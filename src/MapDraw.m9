@@ -71,8 +71,9 @@ TYPE
     values : SLICE OF F64 ;
   END ;
 
-  Palette = (Viridis, Coolwarm) ;
-    (* Plot's colour maps (m9's Plot.Cmap) *)
+  Palette = (Viridis, Coolwarm, Cividis, Turbo, Thermal, RdBuR) ;
+    (* Plot's colour maps (m9's Plot.Cmap), matplotlib's 256 colours each;
+       Thermal is cmocean's, RdBuR blue for low and red for high *)
 
   (* how values become colours.  The ends are low and high as values
      when fixed, else as percentiles of the values present (numpy's
@@ -848,30 +849,41 @@ PROCEDURE Ends (RO s: Scale ; RO g: Grid ; VAR lo, hi: F64) : BOOL RAISES ValueR
 VAR
   m : Map.Scale ;
   vals : SLICE OF F64 ;
-  big : F64 ;
+  one : SLICE OF F64 ;
 BEGIN
-  IF s.fixed THEN
-    lo := s.low ;
-    hi := s.high
-  ELSE
-    IF LEN (g.lons) * LEN (g.lats) # LEN (g.values) OR LEN (g.values) = 0 THEN RETURN FALSE END ;
-    m.log := s.log ;
-    m.low := s.low ;
-    m.high := s.high ;
-    m.alpha := s.alpha ;
+  m.log := s.log ;
+  m.low := s.low ;
+  m.high := s.high ;
+  m.alpha := s.alpha ;
+  m.fixed := s.fixed ;
+  m.symmetric := s.symmetric AND NOT s.log ;   (* Map refuses both *)
+  m.cmap := Cmap (s.palette) ;
+  IF LEN (g.lons) * LEN (g.lats) = LEN (g.values) AND LEN (g.values) > 0 THEN
     vals := g.values ;
-    IF NOT Map.Range (m, GRID (vals, LEN (g.lats), LEN (g.lons)), lo, hi) THEN RETURN FALSE END
+    (* a field of one value has no scale *)
+    RETURN Map.Range (m, GRID (vals, LEN (g.lats), LEN (g.lons)), lo, hi) AND (hi > lo)
+  ELSIF s.fixed THEN
+    (* fixed ends need no values: a legend before the grid comes *)
+    one := NEW (F64, 1) ;
+    one[0] := s.low ;
+    RETURN Map.Range (m, GRID (one, 1, 1), lo, hi) AND (hi > lo)
   END ;
-  IF s.symmetric AND NOT s.log THEN
-    big := Math.Max (Math.Abs (lo), Math.Abs (hi)) ;
-    lo := -big ;
-    hi := big
-  END ;
-  IF s.log AND NOT (lo > 0.0) THEN RETURN FALSE END ;
-  RETURN hi > lo
+  RETURN FALSE
 EXCEPT
-| Faults.BadArg, Faults.SizeError : RETURN FALSE
+| Faults.BadArg, Faults.SizeError, IndexError : RETURN FALSE
 END Ends ;
+
+PROCEDURE Cmap (p: Palette) : Plot.Cmap =
+BEGIN
+  CASE p OF
+  | Viridis : RETURN Plot.Cmap.Viridis
+  | Coolwarm : RETURN Plot.Cmap.Coolwarm
+  | Cividis : RETURN Plot.Cmap.Cividis
+  | Turbo : RETURN Plot.Cmap.Turbo
+  | Thermal : RETURN Plot.Cmap.Thermal
+  | RdBuR : RETURN Plot.Cmap.RdBuR
+  END
+END Cmap ;
 
 (* a palette's colours, Levels of them, three bytes each *)
 PROCEDURE Ramp (VAR pool: POOL ; p: Palette) : SLICE OF BYTE RAISES ValueRange =
@@ -882,10 +894,7 @@ VAR
 BEGIN
   out := NEW (pool, BYTE, 3 * Levels) ;
   FOR k := 0 TO Levels - 1 DO
-    CASE p OF
-    | Viridis : hex := Plot.CmapHex (Plot.Cmap.Viridis, F64 (k) / F64 (Levels - 1))
-    | Coolwarm : hex := Plot.CmapHex (Plot.Cmap.Coolwarm, F64 (k) / F64 (Levels - 1))
-    END ;
+    hex := Plot.CmapHex (Cmap (p), F64 (k) / F64 (Levels - 1)) ;
     out[3 * k] := BYTE (16 * Hexit (hex, 1) + Hexit (hex, 2)) ;
     out[3 * k + 1] := BYTE (16 * Hexit (hex, 3) + Hexit (hex, 4)) ;
     out[3 * k + 2] := BYTE (16 * Hexit (hex, 5) + Hexit (hex, 6))

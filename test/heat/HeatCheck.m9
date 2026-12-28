@@ -19,7 +19,7 @@ CONST
   NLon = 72 ; NLat = 36 ;
   Every = 7 ;                  (* the pixels printed: every 7th of each row and column *)
   Names = ['NaturalEarth', 'PlateCarree', 'Orthographic'] ;
-  Palettes = ['Viridis', 'Coolwarm'] ;
+  Palettes = ['viridis', 'coolwarm', 'cividis', 'turbo', 'thermal', 'RdBu_r'] ;   (* matplotlib's names *)
 
 VAR
   pool : POOL ;
@@ -52,7 +52,7 @@ BEGIN
     FOR i := 0 TO NLon - 1 DO g.values[j * NLon + i] := Field (g.lons[i], g.lats[j]) END
   END ;
   Io.WriteLine ($'grid ${NLon} ${NLat} -177.5 5.0 -87.5 5.0') ;
-  FOR k := 0 TO 3 DO
+  FOR k := 0 TO 7 DO
     v := MapDraw.World () ;
     s := MapDraw.Plain () ;
     CASE k OF
@@ -64,9 +64,13 @@ BEGIN
     | 2 : v.proj := MapDraw.Projection.Orthographic ;      (* the globe over the Atlantic, log *)
           v.west := -60.0 ; v.east := 20.0 ; v.south := 0.0 ; v.north := 60.0 ;
           s.log := TRUE ; s.low := 5.0 ; s.high := 95.0 ; s.alpha := 1.0
-    ELSE v.proj := MapDraw.Projection.NaturalEarth ;       (* across the date line, coolwarm by percentiles *)
+    | 3 : v.proj := MapDraw.Projection.NaturalEarth ;       (* across the date line, coolwarm by percentiles *)
           v.west := 120.0 ; v.east := 260.0 ; v.south := -60.0 ; v.north := 60.0 ;
           s.palette := MapDraw.Palette.Coolwarm ; s.low := 10.0 ; s.high := 90.0 ; s.alpha := 0.5
+    | 4 : s.palette := MapDraw.Palette.Cividis ; s.alpha := 1.0      (* the world in each new map *)
+    | 5 : s.palette := MapDraw.Palette.Turbo ; s.alpha := 1.0
+    | 6 : s.palette := MapDraw.Palette.Thermal ; s.alpha := 1.0
+    ELSE s.palette := MapDraw.Palette.RdBuR ; s.symmetric := TRUE ; s.alpha := 1.0
     END ;
     Io.WriteLine ($'case ${Names[ORD (v.proj)]} ${v.west} ${v.east} ${v.south} ${v.north} ${W} ${H} ${Palettes[ORD (s.palette)]} ${One (s.fixed)} ${s.low} ${s.high} ${One (s.symmetric)} ${One (s.log)} ${s.alpha}') ;
     ok := MapDraw.Ends (s, g, lo, hi) ;

@@ -9,9 +9,9 @@ out without MapDraw:
   - its cell: the grid's centres, a cell reaching halfway to the next;
   - the scale's ends: fixed, or numpy's percentiles of the values present
     (positive ones for a log scale); symmetric makes them -m .. m;
-  - its colour: matplotlib's colour map at the value's step of 256, as
-    m9's Plot has it (five of matplotlib's colours, straight between:
-    colour below), laid over the sea (#eef4f7) at the scale's opacity.
+  - its colour: matplotlib's colour map at the value's step of 256
+    (cmocean's for thermal), laid over the sea (#eef4f7) at the scale's
+    opacity.
 A pixel within a millionth of a degree of a cell's edge, or of a step's,
 or where PROJ and the layer disagree on the world's edge by less than a
 pixel, is not compared; how many were left out is said.
@@ -21,6 +21,7 @@ import sys
 
 import numpy as np
 import matplotlib
+import matplotlib.colors
 
 MARGIN = 6
 STEPS = 48
@@ -39,25 +40,16 @@ def run(tool, args, pairs):
     return rows
 
 
-# Moreland's diverging map (K. Moreland, "Diverging Color Maps for
-# Scientific Visualization", 2009, its table) at t = 0, 1/4, 1/2, 3/4, 1;
-# matplotlib's coolwarm rounds a few of them otherwise
-MORELAND = [(59, 76, 192), (124, 159, 249), (221, 221, 221), (245, 156, 125), (180, 4, 38)]
-
-
 def colour(name, t):
-    # m9 0.33.1's Plot.Cmap: five colours, at t = 0, 1/4, 1/2, 3/4 and 1,
-    # straight between them: viridis' from matplotlib, coolwarm's
-    # Moreland's (m9 is asked for the whole maps; then this is the map at t)
-    if name == 'coolwarm':
-        anchors = [[c / 255 for c in rgb] for rgb in MORELAND]
+    # matplotlib's own map at t, rounded to octets as to_hex rounds;
+    # Thermal is cmocean's
+    if name == 'thermal':
+        import cmocean
+        ramp = cmocean.cm.thermal
     else:
         ramp = matplotlib.colormaps[name]
-        anchors = [ramp(k / 4)[:3] for k in range(5)]
-    a = min(int(t * 4), 3)
-    u = t * 4 - a
-    c0, c1 = anchors[a], anchors[a + 1]
-    return [int(round((c0[n] + (c1[n] - c0[n]) * u) * 255)) for n in range(3)]
+    h = matplotlib.colors.to_hex(ramp(t))
+    return [int(h[i:i + 2], 16) for i in (1, 3, 5)]
 
 
 def fitted(proj, west, east, south, north, w, h):
@@ -131,7 +123,7 @@ def main():
                     t = min(max(t, 0.0), 1.0)
                     edge = edge or abs(t * (LEVELS - 1) % 1 - 0.5) < 1e-6
                     k = int(np.floor(t * (LEVELS - 1) + 0.5))
-                    col = colour(pal.lower(), k / (LEVELS - 1))
+                    col = colour(pal, k / (LEVELS - 1))
                     want = tuple(int(np.floor(SEA[n] * (1 - alpha) + col[n] * alpha + 0.5)) for n in range(3))
             got = (r, g, b)
             if edge:

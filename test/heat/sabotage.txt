@@ -1,8 +1,12 @@
 # what~a text the gate must print~text in src/MapDraw.m9 (once)~its replacement
-percentiles not taken~ends~    m.low := s.low ;~    m.low := 0.0 ;
-symmetric ignored~ends~    lo := -big ;~
+percentiles not taken~ends~  m.low := s.low ;~  m.low := 0.0 ;
+symmetric ignored~ends~  m.symmetric := s.symmetric AND NOT s.log ;   (* Map refuses both *)~  m.symmetric := FALSE ;
+fixed ends ignored~ends~  m.fixed := s.fixed ;~  m.fixed := FALSE ;
 a cell half a step off~not (~  k := I64 (Math.Floor ((a - axis[0]) / d + 0.5)) ;~  k := I64 (Math.Floor ((a - axis[0]) / d)) ;
 opacity ignored~not (~  a := Math.Clamp (s.alpha, 0.0, 1.0) ;~  a := 1.0 ;
-the palette ignored~not (~    | Coolwarm : hex := Plot.CmapHex (Plot.Cmap.Coolwarm, F64 (k) / F64 (Levels - 1))~    | Coolwarm : hex := Plot.CmapHex (Plot.Cmap.Viridis, F64 (k) / F64 (Levels - 1))
+the palette ignored~not (~  | Coolwarm : RETURN Plot.Cmap.Coolwarm~  | Coolwarm : RETURN Plot.Cmap.Viridis
+thermal drawn as turbo~not (~  | Thermal : RETURN Plot.Cmap.Thermal~  | Thermal : RETURN Plot.Cmap.Turbo
+red-blue drawn as coolwarm~not (~  | RdBuR : RETURN Plot.Cmap.RdBuR~  | RdBuR : RETURN Plot.Cmap.Coolwarm
+cividis drawn as viridis~not (~  | Cividis : RETURN Plot.Cmap.Cividis~  | Cividis : RETURN Plot.Cmap.Viridis
 log ignored~not (~  IF s.log THEN~  IF FALSE THEN
 the globe's pixel place turned~not (~  | Orthographic : IF NOT GlobeBack (x, y, f.lat0, rel, lat) THEN RETURN FALSE END~  | Orthographic : IF NOT GlobeBack (-x, y, f.lat0, rel, lat) THEN RETURN FALSE END
