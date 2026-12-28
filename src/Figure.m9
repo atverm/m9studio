@@ -12,13 +12,13 @@ DEFINITION MODULE Figure ;
    Draw draws the part of a spec that m9's Plot draws now:
      on a time axis (BottomAxis.DateTime) Plot.Chart: the title, the left
        axis' title, both ranges, Line series with their width, line style,
-       markers and end label, a band in two depths (Band series with a
-       Depth: Inner, Outer or Both), one
-       Points series, each series' Color, and the readout under the mouse
+       markers (Pointer: Visible, Style, Size, Legend) and end label, a
+       band in two depths (Band series with a Depth: Inner, Outer or
+       Both), Bar series with error bars (Data.Error), one Points series, each series' Color, and the readout under the mouse
        (Hover: its heading's Format, Decimals, Unit, a series' HoverTitle);
      on a number axis Plot.Render: the title, both axes' titles, a
-       logarithmic axis, up to four Line series in their Color, and one
-       Points series.
+       logarithmic axis, up to four Line series and four Bar series (with
+       error bars) in their Color, and one Points series.
    The rest (fonts, grids, ticks, labels, the legend, the frame) is kept
    in the spec and drawn when PlotSpec is. *)
 
@@ -30,6 +30,9 @@ TYPE
                                     the epoch, as PlotSpec takes it; NaN
                                     in y is a missing value *)
     low, high : SLICE OF F64 ;   (* a band's two edges, in the place of y *)
+    error : SLICE OF F64 ;       (* a Bar series' uncertainty at each y: its
+                                    error bar runs from y - error to y + error;
+                                    none drawn where it is NaN or negative *)
   END ;
 
 EXCEPTION
@@ -66,7 +69,7 @@ PROCEDURE Count (RO spec: STR) : I64 ;
 
 PROCEDURE AddSeries (RO spec, name, kind: STR) : STR RAISES BadPath ;
   (* AddSeries answers the spec with a series more, last: its Name and
-     its Kind (Line, Points, Band) *)
+     its Kind (Line, Points, Band, Bar) *)
 
 PROCEDURE Swap (RO spec: STR ; i, j: I64) : STR RAISES BadPath ;
   (* Swap answers the spec with series i and j in each other's place, so
@@ -129,11 +132,15 @@ TYPE
     r : F64 ;                    (* Pointer.Size: from the centre to the edge, in pixels *)
     hex : STR ;                  (* its key's colour, which Draw swaps as the line's *)
     plain : BOOL ;               (* neither a Style nor a Size: Plot's circles where it draws them *)
+    legend : BOOL ;              (* the marker on its line in the legend too (Pointer.Legend) *)
+    bar : BOOL ;                 (* a Bar series: Figure's bars in the place of the line *)
+    err : SLICE OF F64 ;         (* its error bars' half lengths *)
   END ;
 
 CONST
   PlotR = 2.8 ;                (* Plot's marker, from its centre to its edge *)
   MaxMarks = 40 ;              (* Plot's: past this many points in the window it marks no line *)
+  LegendR = 6.0 ;              (* the largest marker the legend's row holds *)
 
 CONST
   NanosADay = 86400.0E9 ;
@@ -690,6 +697,7 @@ BEGIN
   d.y := Column (spec, s + '.Data.Y', FALSE) ;
   d.low := Column (spec, s + '.Data.Low', FALSE) ;
   d.high := Column (spec, s + '.Data.High', FALSE) ;
+  d.error := Column (spec, s + '.Data.Error', FALSE) ;
   RETURN LEN (d.x) > 0
 EXCEPT
 | IndexError : RETURN FALSE
@@ -910,11 +918,165 @@ BEGIN
     rest := SLICE (rest, at, Text.BLen (rest) - at) ;
     e := Text.Find (rest, '/>') + 2 ;
     tag := SLICE (rest, 0, e) ;
-    IF shaped THEN out := out + Shape (m.shape, m.hex, key, AttrNum (tag, 'cx'), AttrNum (tag, 'cy'), m.r) END ;
+    IF shaped THEN out := out + Shape (m.shape, m.hex, key, AttrNum (tag, 'cx'), AttrNum (tag, 'cy'), Math.Min (m.r, LegendR)) END ;
     rest := SLICE (rest, e, Text.BLen (rest) - e)
   END ;
   RETURN out + rest
 END Unmarked ;
+
+(* doc with the marker m on the middle of the legend's swatch of the line
+   of key: Plot's short path, d="Mx yh22"; in the swatch's place when
+   instead *)
+PROCEDURE Swatched (RO doc, key: STR ; RO m: Marks ; instead: BOOL) : STR RAISES ValueRange, IndexError =
+VAR
+  at, e : I64 ;
+  rest, tag, d : STR ;
+  parts : SLICE OF STR ;
+BEGIN
+  at := Text.Find (doc, '<path class="cv-line cv-k-' + key + '"') ;
+  WHILE at >= 0 DO
+    rest := SLICE (doc, at, Text.BLen (doc) - at) ;
+    e := Text.Find (rest, '/>') + 2 ;
+    tag := SLICE (rest, 0, e) ;
+    d := ' d="' ;
+    IF Text.Find (tag, d) >= 0 THEN
+      d := SLICE (tag, Text.Find (tag, d) + 4, Text.BLen (tag) - Text.Find (tag, d) - 4) ;
+      d := SLICE (d, 0, Text.FindChar (d, '"')) ;
+      IF Text.EndsWith (d, 'h22') AND Text.StartsWith (d, 'M') THEN
+        parts := Text.Fields (SLICE (d, 1, Text.BLen (d) - 4), ' ') ;
+        IF LEN (parts) = 2 THEN
+          IF instead THEN
+            RETURN SLICE (doc, 0, at)
+                   + Shape (m.shape, m.hex, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), Math.Min (m.r, LegendR))
+                   + SLICE (doc, at + e, Text.BLen (doc) - at - e)
+          END ;
+          RETURN SLICE (doc, 0, at + e)
+                 + Shape (m.shape, m.hex, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), Math.Min (m.r, LegendR))
+                 + SLICE (doc, at + e, Text.BLen (doc) - at - e)
+        END
+      END
+    END ;
+    e := Text.Find (SLICE (doc, at + 1, Text.BLen (doc) - at - 1), '<path class="cv-line cv-k-' + key + '"') ;
+    IF e < 0 THEN at := -1 ELSE at := at + 1 + e END
+  END ;
+  RETURN doc
+END Swatched ;
+
+(* Bars draws the bars of the Bar lines of c (m says which), in the
+   plot's rectangle l, t, r, b whose bottom and top stand for y0 and y1:
+   each centred on its time, from the value 0 (or the plot's edge nearer
+   to it) to its value, the Bar series side by side in each slot, which
+   is the narrowest step between two times of any of them; then each
+   error bar, a whisker from y - error to y + error with a cap at each end *)
+PROCEDURE Bars (RO c: Plot.ChartSpec ; RO m: SLICE OF Marks ; l, t, r, b, y0, y1: F64) : STR RAISES ValueRange, IndexError =
+VAR
+  out, whiskers : STR ;
+  i, j, nbar, at : I64 ;
+  step, w, x, y, base, top, e, half, sx : F64 ;
+BEGIN
+  out := '' ;
+  whiskers := '' ;
+  nbar := 0 ;
+  FOR i := 0 TO LEN (m) - 1 DO IF m[i].bar THEN nbar := nbar + 1 END END ;
+  step := Slot (c, m) ;
+  IF nbar = 0 THEN RETURN '' END ;
+  sx := (r - l) / (c.x1 - c.x0) ;
+  w := 0.8 * step * sx / F64 (nbar) ;
+  base := Math.Clamp (b - (0.0 - y0) / (y1 - y0) * (b - t), t, b) ;
+  at := 0 ;
+  FOR i := 0 TO LEN (m) - 1 DO
+    IF m[i].bar THEN
+      FOR j := 0 TO LEN (c.lines[i].x) - 1 DO
+        y := c.lines[i].y[j] ;
+        IF y = y AND c.lines[i].x[j] >= c.x0 AND c.lines[i].x[j] <= c.x1 THEN
+          x := l + (c.lines[i].x[j] - c.x0) * sx + (F64 (at) - F64 (nbar - 1) / 2.0) * w ;
+          top := b - (y - y0) / (y1 - y0) * (b - t) ;
+          out := out + $'<rect class="cv-bar cv-k-${c.lines[i].key}" fill="${m[i].hex}" x="${N (x - w / 2.0)}" y="${N (Math.Min (top, base))}" width="${N (w)}" height="${N (Math.Abs (base - top))}"/>' ;
+          IF j < LEN (m[i].err) THEN
+            e := m[i].err[j] ;
+            IF e = e AND e >= 0.0 THEN
+              half := Math.Max (w / 4.0, 2.0) ;
+              whiskers := whiskers + $'<path class="cv-error cv-k-${c.lines[i].key}" fill="none" stroke="#0b0b0b" stroke-width="1.2" d="M${N (x)} ${N (top - e / (y1 - y0) * (b - t))}V${N (top + e / (y1 - y0) * (b - t))}M${N (x - half)} ${N (top - e / (y1 - y0) * (b - t))}H${N (x + half)}M${N (x - half)} ${N (top + e / (y1 - y0) * (b - t))}H${N (x + half)}"/>'
+            END
+          END
+        END
+      END ;
+      at := at + 1
+    END
+  END ;
+  RETURN out + whiskers
+END Bars ;
+
+(* the narrowest step between two times of the Bar lines of c, in days:
+   a slot, which their bars share; a day when they have no two times *)
+PROCEDURE Slot (RO c: Plot.ChartSpec ; RO m: SLICE OF Marks) : F64 RAISES IndexError =
+VAR
+  i, j : I64 ;
+  step : F64 ;
+BEGIN
+  step := 0.0 ;
+  FOR i := 0 TO LEN (m) - 1 DO
+    IF m[i].bar THEN
+      FOR j := 1 TO LEN (c.lines[i].x) - 1 DO
+        IF c.lines[i].x[j] - c.lines[i].x[j - 1] > 0.0 AND (step = 0.0 OR c.lines[i].x[j] - c.lines[i].x[j - 1] < step) THEN
+          step := c.lines[i].x[j] - c.lines[i].x[j - 1]
+        END
+      END
+    END
+  END ;
+  IF step = 0.0 THEN RETURN 1.0 END ;
+  RETURN step
+END Slot ;
+
+(* Barred: a window and a value axis Plot chooses itself make room for
+   the bars, as Plot's own bars do: the window half a slot wider at each
+   end, so that the first and the last bar are whole; the value axis
+   from the least to the greatest of every value shown in the window
+   and 0, error bars too, a twentieth more at the ends that are not 0 *)
+PROCEDURE Barred (RO spec: STR ; VAR c: Plot.ChartSpec ; RO m: SLICE OF Marks) RAISES IndexError, ValueRange =
+VAR
+  i, j : I64 ;
+  lo, hi, y, e, pad : F64 ;
+  any : BOOL ;
+BEGIN
+  any := FALSE ;
+  FOR i := 0 TO LEN (m) - 1 DO IF m[i].bar THEN any := TRUE END END ;
+  IF NOT any THEN RETURN END ;
+  IF On (spec, 'BottomAxis.Automatic', TRUE) THEN
+    pad := Slot (c, m) / 2.0 ;
+    c.x0 := c.x0 - pad ;
+    c.x1 := c.x1 + pad
+  END ;
+  IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN RETURN END ;
+  lo := 0.0 ;
+  hi := 0.0 ;
+  FOR i := 0 TO LEN (m) - 1 DO
+    FOR j := 0 TO LEN (c.lines[i].x) - 1 DO
+      y := c.lines[i].y[j] ;
+      IF y = y AND c.lines[i].x[j] >= c.x0 AND c.lines[i].x[j] <= c.x1 THEN
+        e := 0.0 ;
+        IF m[i].bar AND j < LEN (m[i].err) AND m[i].err[j] = m[i].err[j] AND m[i].err[j] > 0.0 THEN e := m[i].err[j] END ;
+        lo := Math.Min (lo, y - e) ;
+        hi := Math.Max (hi, y + e)
+      END
+    END
+  END ;
+  IF c.band THEN
+    FOR j := 0 TO LEN (c.bandX) - 1 DO
+      IF c.bandX[j] >= c.x0 AND c.bandX[j] <= c.x1 THEN
+        IF c.outerLo[j] = c.outerLo[j] THEN lo := Math.Min (lo, c.outerLo[j]) END ;
+        IF c.outerHi[j] = c.outerHi[j] THEN hi := Math.Max (hi, c.outerHi[j]) END
+      END
+    END
+  END ;
+  pad := (hi - lo) / 20.0 ;
+  IF pad <= 0.0 THEN pad := 1.0 END ;
+  IF hi > 0.0 THEN hi := hi + pad END ;
+  IF lo < 0.0 THEN lo := lo - pad END ;
+  IF hi <= lo THEN hi := lo + 1.0 END ;
+  c.y0 := lo ;
+  c.y1 := hi
+END Barred ;
 
 (* Marked draws the markers that the lines of c ask for (m, a line
    each) into svg, Plot's figure of c: on every point in the window, in
@@ -927,13 +1089,14 @@ CONST
   Clip = '<g clip-path="url(#cv-clip)">' ;
   Rect = '<clipPath id="cv-clip"><rect ' ;
 VAR
-  head, body, tail, rest, tag, key, more : STR ;
+  head, body, tail, rest, tag, key, more, bars : STR ;
   i, j, at, e, depth : I64 ;
   l, t, r, b, y0, y1, x, y : F64 ;
   any : BOOL ;
+  sq : Marks ;
 BEGIN
   any := FALSE ;
-  FOR i := 0 TO LEN (m) - 1 DO IF m[i].on THEN any := TRUE END END ;
+  FOR i := 0 TO LEN (m) - 1 DO IF m[i].on OR m[i].legend OR m[i].bar THEN any := TRUE END END ;
   IF NOT any THEN RETURN svg END ;
   at := Text.Find (svg, Rect) ;
   IF at < 0 THEN RETURN svg END ;
@@ -966,7 +1129,18 @@ BEGIN
   body := SLICE (rest, 0, e) ;
   tail := SLICE (rest, e, Text.BLen (rest) - e) ;
   more := '' ;
+  bars := Bars (c, m, l, t, r, b, y0, y1) ;
   FOR i := 0 TO LEN (m) - 1 DO
+    IF m[i].bar THEN
+      (* Plot's dots of the line with no pen go; its legend's becomes a
+         square of the bars' colour *)
+      sq := m[i] ;
+      sq.shape := 'Rectangle' ;
+      sq.r := 5.0 ;
+      head := Swatched (Unmarked (head, c.lines[i].key, TRUE, sq), c.lines[i].key, sq, TRUE) ;
+      body := Unmarked (body, c.lines[i].key, FALSE, m[i])
+    END ;
+    IF m[i].legend AND c.lines[i].width > 0.0 THEN head := Swatched (head, c.lines[i].key, m[i], FALSE) END ;
     IF m[i].on THEN
       key := c.lines[i].key ;
       head := Unmarked (head, key, TRUE, m[i]) ;
@@ -982,7 +1156,7 @@ BEGIN
       END
     END
   END ;
-  RETURN head + body + more + tail
+  RETURN head + bars + body + more + tail
 EXCEPT
 | IndexError : RETURN svg
 END Marked ;
@@ -1100,7 +1274,17 @@ BEGIN
         marks[k].shape := Str (spec, s + '.Pointer.Style', 'Circle') ;
         marks[k].r := Num (spec, s + '.Pointer.Size', PlotR) ;
         marks[k].plain := NOT Has (spec, s + '.Pointer.Style') AND NOT Has (spec, s + '.Pointer.Size') ;
+        marks[k].legend := marks[k].on AND On (spec, s + '.Pointer.Legend', TRUE) ;
         marks[k].hex := KeyHex[key] ;
+        marks[k].bar := Text.Eq (kind, 'Bar') ;
+        marks[k].err := d.error ;
+        IF marks[k].bar THEN
+          (* to Plot a line with no pen: its legend, its readout and its
+             values on the axis; Marked draws its bars *)
+          lines[k].width := 0.0 ;
+          marks[k].on := FALSE ;
+          marks[k].legend := FALSE
+        END ;
         names[k] := Str (spec, s + '.HoverTitle', lines[k].label) ;
         keys[k] := lines[k].key ;
         k := k + 1
@@ -1124,6 +1308,7 @@ BEGIN
     IF bi = bo THEN nb := 1 ; lo1 := lo0 ; hi1 := hi0 END
   END ;
   Span (spec, data, c.x0, c.x1) ;
+  Barred (spec, c, SLICE (marks, 0, k)) ;
   (* plain markers on a line of at most MaxMarks points in the window are
      Plot's: the very figure m9curve draws *)
   FOR j := 0 TO k - 1 DO
@@ -1187,13 +1372,14 @@ END Timed ;
 PROCEDURE Numbered (RO spec: STR ; RO data: SLICE OF Data) : STR RAISES ValueRange =
 VAR
   d : Data ;
-  n, i, k : I64 ;
+  n, i, k, nbar : I64 ;
   s, kind, color : STR ;
   dots : BOOL ;
 BEGIN
   Plot.ClearFigure () ;
   n := Count (spec) ;
   k := 0 ;
+  nbar := 0 ;
   dots := FALSE ;
   FOR i := 0 TO n - 1 DO
     s := 'Series[' + Fmt.I64Str (i) + ']' ;
@@ -1206,6 +1392,13 @@ BEGIN
         color := Str (spec, s + '.Color', '') ;
         IF Text.BLen (color) > 0 THEN Plot.SetLineColor (k, color) END ;
         k := k + 1
+      ELSIF Text.Eq (kind, 'Bar') AND nbar < 4 THEN
+        (* Plot's bars, and their error bars *)
+        Plot.AddBars (d.x, d.y, nbar, TitleOf (spec, s)) ;
+        IF LEN (d.error) > 0 THEN Plot.SetBarErrors (nbar, d.error) END ;
+        color := Str (spec, s + '.Color', '') ;
+        IF Text.BLen (color) > 0 THEN Plot.SetBarColor (nbar, Hex (color)) END ;
+        nbar := nbar + 1
       END
     END
   END ;

@@ -9,19 +9,31 @@ until PlotSpec does:
       split where a value is missing, and none for a hidden series;
     a series' Color in the place of its slot's colour, which is gone;
     LinePen.Style Dash as Plot's dash 7 5;
+    Bar series (bars.txt): a bar for each value, at its time, from 0 to the
+      value where Plot puts values (its clip and data-y0, data-y1, which
+      its ticks agree with), side by side in the narrowest slot, the
+      window half a slot wider; an error bar from y - Error to y + Error
+      where Error is 0 or more; the axis taking in 0 and every error bar;
+      no Plot dots on them, and a square in the legend;
     a marker for each value of a series with Pointer.Visible, however
       many, in its Pointer.Style's shape and Pointer.Size (2.8 when it has
       none), each centred on a point of the series' own line, as Plot
-      drew it (a vertex of its path, within 0.15 pixels);
+      drew it (a vertex of its path, within 0.15 pixels); and one in the
+      legend on the middle of its line's swatch, at most 6 across from its
+      centre, unless Pointer.Legend is false;
     the first Band series as a band, and each series' title in the legend;
     a fixed left axis from Minimum to Maximum: no tick outside them, and
       one above the highest value;
   numbers (Plot.Render):
     the title, both axes' titles, each series' title, and a series'
-    Color.
+    Color; a Bar series' bars in its Color and Plot's error bars where
+    Error is above 0.
 """
+import datetime
 import re
 import sys
+
+EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 
 here = sys.argv[0].rsplit('/', 1)[0]
 # ops.py runs main() when loaded; take its rules without that
@@ -75,6 +87,29 @@ def centre(tag, kind):
     return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (max(xs) - min(xs)) / 2
 
 
+def legend(s, key, svg, pointer):
+    # the line's swatch in the legend, d="Mx yh22", with the marker on its middle
+    head = svg.split('<g clip-path="url(#cv-clip)">', 1)[0]
+    kind = SHAPES[pointer.get('Style', 'Circle')]
+    tags = re.findall(r'<(?:circle|rect|polygon|path) class="cv-mark %s"[^>]*>' % key, head)
+    if pointer.get('Legend') is False or s.get('LinePen', {}).get('Visible') is False:
+        check(not tags or pointer.get('Legend') is not False, '%s: a marker in the legend' % s['Name'])
+        return
+    sw = re.search(r'<path class="cv-line %s"[^>]*d="M([-0-9.]+) ([-0-9.]+)h22"' % key, head)
+    check(sw is not None and len(tags) == 1, '%s: %d markers in the legend, not 1' % (s['Name'], len(tags)))
+    if sw is None or len(tags) != 1:
+        return
+    c = centre(tags[0], kind) if tags[0].startswith('<' + kind) else None
+    check(c is not None, '%s: the legend\'s marker is not a %s' % (s['Name'], kind))
+    if c is None:
+        return
+    x, y, r = c
+    size = min(pointer.get('Size', 2.8), 6)
+    check(abs(r - size) < 0.11, '%s: the legend\'s marker %.2f from its centre to its edge, not %s' % (s['Name'], r, size))
+    check(abs(x - float(sw.group(1)) - 11) <= 0.15 and abs(y - float(sw.group(2))) <= 0.15,
+          '%s: the legend\'s marker off its swatch' % s['Name'])
+
+
 def markers(s, key, lines, svg):
     pointer = s.get('Pointer', {})
     clip = svg.split('<g clip-path="url(#cv-clip)">', 1)[1]
@@ -88,6 +123,7 @@ def markers(s, key, lines, svg):
         check(len(tags) == alone, '%s: %d markers, not %d' % (s['Name'], len(tags), alone))
         return
     want = sum(1 for y in ys if y is not None)
+    legend(s, key, svg, pointer)
     check(len(tags) == want, '%s: %d markers, not %d' % (s['Name'], len(tags), want))
     kind = SHAPES[pointer.get('Style', 'Circle')]
     check(all(k == kind for k in found), '%s: markers drawn as %s, not %s' % (s['Name'], sorted(set(found)), kind))
@@ -104,12 +140,68 @@ def markers(s, key, lines, svg):
               '%s: a marker at %.1f, %.1f, on no point of its line' % (s['Name'], x, y))
 
 
+def days(t):
+    return (datetime.datetime.fromisoformat(t.replace('Z', '+00:00')) - EPOCH).total_seconds() / 86400
+
+
+def barred(spec, svg, bars):
+    # where Plot puts a value: its plot's rectangle (the clip) and the
+    # values of its bottom and top edges (data-y0, data-y1), which its
+    # tick labels must agree with
+    num = lambda n, t: float(re.search(r' %s="([-0-9.]+)"' % n, t).group(1))
+    rect = re.search(r'<clipPath id="cv-clip"><rect ([^>]*)>', svg).group(1)
+    l, t = num('x', ' ' + rect), num('y', ' ' + rect)
+    r, b = l + num('width', ' ' + rect), t + num('height', ' ' + rect)
+    root = svg[:svg.index('>')]
+    y0, y1 = num('data-y0', root), num('data-y1', root)
+    py = lambda v: b - (v - y0) / (y1 - y0) * (b - t)
+    ticks = [(float(v), float(y)) for y, v in re.findall(r'<text x="[-0-9.]+" y="([-0-9.]+)" class="cv-tick"[^>]*text-anchor="end">([-0-9.]+)<', svg)]
+    check(len(ticks) >= 2 and all(abs((ya - yb) - (py(va) - py(vb))) < 0.2 for (va, ya), (vb, yb) in zip(ticks, ticks[1:])),
+          "bars: the value axis' ticks are not where data-y0 and data-y1 put them")
+    # the window: the times of every series shown, half a slot more at each end
+    shown = [s for s in spec['Series'] if s.get('Visible', True)]
+    xs = [days(x) for s in shown for x in s['Data']['X']]
+    step = min((b2 - a2) for s, _ in bars for a2, b2 in zip(sorted(map(days, s['Data']['X'])), sorted(map(days, s['Data']['X']))[1:]) if b2 > a2)
+    x0, x1 = min(xs) - step / 2, max(xs) + step / 2
+    sx = (r - l) / (x1 - x0)
+    w = 0.8 * step * sx / len(bars)
+    values = [v for s in shown for v in s['Data'].get('Y', []) if v is not None]
+    ends = [v + sign * e for s, _ in bars for v, e in zip(s['Data']['Y'], s['Data'].get('Error', []))
+            if v is not None and e is not None and e > 0 for sign in (1, -1)]
+    check(y0 <= min(values + ends + [0]) and y1 >= max(values + ends + [0]),
+          'bars: the value axis %s .. %s leaves out 0, a value or an error bar' % (y0, y1))
+    clip = svg.split('<g clip-path="url(#cv-clip)">', 1)[1]
+    head = svg.split('<g clip-path="url(#cv-clip)">', 1)[0]
+    base = min(max(py(0), t), b)
+    for at, (s, key) in enumerate(bars):
+        name = s['Name']
+        rects = re.findall(r'<rect class="cv-bar %s"[^>]*>' % key, clip)
+        pts = [(days(x), v, e) for x, v, e in zip(s['Data']['X'], s['Data']['Y'], s['Data'].get('Error', [None] * len(s['Data']['Y'])))
+               if v is not None]
+        check(len(rects) == len(pts), '%s: %d bars, not %d' % (name, len(rects), len(pts)))
+        check(not re.search(r'<circle class="cv-mark %s"' % key, clip), "%s: Plot's dots on the bars" % name)
+        check(re.search(r'<rect class="cv-mark %s"' % key, head) is not None, '%s: no square in the legend' % name)
+        for rt, (x, v, e) in zip(rects, pts):
+            cx = l + (x - x0) * sx + (at - (len(bars) - 1) / 2) * w
+            ry, rh, rx, rw = num('y', rt), num('height', rt), num('x', rt), num('width', rt)
+            check(abs(rx + rw / 2 - cx) <= 0.15 and abs(rw - w) <= 0.15, '%s: the bar of %s not at its time' % (name, v))
+            check(abs(min(py(v), base) - ry) <= 0.15 and abs(abs(base - py(v)) - rh) <= 0.15,
+                  '%s: the bar of %s from %.1f to %.1f, not from 0 to it' % (name, v, ry, ry + rh))
+        whisk = re.findall(r'<path class="cv-error %s"[^>]*d="M([-0-9.]+) ([-0-9.]+)V([-0-9.]+)' % key, clip)
+        want = [(x, v, e) for x, v, e in pts if e is not None and e >= 0]
+        check(len(whisk) == len(want), '%s: %d error bars, not %d' % (name, len(whisk), len(want)))
+        for (wx, wa, wb), (x, v, e) in zip(whisk, want):
+            check(abs(float(wa) - py(v + e)) <= 0.15 and abs(float(wb) - py(v - e)) <= 0.15,
+                  '%s: the error bar of %s +- %s from %s to %s' % (name, v, e, wa, wb))
+
+
 def timed(spec, svg):
     words = [unescape(t) for t in texts(svg)]
     check(spec['Title']['Text'] in words, 'the title is not drawn')
     check(spec['LeftAxis']['Title']['Text'] in words, "the left axis' title is not drawn")
     slot = 0
     band = False
+    bars = []
     for s in spec.get('Series', []):
         if not s.get('Visible', True):
             continue
@@ -130,6 +222,8 @@ def timed(spec, svg):
                 check(all('stroke-dasharray="7 5"' in l for l in lines) and lines,
                       '%s: not dashed 7 5' % s['Name'])
             markers(s, key, lines, svg)
+        elif kind == 'Bar':
+            bars.append((s, key))
         elif kind == 'Band' and not band:
             band = True
             check(re.search(r'<path class="cv-outer %s"' % key, svg) is not None, '%s: no band' % s['Name'])
@@ -138,6 +232,8 @@ def timed(spec, svg):
             check(SLOT_HEX[slot] not in svg, "%s: its slot's colour %s is still drawn" % (s['Name'], SLOT_HEX[slot]))
         slot += 1
     check('cv-k-s%d' % (slot + 1) not in svg, 'a hidden series is drawn')
+    if bars:
+        barred(spec, svg, bars)
     ax = spec.get('LeftAxis', {})
     if ax.get('Automatic') is False:
         ticks = [float(t) for t in re.findall(r'class="cv-tick"[^>]*text-anchor="end">([-0-9.]+)<', svg)]
@@ -157,6 +253,13 @@ def numbered(spec, svg):
         check(s.get('Title', s['Name']) in words, 'the legend has no %r' % s.get('Title', s['Name']))
         if 'Color' in s:
             check(s['Color'] in svg, '%s: its colour %s is not drawn' % (s['Name'], s['Color']))
+        if s.get('Kind') == 'Bar':
+            ys = s['Data']['Y']
+            filled = re.findall(r'<rect [^>]*fill="%s"' % s['Color'], svg)
+            check(len(filled) == len(ys) + 1, '%s: %d bars and a swatch, not %d' % (s['Name'], len(filled) - 1, len(ys)))
+            whisk = re.findall(r'<path d="M [-0-9.]+ [-0-9.]+ L [-0-9.]+ [-0-9.]+ M[^"]*" fill="none" stroke="#222"', svg)
+            want = sum(1 for e in s['Data'].get('Error', []) if e is not None and e > 0)
+            check(len(whisk) == want, "%s: %d of Plot's error bars, not %d" % (s['Name'], len(whisk), want))
 
 
 def main():

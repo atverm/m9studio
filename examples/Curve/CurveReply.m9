@@ -189,6 +189,7 @@ BEGIN
     d[k].y := Numbers (pool, Field (one, 'y')) ;
     d[k].low := Numbers (pool, Field (one, 'low')) ;
     d[k].high := Numbers (pool, Field (one, 'high')) ;
+    d[k].error := NEW (pool, F64, 0) ;
     k := k + 1 ;
     c := Json.After (one)
   END ;

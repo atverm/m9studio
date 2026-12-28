@@ -597,7 +597,7 @@ BEGIN
   Gui.Listen (up, Heard) ; Gui.Listen (down, Heard) ;
   c := Words (page, Scope.Series, 'Name', 'Name', Sort.Words, 160, 8, 176) ;
   c := Words (page, Scope.Series, 'Title', 'Title', Sort.Words, 160, 40, 176) ;
-  c := Choice (page, Scope.Series, 'Kind', 'Kind', 'Line' + Nl + 'Points' + Nl + 'Band', 'Line', 160, 72) ;
+  c := Choice (page, Scope.Series, 'Kind', 'Kind', 'Line' + Nl + 'Points' + Nl + 'Band' + Nl + 'Bar', 'Line', 160, 72) ;
   c := Picker (page, Scope.Series, 'Colour', 'Color', '#898781', 160, 104) ;
   c := Check (page, Scope.Series, 'Shown', 'Visible', 'TRUE', 260, 136, 120) ;
   c := Check (page, Scope.Series, 'Line', 'LinePen.Visible', 'TRUE', 260, 164, 120) ;

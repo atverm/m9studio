@@ -1,0 +1,14 @@
+# test/figure.sh: Bar series with error bars on a time axis, drawn by Figure.Draw
+str Title.Text Net flux
+str LeftAxis.Title.Text gC m-2 d-1
+put BottomAxis.DateTime true
+add Flux Bar
+str Series[0].Title daily flux
+put Series[0].Data {"X":["2025-06-01T00:00:00Z","2025-06-02T00:00:00Z","2025-06-03T00:00:00Z","2025-06-04T00:00:00Z","2025-06-05T00:00:00Z"],"Y":[2.0,-1.5,null,3.0,1.0],"Error":[0.5,0.3,0.2,null,-1.0]}
+add Other Bar
+str Series[1].Title other site
+str Series[1].Color #336699
+put Series[1].Data {"X":["2025-06-01T00:00:00Z","2025-06-02T00:00:00Z","2025-06-03T00:00:00Z","2025-06-04T00:00:00Z","2025-06-05T00:00:00Z"],"Y":[1.0,0.5,0.8,-0.4,2.2],"Error":[0.2,0.2,0.2,0.2,0.2]}
+add Mean Line
+str Series[2].Title mean
+put Series[2].Data {"X":["2025-06-01T00:00:00Z","2025-06-05T00:00:00Z"],"Y":[1.2,1.4]}

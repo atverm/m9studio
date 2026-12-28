@@ -29,6 +29,7 @@ CONST
   Mark = 'cv-mark' ;
   Black = '#000000' ;
   Diamonds = '<polygon class="cv-mark' ;   (* Figure's diamond markers *)
+  Bars = '<rect class="cv-bar' ;   (* Figure's bars on a time axis *)
   Dashed = 'stroke-dasharray' ;
 
 (* the figure spec and two series of twelve months: a line with a gap,
@@ -112,8 +113,8 @@ BEGIN
      ChartEdit.steps drags: an axis inside 420 to 430 whose top is above
      428, for the drag starts in the plot's upper tenth (an axis Plot
      chooses itself for these months ends lower, near 427), and 3 to 6
-     of the 11 months marked, as many as the drag is wide (180 pixels of
-     the plot's 400, a month without a value among them) *)
+     markers: the months as many as the drag is wide (180 pixels of the
+     plot's 400, a month without a value among them) and the legend's *)
   y0 := Fmt.ParseF64 (Root (svg, 'data-y0')) ;
   y1 := Fmt.ParseF64 (Root (svg, 'data-y1')) ;
   marks := Times (svg, Mark) ;
@@ -121,6 +122,7 @@ BEGIN
   Io.WriteLine ($'axis ${y0:.1} ${y1:.1}') ;
   Io.WriteLine ('zoom ' + inside) ;
   Io.WriteLine ($'shapes ${Times (svg, Diamonds)} diamonds') ;
+  Io.WriteLine ($'bars ${Times (svg, Bars)}') ;
   Io.Flush ()
 EXCEPT
 | IndexError, ValueRange : Io.WriteLine ('figure none') ; Io.Flush ()

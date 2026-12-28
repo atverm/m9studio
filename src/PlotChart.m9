@@ -68,6 +68,11 @@ PROCEDURE SetData (chart: I64 ; RO name: STR ; RO x, y: SLICE OF F64) RAISES Gui
   (* SetData gives the series of that Name its values: on a time axis x
      in nanoseconds since the epoch; NaN in y is a missing value *)
 
+PROCEDURE SetErrors (chart: I64 ; RO name: STR ; RO error: SLICE OF F64) RAISES Gui.GuiError ;
+  (* SetErrors gives the Bar series of that Name its error bars, one at
+     each of its values (SetData): from y - error to y + error, none where
+     it is NaN or negative *)
+
 PROCEDURE SetBand (chart: I64 ; RO name: STR ; RO x, low, high: SLICE OF F64) RAISES Gui.GuiError ;
   (* SetBand gives a Band series its two edges *)
 
@@ -233,6 +238,7 @@ BEGIN
   held[p].data[i].y := NEW (pool, F64, 0) ;
   held[p].data[i].low := NEW (pool, F64, 0) ;
   held[p].data[i].high := NEW (pool, F64, 0) ;
+  held[p].data[i].error := NEW (pool, F64, 0) ;
   held[p].ndata := i + 1 ;
   RETURN i
 END Named ;
@@ -251,6 +257,20 @@ BEGIN
 EXCEPT
 | IndexError : RAISE Gui.GuiError ('the figure has no place')
 END SetData ;
+
+PROCEDURE SetErrors (chart: I64 ; RO name: STR ; RO error: SLICE OF F64) RAISES Gui.GuiError =
+VAR
+  p, k : I64 ;
+BEGIN
+  Only (chart) ;
+  p := Of (chart) ;
+  k := Named (p, name) ;
+  held[p].data[k].error := Kept (error) ;
+  held[p].stale := TRUE ;
+  Gui.Invalidate (chart)
+EXCEPT
+| IndexError : RAISE Gui.GuiError ('the figure has no place')
+END SetErrors ;
 
 PROCEDURE SetBand (chart: I64 ; RO name: STR ; RO x, low, high: SLICE OF F64) RAISES Gui.GuiError =
 VAR

@@ -6,6 +6,7 @@ cd "$(dirname "$0")/../.."
 n=0; red=0
 while IFS='~' read -r what says old new; do
   case $what in '#'*|'') continue ;; esac
+  case $what in *"${1:-}"*) ;; *) continue ;; esac   # an argument: only the lines whose name holds it
   n=$((n+1)); C=$(mktemp -d)
   cp -R src test m9env.sh "$C/"
   python3 -I - "$C/src/Figure.m9" "$old" "$new" <<'PY' || { echo "sabotage: '$what': its text is not there once"; exit 1; }

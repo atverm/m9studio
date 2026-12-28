@@ -232,6 +232,7 @@ BEGIN
   data[nd].y := Copy (pool, y) ;
   data[nd].low := Copy (pool, low) ;
   data[nd].high := Copy (pool, high) ;
+  data[nd].error := NEW (pool, F64, 0) ;
   nd := nd + 1
 END Give ;
 
@@ -336,7 +337,7 @@ BEGIN
       spec := Figure.Put (spec, sp + '.LinePen', '{"Width":' + Fmt.Short (q.lw) + '}') ;
       col := Column (pool, m, 5 + i, a, n) ;
       IF Shown (x, col, q.start, q.end) <= MaxMarks THEN
-        spec := Figure.Put (spec, sp + '.Pointer', '{"Visible":true}')
+        spec := Figure.Put (spec, sp + '.Pointer', '{"Visible":true,"Legend":false}')   (* m9curve's legend has no markers *)
       END ;
       spec := Figure.PutStr (spec, sp + '.EndLabel', st[at].site) ;
       Give (pool, data, nd, st[at].id, x, col, none, none) ;

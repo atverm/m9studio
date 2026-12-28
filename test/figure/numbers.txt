@@ -9,3 +9,7 @@ put Series[0].Data {"X":[1,2,3,4],"Y":[1.0,4.0,9.0,16.0]}
 add B Line
 str Series[1].Title second
 put Series[1].Data {"X":[1,2,3,4],"Y":[2.0,3.0,4.0,5.0]}
+add C Bar
+str Series[2].Title third
+str Series[2].Color #aa3377
+put Series[2].Data {"X":[1,2,3,4],"Y":[3.0,6.0,2.0,8.0],"Error":[0.5,1.0,0.0,2.0]}

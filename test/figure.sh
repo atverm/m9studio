@@ -3,7 +3,8 @@
 # and to what Figure.Draw says it draws until m9's PlotSpec does:
 # test/figure/ops.txt's operations done by Figure (FigureOps) and by
 # ops.py, the spec compared after each by value and member order; then
-# a figure on a time axis and one on a number axis, read by draw.py.
+# figures on a time axis (lines, bars) and one on a number axis, read
+# by draw.py.
 set -e
 cd "$(dirname "$0")/.."
 . ./m9env.sh
@@ -15,5 +16,7 @@ cp test/figure/FigureOps.m9 "$W/"
 python3 -I test/figure/ops.py test/figure/ops.txt "$W/ops.out"
 "$W/ops" test/figure/draw.txt "$W/time.svg" > /dev/null || { echo "figure: FAIL: FigureOps drawing draw.txt"; exit 1; }
 python3 -I test/figure/draw.py test/figure/draw.txt "$W/time.svg" time
+"$W/ops" test/figure/bars.txt "$W/bars.svg" > /dev/null || { echo "figure: FAIL: FigureOps drawing bars.txt"; exit 1; }
+python3 -I test/figure/draw.py test/figure/bars.txt "$W/bars.svg" time
 "$W/ops" test/figure/numbers.txt "$W/numbers.svg" > /dev/null || { echo "figure: FAIL: FigureOps drawing numbers.txt"; exit 1; }
 python3 -I test/figure/draw.py test/figure/numbers.txt "$W/numbers.svg" numbers
