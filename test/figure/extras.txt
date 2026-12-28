@@ -1,0 +1,25 @@
+# test/figure.sh: stairs, a joined line, a band's transparency and edges, error bars on points and a line
+str Title.Text Extras
+str LeftAxis.Title.Text ppm
+put BottomAxis.DateTime true
+add Step Line
+put Series[0].Stairs true
+put Series[0].Data {"X":["2025-01-15T00:00:00Z","2025-02-15T00:00:00Z","2025-03-15T00:00:00Z","2025-04-15T00:00:00Z","2025-05-15T00:00:00Z"],"Y":[421.0,422.5,null,423.0,422.0]}
+add Joined Line
+str Series[1].TreatNulls Join
+put Series[1].Data {"X":["2025-01-15T00:00:00Z","2025-02-15T00:00:00Z","2025-03-15T00:00:00Z","2025-04-15T00:00:00Z","2025-05-15T00:00:00Z"],"Y":[424.0,null,424.5,null,425.0]}
+add Spread Band
+str Series[2].Depth Outer
+str Series[2].Color grey
+put Series[2].Transparency 50
+put Series[2].Pen {"Visible":true,"Color":"#333333","Width":2,"Style":"Dash"}
+put Series[2].Data {"X":["2025-01-15T00:00:00Z","2025-03-15T00:00:00Z","2025-05-15T00:00:00Z"],"Low":[420.0,420.5,421.0],"High":[426.0,426.5,null]}
+add Flask Points
+put Series[3].ErrorBar {"Color":"#555555","Width":2}
+put Series[3].Data {"X":["2025-01-20T00:00:00Z","2025-02-20T00:00:00Z","2025-03-20T00:00:00Z"],"Y":[423.2,423.8,424.1],"Error":[0.3,null,0.5]}
+add Model Line
+put Series[4].Data {"X":["2025-01-15T00:00:00Z","2025-03-15T00:00:00Z","2025-05-15T00:00:00Z"],"Y":[422.2,422.9,423.4],"Low":[421.8,422.1,null],"High":[422.6,423.5,424.0]}
+add Core Band
+str Series[5].Depth Inner
+str Series[5].Color #cc3311
+put Series[5].Data {"X":["2025-01-15T00:00:00Z","2025-03-15T00:00:00Z","2025-05-15T00:00:00Z"],"Low":[422.0,422.5,423.0],"High":[424.0,424.5,425.0]}

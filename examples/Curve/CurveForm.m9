@@ -432,9 +432,9 @@ BEGIN
 END BandOf ;
 
 (* the user changed the chart's settings (ChartEditor, OK): what the app
-   sets itself becomes the app's (the window's dates, the band's
-   network colour or a grey), and a new request; the rest is kept, for
-   every spec to come *)
+   sets itself becomes the app's (the window's dates; the band's network
+   colour or a grey, given to both its depths), and a new request; the
+   rest is kept, for every spec to come *)
 PROCEDURE PlotChange (VAR f: Form ; sender: CurveUi.Control) RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
@@ -449,9 +449,10 @@ BEGIN
   v := DayOf (Figure.Str (d, 'BottomAxis.Maximum', '')) ;
   IF Text.BLen (v) > 0 THEN Gui.SetText (f.ui.Finish, v) ; again := TRUE END ;
   d := Unset (Unset (Unset (d, 'BottomAxis.Minimum'), 'BottomAxis.Maximum'), 'BottomAxis.Automatic') ;
-  v := Figure.Str (d, 'Series.outer.Color', Figure.Str (d, 'Series.inner.Color', '')) ;
-  band := BandOf (v) ;
-  IF band >= 0 THEN
+  (* the Band choice follows when both depths were given one of its two
+     colours; a colour on one depth stays that depth's own *)
+  band := BandOf (Figure.Str (d, 'Series.outer.Color', '')) ;
+  IF band >= 0 AND band = BandOf (Figure.Str (d, 'Series.inner.Color', '')) THEN
     Gui.SetNumber (f.ui.Band, Gui.Prop.ItemIndex, band) ;
     d := Unset (Unset (d, 'Series.inner.Color'), 'Series.outer.Color') ;
     again := TRUE

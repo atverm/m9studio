@@ -28,3 +28,12 @@ the window not widened for the bars~not at its time~    c.x0 := c.x0 - pad ;~
 a value axis without the error bars~leaves out 0, a value or an error bar~        IF m[i].bar AND j < LEN (m[i].err) AND m[i].err[j] = m[i].err[j] AND m[i].err[j] > 0.0 THEN e := m[i].err[j] END ;~
 Plot's dots left on the bars~Plot's dots on the bars~      body := Unmarked (body, c.lines[i].key, FALSE, m[i])~      body := body
 no error bars on a number axis~of Plot's error bars, not~        IF LEN (d.error) > 0 THEN Plot.SetBarErrors (nbar, d.error) END ;~
+stairs ignored~a line that is no stairs~    IF m[i].stairs THEN body := Stairs (body, c.lines[i].key) END ;~
+stairs turned the other way~the stairs are not at its points~    ELSIF Text.Eq (nums[i], 'L') THEN out := out + 'H' + nums[i + 1] + 'V' + nums[i + 2]~    ELSIF Text.Eq (nums[i], 'L') THEN out := out + 'V' + nums[i + 2] + 'H' + nums[i + 1]
+join ignored~Joined: 3 pieces of line, not 1~        IF Text.Eq (Str (spec, s + '.TreatNulls', 'Skip'), 'Join') THEN~        IF FALSE THEN
+transparency ignored~Spread: opacity~  svg := Opaque (Opaque (svg, 'cv-inner', opIn), 'cv-outer', opOut) ;~
+edges swapped~edge not along its values~      IF side = 0 THEN v := y.lo[i] ELSE v := y.hi[i] END ;~      IF side = 1 THEN v := y.lo[i] ELSE v := y.hi[i] END ;
+error bars twice as long below~an error bar not from~        lo[i] := d.y[i] - d.error[i] ;~        lo[i] := d.y[i] - 2.0 * d.error[i] ;
+error colour ignored~an error bar not in its ErrorBar's colour and width~              layers[nl].color := Hex (Str (spec, s + '.ErrorBar.Color', ErrorInk)) ;~              layers[nl].color := ErrorInk ;
+low and high ends ignored~Model: 0 error bars, not 2~  ELSIF LEN (d.low) > 0 AND LEN (d.high) > 0 THEN~  ELSIF FALSE THEN
+the inner band in the outer's colour~its cv-inner drawn in~  IF c.band AND ik # ok THEN svg := Recoloured (svg, 'cv-inner cv-k-' + Keys[ok], 'cv-inner cv-k-' + Keys[ik], KeyHex[ik]) END ;~

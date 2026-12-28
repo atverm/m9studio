@@ -9,6 +9,12 @@ until PlotSpec does:
       split where a value is missing, and none for a hidden series;
     a series' Color in the place of its slot's colour, which is gone;
     LinePen.Style Dash as Plot's dash 7 5;
+    extras (extras.txt): Stairs as level-then-vertical steps at the
+      points; TreatNulls Join as one piece; a band's Transparency as its
+      opacity and its Pen as two edges along Low and High; an Inner and an
+      Outer band each in its own colour, in the plot and the legend; error bars on
+      Points and Line series from Error or Low and High, in ErrorBar's
+      colour and width;
     Bar series (bars.txt): a bar for each value, at its time, from 0 to the
       value where Plot puts values (its clip and data-y0, data-y1, which
       its ticks agree with), side by side in the narrowest slot, the
@@ -41,6 +47,8 @@ src = open(here + '/ops.py', encoding='utf-8').read().replace('\nmain()\n', '\n'
 ops = {}
 exec(compile(src, 'ops.py', 'exec'), ops)
 
+PALETTE = {'net': '#00abc9', 'ink': '#52514e', 'grey': '#898781'}
+PALETTE_KEY = {'net': 'net', 'ink': 'ref', 'grey': 'gray'}   # Plot's, as src/Figure.m9's KeyHex
 SLOT_HEX = ['#eb6834', '#4a3aa7', '#eda100', '#e87ba4', '#008300', '#e34948']
 
 fail = []
@@ -116,6 +124,8 @@ def markers(s, key, lines, svg):
     found = re.findall(r'<(circle|rect|polygon|path) class="cv-mark %s"[^>]*>' % key, clip)
     tags = re.findall(r'<(?:circle|rect|polygon|path) class="cv-mark %s"[^>]*>' % key, clip)
     ys = s['Data']['Y']
+    if s.get('TreatNulls') == 'Join':          # the line is given no missing value
+        ys = [y for y in ys if y is not None]
     if not pointer.get('Visible'):
         # Plot's circle on a point with no value on either side, alone
         alone = sum(1 for i, y in enumerate(ys) if y is not None
@@ -142,6 +152,94 @@ def markers(s, key, lines, svg):
 
 def days(t):
     return (datetime.datetime.fromisoformat(t.replace('Z', '+00:00')) - EPOCH).total_seconds() / 86400
+
+
+def geo(spec, svg, widen=0.0):
+    # Plot's mapping, from what the figure says: the clip's rectangle, the
+    # value axis' ends data-y0 and data-y1, and the window from the spec
+    num = lambda n, t: float(re.search(r' %s="([-0-9.]+)"' % n, t).group(1))
+    rect = ' ' + re.search(r'<clipPath id="cv-clip"><rect ([^>]*)>', svg).group(1)
+    l, t = num('x', rect), num('y', rect)
+    r, b = l + num('width', rect), t + num('height', rect)
+    root = svg[:svg.index('>')]
+    y0, y1 = num('data-y0', root), num('data-y1', root)
+    xs = [days(x) for s in spec['Series'] if s.get('Visible', True) for x in s['Data']['X']]
+    x0, x1 = min(xs) - widen, max(xs) + widen
+    return (lambda d: l + (d - x0) / (x1 - x0) * (r - l)), (lambda v: b - (v - y0) / (y1 - y0) * (b - t))
+
+
+def near(a, b):
+    return abs(a - b) <= 0.15
+
+
+def stairs(spec, svg, s, key, lines):
+    # every piece goes level to the next point's time, then to its value
+    px, py = geo(spec, svg)
+    d = re.search(r'd="([^"]*)"', lines[0]).group(1) if lines else ''
+    check('L' not in d and 'H' in d and 'V' in d, '%s: a line that is no stairs: %s' % (s['Name'], d[:60]))
+    pts = [(days(x), y) for x, y in zip(s['Data']['X'], s['Data']['Y'])]
+    want = []
+    for i, (x, y) in enumerate(pts):
+        if y is None:
+            continue
+        if i == 0 or pts[i - 1][1] is None:
+            want += [('M', px(x)), ('', py(y))]
+        else:
+            want += [('H', px(x)), ('V', py(y))]
+    got = re.findall(r'([MHV]?)([-0-9.]+)', d)
+    check(len(got) == len(want) and all(g[0] == w[0] and near(float(g[1]), w[1]) for g, w in zip(got, want)),
+          '%s: the stairs are not at its points: %s' % (s['Name'], d[:80]))
+
+
+def ends(s):
+    data = s['Data']
+    if 'Error' in data:
+        return [(days(x), None if y is None or e is None or e < 0 else y - e, None if y is None or e is None or e < 0 else y + e)
+                for x, y, e in zip(data['X'], data['Y'], data['Error'])]
+    if 'Low' in data and 'High' in data:
+        return [(days(x), lo, hi) for x, lo, hi in zip(data['X'], data['Low'], data['High'])]
+    return []
+
+
+def errors(spec, svg, s, key):
+    # a whisker from the low end to the high end at each time that has both
+    clip = svg.split('<g clip-path="url(#cv-clip)">', 1)[1]
+    tags = re.findall(r'<path class="cv-error %s"[^>]*>' % key, clip)
+    eb = s.get('ErrorBar', {})
+    want = [(x, lo, hi) for x, lo, hi in ends(s) if lo is not None and hi is not None] if eb.get('Visible', True) else []
+    check(len(tags) == len(want), '%s: %d error bars, not %d' % (s['Name'], len(tags), len(want)))
+    px, py = geo(spec, svg)
+    for t, (x, lo, hi) in zip(tags, want):
+        m = re.search(r'd="M([-0-9.]+) ([-0-9.]+)V([-0-9.]+)', t)
+        check(m and near(float(m.group(1)), px(x)) and near(float(m.group(2)), py(hi)) and near(float(m.group(3)), py(lo)),
+              '%s: an error bar not from %s to %s' % (s['Name'], lo, hi))
+        check('stroke="%s"' % eb.get('Color', '#0b0b0b') in t and 'stroke-width="%.1f"' % eb.get('Width', 1) in t,
+              "%s: an error bar not in its ErrorBar's colour and width" % s['Name'])
+
+
+def edges(spec, svg, s, key):
+    # Transparency as the band's opacity; with a visible Pen, a line along
+    # the low and one along the high edge, lifting at a missing value
+    if 'Transparency' in s:
+        ops = re.findall(r'<path class="cv-(?:outer|inner) %s"[^>]*opacity="([0-9.]+)"' % key, svg)
+        check(ops and all(abs(float(o) - (1 - s['Transparency'] / 100)) < 1e-9 for o in ops),
+              '%s: opacity %s, not %s' % (s['Name'], ops, 1 - s['Transparency'] / 100))
+    pen = s.get('Pen', {})
+    tags = re.findall(r'<path class="cv-edge %s"[^>]*>' % key, svg)
+    if not pen.get('Visible'):
+        check(not tags, '%s: edges without a Pen' % s['Name'])
+        return
+    check(len(tags) == 2, '%s: %d edges, not 2' % (s['Name'], len(tags)))
+    px, py = geo(spec, svg)
+    data = s['Data']
+    for t, side in zip(tags, ('Low', 'High')):
+        pts = [(px(days(x)), py(v)) for x, v in zip(data['X'], data[side]) if v is not None]
+        got = [(float(a), float(b)) for a, b in re.findall(r'[ML]([-0-9.]+) ([-0-9.]+)', t)]
+        check(len(got) == len(pts) and all(near(a, c) and near(b, d) for (a, b), (c, d) in zip(got, pts)),
+              '%s: its %s edge not along its values' % (s['Name'], side.lower()))
+        check('stroke="%s"' % pen.get('Color', '') in t and 'stroke-width="%.1f"' % pen.get('Width', 1) in t
+              and ('stroke-dasharray="7 5"' in t) == (pen.get('Style') == 'Dash'),
+              "%s: an edge not in its Pen's colour, width and style" % s['Name'])
 
 
 def barred(spec, svg, bars):
@@ -205,13 +303,18 @@ def timed(spec, svg):
     for s in spec.get('Series', []):
         if not s.get('Visible', True):
             continue
-        key = 'cv-k-s%d' % (slot + 1)
+        # a palette name keeps its own key; any other colour takes the next
+        # station slot (src/Figure.m9's KeyOf)
+        named = PALETTE_KEY.get(s.get('Color'))
+        key = 'cv-k-' + named if named else 'cv-k-s%d' % (slot + 1)
         kind = s.get('Kind', 'Line')
         title = s.get('Title', s['Name'])
         check(title in words, 'the legend has no %r' % title)
         if kind == 'Line':
             ys = s['Data']['Y']
             runs = sum(1 for i, y in enumerate(ys) if y is not None and (i == 0 or ys[i - 1] is None))
+            if s.get('TreatNulls') == 'Join':
+                runs = 1 if any(y is not None for y in ys) else 0
             # the line, not its swatch in the legend (a stroke 22 long); a
             # piece starts at each move (M) of its path
             lines = [l for l in re.findall(r'<path class="cv-line %s"[^>]*>' % key, svg)
@@ -222,11 +325,31 @@ def timed(spec, svg):
                 check(all('stroke-dasharray="7 5"' in l for l in lines) and lines,
                       '%s: not dashed 7 5' % s['Name'])
             markers(s, key, lines, svg)
+            if s.get('Stairs'):
+                stairs(spec, svg, s, key, lines)
+            errors(spec, svg, s, key)
+        elif kind == 'Points':
+            errors(spec, svg, s, key)
         elif kind == 'Bar':
             bars.append((s, key))
+        elif kind == 'Band' and s.get('Depth') in ('Inner', 'Outer'):
+            # a depth of its own: everything of that depth (the plot's
+            # fill, the legend's swatch) in its colour
+            depth = 'cv-' + s['Depth'].lower()
+            fills = re.findall(r'class="%s cv-k-[a-z0-9]+" fill="([^"]+)"' % depth, svg)
+            want = PALETTE.get(s.get('Color'), s.get('Color'))
+            check(fills and all(f == want for f in fills), '%s: its %s drawn in %s, not %s' % (s['Name'], depth, sorted(set(fills)), want))
+            if not band:
+                band = True
+                edges(spec, svg, s, key)
+            else:
+                edges(spec, svg, s, key)
         elif kind == 'Band' and not band:
             band = True
             check(re.search(r'<path class="cv-outer %s"' % key, svg) is not None, '%s: no band' % s['Name'])
+            edges(spec, svg, s, key)
+        if named:
+            continue
         if 'Color' in s:
             check(s['Color'] in svg, '%s: its colour %s is not drawn' % (s['Name'], s['Color']))
             check(SLOT_HEX[slot] not in svg, "%s: its slot's colour %s is still drawn" % (s['Name'], SLOT_HEX[slot]))

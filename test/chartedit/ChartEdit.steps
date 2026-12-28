@@ -29,7 +29,7 @@ click 220 159
 type 420
 click 220 189
 type 430
-click 320 416
+click 570 416
 gone
 wait 1
 click 545 58
@@ -43,7 +43,7 @@ all
 type Not kept
 click 170 25
 click 50 323
-click 416 416
+click 666 416
 gone
 wait 1
 click 545 58
@@ -82,7 +82,7 @@ key Return
 click 366 381
 click 366 381
 click 366 381
-click 320 416
+click 570 416
 gone
 wait 1
 click 545 58
@@ -98,8 +98,19 @@ key Down
 key Down
 key Down
 key Return
-click 320 416
+click 570 416
 gone
 wait 1
 click 545 58
 until bars 11
+until stairs 0
+rclick 200 150
+window Chart settings
+click 170 25
+click 60 66
+click 541 160
+click 570 416
+gone
+wait 1
+click 545 58
+until stairs 1

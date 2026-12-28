@@ -555,8 +555,8 @@ BEGIN
   styles := 'Solid' + Nl + 'Dash' + Nl + 'Dot' + Nl + 'DashDot' ;
   places := 'Top' + Nl + 'Bottom' + Nl + 'Left' + Nl + 'Right' ;
   fields := NEW (pool, Field, 0) ;
-  win := Gui.Form ('Chart settings', 470, 440) ;
-  pages := Gui.Add (Gui.Kind.PageControl, win, '', 8, 8, 454, 384) ;
+  win := Gui.Form ('Chart settings', 720, 440) ;
+  pages := Gui.Add (Gui.Kind.PageControl, win, '', 8, 8, 704, 384) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Chart', 0, 0, 0, 0) ;
   first := page ;
@@ -607,14 +607,23 @@ BEGIN
   c := Choice (page, Scope.Series, 'Marker',  'Pointer.Style',
                'Circle' + Nl + 'Rectangle' + Nl + 'Triangle' + Nl + 'Diamond' + Nl + 'Cross' + Nl + 'DiagCross', 'Circle', 160, 286) ;
   c := Count (page, Scope.Series, 'Marker size', 'Pointer.Size', '3', 160, 318, 1, 12) ;
+  (* a third column: gaps, stairs, error bars, a band's fill and edge *)
+  c := Choice (page, Scope.Series, 'Gaps', 'TreatNulls', 'Skip' + Nl + 'Join', 'Skip', 420, 72) ;
+  c := Check (page, Scope.Series, 'Stairs', 'Stairs', 'FALSE', 520, 104, 140) ;
+  c := Check (page, Scope.Series, 'Error bars', 'ErrorBar.Visible', 'TRUE', 520, 136, 140) ;
+  c := Picker (page, Scope.Series, 'Error colour', 'ErrorBar.Color', '#0b0b0b', 420, 164) ;
+  c := Count (page, Scope.Series, 'Error width', 'ErrorBar.Width', '1', 420, 196, 1, 8) ;
+  c := Count (page, Scope.Series, 'Transparency', 'Transparency', '80', 420, 228, 0, 100) ;
+  c := Check (page, Scope.Series, 'Band edge', 'Pen.Visible', 'FALSE', 520, 260, 140) ;
+  c := Count (page, Scope.Series, 'Edge width', 'Pen.Width', '1', 420, 288, 1, 8) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Export', 0, 0, 0, 0) ;
-  export := Gui.Add (Gui.Kind.Memo, page, '', 8, 8, 430, 334) ;
+  export := Gui.Add (Gui.Kind.Memo, page, '', 8, 8, 680, 334) ;
   Gui.SetOn (export, Gui.Prop.ReadOnly, TRUE) ;
 
   Gui.SetNumber (pages, Gui.Prop.ActivePage, first) ;   (* Windows hid no page without it *)
-  ok := Gui.Button (win, 'OK', 278, 402, 84, 28) ;
-  cancel := Gui.Button (win, 'Cancel', 374, 402, 84, 28) ;
+  ok := Gui.Button (win, 'OK', 528, 402, 84, 28) ;
+  cancel := Gui.Button (win, 'Cancel', 624, 402, 84, 28) ;
   Gui.SetOn (ok, Gui.Prop.Default, TRUE) ;
   Gui.SetOn (cancel, Gui.Prop.Cancel, TRUE) ;
   Gui.Listen (ok, Heard) ;

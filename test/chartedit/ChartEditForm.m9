@@ -74,6 +74,29 @@ BEGIN
   RETURN n
 END Times ;
 
+(* how many lines of the figure are stairs: a line's path with a V in it *)
+PROCEDURE Steps (RO svg: STR) : I64 =
+VAR
+  n, at, e : I64 ;
+  rest, tag : STR ;
+BEGIN
+  n := 0 ;
+  rest := svg ;
+  LOOP
+    at := Text.Find (rest, '<path class="cv-line') ;
+    IF at < 0 THEN EXIT END ;
+    rest := SLICE (rest, at, Text.BLen (rest) - at) ;
+    e := Text.Find (rest, '/>') ;
+    IF e < 0 THEN EXIT END ;
+    tag := SLICE (rest, 0, e) ;
+    IF Text.Find (SLICE (tag, Text.Find (tag, ' d="'), Text.BLen (tag) - Text.Find (tag, ' d="')), 'V') >= 0 THEN n := n + 1 END ;
+    rest := SLICE (rest, e, Text.BLen (rest) - e)
+  END ;
+  RETURN n
+EXCEPT
+| IndexError : RETURN n
+END Steps ;
+
 (* an attribute of the document's root, <svg ...>, or '' *)
 PROCEDURE Root (RO svg, name: STR) : STR =
 VAR
@@ -123,6 +146,7 @@ BEGIN
   Io.WriteLine ('zoom ' + inside) ;
   Io.WriteLine ($'shapes ${Times (svg, Diamonds)} diamonds') ;
   Io.WriteLine ($'bars ${Times (svg, Bars)}') ;
+  Io.WriteLine ($'stairs ${Steps (svg)}') ;
   Io.Flush ()
 EXCEPT
 | IndexError, ValueRange : Io.WriteLine ('figure none') ; Io.Flush ()

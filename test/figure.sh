@@ -16,6 +16,8 @@ cp test/figure/FigureOps.m9 "$W/"
 python3 -I test/figure/ops.py test/figure/ops.txt "$W/ops.out"
 "$W/ops" test/figure/draw.txt "$W/time.svg" > /dev/null || { echo "figure: FAIL: FigureOps drawing draw.txt"; exit 1; }
 python3 -I test/figure/draw.py test/figure/draw.txt "$W/time.svg" time
+"$W/ops" test/figure/extras.txt "$W/extras.svg" > /dev/null || { echo "figure: FAIL: FigureOps drawing extras.txt"; exit 1; }
+python3 -I test/figure/draw.py test/figure/extras.txt "$W/extras.svg" time
 "$W/ops" test/figure/bars.txt "$W/bars.svg" > /dev/null || { echo "figure: FAIL: FigureOps drawing bars.txt"; exit 1; }
 python3 -I test/figure/draw.py test/figure/bars.txt "$W/bars.svg" time
 "$W/ops" test/figure/numbers.txt "$W/numbers.svg" > /dev/null || { echo "figure: FAIL: FigureOps drawing numbers.txt"; exit 1; }

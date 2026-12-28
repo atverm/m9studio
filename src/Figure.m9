@@ -134,13 +134,27 @@ TYPE
     plain : BOOL ;               (* neither a Style nor a Size: Plot's circles where it draws them *)
     legend : BOOL ;              (* the marker on its line in the legend too (Pointer.Legend) *)
     bar : BOOL ;                 (* a Bar series: Figure's bars in the place of the line *)
-    err : SLICE OF F64 ;         (* its error bars' half lengths *)
+    elo, ehi : SLICE OF F64 ;    (* a bar's error bar, from elo to ehi at each value; NaN none *)
+    ecolor : STR ;               (* ErrorBar.Color *)
+    ewidth : F64 ;               (* ErrorBar.Width *)
+    stairs : BOOL ;              (* Stairs: the line in steps *)
+  END ;
+
+  (* a layer Figure draws over the lines: error bars at x, from lo to hi
+     (whiskers), or a band's edges, a line along lo and one along hi *)
+  Layer = RECORD
+    whiskers : BOOL ;
+    x, lo, hi : SLICE OF F64 ;   (* x in days *)
+    key, color, dash : STR ;
+    width : F64 ;
   END ;
 
 CONST
   PlotR = 2.8 ;                (* Plot's marker, from its centre to its edge *)
   MaxMarks = 40 ;              (* Plot's: past this many points in the window it marks no line *)
   LegendR = 6.0 ;              (* the largest marker the legend's row holds *)
+  ErrorInk = '#0b0b0b' ;       (* an error bar's colour when its ErrorBar has none *)
+  Cap = 3.0 ;                  (* half an error bar's cap, in pixels *)
 
 CONST
   NanosADay = 86400.0E9 ;
@@ -962,6 +976,173 @@ BEGIN
   RETURN doc
 END Swatched ;
 
+(* an error bar at x, from the pixel top to the pixel bottom, with a cap
+   half wide at each end; nothing for an end that is no number *)
+PROCEDURE Whisker (RO key, color: STR ; width, x, half, top, bottom: F64) : STR RAISES ValueRange =
+BEGIN
+  IF NOT (top = top) OR NOT (bottom = bottom) THEN RETURN '' END ;
+  RETURN $'<path class="cv-error cv-k-${key}" fill="none" stroke="${color}" stroke-width="${N (width)}" d="M${N (x)} ${N (top)}V${N (bottom)}M${N (x - half)} ${N (top)}H${N (x + half)}M${N (x - half)} ${N (bottom)}H${N (x + half)}"/>'
+END Whisker ;
+
+(* the error bars' ends of values y: y - error and y + error from
+   Data.Error, else Data.Low and Data.High as they are; NaN where there is
+   none (an error that is NaN or negative); empty when the series has
+   neither *)
+PROCEDURE Ends (RO d: Data ; VAR lo, hi: SLICE OF F64) =
+VAR
+  i : I64 ;
+BEGIN
+  lo := NEW (F64, 0) ;
+  hi := NEW (F64, 0) ;
+  IF LEN (d.error) > 0 THEN
+    lo := NEW (F64, LEN (d.y)) ;
+    hi := NEW (F64, LEN (d.y)) ;
+    FOR i := 0 TO LEN (d.y) - 1 DO
+      lo[i] := Missing () ;
+      hi[i] := Missing () ;
+      IF i < LEN (d.error) AND d.error[i] = d.error[i] AND d.error[i] >= 0.0 AND d.y[i] = d.y[i] THEN
+        lo[i] := d.y[i] - d.error[i] ;
+        hi[i] := d.y[i] + d.error[i]
+      END
+    END
+  ELSIF LEN (d.low) > 0 AND LEN (d.high) > 0 THEN
+    lo := NEW (F64, LEN (d.low)) ;
+    hi := NEW (F64, LEN (d.high)) ;
+    FOR i := 0 TO LEN (d.low) - 1 DO lo[i] := d.low[i] END ;
+    FOR i := 0 TO LEN (d.high) - 1 DO hi[i] := d.high[i] END
+  END
+EXCEPT
+| IndexError :
+END Ends ;
+
+(* a layer drawn: error bars at its times, or its band's two edges, a
+   path along each that lifts at a missing value *)
+PROCEDURE Layered (RO y: Layer ; RO c: Plot.ChartSpec ; l, t, r, b, y0, y1: F64) : STR RAISES ValueRange, IndexError =
+VAR
+  out, d : STR ;
+  i, side : I64 ;
+  x, v : F64 ;
+  pen : BOOL ;
+BEGIN
+  out := '' ;
+  IF y.whiskers THEN
+    FOR i := 0 TO LEN (y.x) - 1 DO
+      IF i < LEN (y.lo) AND i < LEN (y.hi) AND y.x[i] >= c.x0 AND y.x[i] <= c.x1 THEN
+        out := out + Whisker (y.key, y.color, y.width, l + (y.x[i] - c.x0) / (c.x1 - c.x0) * (r - l), Cap,
+                              b - (y.hi[i] - y0) / (y1 - y0) * (b - t), b - (y.lo[i] - y0) / (y1 - y0) * (b - t))
+      END
+    END ;
+    RETURN out
+  END ;
+  FOR side := 0 TO 1 DO
+    d := '' ;
+    pen := FALSE ;
+    FOR i := 0 TO LEN (y.x) - 1 DO
+      IF side = 0 THEN v := y.lo[i] ELSE v := y.hi[i] END ;
+      IF v = v THEN
+        x := l + (y.x[i] - c.x0) / (c.x1 - c.x0) * (r - l) ;
+        IF pen THEN d := d + 'L' ELSE d := d + 'M' END ;
+        d := d + N (x) + ' ' + N (b - (v - y0) / (y1 - y0) * (b - t)) ;
+        pen := TRUE
+      ELSE
+        pen := FALSE
+      END
+    END ;
+    IF Text.BLen (d) > 0 THEN
+      out := out + $'<path class="cv-edge cv-k-${y.key}" fill="none" stroke="${y.color}" stroke-width="${N (y.width)}"' ;
+      IF Text.BLen (y.dash) > 0 THEN out := out + $' stroke-dasharray="${y.dash}"' END ;
+      out := out + $' d="${d}"/>'
+    END
+  END ;
+  RETURN out
+END Layered ;
+
+(* the path d="M x yL x y ..." made into stairs: from each point level to
+   the next one's time, then up or down to its value *)
+PROCEDURE Stepped (RO d: STR) : STR RAISES ValueRange, IndexError =
+VAR
+  out, num : STR ;
+  i : I64 ;
+  ch : CHAR ;
+  op : CHAR ;
+  nums : SLICE OF STR ;
+BEGIN
+  out := '' ;
+  nums := Text.Fields (Text.Replace (Text.Replace (d, 'M', ' M '), 'L', ' L '), ' ') ;
+  i := 0 ;
+  WHILE i + 2 < LEN (nums) DO
+    IF Text.Eq (nums[i], 'M') THEN out := out + 'M' + nums[i + 1] + ' ' + nums[i + 2]
+    ELSIF Text.Eq (nums[i], 'L') THEN out := out + 'H' + nums[i + 1] + 'V' + nums[i + 2]
+    ELSE RETURN d END ;
+    i := i + 3
+  END ;
+  RETURN out
+END Stepped ;
+
+(* doc with the line of key, inside the plot, in stairs *)
+PROCEDURE Stairs (RO doc, key: STR) : STR RAISES ValueRange, IndexError =
+VAR
+  at, a, e : I64 ;
+  rest, d : STR ;
+BEGIN
+  at := Text.Find (doc, '<path class="cv-line cv-k-' + key + '"') ;
+  IF at < 0 THEN RETURN doc END ;
+  rest := SLICE (doc, at, Text.BLen (doc) - at) ;
+  a := Text.Find (rest, ' d="') + 4 ;
+  e := Text.FindChar (SLICE (rest, a, Text.BLen (rest) - a), '"') ;
+  d := SLICE (rest, a, e) ;
+  RETURN SLICE (doc, 0, at + a) + Stepped (d) + SLICE (doc, at + a + e, Text.BLen (doc) - at - a - e)
+END Stairs ;
+
+(* doc with every element of class cls as class now, filled with hex *)
+PROCEDURE Recoloured (RO doc, cls, now, hex: STR) : STR RAISES ValueRange, IndexError =
+VAR
+  out, rest, tag : STR ;
+  at, e, f, g : I64 ;
+BEGIN
+  out := '' ;
+  rest := doc ;
+  LOOP
+    at := Text.Find (rest, 'class="' + cls + '"') ;
+    IF at < 0 THEN EXIT END ;
+    e := Text.Find (SLICE (rest, at, Text.BLen (rest) - at), '>') + 1 ;
+    tag := 'class="' + now + '"' + SLICE (rest, at + Text.BLen (cls) + 8, e - Text.BLen (cls) - 8) ;
+    f := Text.Find (tag, ' fill="') ;
+    IF f >= 0 THEN
+      g := Text.FindChar (SLICE (tag, f + 7, Text.BLen (tag) - f - 7), '"') ;
+      tag := SLICE (tag, 0, f + 7) + hex + SLICE (tag, f + 7 + g, Text.BLen (tag) - f - 7 - g)
+    END ;
+    out := out + SLICE (rest, 0, at) + tag ;
+    rest := SLICE (rest, at + e, Text.BLen (rest) - at - e)
+  END ;
+  RETURN out + rest
+END Recoloured ;
+
+(* doc with the band paths of class cls at the opacity op, '' keeping Plot's *)
+PROCEDURE Opaque (RO doc, cls, op: STR) : STR RAISES ValueRange, IndexError =
+VAR
+  out, rest, tag : STR ;
+  at, e, f, g : I64 ;
+BEGIN
+  IF Text.BLen (op) = 0 THEN RETURN doc END ;
+  out := '' ;
+  rest := doc ;
+  LOOP
+    at := Text.Find (rest, '<path class="' + cls + ' ') ;
+    IF at < 0 THEN EXIT END ;
+    e := Text.Find (SLICE (rest, at, Text.BLen (rest) - at), '/>') + 2 ;
+    tag := SLICE (rest, at, e) ;
+    f := Text.Find (tag, ' opacity="') ;
+    IF f >= 0 THEN
+      g := Text.FindChar (SLICE (tag, f + 10, Text.BLen (tag) - f - 10), '"') ;
+      tag := SLICE (tag, 0, f + 10) + op + SLICE (tag, f + 10 + g, Text.BLen (tag) - f - 10 - g)
+    END ;
+    out := out + SLICE (rest, 0, at) + tag ;
+    rest := SLICE (rest, at + e, Text.BLen (rest) - at - e)
+  END ;
+  RETURN out + rest
+END Opaque ;
+
 (* Bars draws the bars of the Bar lines of c (m says which), in the
    plot's rectangle l, t, r, b whose bottom and top stand for y0 and y1:
    each centred on its time, from the value 0 (or the plot's edge nearer
@@ -972,7 +1153,7 @@ PROCEDURE Bars (RO c: Plot.ChartSpec ; RO m: SLICE OF Marks ; l, t, r, b, y0, y1
 VAR
   out, whiskers : STR ;
   i, j, nbar, at : I64 ;
-  step, w, x, y, base, top, e, half, sx : F64 ;
+  step, w, x, y, base, top, half, sx : F64 ;
 BEGIN
   out := '' ;
   whiskers := '' ;
@@ -992,12 +1173,11 @@ BEGIN
           x := l + (c.lines[i].x[j] - c.x0) * sx + (F64 (at) - F64 (nbar - 1) / 2.0) * w ;
           top := b - (y - y0) / (y1 - y0) * (b - t) ;
           out := out + $'<rect class="cv-bar cv-k-${c.lines[i].key}" fill="${m[i].hex}" x="${N (x - w / 2.0)}" y="${N (Math.Min (top, base))}" width="${N (w)}" height="${N (Math.Abs (base - top))}"/>' ;
-          IF j < LEN (m[i].err) THEN
-            e := m[i].err[j] ;
-            IF e = e AND e >= 0.0 THEN
-              half := Math.Max (w / 4.0, 2.0) ;
-              whiskers := whiskers + $'<path class="cv-error cv-k-${c.lines[i].key}" fill="none" stroke="#0b0b0b" stroke-width="1.2" d="M${N (x)} ${N (top - e / (y1 - y0) * (b - t))}V${N (top + e / (y1 - y0) * (b - t))}M${N (x - half)} ${N (top - e / (y1 - y0) * (b - t))}H${N (x + half)}M${N (x - half)} ${N (top + e / (y1 - y0) * (b - t))}H${N (x + half)}"/>'
-            END
+          IF j < LEN (m[i].elo) AND j < LEN (m[i].ehi) THEN
+            half := Math.Max (w / 4.0, 2.0) ;
+            whiskers := whiskers + Whisker (c.lines[i].key, m[i].ecolor, m[i].ewidth, x, half,
+                                            b - (m[i].ehi[j] - y0) / (y1 - y0) * (b - t),
+                                            b - (m[i].elo[j] - y0) / (y1 - y0) * (b - t))
           END
         END
       END ;
@@ -1054,10 +1234,12 @@ BEGIN
     FOR j := 0 TO LEN (c.lines[i].x) - 1 DO
       y := c.lines[i].y[j] ;
       IF y = y AND c.lines[i].x[j] >= c.x0 AND c.lines[i].x[j] <= c.x1 THEN
-        e := 0.0 ;
-        IF m[i].bar AND j < LEN (m[i].err) AND m[i].err[j] = m[i].err[j] AND m[i].err[j] > 0.0 THEN e := m[i].err[j] END ;
-        lo := Math.Min (lo, y - e) ;
-        hi := Math.Max (hi, y + e)
+        lo := Math.Min (lo, y) ;
+        hi := Math.Max (hi, y) ;
+        IF m[i].bar AND j < LEN (m[i].elo) AND j < LEN (m[i].ehi) AND m[i].elo[j] = m[i].elo[j] AND m[i].ehi[j] = m[i].ehi[j] THEN
+          lo := Math.Min (lo, m[i].elo[j]) ;
+          hi := Math.Max (hi, m[i].ehi[j])
+        END
       END
     END
   END ;
@@ -1084,7 +1266,7 @@ END Barred ;
    own circles for such a line go, those of its legend become the shape.
    A point is where Plot puts it: the clip's rectangle and the value
    axis' ends, data-y0 and data-y1, as the figure has them. *)
-PROCEDURE Marked (RO svg: STR ; RO c: Plot.ChartSpec ; RO m: SLICE OF Marks) : STR RAISES ValueRange =
+PROCEDURE Marked (RO svg: STR ; RO c: Plot.ChartSpec ; RO m: SLICE OF Marks ; RO layers: SLICE OF Layer) : STR RAISES ValueRange =
 CONST
   Clip = '<g clip-path="url(#cv-clip)">' ;
   Rect = '<clipPath id="cv-clip"><rect ' ;
@@ -1096,7 +1278,8 @@ VAR
   sq : Marks ;
 BEGIN
   any := FALSE ;
-  FOR i := 0 TO LEN (m) - 1 DO IF m[i].on OR m[i].legend OR m[i].bar THEN any := TRUE END END ;
+  any := LEN (layers) > 0 ;
+  FOR i := 0 TO LEN (m) - 1 DO IF m[i].on OR m[i].legend OR m[i].bar OR m[i].stairs THEN any := TRUE END END ;
   IF NOT any THEN RETURN svg END ;
   at := Text.Find (svg, Rect) ;
   IF at < 0 THEN RETURN svg END ;
@@ -1130,7 +1313,9 @@ BEGIN
   tail := SLICE (rest, e, Text.BLen (rest) - e) ;
   more := '' ;
   bars := Bars (c, m, l, t, r, b, y0, y1) ;
+  FOR i := 0 TO LEN (layers) - 1 DO more := more + Layered (layers[i], c, l, t, r, b, y0, y1) END ;
   FOR i := 0 TO LEN (m) - 1 DO
+    IF m[i].stairs THEN body := Stairs (body, c.lines[i].key) END ;
     IF m[i].bar THEN
       (* Plot's dots of the line with no pen go; its legend's becomes a
          square of the bars' colour *)
@@ -1217,9 +1402,20 @@ VAR
   lo, hi : F64 ;
   swaps : BOOL ;
   marks : SLICE OF Marks ;         (* the markers Figure draws, a line each *)
+  layers : SLICE OF Layer ;        (* error bars and band edges over the lines *)
+  nl : I64 ;
+  opIn, opOut : STR ;              (* the bands' opacities from their Transparency; '' Plot's *)
+  ik, ok : I64 ;                   (* the inner and the outer band's keys, -1 none *)
+  elo, ehi, keep, jx, jy : SLICE OF F64 ;
 BEGIN
   n := Count (spec) ;
   marks := NEW (Marks, n) ;
+  layers := NEW (Layer, n + 2) ;
+  nl := 0 ;
+  opIn := '' ;
+  opOut := '' ;
+  ik := -1 ;
+  ok := -1 ;
   c.width := width ;
   c.height := height ;
   c.title := Heading (spec) ;
@@ -1247,16 +1443,49 @@ BEGIN
         (* its Depth: Inner, Outer or Both; a depth given twice keeps the
            first (PlotSpec refuses it) *)
         depth := Str (spec, s + '.Depth', 'Both') ;
-        IF NOT Text.Eq (depth, 'Outer') AND bi < 0 THEN bi := i ; lo0 := d.low ; hi0 := d.high ; c.bandKey := Keys[key] END ;
-        IF NOT Text.Eq (depth, 'Inner') AND bo < 0 THEN bo := i ; lo1 := d.low ; hi1 := d.high ; c.bandKey := Keys[key] END ;
-        IF NOT c.band THEN c.band := TRUE ; c.bandX := Days (d.x) END
+        IF NOT Text.Eq (depth, 'Outer') AND bi < 0 THEN
+          bi := i ; lo0 := d.low ; hi0 := d.high ; ik := key ;
+          IF Has (spec, s + '.Transparency') THEN opIn := Fmt.Short (1.0 - Num (spec, s + '.Transparency', 0.0) / 100.0) END
+        END ;
+        IF NOT Text.Eq (depth, 'Inner') AND bo < 0 THEN
+          bo := i ; lo1 := d.low ; hi1 := d.high ; ok := key ;
+          IF Has (spec, s + '.Transparency') THEN opOut := Fmt.Short (1.0 - Num (spec, s + '.Transparency', 0.0) / 100.0) END
+        END ;
+        IF NOT c.band THEN c.band := TRUE ; c.bandX := Days (d.x) END ;
+        (* its edges, when its Pen says so: Figure's layer *)
+        IF On (spec, s + '.Pen.Visible', FALSE) AND nl < LEN (layers) THEN
+          layers[nl].whiskers := FALSE ;
+          layers[nl].x := Days (d.x) ;
+          layers[nl].lo := d.low ;
+          layers[nl].hi := d.high ;
+          layers[nl].key := Keys[key] ;
+          layers[nl].color := Hex (Str (spec, s + '.Pen.Color', Palette[key])) ;
+          layers[nl].width := Num (spec, s + '.Pen.Width', 1.0) ;
+          layers[nl].dash := Dash (Str (spec, s + '.Pen.Style', 'Solid')) ;
+          nl := nl + 1
+        END
       ELSIF Text.Eq (kind, 'Points') THEN
         IF NOT c.dots THEN
           c.dots := TRUE ;
           c.dotsKey := Keys[key] ;
           c.dotsLabel := TitleOf (spec, s) ;
           c.dotsX := Days (d.x) ;
-          c.dotsY := d.y
+          c.dotsY := d.y ;
+          (* its error bars: Figure's layer *)
+          IF On (spec, s + '.ErrorBar.Visible', TRUE) AND nl < LEN (layers) THEN
+            Ends (d, elo, ehi) ;
+            IF LEN (elo) > 0 THEN
+              layers[nl].whiskers := TRUE ;
+              layers[nl].x := Days (d.x) ;
+              layers[nl].lo := elo ;
+              layers[nl].hi := ehi ;
+              layers[nl].key := Keys[key] ;
+              layers[nl].color := Hex (Str (spec, s + '.ErrorBar.Color', ErrorInk)) ;
+              layers[nl].width := Num (spec, s + '.ErrorBar.Width', 1.0) ;
+              layers[nl].dash := '' ;
+              nl := nl + 1
+            END
+          END
         END
       ELSE
         lines[k].label := TitleOf (spec, s) ;
@@ -1264,6 +1493,18 @@ BEGIN
         lines[k].key := Keys[key] ;
         lines[k].x := Days (d.x) ;
         lines[k].y := d.y ;
+        IF Text.Eq (Str (spec, s + '.TreatNulls', 'Skip'), 'Join') THEN
+          (* the line goes on across a missing value: Plot is given none *)
+          keep := lines[k].x ;
+          jx := NEW (F64, LEN (keep)) ;
+          jy := NEW (F64, LEN (keep)) ;
+          j := 0 ;
+          FOR unit := 0 TO LEN (keep) - 1 DO
+            IF d.y[unit] = d.y[unit] THEN jx[j] := keep[unit] ; jy[j] := d.y[unit] ; j := j + 1 END
+          END ;
+          lines[k].x := SLICE (jx, 0, j) ;
+          lines[k].y := SLICE (jy, 0, j)
+        END ;
         lines[k].width := 0.0 ;
         IF On (spec, s + '.LinePen.Visible', TRUE) THEN lines[k].width := Num (spec, s + '.LinePen.Width', 2.0) END ;
         lines[k].dash := Dash (Str (spec, s + '.LinePen.Style', 'Solid')) ;
@@ -1277,7 +1518,28 @@ BEGIN
         marks[k].legend := marks[k].on AND On (spec, s + '.Pointer.Legend', TRUE) ;
         marks[k].hex := KeyHex[key] ;
         marks[k].bar := Text.Eq (kind, 'Bar') ;
-        marks[k].err := d.error ;
+        marks[k].stairs := On (spec, s + '.Stairs', FALSE) ;
+        marks[k].ecolor := Hex (Str (spec, s + '.ErrorBar.Color', ErrorInk)) ;
+        marks[k].ewidth := Num (spec, s + '.ErrorBar.Width', 1.0) ;
+        marks[k].elo := NEW (F64, 0) ;
+        marks[k].ehi := NEW (F64, 0) ;
+        IF marks[k].bar AND On (spec, s + '.ErrorBar.Visible', TRUE) THEN Ends (d, marks[k].elo, marks[k].ehi)
+        ELSIF NOT marks[k].bar THEN
+          IF On (spec, s + '.ErrorBar.Visible', TRUE) AND nl < LEN (layers) THEN
+          Ends (d, elo, ehi) ;
+          IF LEN (elo) > 0 THEN
+            layers[nl].whiskers := TRUE ;
+            layers[nl].x := Days (d.x) ;
+            layers[nl].lo := elo ;
+            layers[nl].hi := ehi ;
+            layers[nl].key := Keys[key] ;
+            layers[nl].color := Hex (Str (spec, s + '.ErrorBar.Color', ErrorInk)) ;
+            layers[nl].width := Num (spec, s + '.ErrorBar.Width', 1.0) ;
+            layers[nl].dash := '' ;
+            nl := nl + 1
+          END
+        END
+        END ;
         IF marks[k].bar THEN
           (* to Plot a line with no pen: its legend, its readout and its
              values on the axis; Marked draws its bars *)
@@ -1295,6 +1557,11 @@ BEGIN
   (* the band's depths: a depth no series gives is the other's; the
      readout has a column for each series, the inner first *)
   IF c.band THEN
+    (* Plot draws both depths in one key, the outer's: Figure gives the
+       inner its own after (Recoloured) *)
+    IF ok < 0 THEN ok := ik END ;
+    IF ik < 0 THEN ik := ok END ;
+    c.bandKey := Keys[ok] ;
     IF bi < 0 THEN bi := bo ; lo0 := lo1 ; hi0 := hi1 END ;
     IF bo < 0 THEN bo := bi ; lo1 := lo0 ; hi1 := hi0 END ;
     c.innerLo := lo0 ; c.innerHi := hi0 ;
@@ -1333,7 +1600,7 @@ BEGIN
     FOR j := 0 TO nb - 1 DO
       s := 'Series[' + Fmt.I64Str (bands[j]) + ']' ;
       names[k + j] := Str (spec, s + '.HoverTitle', TitleOf (spec, s)) ;
-      keys[k + j] := c.bandKey
+      IF j = 0 THEN keys[k + j] := Keys[ik] ELSE keys[k + j] := Keys[ok] END   (* the inner first *)
     END ;
     cols := k + nb ;
     c.hoverX := lines[0].x ;
@@ -1359,7 +1626,9 @@ BEGIN
     c.hoverHead := heads ;
     c.hoverVals := vals
   END ;
-  svg := Marked (Plot.Chart (c), c, SLICE (marks, 0, k)) ;
+  svg := Marked (Plot.Chart (c), c, SLICE (marks, 0, k), SLICE (layers, 0, nl)) ;
+  svg := Opaque (Opaque (svg, 'cv-inner', opIn), 'cv-outer', opOut) ;
+  IF c.band AND ik # ok THEN svg := Recoloured (svg, 'cv-inner cv-k-' + Keys[ok], 'cv-inner cv-k-' + Keys[ik], KeyHex[ik]) END ;
   FOR i := 0 TO LEN (Keys) - 1 DO
     IF Text.BLen (swap[i]) > 0 THEN svg := Text.Replace (svg, KeyHex[i], swap[i]) END
   END ;
