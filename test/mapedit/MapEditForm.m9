@@ -15,7 +15,10 @@ END MapEditForm.
 
 IMPLEMENTATION MODULE MapEditForm ;
 
+IMPORT Fmt ;
 IMPORT Io ;
+IMPORT MapChart ;
+IMPORT MapDraw ;
 
 PROCEDURE On (b: BOOL) : I64 = BEGIN IF b THEN RETURN 1 END ; RETURN 0 END On ;
 
@@ -23,12 +26,18 @@ PROCEDURE On (b: BOOL) : I64 = BEGIN IF b THEN RETURN 1 END ; RETURN 0 END On ;
 PROCEDURE ReportClick (VAR f: Form ; sender: MapEditUi.Control) RAISES Gui.GuiError =
 VAR
   m : I64 ;
+  s : MapDraw.Scale ;
 BEGIN
   m := f.ui.Map ;
   Io.WriteLine ($'map projection ${Gui.GetNumber (m, Gui.Prop.Projection)} west ${Gui.GetNumber (m, Gui.Prop.West)}'
                 + $' east ${Gui.GetNumber (m, Gui.Prop.East)} graticule ${Gui.GetNumber (m, Gui.Prop.Graticule)}'
                 + $' borders ${On (Gui.GetOn (m, Gui.Prop.Borders))} lakes ${On (Gui.GetOn (m, Gui.Prop.Lakes))}') ;
+  s := MapChart.Scale (m) ;
+  Io.WriteLine ($'scale palette ${ORD (s.palette)} alpha ${Fmt.Short (s.alpha)} fixed ${On (s.fixed)} low ${Fmt.Short (s.low)}'
+                + $' high ${Fmt.Short (s.high)} around ${On (s.symmetric)} log ${On (s.log)} units ${s.units}') ;
   Io.Flush ()
+EXCEPT
+| ValueRange : Io.WriteLine ('scale none') ; Io.Flush ()
 END ReportClick ;
 
 END MapEditForm.

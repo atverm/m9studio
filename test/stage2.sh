@@ -89,7 +89,7 @@ saved () {
       .then ((r) => console.log (JSON.stringify (r)))' "$A" "$T"
 }
 [ "$(saved)" = '{"saved":true,"verdict":""}' ] || fail "Mean.form is opened and saved"
-diff -r -x Curve examples "$W/mean" > "$W/d" || fail "and nothing has changed" "$W/d"
+diff -r -x Curve -x Grid examples "$W/mean" > "$W/d" || fail "and nothing has changed" "$W/d"
 echo 'MODULE Mean ; END Mean.' > "$W/mean/Mean.m9"
 saved | grep -q 'was not generated' || fail "a program that is not ours is refused"
 [ "$(cat "$W/mean/Mean.m9")" = 'MODULE Mean ; END Mean.' ] || fail "a program that is not ours is kept"
@@ -109,4 +109,8 @@ sh test/figure.sh > "$W/figure" 2>&1 || fail "a chart's figure spec against Pyth
 sh test/curvespec.sh > "$W/curvespec" 2>&1 || fail "Curve's figure from its spec against Curve's own" "$W/curvespec"
 rc=0; sh test/globe.sh > "$W/globe" 2>&1 || rc=$?
 [ $rc = 0 ] || [ $rc = 77 ] || fail "the map's globe against PROJ" "$W/globe"
-echo "stage2: the door, the files, and a form drawn, one of every control, run on both sides and edited by hand; $(tail -1 "$W/numbers" | sed 's/^numbers: //'); $(tail -1 "$W/keywords" | sed 's/^keywords: //'); $(head -1 "$W/figure" | sed 's/^figure: //'); $(tail -1 "$W/curvespec" | sed 's/^curvespec: //'); $(tail -1 "$W/globe" | sed 's/^globe: //'), as expected"
+rc=0; sh test/heat.sh > "$W/heat" 2>&1 || rc=$?
+[ $rc = 0 ] || [ $rc = 77 ] || fail "the map's colour layer against PROJ, numpy and matplotlib" "$W/heat"
+rc=0; sh test/grid.sh > "$W/grid" 2>&1 || rc=$?
+[ $rc = 0 ] || [ $rc = 77 ] || fail "the Grid example's reader against Python's zarr" "$W/grid"
+echo "stage2: the door, the files, and a form drawn, one of every control, run on both sides and edited by hand; $(tail -1 "$W/numbers" | sed 's/^numbers: //'); $(tail -1 "$W/keywords" | sed 's/^keywords: //'); $(head -1 "$W/figure" | sed 's/^figure: //'); $(tail -1 "$W/curvespec" | sed 's/^curvespec: //'); $(tail -1 "$W/globe" | sed 's/^globe: //'); $(tail -1 "$W/heat" | sed 's/^heat: //'); $(tail -1 "$W/grid" | sed 's/^grid: //'), as expected"

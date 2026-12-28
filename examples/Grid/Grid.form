@@ -1,0 +1,46 @@
+(* Grid: a month of a gridded product as a colour layer on the map.  The
+   public SOCAT gridded fCO2 by default; GRID_ZARR, GRID_ARRAY and
+   GRID_UNITS name another store of the same layout. *)
+form Grid
+  Caption = 'M9 Grid'
+  ClientWidth = 900
+  ClientHeight = 560
+  OnShow = GridShow
+  Label MonthLabel
+    Left = 12
+    Top = 16
+    Width = 50
+    Height = 20
+    Caption = 'Month'
+  end
+  Edit Month
+    Left = 64
+    Top = 12
+    Width = 100
+    Height = 26
+    Text = '2020-06'
+  end
+  Button Show
+    Left = 172
+    Top = 10
+    Width = 80
+    Height = 30
+    Caption = 'Show'
+    OnClick = ShowClick
+  end
+  Label Status
+    Left = 264
+    Top = 16
+    Width = 620
+    Height = 20
+    Caption = ''
+  end
+  MapChart Map
+    Left = 8
+    Top = 48
+    Width = 884
+    Height = 504
+    Graticule = 30
+    Zoom = TRUE
+  end
+end

@@ -7,15 +7,24 @@ click 34 266
 click 230 266
 click 376 82
 click 180 342
-click 271 380
+click 590 47
+key Down
+key Return
+click 445 214
+click 596 280
+type ppm
+click 546 380
 gone
 click 460 22
 until map projection 0 west -30 east 41 graticule 11 borders 1 lakes 1
+until scale palette 1 alpha 0.65 fixed 0 low 1.0 high 99.0 around 1 log 0 units ppm
 rclick 200 150
 window Map settings
 click 34 266
 click 180 342
-click 367 380
+click 445 242
+click 642 380
 gone
 click 460 22
 until map projection 0 west -30 east 41 graticule 11 borders 1 lakes 1
+until scale palette 1 alpha 0.65 fixed 0 low 1.0 high 99.0 around 1 log 0 units ppm

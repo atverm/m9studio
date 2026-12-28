@@ -1,0 +1,32 @@
+MODULE GridCheck ;
+
+(* GridCheck reads one month of the public socat-gridded.zarr with the
+   Grid example's GridData, for test/grid.sh, whose grid.py reads the
+   same with Python's zarr:
+     cells NLAT NLON FINITE              its shape and the cells with a value
+     at R C VALUE                        every cell with a value *)
+
+IMPORT GridData ;
+IMPORT Io ;
+
+VAR
+  pool : POOL ;
+  lons, lats, values : SLICE OF F64 ;
+  why : STR ;
+  i, n, r, c : I64 ;
+
+BEGIN
+  IF NOT GridData.Month (pool, 'https://zarr.icos-cp.eu/socat-gridded.zarr', 'fco2_ave_unwtd', '2020-06', lons, lats, values, why) THEN
+    Io.ErrLine ('GridCheck: ' + why) ; Io.Halt (1)
+  END ;
+  n := 0 ;
+  FOR i := 0 TO LEN (values) - 1 DO IF values[i] = values[i] THEN n := n + 1 END END ;
+  Io.WriteLine ($'cells ${LEN (lats)} ${LEN (lons)} ${n}') ;
+  FOR r := 0 TO LEN (lats) - 1 DO
+    FOR c := 0 TO LEN (lons) - 1 DO
+      IF values[r * LEN (lons) + c] = values[r * LEN (lons) + c] THEN Io.WriteLine ($'at ${r} ${c} ${values[r * LEN (lons) + c]}') END
+    END
+  END
+EXCEPT
+| IndexError : Io.ErrLine ('GridCheck: an index out of range') ; Io.Halt (2)
+END GridCheck.

@@ -1,0 +1,73 @@
+STATEFUL DEFINITION MODULE GridForm ;
+
+IMPORT Gui ;
+IMPORT GridUi ;
+
+TYPE
+  Form = RECORD
+    ui : GridUi.Ui ;
+  END ;
+
+PROCEDURE GridShow (VAR f: Form ; sender: GridUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ShowClick (VAR f: Form ; sender: GridUi.Control) RAISES Gui.GuiError ;
+
+END GridForm.
+
+
+IMPLEMENTATION MODULE GridForm ;
+
+IMPORT GridData ;
+IMPORT Io ;
+IMPORT MapChart ;
+IMPORT MapDraw ;
+IMPORT Text ;
+
+CONST
+  Store = 'https://zarr.icos-cp.eu/socat-gridded.zarr' ;
+  Array = 'fco2_ave_unwtd' ;
+  Units = 'µatm' ;
+
+VAR
+  pool : POOL ;
+
+(* an environment variable, or else *)
+PROCEDURE Env (RO name, else: STR) : STR =
+VAR
+  v : STR ;
+BEGIN
+  v := Io.Env (pool, name) ;
+  IF Text.BLen (v) = 0 THEN RETURN else END ;
+  RETURN v
+EXCEPT
+| ValueRange : RETURN else
+END Env ;
+
+PROCEDURE GridShow (VAR f: Form ; sender: GridUi.Control) RAISES Gui.GuiError =
+VAR
+  s : MapDraw.Scale ;
+BEGIN
+  s := MapDraw.Plain () ;
+  s.units := Env ('GRID_UNITS', Units) ;
+  MapChart.SetScale (f.ui.Map, s) ;
+  ShowClick (f, sender)
+END GridShow ;
+
+PROCEDURE ShowClick (VAR f: Form ; sender: GridUi.Control) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  lons, lats, values : SLICE OF F64 ;
+  why, store, array, month : STR ;
+BEGIN
+  store := Env ('GRID_ZARR', Store) ;
+  array := Env ('GRID_ARRAY', Array) ;
+  month := Text.Trim (Gui.GetText (f.ui.Month)) ;
+  Gui.SetText (f.ui.Status, 'reading ' + array + ' for ' + month + ' ...') ;
+  IF GridData.Month (scratch, store, array, month, lons, lats, values, why) THEN
+    MapChart.SetGrid (f.ui.Map, lons, lats, values) ;
+    Gui.SetText (f.ui.Status, $'${array}, ${month}: ${LEN (lats)} by ${LEN (lons)} cells, from ${store}')
+  ELSE
+    Gui.SetText (f.ui.Status, why)
+  END
+END ShowClick ;
+
+END GridForm.

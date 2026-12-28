@@ -3,14 +3,25 @@ STATEFUL DEFINITION MODULE MapEditor ;
 (* MapEditor is the window "Map settings" of a MapChart
    (docs/chart-editor-plan.md): its view (projection, the window west to
    north, the wheel's zoom), its layers (the backdrop, the lines' detail,
-   the borders and the lakes) and its graticule.  A change is made to the
-   map at once, through its properties; Cancel gives back what the map had
+   the borders and the lakes), its graticule, and the scale of its grid's
+   colour layer (MapDraw.Scale: palette, opacity, ends, around 0, log,
+   units).  A change is made to the map at once, through its properties
+   and the scale procedures MapChart gives (Scales); Cancel gives back what the map had
    when the window was opened, and OK keeps the changes.
    MapChart opens it on a right click in the map, unless the program has
    set the map's UserEdit off.  One window serves every map of a program:
    opened for another, it shows that one's settings. *)
 
 IMPORT Gui ;
+IMPORT MapDraw ;
+
+TYPE
+  ScaleGet = PROCEDURE (map: I64) : MapDraw.Scale RAISES Gui.GuiError ;
+  ScalePut = PROCEDURE (map: I64 ; RO s: MapDraw.Scale) RAISES Gui.GuiError ;
+
+PROCEDURE Scales (get: ScaleGet ; put: ScalePut) ;
+  (* Scales gives the window the map's scale procedures (MapChart.Scale,
+     MapChart.SetScale); MapChart does, as it starts *)
 
 PROCEDURE Open (map: I64) RAISES Gui.GuiError ;
   (* Open shows the window for map, with what the map has now *)
@@ -32,7 +43,10 @@ END MapEditor.
 
 IMPLEMENTATION MODULE MapEditor ;
 
+IMPORT Fmt ;
 IMPORT Io ;
+IMPORT MapDraw ;
+IMPORT Text ;
 
 CONST
   Nl = 0AC ;
@@ -52,6 +66,11 @@ VAR
   proj, west, east, south, north, zoom : I64 ;
   backdrop, detail, borders, lakes, graticule : I64 ;
   ok, cancel : I64 ;
+  palette, opacity, ends, low, high, around, logScale, units : I64 ;   (* the grid's scale *)
+  getScale : OPT ScaleGet ;
+  putScale : OPT ScalePut ;
+  wasScale : MapDraw.Scale ;     (* the map's scale when the window opened *)
+  pool : POOL ;
 
 PROCEDURE Window () : I64 =
 BEGIN
@@ -65,11 +84,64 @@ BEGIN
   cancelButton := cancel
 END Buttons ;
 
+PROCEDURE Scales (get: ScaleGet ; put: ScalePut) =
+BEGIN
+  getScale := SOME (get) ;
+  putScale := SOME (put)
+END Scales ;
+
 PROCEDURE Finish (keep: BOOL) RAISES Gui.GuiError =
 BEGIN
-  IF NOT keep THEN Write (shown, was) END ;
+  IF NOT keep THEN
+    Write (shown, was) ;
+    IF putScale IS SOME put THEN put (shown, wasScale) END
+  END ;
   Gui.Close (win)
 END Finish ;
+
+(* the scale the grid's fields say, on the map's own: a number that
+   cannot be read keeps the map's *)
+PROCEDURE ScaleFields (RO now: MapDraw.Scale) : MapDraw.Scale RAISES Gui.GuiError =
+VAR
+  s : MapDraw.Scale ;
+BEGIN
+  s := now ;
+  s.palette := MapDraw.Palette (Gui.GetNumber (palette, Gui.Prop.ItemIndex)) ;
+  s.alpha := F64 (Gui.GetNumber (opacity, Gui.Prop.Value)) / 100.0 ;
+  s.fixed := Gui.GetNumber (ends, Gui.Prop.ItemIndex) = 1 ;
+  s.low := Number (Gui.GetText (low), now.low) ;
+  s.high := Number (Gui.GetText (high), now.high) ;
+  s.symmetric := Gui.GetOn (around, Gui.Prop.Checked) ;
+  s.log := Gui.GetOn (logScale, Gui.Prop.Checked) ;
+  s.units := Text.Keep (pool, Text.Trim (Gui.GetText (units))) ;
+  RETURN s
+EXCEPT
+| ValueRange : RETURN now
+END ScaleFields ;
+
+(* t as a number, with a point and never a comma; keep when it is none *)
+PROCEDURE Number (RO t: STR ; keep: F64) : F64 =
+BEGIN
+  RETURN Fmt.ParseF64 (Text.Trim (t))
+EXCEPT
+| ValueRange : RETURN keep
+END Number ;
+
+PROCEDURE FillScale (RO s: MapDraw.Scale) RAISES Gui.GuiError =
+BEGIN
+  filling := TRUE ;
+  Gui.SetNumber (palette, Gui.Prop.ItemIndex, ORD (s.palette)) ;
+  Gui.SetNumber (opacity, Gui.Prop.Value, I64 (s.alpha * 100.0 + 0.5)) ;
+  IF s.fixed THEN Gui.SetNumber (ends, Gui.Prop.ItemIndex, 1) ELSE Gui.SetNumber (ends, Gui.Prop.ItemIndex, 0) END ;
+  Gui.SetText (low, Fmt.Short (s.low)) ;
+  Gui.SetText (high, Fmt.Short (s.high)) ;
+  Gui.SetOn (around, Gui.Prop.Checked, s.symmetric) ;
+  Gui.SetOn (logScale, Gui.Prop.Checked, s.log) ;
+  Gui.SetText (units, s.units) ;
+  filling := FALSE
+EXCEPT
+| ValueRange : filling := FALSE
+END FillScale ;
 
 PROCEDURE Read (m: I64) : Settings RAISES Gui.GuiError =
 VAR
@@ -165,9 +237,9 @@ END Choice ;
 
 PROCEDURE Make () RAISES Gui.GuiError =
 VAR
-  view, layers, lines, l : I64 ;
+  view, layers, lines, grid, l : I64 ;
 BEGIN
-  win := Gui.Form ('Map settings', 424, 400) ;
+  win := Gui.Form ('Map settings', 692, 400) ;
   view := Gui.Add (Gui.Kind.GroupBox, win, 'View', 12, 8, 400, 150) ;
   proj := Choice (view, 'Projection', 'Natural Earth' + Nl + 'Plate Carrée' + Nl + 'Globe (orthographic)', 10, 6) ;
   west := Spin (view, 'West', 10, 40, -180, 180) ;
@@ -183,8 +255,24 @@ BEGIN
   lines := Gui.Add (Gui.Kind.GroupBox, win, 'Graticule', 12, 304, 400, 52) ;
   graticule := Spin (lines, 'Every', 10, 4, 0, 90) ;
   l := Gui.Label (lines, 'degrees (0: none)', 196, 8, 180, 20) ;
-  ok := Gui.Button (win, 'OK', 232, 364, 84, 28) ;
-  cancel := Gui.Button (win, 'Cancel', 328, 364, 84, 28) ;
+  grid := Gui.Add (Gui.Kind.GroupBox, win, 'Grid colours', 424, 8, 260, 348) ;
+  palette := Choice (grid, 'Palette', 'Viridis' + Nl + 'Coolwarm', 8, 6) ;
+  opacity := Spin (grid, 'Opacity', 8, 40, 0, 100) ;
+  l := Gui.Label (grid, '%', 190, 44, 30, 20) ;
+  ends := Choice (grid, 'Ends', 'Percentiles' + Nl + 'Fixed values', 8, 74) ;
+  l := Gui.Label (grid, 'Low', 8, 112, 50, 20) ;
+  low := Gui.Add (Gui.Kind.Edit, grid, '', 92, 108, 160, 26) ;
+  l := Gui.Label (grid, 'High', 8, 146, 50, 20) ;
+  high := Gui.Add (Gui.Kind.Edit, grid, '', 92, 142, 160, 26) ;
+  around := Gui.Add (Gui.Kind.CheckBox, grid, 'Centred on 0', 8, 178, 220, 22) ;
+  logScale := Gui.Add (Gui.Kind.CheckBox, grid, 'Logarithmic', 8, 206, 220, 22) ;
+  l := Gui.Label (grid, 'Units', 8, 242, 50, 20) ;
+  units := Gui.Add (Gui.Kind.Edit, grid, '', 92, 238, 160, 26) ;
+  ok := Gui.Button (win, 'OK', 504, 364, 84, 28) ;
+  cancel := Gui.Button (win, 'Cancel', 600, 364, 84, 28) ;
+  Gui.Listen (palette, Heard) ; Gui.Listen (opacity, Heard) ; Gui.Listen (ends, Heard) ;
+  Gui.Listen (low, Heard) ; Gui.Listen (high, Heard) ; Gui.Listen (around, Heard) ;
+  Gui.Listen (logScale, Heard) ; Gui.Listen (units, Heard) ;
   Gui.SetOn (ok, Gui.Prop.Default, TRUE) ;
   Gui.SetOn (cancel, Gui.Prop.Cancel, TRUE) ;
   Gui.Listen (proj, Heard) ; Gui.Listen (west, Heard) ; Gui.Listen (east, Heard) ;
@@ -202,17 +290,38 @@ BEGIN
   IF control = ok AND event = Gui.Event.Click THEN Finish (TRUE) ; RETURN END ;
   IF control = cancel AND event = Gui.Event.Click THEN Finish (FALSE) ; RETURN END ;
   IF filling OR (event # Gui.Event.Change AND event # Gui.Event.Click) THEN RETURN END ;
+  IF control = palette OR control = opacity OR control = ends OR control = low OR control = high
+     OR control = around OR control = logScale OR control = units THEN
+    IF getScale IS SOME get THEN
+      IF putScale IS SOME put THEN put (shown, ScaleFields (get (shown))) END
+    END ;
+    RETURN
+  END ;
   Write (shown, Fields ())
 EXCEPT
 | Gui.GuiError (why) : Io.ErrLine ('MapEditor: ' + why)
 END Heard ;
 
 PROCEDURE Open (map: I64) RAISES Gui.GuiError =
+VAR
+  now : MapDraw.Scale ;
 BEGIN
   IF NOT made THEN Make () END ;
   shown := map ;
   was := Read (map) ;
   Fill (was) ;
+  IF getScale IS SOME get THEN
+    now := get (map) ;
+    wasScale.palette := now.palette ;
+    wasScale.fixed := now.fixed ;
+    wasScale.low := now.low ;
+    wasScale.high := now.high ;
+    wasScale.symmetric := now.symmetric ;
+    wasScale.log := now.log ;
+    wasScale.alpha := now.alpha ;
+    wasScale.units := Text.Keep (pool, now.units) ;
+    FillScale (wasScale)
+  END ;
   Gui.SetText (win, 'Map settings') ;
   Gui.Show (win)
 END Open ;

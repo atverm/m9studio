@@ -602,6 +602,7 @@ BEGIN
   fineEarth.rgb := NEW (pool, BYTE, 0) ;
   fine := MapDraw.NoLines (pool) ;
   finest := MapDraw.NoLines (pool) ;
-  Gui.Adopt (Gui.Kind.MapChart, Paint, Hear, Set, Get)
+  Gui.Adopt (Gui.Kind.MapChart, Paint, Hear, Set, Get) ;
+  MapEditor.Scales (Scale, SetScale)
 
 END MapChart.
