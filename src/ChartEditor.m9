@@ -58,7 +58,7 @@ IMPORT Time ;
 
 CONST
   Nl = 0AC ;
-  Axes = ['BottomAxis', 'LeftAxis', 'RightAxis', 'TopAxis'] ;
+  Axes = ['BottomAxis', 'LeftAxis', 'RightAxis', 'TopAxis', 'LeftOuterAxis', 'RightOuterAxis'] ;
   Palette = ['net', 's1', 's2', 's3', 's4', 's5', 's6', 'ink', 'grey'] ;
 
 TYPE
@@ -165,7 +165,7 @@ BEGIN
   (* the top axis is a time axis as the bottom one is; the right one,
      values *)
   IF Text.Eq (AxisPath (), 'TopAxis') THEN RETURN Figure.On (spec, 'BottomAxis.DateTime', FALSE) END ;
-  IF Text.Eq (AxisPath (), 'RightAxis') THEN RETURN FALSE END ;
+  IF Text.Eq (AxisPath (), 'RightAxis') OR Text.Eq (AxisPath (), 'LeftOuterAxis') OR Text.Eq (AxisPath (), 'RightOuterAxis') THEN RETURN FALSE END ;
   RETURN Figure.On (spec, AxisPath () + '.DateTime', FALSE)
 END TimeAxis ;
 
@@ -694,7 +694,7 @@ BEGIN
   Caption (page, 'Axis', 10, 12) ;
   axis := Gui.Add (Gui.Kind.ComboBox, page, '', 110, 12, 140, 26) ;
   Gui.SetNumber (axis, Gui.Prop.ComboStyle, 1) ;
-  Gui.SetString (axis, Gui.Prop.Items, 'Bottom' + Nl + 'Left' + Nl + 'Right' + Nl + 'Top') ;
+  Gui.SetString (axis, Gui.Prop.Items, 'Bottom' + Nl + 'Left' + Nl + 'Right' + Nl + 'Top' + Nl + 'LeftOuter' + Nl + 'RightOuter') ;
   Gui.Listen (axis, Heard) ;
   c := Words (page, Scope.Axis, 'Title', 'Title.Text', Sorts.Words, 10, 44, 320) ;
   auto := Check (page, Scope.Axis, 'Range from the data', 'Automatic', 'TRUE', 110, 74, 220) ;
@@ -708,6 +708,7 @@ BEGIN
   c := Choice (page, Scope.Axis, 'Grid line', 'Grid.Style', styles, 'Solid', 10, 276) ;
   c := Picker (page, Scope.Axis, 'Grid colour', 'Grid.Color', '#e1e0d9', 10, 308) ;
   c := Count (page, Scope.Axis, 'Grid width', 'Grid.Width', '1', 210, 308, 1, 8) ;
+  c := Picker (page, Scope.Axis, 'Axis colour', 'Color', '#52514e', 450, 314) ;
   c := Check (page, Scope.Axis, 'Show the axis', 'Visible', 'TRUE', 550, 12, 150) ;
   c := Count (page, Scope.Axis, 'Labels, about', 'Count', '0', 450, 40, 0, 30) ;
   c := Check (page, Scope.Axis, 'Show the labels', 'Labels.Visible', 'TRUE', 550, 72, 150) ;
@@ -740,7 +741,11 @@ BEGIN
                'Circle' + Nl + 'Rectangle' + Nl + 'Triangle' + Nl + 'Diamond' + Nl + 'Cross' + Nl + 'DiagCross', 'Circle', 160, 286) ;
   c := Count (page, Scope.Series, 'Marker size', 'Pointer.Size', '3', 160, 318, 1, 12) ;
   (* the axes a line is drawn on: the right value axis, the top time axis *)
-  c := Choice (page, Scope.Series, 'Value axis', 'VertAxis', 'Left' + Nl + 'Right', 'Left', 160, 350) ;
+  c := Choice (page, Scope.Series, 'Value axis', 'VertAxis', 'Left' + Nl + 'Right' + Nl + 'LeftOuter' + Nl + 'RightOuter' + Nl + 'ByUnit', 'Left', 160, 350) ;
+  (* the unit a series is placed by, VertAxis ByUnit: under the list *)
+  Caption (page, 'Unit', 8, 328) ;
+  c := Gui.Edit (page, '', 48, 328, 100, 26) ;
+  Keep (c, Scope.Series, 'Unit', Sorts.Words, '', '') ;
   c := Choice (page, Scope.Series, 'Time axis', 'HorizAxis', 'Bottom' + Nl + 'Top', 'Bottom', 420, 350) ;
   (* a third column: gaps, stairs, error bars, a band's fill and edge *)
   c := Picker (page, Scope.Series, 'Marker colour', 'Pointer.Color', '#898781', 450, 8) ;

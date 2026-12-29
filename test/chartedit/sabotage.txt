@@ -21,3 +21,4 @@ a cell edited and not heard~"Kind":"Bar"},{"Name":"Series3"~src/ChartEditor.m9~ 
 a column title not heard~"Kind":"Bar"},{"Name":"Series3"~src/ChartEditor.m9~    IF event = Gui.Event.EditingDone THEN Headed () END ;~    IF FALSE THEN Headed () END ;
 the Add series button not heard~"Kind":"Bar"},{"Name":"Series3"~src/ChartEditor.m9~  IF control = addCol AND event = Gui.Event.Click THEN Grown () ; RETURN END ;~  IF FALSE THEN Grown () ; RETURN END ;
 the program's values not given to the Data tab~"Kind":"Bar"},{"Name":"Series3"~src/PlotChart.m9~      ChartEditor.Open (control, held[p].spec, SLICE (held[p].data, 0, held[p].ndata), SetSpec) ;~      ChartEditor.Open (control, held[p].spec, NEW (Figure.Data, 0), SetSpec) ;
+the unit field under another name~"VertAxis":"ByUnit","Unit":"ppm"~src/ChartEditor.m9~  Keep (c, Scope.Series, 'Unit', Sorts.Words, '', '') ;~  Keep (c, Scope.Series, 'Units', Sorts.Words, '', '') ;

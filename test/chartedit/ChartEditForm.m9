@@ -200,6 +200,7 @@ BEGIN
   Io.WriteLine ($'stairs ${Steps (svg)}') ;
   IF Times (svg, Minor) > 0 THEN Io.WriteLine ('minor yes') ELSE Io.WriteLine ('minor no') END ;
   IF Rights (svg) > 0 THEN Io.WriteLine ('right yes') ELSE Io.WriteLine ('right no') END ;
+  IF Text.Find (svg, 'cv-ylabel cv-left cv-outer') >= 0 THEN Io.WriteLine ('outer yes') ELSE Io.WriteLine ('outer no') END ;
   Io.Flush ()
 EXCEPT
 | IndexError, ValueRange : Io.WriteLine ('figure none') ; Io.Flush ()

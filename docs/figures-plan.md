@@ -8,7 +8,7 @@ so that both sides work at once.
 ## The branch m9-develop (2026-12-29)
 
 What m9 develop has added since 0.33.1 is connected on the branch
-`m9-develop`, built with m9c from m9 develop (ae7f40f9, 0.34.0-dev):
+`m9-develop`, built with m9c from m9 develop (bfae50ea, 0.34.0-dev):
 `M9C=<m9 develop>/out/m9c`, the corpus and runtime beside it.  main
 keeps building with the released 0.33.1.  The branch merges into main
 when m9 0.34.0 is released and `tools/m9win.pin` names its Windows zip.
@@ -51,8 +51,18 @@ On the branch:
   test/chartdata.sh holds it to chartdata.py, which does the same
   operations by the same rules in Python.
 
-Still to come: PlotSpec (Read and Text are on m9 develop as 609669fe,
-Render next).
+- four value axes (Plot's bfae50ea), as the multi-domain viewer has
+  them: a series takes Left, Right, LeftOuter or RightOuter (VertAxis),
+  or ByUnit with its Unit: the first axis used with that unit, else the
+  next free one.  The outer axes take the axis keys and an axis its
+  Color; an axis without a title, when a series goes by its unit, is
+  titled by its series and the unit.  draw.py places series by the
+  same rule, written again in Python, and checks each axis' labels,
+  colour, line and title (test/figure/axes5.txt).
+
+Still to come: PlotSpec.Render in the place of Figure.Draw (Read, Text
+and Render are on m9 develop; Render refuses what Figure patches into
+Plot's SVG until Plot draws it).
 
 ## A. The rest of the JSON shape, for time-series charts and the frame
 

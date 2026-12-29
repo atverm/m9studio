@@ -20,6 +20,10 @@ DEFINITION MODULE Figure ;
        and top axes (RightAxis, TopAxis: the same keys, a fixed range or
        window, a title) for the Line series on them (VertAxis Right,
        HorizAxis Top; a bar, a band and points stay on the first two),
+       the outer value axes (LeftOuterAxis, RightOuterAxis, VertAxis
+       LeftOuter and RightOuter) and an axis' Color, a series placed by
+       its Unit (VertAxis ByUnit, the multi-domain viewer's rule) and the
+       titles made so,
        Line series with their width,
        line style, markers (Pointer: Visible, Style, Size, Color, Pen,
        Legend) and end label, a
@@ -178,6 +182,8 @@ TYPE
   END ;
 
 CONST
+  VertAxes = ['Left', 'Right', 'LeftOuter', 'RightOuter'] ;   (* a series' value axes, VertAxis *)
+  AxisName = ['LeftAxis', 'RightAxis', 'LeftOuterAxis', 'RightOuterAxis'] ;
   LegendR = 6.0 ;              (* the largest marker the legend's row holds *)
   ErrorInk = '#0b0b0b' ;       (* an error bar's colour when its ErrorBar has none *)
   Cap = 3.0 ;                  (* half an error bar's cap, in pixels *)
@@ -1255,7 +1261,7 @@ BEGIN
   lo := 0.0 ;
   hi := 0.0 ;
   FOR i := 0 TO LEN (m) - 1 DO
-    IF NOT c.lines[i].right AND NOT c.lines[i].top THEN
+    IF c.lines[i].vaxis = 0 AND NOT c.lines[i].top THEN
     FOR j := 0 TO LEN (c.lines[i].x) - 1 DO
       y := c.lines[i].y[j] ;
       IF y = y AND c.lines[i].x[j] >= c.x0 AND c.lines[i].x[j] <= c.x1 THEN
@@ -1365,17 +1371,56 @@ BEGIN
   SpanOf (spec, data, FALSE, x0, x1)
 END Span ;
 
-(* a series on the top axis (HorizAxis Top), or on the right one
-   (VertAxis Right) *)
+(* a series on the top axis (HorizAxis Top) *)
 PROCEDURE OnTop (RO spec: STR ; i: I64) : BOOL =
 BEGIN
   RETURN Text.Eq (Str (spec, 'Series[' + Fmt.I64Str (i) + '].HorizAxis', 'Bottom'), 'Top')
 END OnTop ;
 
-PROCEDURE OnRight (RO spec: STR ; i: I64) : BOOL =
+(* the value axis each series is drawn against, by the multi-domain
+   viewer's rule (its Graph.Assign): 0 the left axis, 1 the right, 2 the
+   outer left, 3 the outer right.  A series that names its axis (VertAxis)
+   takes it first; a bar, a band and points stay on the left.  A line of
+   VertAxis ByUnit goes to the first axis used with its Unit, else to the
+   first one free, else to the last *)
+PROCEDURE ValueAxes (RO spec: STR) : SLICE OF I64 =
+VAR
+  of : SLICE OF I64 ;
+  used : ARRAY 4 OF BOOL ;
+  unit : ARRAY 4 OF STR ;
+  i, k, n, next : I64 ;
+  v, kind, u : STR ;
 BEGIN
-  RETURN Text.Eq (Str (spec, 'Series[' + Fmt.I64Str (i) + '].VertAxis', 'Left'), 'Right')
-END OnRight ;
+  n := Count (spec) ;
+  of := NEW (I64, n) ;
+  FOR k := 0 TO 3 DO used[k] := FALSE ; unit[k] := '' END ;
+  FOR i := 0 TO n - 1 DO
+    of[i] := -1 ;
+    v := Str (spec, 'Series[' + Fmt.I64Str (i) + '].VertAxis', 'Left') ;
+    kind := Str (spec, 'Series[' + Fmt.I64Str (i) + '].Kind', 'Line') ;
+    IF NOT Text.Eq (kind, 'Line') THEN v := 'Left' END ;
+    FOR k := 0 TO 3 DO IF Text.Eq (v, VertAxes[k]) THEN of[i] := k END END ;
+    IF of[i] < 0 AND NOT Text.Eq (v, 'ByUnit') THEN of[i] := 0 END ;
+    IF of[i] >= 0 AND NOT used[of[i]] THEN
+      used[of[i]] := TRUE ;
+      unit[of[i]] := Str (spec, 'Series[' + Fmt.I64Str (i) + '].Unit', '')
+    END
+  END ;
+  FOR i := 0 TO n - 1 DO
+    IF of[i] < 0 THEN
+      u := Str (spec, 'Series[' + Fmt.I64Str (i) + '].Unit', '') ;
+      next := -1 ;
+      FOR k := 0 TO 3 DO IF next < 0 AND used[k] AND Text.Eq (unit[k], u) THEN next := k END END ;
+      FOR k := 0 TO 3 DO IF next < 0 AND NOT used[k] THEN next := k END END ;
+      IF next < 0 THEN next := 3 END ;
+      of[i] := next ;
+      IF NOT used[next] THEN used[next] := TRUE ; unit[next] := u END
+    END
+  END ;
+  RETURN of
+EXCEPT
+| IndexError : RETURN of
+END ValueAxes ;
 
 (* the window of the bottom time axis, or of the top one (top): from the
    spec's Minimum and Maximum, else from the times of the series on that
@@ -1494,6 +1539,8 @@ BEGIN
   IF Num (spec, axis + '.MinorTickCount', 0.0) >= 1.0 THEN a.minor := I64 (Num (spec, axis + '.MinorTickCount', 0.0)) END ;
   a.minorGrid := On (spec, axis + '.MinorGrid.Visible', FALSE) ;
   a.log := NOT time AND On (spec, axis + '.Logarithmic', FALSE) ;
+  a.color := '' ;
+  IF Has (spec, axis + '.Color') THEN a.color := Hex (Str (spec, axis + '.Color', '')) END ;
   RETURN a
 EXCEPT
 | ValueRange : RETURN a
@@ -1538,8 +1585,70 @@ BEGIN
   c.rightLabel := '' ;
   IF On (spec, 'RightAxis.Title.Visible', TRUE) THEN c.rightLabel := Str (spec, 'RightAxis.Title.Text', '') END ;
   c.topLabel := '' ;
-  IF On (spec, 'TopAxis.Title.Visible', TRUE) THEN c.topLabel := Str (spec, 'TopAxis.Title.Text', '') END
+  IF On (spec, 'TopAxis.Title.Visible', TRUE) THEN c.topLabel := Str (spec, 'TopAxis.Title.Text', '') END ;
+  c.outerLeftAxis := Axised (spec, 'LeftOuterAxis', FALSE) ;
+  c.outerRightAxis := Axised (spec, 'RightOuterAxis', FALSE) ;
+  c.outerLeftLabel := '' ;
+  IF On (spec, 'LeftOuterAxis.Title.Visible', TRUE) THEN c.outerLeftLabel := Str (spec, 'LeftOuterAxis.Title.Text', '') END ;
+  c.outerRightLabel := '' ;
+  IF On (spec, 'RightOuterAxis.Title.Visible', TRUE) THEN c.outerRightLabel := Str (spec, 'RightOuterAxis.Title.Text', '') END
 END Framed ;
+
+(* When a series goes by its unit (VertAxis ByUnit), a value axis without
+   a Title.Text of its own is titled by its series' titles, each once,
+   and the unit of the first in brackets, as PlotSpec does *)
+PROCEDURE Titled (RO spec: STR ; RO vaxes: SLICE OF I64 ; VAR c: Plot.ChartSpec) =
+VAR
+  i, k : I64 ;
+  any : BOOL ;
+  t : STR ;
+BEGIN
+  any := FALSE ;
+  FOR i := 0 TO LEN (vaxes) - 1 DO
+    IF Text.Eq (Str (spec, 'Series[' + Fmt.I64Str (i) + '].VertAxis', ''), 'ByUnit') THEN any := TRUE END
+  END ;
+  IF NOT any THEN RETURN END ;
+  FOR k := 0 TO 3 DO
+    IF NOT Has (spec, AxisName[k] + '.Title.Text') THEN
+      t := UnitTitle (spec, vaxes, k) ;
+      CASE k OF
+      | 0 : c.ylabel := t
+      | 1 : c.rightLabel := t
+      | 2 : c.outerLeftLabel := t
+      | 3 : c.outerRightLabel := t
+      ELSE
+      END
+    END
+  END
+EXCEPT
+| IndexError : RETURN
+END Titled ;
+
+(* the title of value axis k: its series' titles, each once, and ' [unit]'
+   of the first *)
+PROCEDURE UnitTitle (RO spec: STR ; RO vaxes: SLICE OF I64 ; k: I64) : STR RAISES IndexError =
+VAR
+  i : I64 ;
+  t, u, name, s : STR ;
+  first : BOOL ;
+BEGIN
+  t := '' ;
+  u := '' ;
+  first := TRUE ;
+  FOR i := 0 TO LEN (vaxes) - 1 DO
+    IF vaxes[i] = k THEN
+      s := 'Series[' + Fmt.I64Str (i) + ']' ;
+      name := TitleOf (spec, s) ;
+      IF first THEN u := Str (spec, s + '.Unit', '') ; first := FALSE END ;
+      IF Text.Find (', ' + t + ',', ', ' + name + ',') < 0 THEN
+        IF Text.BLen (t) > 0 THEN t := t + ', ' END ;
+        t := t + name
+      END
+    END
+  END ;
+  IF Text.BLen (u) > 0 THEN t := t + ' [' + u + ']' END ;
+  RETURN t
+END UnitTitle ;
 
 (* the figure on a time axis, by Plot.Chart *)
 PROCEDURE Timed (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : STR RAISES ValueRange =
@@ -1559,13 +1668,15 @@ VAR
   layers : SLICE OF Layer ;        (* error bars and band edges over the lines *)
   nl : I64 ;
   opIn, opOut : STR ;              (* the bands' opacities from their Transparency; '' Plot's *)
-  right, top : BOOL ;              (* a line on the right axis, on the top axis *)
+  right, top : BOOL ;              (* a line on a value axis but the left one, on the top axis *)
+  vaxes : SLICE OF I64 ;           (* each series' value axis (ValueAxes) *)
   ik, ok : I64 ;                   (* the inner and the outer band's keys, -1 none *)
   elo, ehi, keep, jx, jy : SLICE OF F64 ;
 BEGIN
   n := Count (spec) ;
   right := FALSE ;
   top := FALSE ;
+  vaxes := ValueAxes (spec) ;
   marks := NEW (Marks, n) ;
   layers := NEW (Layer, n + 2) ;
   nl := 0 ;
@@ -1650,9 +1761,11 @@ BEGIN
         lines[k].short := Str (spec, s + '.EndLabel', '') ;
         (* the second axes take Line series that Plot draws; a bar, the
            band and the points stay on the bottom and left axes *)
-        lines[k].right := OnRight (spec, i) AND NOT Text.Eq (kind, 'Bar') ;
+        lines[k].vaxis := 0 ;
+        IF NOT Text.Eq (kind, 'Bar') THEN lines[k].vaxis := vaxes[i] END ;
+        lines[k].right := lines[k].vaxis = 1 ;
+        IF lines[k].vaxis > 0 THEN right := TRUE END ;
         lines[k].top := OnTop (spec, i) AND NOT Text.Eq (kind, 'Bar') ;
-        IF lines[k].right THEN right := TRUE END ;
         IF lines[k].top THEN top := TRUE END ;
         lines[k].key := Keys[key] ;
         lines[k].x := Days (d.x) ;
@@ -1696,7 +1809,7 @@ BEGIN
         marks[k].elo := NEW (F64, 0) ;
         marks[k].ehi := NEW (F64, 0) ;
         IF marks[k].bar AND On (spec, s + '.ErrorBar.Visible', TRUE) THEN Ends (d, marks[k].elo, marks[k].ehi)
-        ELSIF NOT marks[k].bar AND NOT lines[k].right AND NOT lines[k].top THEN
+        ELSIF NOT marks[k].bar AND lines[k].vaxis = 0 AND NOT lines[k].top THEN
           (* error bars on the first two axes only: Figure places them by
              the left axis' ends, which the figure gives *)
           IF On (spec, s + '.ErrorBar.Visible', TRUE) AND nl < LEN (layers) THEN
@@ -1762,6 +1875,19 @@ BEGIN
     c.ry0 := Num (spec, 'RightAxis.Minimum', 0.0) ;
     c.ry1 := Num (spec, 'RightAxis.Maximum', 0.0)
   END ;
+  c.oly0 := 0.0 ;
+  c.oly1 := 0.0 ;
+  IF right AND NOT On (spec, 'LeftOuterAxis.Automatic', TRUE) THEN
+    c.oly0 := Num (spec, 'LeftOuterAxis.Minimum', 0.0) ;
+    c.oly1 := Num (spec, 'LeftOuterAxis.Maximum', 0.0)
+  END ;
+  c.ory0 := 0.0 ;
+  c.ory1 := 0.0 ;
+  IF right AND NOT On (spec, 'RightOuterAxis.Automatic', TRUE) THEN
+    c.ory0 := Num (spec, 'RightOuterAxis.Minimum', 0.0) ;
+    c.ory1 := Num (spec, 'RightOuterAxis.Maximum', 0.0)
+  END ;
+  Titled (spec, vaxes, c) ;
   c.tx0 := 0.0 ;
   c.tx1 := 0.0 ;
   IF top THEN SpanOf (spec, data, TRUE, c.tx0, c.tx1) END ;

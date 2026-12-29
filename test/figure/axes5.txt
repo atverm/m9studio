@@ -1,0 +1,32 @@
+# test/figure.sh: four value axes (Plot's outer axes) and series placed by their unit, as the multi-domain viewer places them
+str Title.Text Four scales
+put BottomAxis.DateTime true
+put LeftAxis {"Automatic":false,"Minimum":410,"Maximum":430,"Increment":5}
+put RightAxis {"Automatic":false,"Minimum":1900,"Maximum":2000,"Increment":25}
+put LeftOuterAxis {"Automatic":false,"Minimum":-10,"Maximum":30,"Increment":10,"Color":"#aa3300","Title":{"Text":"temperature, °C"}}
+put RightOuterAxis {"Automatic":false,"Minimum":0,"Maximum":100,"Increment":20,"Color":"#0066aa"}
+add Temperature Line
+str Series[0].Title temperature
+str Series[0].VertAxis LeftOuter
+str Series[0].Unit °C
+put Series[0].Data {"X":["2024-01-15T00:00:00Z","2024-04-15T00:00:00Z","2024-07-15T00:00:00Z","2024-10-15T00:00:00Z"],"Y":[-2.5,9.0,21.5,11.0]}
+add Humidity Line
+str Series[1].Title humidity
+str Series[1].VertAxis RightOuter
+str Series[1].Unit %
+put Series[1].Data {"X":["2024-01-15T00:00:00Z","2024-04-15T00:00:00Z","2024-07-15T00:00:00Z","2024-10-15T00:00:00Z"],"Y":[85,70,55,80]}
+add CO2A Line
+str Series[2].Title CO2 at A
+str Series[2].VertAxis ByUnit
+str Series[2].Unit ppm
+put Series[2].Data {"X":["2024-01-15T00:00:00Z","2024-04-15T00:00:00Z","2024-07-15T00:00:00Z","2024-10-15T00:00:00Z"],"Y":[421.5,423.0,418.5,420.0]}
+add CH4 Line
+str Series[3].Title methane
+str Series[3].VertAxis ByUnit
+str Series[3].Unit ppb
+put Series[3].Data {"X":["2024-01-15T00:00:00Z","2024-04-15T00:00:00Z","2024-07-15T00:00:00Z","2024-10-15T00:00:00Z"],"Y":[1950,1962.5,1940,1975]}
+add CO2B Line
+str Series[4].Title CO2 at B
+str Series[4].VertAxis ByUnit
+str Series[4].Unit ppm
+put Series[4].Data {"X":["2024-01-15T00:00:00Z","2024-04-15T00:00:00Z","2024-07-15T00:00:00Z","2024-10-15T00:00:00Z"],"Y":[422.0,424.5,417.0,421.5]}

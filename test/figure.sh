@@ -20,7 +20,7 @@ python3 -I test/figure/draw.py test/figure/draw.txt "$W/time.svg" time
 python3 -I test/figure/draw.py test/figure/extras.txt "$W/extras.svg" time
 "$W/ops" test/figure/bars.txt "$W/bars.svg" > /dev/null || { echo "figure: FAIL: FigureOps drawing bars.txt"; exit 1; }
 python3 -I test/figure/draw.py test/figure/bars.txt "$W/bars.svg" time
-for f in frame frame2 frame3 axes axes2 axes3 axes4; do
+for f in frame frame2 frame3 axes axes2 axes3 axes4 axes5; do
   "$W/ops" test/figure/$f.txt "$W/$f.svg" > /dev/null || { echo "figure: FAIL: FigureOps drawing $f.txt"; exit 1; }
   python3 -I test/figure/draw.py test/figure/$f.txt "$W/$f.svg" time
 done
