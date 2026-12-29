@@ -1,0 +1,11 @@
+offset 0 27
+until git: main, 1 ahead
+until git: AboutForm.m9 changed
+until git: Staged.m9 new
+until git: Extra.m9 not in git
+until tree: AboutForm.m9 (changed)
+until status: git: main, 1 ahead
+until checked Ide.project
+shell git add -A && git commit -qm 'made elsewhere'
+until git: main, 2 ahead
+until status: git: main, 2 ahead

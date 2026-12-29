@@ -122,6 +122,7 @@ IMPORT Diag ;
 IMPORT DynStr ;
 IMPORT Fmt ;
 IMPORT Forms ;
+IMPORT Git ;
 IMPORT Handlers ;
 IMPORT Insight ;
 IMPORT Io ;
@@ -169,6 +170,8 @@ VAR
   errorCount : I64 ;
   tree : ARRAY 1000 OF STR ;       (* the path of each line of the tree *)
   treeCount : I64 ;
+  looks : I64 ;                  (* how many times Look ran *)
+  branchShown : STR ;            (* the branch the status bar shows *)
   project : STR ;                  (* .project, .form or .m9; '' is none *)
   home : STR ;                     (* where the Studio is, with a / *)
   compiler : STR ;
@@ -258,7 +261,7 @@ END Print ;
 
 PROCEDURE Status () RAISES Gui.GuiError =
 VAR
-  s : STR ;
+  s, g : STR ;
   k : I64 ;
 BEGIN
   k := Front () ;
@@ -269,6 +272,14 @@ BEGIN
     IF files[k].made THEN s := s + '   made by m9form' END
   END ;
   IF NOT Text.Eq (note, '') THEN s := s + '   ' + note END ;
+  IF NOT Text.Eq (Git.Branch (), '') THEN s := s + '   git: ' + Git.Branch () END ;
+  (* the branch as the status bar shows it, said when it is another *)
+  g := '' ;
+  IF Text.Find (s, '   git: ') >= 0 THEN g := SLICE (s, Text.Find (s, '   git: ') + 3, Text.BLen (s) - Text.Find (s, '   git: ') - 3) END ;
+  IF NOT Text.Eq (g, branchShown) THEN
+    branchShown := Text.Keep (pool, g) ;
+    IF NOT Text.Eq (g, '') THEN Say ('status: ' + g) END
+  END ;
   Gui.SetText (ui.Status, s)
 END Status ;
 
@@ -609,7 +620,13 @@ PROCEDURE Look () RAISES Gui.GuiError =
 VAR
   k : I64 ;
 BEGIN
-  FOR k := 0 TO count - 1 DO LookAt (k) END
+  FOR k := 0 TO count - 1 DO LookAt (k) END ;
+  (* git, every fifth look (ten seconds): a commit made elsewhere, by a
+     terminal or by Claude, shows in the tree and the status bar *)
+  looks := looks + 1 ;
+  IF looks MOD 5 = 0 AND NOT Text.Eq (project, '') THEN
+    IF Git.Look (Folder (project)) THEN Tree () ; Status () END
+  END
 END Look ;
 
 (* what stands in the file is not what was read from it *)
@@ -636,6 +653,7 @@ BEGIN
   Gui.SetOn (files[k].edit, Gui.Prop.Modified, FALSE) ;
   Star (k) ;
   Tell ('saved ' + Name (files[k].path)) ;
+  Tree () ;                       (* its state in git *)
   Generate (files[k].path) ;
   RETURN TRUE
 EXCEPT
@@ -947,10 +965,14 @@ BEGIN
 END Sort ;
 
 PROCEDURE Leaf (VAR d: PTR DynStr.DString ; RO path: STR) =
+VAR
+  shown : STR ;
 BEGIN
   IF treeCount = LEN (tree) THEN RETURN END ;
   IF treeCount > 0 THEN DynStr.AppendChar (d, 0AC) END ;
-  DynStr.Append (d, Name (path)) ;
+  shown := Name (path) + Git.Mark (path) ;     (* its state in git after it *)
+  DynStr.Append (d, shown) ;
+  IF NOT Text.Eq (shown, Name (path)) THEN Say ('tree: ' + shown) END ;
   tree[treeCount] := Text.Keep (pool, path) ;
   treeCount := treeCount + 1
 END Leaf ;
@@ -974,6 +996,7 @@ VAR
   i : I64 ;
 BEGIN
   IF Text.Eq (project, '') THEN RETURN END ;
+  IF Git.Look (Folder (project)) THEN END ;
   d := DynStr.New (scratch) ;
   treeCount := 0 ;
   folder := Folder (project) ;

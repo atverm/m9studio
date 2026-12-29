@@ -1,0 +1,7 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+the states not in the tree~never said: tree: AboutForm.m9 (changed)~ide/Work.m9~  shown := Name (path) + Git.Mark (path) ;~  shown := Name (path) ;
+the branch not in the status bar~never said: status: git: main, 1 ahead~ide/Work.m9~  IF NOT Text.Eq (Git.Branch (), '') THEN s := s + '   git: ' + Git.Branch () END ;~
+git not asked again as the disk is looked at~never said: git: main, 2 ahead~ide/Work.m9~  IF looks MOD 5 = 0 AND NOT Text.Eq (project, '') THEN~  IF FALSE THEN
+how far ahead not read~never said: git: main, 1 ahead~ide/Git.m9~      IF NOT Text.Eq (f[2], '+0') THEN ab := ', ' + SLICE (f[2], 1, Text.BLen (f[2]) - 1) + ' ahead' END ;~
+a staged new file taken as changed~never said: git: Staged.m9 new~ide/Git.m9~      IF Text.BIs (xy, 0, 'A') THEN Put (After (lines[i], 8), 'new') ELSE Put (After (lines[i], 8), 'changed') END~      Put (After (lines[i], 8), 'changed')
+a file not in git left out~never said: git: Extra.m9 not in git~ide/Git.m9~    ELSIF Text.Eq (f[0], '?') THEN Put (After (lines[i], 1), 'not in git')~    ELSIF FALSE THEN Put (After (lines[i], 1), 'not in git')

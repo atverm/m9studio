@@ -1,0 +1,187 @@
+STATEFUL DEFINITION MODULE Git ;
+
+(* Git is what the IDE knows of the user's own git (docs/release-plan.md
+   2c): it runs the program, as it runs m9c and claude, and reads what it
+   prints; it keeps no copy of its own.  Look asks git, in a folder, for
+   the branch, how far it is ahead of or behind its remote, and the state
+   of each file that is not as committed (git status --porcelain=v2
+   --branch); the tree shows a file's state after its name, the status
+   bar the branch.  Without git, or in a folder that is no repository,
+   there is nothing to show.  M9IDE_GIT names another program than git.
+   STATEFUL: what the last Look found. *)
+
+PROCEDURE Look (RO folder: STR) : BOOL ;
+  (* Look asks git about folder; TRUE when what it found is not what it
+     found the time before *)
+PROCEDURE Mark (RO path: STR) : STR ;
+  (* the state of the file at path, as the tree shows it after its name:
+     ' (changed)', ' (new)', ' (not in git)', ' (conflict)', or '' *)
+PROCEDURE Branch () : STR ;
+  (* the branch, and how far ahead or behind: 'main', 'main, 2 ahead,
+     1 behind'; '' outside a repository *)
+
+END Git.
+
+
+IMPLEMENTATION MODULE Git ;
+
+IMPORT Io ;
+IMPORT System ;
+IMPORT Text ;
+
+VAR
+  pool : POOL ;
+  root : STR ;                   (* the repository's folder, with a / at its end *)
+  branch, said : STR ;           (* said: all Look found, to tell a change *)
+  paths, states : SLICE OF STR ;
+  n : I64 ;
+  talks : BOOL ;
+
+PROCEDURE Exe () : STR =
+VAR
+  scratch : POOL ;
+  exe : STR ;
+BEGIN
+  exe := Io.Env (scratch, 'M9IDE_GIT') ;
+  IF Text.Eq (exe, '') THEN exe := 'git' END ;
+  RETURN Text.Keep (pool, exe)
+EXCEPT
+| ValueRange : RETURN 'git'
+END Exe ;
+
+(* what git prints, asked in folder; '' when it fails *)
+PROCEDURE Asked (RO folder: STR ; RO args: SLICE OF UTF) : STR =
+VAR
+  scratch : POOL ;
+  r : System.ResultUtf ;
+  all : SLICE OF UTF ;
+  none : SLICE OF UTF ;
+  i : I64 ;
+BEGIN
+  all := NEW (scratch, UTF, LEN (args) + 2) ;
+  all[0] := '-C' ;
+  all[1] := folder ;
+  FOR i := 0 TO LEN (args) - 1 DO all[i + 2] := args[i] END ;
+  none := NEW (scratch, UTF, 0) ;
+  r := System.ExecWithinUtf (scratch, Exe (), all, '', none, 10.0) ;
+  IF r.status # 0 OR r.stopped THEN RETURN '' END ;
+  RETURN Text.Keep (pool, r.out)
+EXCEPT
+| Io.IOError (why) : RETURN ''
+| ValueRange, IndexError : RETURN ''
+END Asked ;
+
+(* the n-th field of a line split at blanks, and what follows it whole *)
+PROCEDURE After (RO line: STR ; k: I64) : STR =
+VAR
+  i, seen : I64 ;
+BEGIN
+  seen := 0 ;
+  i := 0 ;
+  WHILE i < Text.BLen (line) AND seen < k DO
+    IF Text.BIs (line, i, ' ') THEN seen := seen + 1 END ;
+    i := i + 1
+  END ;
+  IF seen < k THEN RETURN '' END ;
+  RETURN SLICE (line, i, Text.BLen (line) - i)
+EXCEPT
+| IndexError : RETURN ''
+END After ;
+
+PROCEDURE Put (RO rel, state: STR) =
+BEGIN
+  IF n >= LEN (paths) THEN RETURN END ;
+  paths[n] := Text.Keep (pool, root + rel) ;
+  states[n] := Text.Keep (pool, state) ;
+  n := n + 1
+EXCEPT
+| IndexError : RETURN
+END Put ;
+
+PROCEDURE Look (RO folder: STR) : BOOL =
+VAR
+  scratch : POOL ;
+  top, out, xy, head, ab, s, was : STR ;
+  lines, f : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  talks := NOT Text.Eq (Io.Env (scratch, 'M9IDE_TALK'), '') ;
+  was := said ;
+  n := 0 ;
+  branch := '' ;
+  root := '' ;
+  top := Text.Trim (Asked (folder, ['rev-parse', '--show-toplevel'])) ;
+  IF Text.Eq (top, '') THEN
+    said := '' ;
+    IF NOT Text.Eq (was, '') AND talks THEN Io.WriteLine ('git: not a repository') ; Io.Flush () END ;
+    RETURN NOT Text.Eq (was, '')
+  END ;
+  root := Text.Keep (pool, Text.Replace (top, '\', '/') + '/') ;
+  out := Asked (folder, ['status', '--porcelain=v2', '--branch', '--untracked-files=all']) ;
+  lines := Text.Split (out, 0AC) ;
+  paths := NEW (pool, STR, LEN (lines) + 1) ;
+  states := NEW (pool, STR, LEN (lines) + 1) ;
+  head := '' ;
+  ab := '' ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    f := Text.Fields (lines[i], ' ') ;
+    IF LEN (f) = 0 THEN
+    ELSIF Text.Eq (f[0], '#') AND LEN (f) >= 3 AND Text.Eq (f[1], 'branch.head') THEN head := f[2]
+    ELSIF Text.Eq (f[0], '#') AND LEN (f) >= 4 AND Text.Eq (f[1], 'branch.ab') THEN
+      ab := '' ;
+      IF NOT Text.Eq (f[2], '+0') THEN ab := ', ' + SLICE (f[2], 1, Text.BLen (f[2]) - 1) + ' ahead' END ;
+      IF NOT Text.Eq (f[3], '-0') THEN ab := ab + ', ' + SLICE (f[3], 1, Text.BLen (f[3]) - 1) + ' behind' END
+    ELSIF Text.Eq (f[0], '1') AND LEN (f) >= 9 THEN
+      xy := f[1] ;
+      IF Text.BIs (xy, 0, 'A') THEN Put (After (lines[i], 8), 'new') ELSE Put (After (lines[i], 8), 'changed') END
+    ELSIF Text.Eq (f[0], '2') AND LEN (f) >= 10 THEN
+      s := After (lines[i], 9) ;
+      IF Text.FindChar (s, 09C) >= 0 THEN s := SLICE (s, 0, Text.FindChar (s, 09C)) END ;
+      Put (s, 'changed')
+    ELSIF Text.Eq (f[0], 'u') AND LEN (f) >= 11 THEN Put (After (lines[i], 10), 'conflict')
+    ELSIF Text.Eq (f[0], '?') THEN Put (After (lines[i], 1), 'not in git')
+    END
+  END ;
+  IF Text.Eq (head, '(detached)') THEN head := 'no branch' END ;
+  branch := Text.Keep (pool, head + ab) ;
+  s := branch ;
+  FOR i := 0 TO n - 1 DO s := s + 0AC + paths[i] + ' ' + states[i] END ;
+  said := Text.Keep (pool, s) ;
+  IF talks AND NOT Text.Eq (said, was) THEN
+    Io.WriteLine ('git: ' + branch) ;
+    FOR i := 0 TO n - 1 DO Io.WriteLine ('git: ' + SLICE (paths[i], Text.BLen (root), Text.BLen (paths[i]) - Text.BLen (root)) + ' ' + states[i]) END ;
+    Io.Flush ()
+  END ;
+  RETURN NOT Text.Eq (said, was)
+EXCEPT
+| ValueRange, IndexError : RETURN FALSE
+END Look ;
+
+PROCEDURE Mark (RO path: STR) : STR =
+VAR
+  i : I64 ;
+  p : STR ;
+BEGIN
+  p := Text.Replace (path, '\', '/') ;
+  FOR i := 0 TO n - 1 DO
+    IF Text.Eq (paths[i], p) THEN RETURN ' (' + states[i] + ')' END
+  END ;
+  RETURN ''
+EXCEPT
+| IndexError : RETURN ''
+END Mark ;
+
+PROCEDURE Branch () : STR =
+BEGIN
+  RETURN branch
+END Branch ;
+
+BEGIN
+  root := '' ;
+  branch := '' ;
+  said := '' ;
+  n := 0 ;
+  paths := NEW (pool, STR, 0) ;
+  states := NEW (pool, STR, 0) ;
+  talks := FALSE
+END Git.
