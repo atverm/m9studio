@@ -5,6 +5,7 @@ form Grid
   Caption = 'M9 Grid'
   ClientWidth = 900
   ClientHeight = 560
+  Style = Bootstrap
   OnShow = GridShow
   Label MonthLabel
     Left = 12

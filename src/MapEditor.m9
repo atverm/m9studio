@@ -240,6 +240,7 @@ VAR
   view, layers, lines, grid, l : I64 ;
 BEGIN
   win := Gui.Form ('Map settings', 692, 400) ;
+  Gui.SetNumber (win, Gui.Prop.Style, 1) ;           (* Bootstrap's look, as Curve's and Grid's own *)
   view := Gui.Add (Gui.Kind.GroupBox, win, 'View', 12, 8, 400, 150) ;
   proj := Choice (view, 'Projection', 'Natural Earth' + Nl + 'Plate Carrée' + Nl + 'Globe (orthographic)', 10, 6) ;
   west := Spin (view, 'West', 10, 40, -180, 180) ;

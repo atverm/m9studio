@@ -556,6 +556,7 @@ BEGIN
   places := 'Top' + Nl + 'Bottom' + Nl + 'Left' + Nl + 'Right' ;
   fields := NEW (pool, Field, 0) ;
   win := Gui.Form ('Chart settings', 720, 440) ;
+  Gui.SetNumber (win, Gui.Prop.Style, 1) ;           (* Bootstrap's look, as Curve's and Grid's own *)
   pages := Gui.Add (Gui.Kind.PageControl, win, '', 8, 8, 704, 384) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Chart', 0, 0, 0, 0) ;
