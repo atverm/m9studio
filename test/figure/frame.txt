@@ -13,7 +13,7 @@ str BottomAxis.Title.Text time (UTC)
 put BottomAxis.DateTime true
 add Weekly Line
 str Series[0].Title weekly
-put Series[0].Pointer {"Visible":true,"Style":"Triangle","Size":6,"Color":"#ffcc00","Pen":{"Color":"#000000","Width":2}}
+put Series[0].Pointer {"Visible":true,"Style":"Triangle","Size":8,"Color":"#ffcc00","Pen":{"Color":"#000000","Width":2}}
 put Series[0].Data {"X":["2025-01-06T00:00:00Z","2025-01-13T00:00:00Z","2025-01-20T00:00:00Z","2025-01-27T00:00:00Z"],"Y":[421.0,422.5,null,423.1]}
 add Crosses Line
 str Series[1].Title crosses

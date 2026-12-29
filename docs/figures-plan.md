@@ -8,7 +8,7 @@ so that both sides work at once.
 ## The branch m9-develop (2026-12-29)
 
 What m9 develop has added since 0.33.1 is connected on the branch
-`m9-develop`, built with m9c from m9 develop (db8777eb, 0.34.0-dev):
+`m9-develop`, built with m9c from m9 develop (ebf3e147, 0.34.0-dev):
 `M9C=<m9 develop>/out/m9c`, the corpus and runtime beside it.  main
 keeps building with the released 0.33.1.  The branch merges into main
 when m9 0.34.0 is released and `tools/m9win.pin` names its Windows zip.

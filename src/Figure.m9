@@ -148,12 +148,12 @@ TYPE
     hex : STR ;                  (* its key's colour, which Draw swaps as the line's *)
     fill, pen : STR ;            (* Pointer.Color and Pointer.Pen.Color; '' the key's and the surface's *)
     penw : F64 ;                 (* Pointer.Pen.Width; 0 is 1.5 *)
-    legend : BOOL ;              (* the marker on its line's swatch in the legend (Pointer.Legend) *)
     bar : BOOL ;                 (* a Bar series: Figure's bars in the place of the line *)
     elo, ehi : SLICE OF F64 ;    (* a bar's error bar, from elo to ehi at each value; NaN none *)
     ecolor : STR ;               (* ErrorBar.Color *)
     ewidth : F64 ;               (* ErrorBar.Width *)
     stairs : BOOL ;              (* Stairs: the line in steps *)
+    legend : BOOL ;              (* the first line's legend marker: Figure's (Marked) *)
   END ;
 
   (* a layer Figure draws over the lines: error bars at x, from lo to hi
@@ -1274,9 +1274,9 @@ BEGIN
 END Barred ;
 
 (* Marked draws into svg, Plot's figure of c, what Plot does not: the
-   bars and their error bars, the layers (error bars on lines and points,
-   a band's edges), a line's stairs, and a marker on a drawn line's swatch
-   in the legend (m, a line each).  Plot draws the markers on the points.
+   bars and their error bars (a bar series' square in the legend), the
+   layers (error bars on lines and points, a band's edges) and a line's
+   stairs (m, a line each).  Plot draws the markers, in the legend too.
    A point is where Plot puts it: the clip's rectangle and the value
    axis' ends, data-y0 and data-y1, as the figure has them. *)
 PROCEDURE Marked (RO svg: STR ; RO c: Plot.ChartSpec ; RO m: SLICE OF Marks ; RO layers: SLICE OF Layer) : STR RAISES ValueRange =
@@ -1329,6 +1329,7 @@ BEGIN
   FOR i := 0 TO LEN (layers) - 1 DO more := more + Layered (layers[i], c, l, t, r, b, y0, y1) END ;
   FOR i := 0 TO LEN (m) - 1 DO
     IF m[i].stairs THEN body := Stairs (body, c.lines[i].key) END ;
+    IF m[i].legend AND c.lines[i].width > 0.0 THEN head := Swatched (head, c.lines[i].key, m[i], FALSE) END ;
     IF m[i].bar THEN
       (* Plot's dots of the line with no pen go; its legend's becomes a
          square of the bars' colour *)
@@ -1338,7 +1339,6 @@ BEGIN
       head := Swatched (Unmarked (head, c.lines[i].key, TRUE, sq), c.lines[i].key, sq, TRUE) ;
       body := Unmarked (body, c.lines[i].key, FALSE, m[i])
     END ;
-    IF m[i].legend AND c.lines[i].width > 0.0 THEN head := Swatched (head, c.lines[i].key, m[i], FALSE) END ;
   END ;
   RETURN head + bars + body + more + tail
 EXCEPT
@@ -1564,18 +1564,16 @@ BEGIN
         lines[k].markPen := '' ;
         IF Has (spec, s + '.Pointer.Pen.Color') THEN lines[k].markPen := Hex (Str (spec, s + '.Pointer.Pen.Color', '')) END ;
         lines[k].markPenWidth := Num (spec, s + '.Pointer.Pen.Width', 0.0) ;
-        (* a cross with no pen in its fill: Plot (0.34.0-dev db8777eb)
-           strokes it in the surface's colour, unseen *)
-        IF (Text.Eq (lines[k].shape, 'cross') OR Text.Eq (lines[k].shape, 'diagcross')) AND Text.BLen (lines[k].markPen) = 0 THEN
-          lines[k].markPen := lines[k].markFill ;
-          IF Text.BLen (lines[k].markPen) = 0 THEN lines[k].markPen := KeyHex[key] END
-        END ;
         marks[k].shape := lines[k].shape ;
         marks[k].r := Num (spec, s + '.Pointer.Size', PlotR) ;
         marks[k].fill := lines[k].markFill ;
         marks[k].pen := lines[k].markPen ;
         marks[k].penw := lines[k].markPenWidth ;
-        marks[k].legend := lines[k].marks AND On (spec, s + '.Pointer.Legend', TRUE) ;
+        (* the marker on a drawn line's legend key: Plot's (markLegend) *)
+        lines[k].markLegend := lines[k].marks AND On (spec, s + '.Pointer.Legend', TRUE) ;
+        (* Plot (ebf3e147) reads markLegend from its second line on; the
+           first line's marker is Figure's *)
+        marks[k].legend := lines[k].markLegend AND k = 0 ;
         marks[k].hex := KeyHex[key] ;
         marks[k].bar := Text.Eq (kind, 'Bar') ;
         marks[k].stairs := On (spec, s + '.Stairs', FALSE) ;
@@ -1605,8 +1603,9 @@ BEGIN
              values on the axis; Marked draws its bars *)
           lines[k].width := 0.0 ;
           lines[k].marks := FALSE ;
-          lines[k].shape := '' ;
-          marks[k].legend := FALSE
+          lines[k].markLegend := FALSE ;
+          marks[k].legend := FALSE ;
+          lines[k].shape := ''
         END ;
         names[k] := Str (spec, s + '.HoverTitle', lines[k].label) ;
         keys[k] := lines[k].key ;

@@ -36,11 +36,10 @@ markers without Pointer.Visible~markers, not~        lines[k].marks := On (spec,
 markers left to Plot past 40 points~Daily: ~        lines[k].every := TRUE ;~        lines[k].every := FALSE ;
 the marker's style not taken~markers drawn as~        lines[k].shape := Text.Lower (Str (spec, s + '.Pointer.Style', 'Circle')) ;~        lines[k].shape := 'circle' ;
 the plot's markers' size not taken~a marker ~        lines[k].markR := Num (spec, s + '.Pointer.Size', 0.0) ;~        lines[k].markR := 0.0 ;
-a legend's marker larger than its row~the legend's marker 8.00 from its centre~          RETURN SLICE (doc, 0, at + e)\n                 + Shape (m, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), Math.Min (m.r, LegendR))~          RETURN SLICE (doc, 0, at + e)\n                 + Shape (m, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), m.r)
+a legend's marker larger than its row~to its edge, not 6~          RETURN SLICE (doc, 0, at + e)\n                 + Shape (m, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), Math.Min (m.r, LegendR))~          RETURN SLICE (doc, 0, at + e)\n                 + Shape (m, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), m.r)
 Pointer.Color ignored~a marker filled~        IF Has (spec, s + '.Pointer.Color') THEN lines[k].markFill := Hex (Str (spec, s + '.Pointer.Color', '')) END ;~
 Pointer.Pen's colour ignored~a marker filled~        IF Has (spec, s + '.Pointer.Pen.Color') THEN lines[k].markPen := Hex (Str (spec, s + '.Pointer.Pen.Color', '')) END ;~
 Pointer.Pen's width ignored~a marker filled~        lines[k].markPenWidth := Num (spec, s + '.Pointer.Pen.Width', 0.0) ;~        lines[k].markPenWidth := 0.0 ;
-a cross left in the surface's colour~Crosses: a marker filled none~        IF (Text.Eq (lines[k].shape, 'cross') OR Text.Eq (lines[k].shape, 'diagcross')) AND Text.BLen (lines[k].markPen) = 0 THEN~        IF FALSE THEN
 the legend's marker in the key's fill~Weekly: a marker filled #eb6834~        marks[k].fill := lines[k].markFill ;~        marks[k].fill := '' ;
 a hidden subtitle drawn~a subtitle the spec does not show~  IF On (spec, 'SubTitle.Visible', TRUE) THEN c.subtitle := Str (spec, 'SubTitle.Text', '') END ;~  c.subtitle := Str (spec, 'SubTitle.Text', '') ;
 the subtitle left out~the subtitle~  IF On (spec, 'SubTitle.Visible', TRUE) THEN c.subtitle := Str (spec, 'SubTitle.Text', '') END ;~  c.subtitle := '' ;
@@ -59,3 +58,5 @@ the frame's width ignored~the frame 1~  c.frameWidth := Num (spec, 'Frame.Width'
 a hidden legend drawn~a legend the spec does not show~  c.noLegend := NOT On (spec, 'Legend.Visible', TRUE) ;~  c.noLegend := FALSE ;
 the legend not put at the bottom~the legend not at the Bottom~  IF Text.Eq (at, 'Bottom') THEN c.legendAt := 'bottom' ELSIF~  IF FALSE THEN c.legendAt := 'bottom' ELSIF
 the legend not put at the right~the legend not at the Right~ELSIF Text.Eq (at, 'Right') THEN c.legendAt := 'right' END~ELSIF FALSE THEN c.legendAt := 'right' END
+Plot's legend marker not asked for~Daily: 0 markers in the legend~        lines[k].markLegend := lines[k].marks AND On (spec, s + '.Pointer.Legend', TRUE) ;~        lines[k].markLegend := FALSE ;
+the first line's legend marker left out~Monthly: 0 markers in the legend~        marks[k].legend := lines[k].markLegend AND k = 0 ;~        marks[k].legend := FALSE ;
