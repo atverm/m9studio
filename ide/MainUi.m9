@@ -20,10 +20,11 @@ TYPE
              TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
              SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool,
              Palette, Status, Files, Split1, Assistant, AccountBar,
-             LoginButton, Account, AskBar, SendButton, Question, Talk,
-             Split3, Below, ErrorsPage, Errors, OutputPage, Output, Split2,
-             Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
-             Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder,
+             LoginButton, Account, ApproveBar, DenyButton, AllowButton,
+             Asking, AskBar, SendButton, Question, Talk, Split3, Below,
+             ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
+             Parts, Sides, PropsPage, Props, EventsPage, Events, Pages,
+             Opening, Making, CheckTimer, DiskTimer, Checker, Builder,
              Runner, Claude) ;
 
   (* Ui holds the number Gui knows each of them by. *)
@@ -38,10 +39,11 @@ TYPE
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
-    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
-    DiskTimer, Checker, Builder, Runner, Claude : I64 ;
+    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
+    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
+    Checker, Builder, Runner, Claude : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -180,6 +182,16 @@ BEGIN
   Gui.Dock (ui.LoginButton, Layout.Align.Right) ;
   ui.Account := Gui.Label (ui.AccountBar, 'Claude Code', 0, 0, 270, 26) ;
   Gui.Dock (ui.Account, Layout.Align.Client) ;
+  ui.ApproveBar := Gui.Panel (ui.Assistant, 0, 0, 170, 34) ;
+  Gui.SetOn (ui.ApproveBar, Gui.Prop.Visible, FALSE) ;
+  Gui.Dock (ui.ApproveBar, Layout.Align.Bottom) ;
+  ui.DenyButton := Gui.Button (ui.ApproveBar, 'Deny', 290, 0, 90, 28) ;
+  Gui.Dock (ui.DenyButton, Layout.Align.Right) ;
+  ui.AllowButton := Gui.Button (ui.ApproveBar, 'Allow', 190, 0, 90, 28) ;
+  Gui.SetNumber (ui.AllowButton, Gui.Prop.Variant, 1) ;   (* Primary *)
+  Gui.Dock (ui.AllowButton, Layout.Align.Right) ;
+  ui.Asking := Gui.Label (ui.ApproveBar, 'Claude asks:', 0, 0, 180, 28) ;
+  Gui.Dock (ui.Asking, Layout.Align.Client) ;
   ui.AskBar := Gui.Panel (ui.Assistant, 0, 0, 170, 30) ;
   Gui.Dock (ui.AskBar, Layout.Align.Bottom) ;
   ui.SendButton := Gui.Button (ui.AskBar, 'Ask', 300, 0, 80, 26) ;

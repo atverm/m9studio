@@ -299,6 +299,36 @@ form Main
         Caption = 'Claude Code'
       end
     end
+    (* Claude asks before a tool changes a file or runs a command *)
+    Panel ApproveBar
+      Height = 34
+      Align = Bottom
+      BevelOuter = None
+      Visible = FALSE
+      Button DenyButton
+        Left = 290
+        Width = 90
+        Height = 28
+        Caption = 'Deny'
+        Align = Right
+        OnClick = DenyButtonClick
+      end
+      Button AllowButton
+        Left = 190
+        Width = 90
+        Height = 28
+        Caption = 'Allow'
+        Variant = Primary
+        Align = Right
+        OnClick = AllowButtonClick
+      end
+      Label Asking
+        Width = 180
+        Height = 28
+        Align = Client
+        Caption = 'Claude asks:'
+      end
+    end
     Panel AskBar
       Height = 30
       Align = Bottom

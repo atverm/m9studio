@@ -14,6 +14,8 @@ PROCEDURE MainCreate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError 
 PROCEDURE LoginButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE AssistItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE DockItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE AllowButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE DenyButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE FloatItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE MainClose (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE MainReturn (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
@@ -86,6 +88,16 @@ BEGIN
   Work.Begin () ;
   Assist.Begin ()
 END MainCreate ;
+
+PROCEDURE AllowButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Assist.Answer (TRUE)
+END AllowButtonClick ;
+
+PROCEDURE DenyButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Assist.Answer (FALSE)
+END DenyButtonClick ;
 
 PROCEDURE DockItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN

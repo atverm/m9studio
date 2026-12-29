@@ -3144,7 +3144,12 @@ begin
         TForm(T.C).Caption := {$IFDEF LCLcocoa} Marked(S) {$ELSE} S {$ENDIF};
       end;
     kEdit: TEdit(T.C).Text := S;
-    kMemo: TMemo(T.C).Text := S;
+    kMemo:
+      begin
+        TMemo(T.C).Text := S;
+        { a memo that is read only is a log: its last line in sight }
+        if TMemo(T.C).ReadOnly then TMemo(T.C).SelStart := Length(TMemo(T.C).Text);
+      end;
     kLabel: TLabel(T.C).Caption := S;
     kPanel: TPanel(T.C).Caption := S;
     kCard: TCard(T.C).Caption := S;

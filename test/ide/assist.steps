@@ -17,10 +17,23 @@ until assist: Skills for Claude in .claude/skills: m9 oracles-gates m9studio
 until assist: Your own skills, left as they are: m9-lookup
 until assist: claude: I will add a line to LineForm.m9.
 until assist:   [Edit LineForm.m9]
+until assist: Claude asks to Edit LineForm.m9:
+until assist:   + (* Claude was here. *)
+click 645 340
+until assist: (allowed)
 until assist: claude: Done: you asked "Please mark LineForm.m9 as seen by Claude.".
 until assist: (done)
 until read again LineForm.m9
 shell grep -q 'Claude was here' LineForm.m9
+click 550 371
+type Once more, please.
+key Return
+until assist: you: Once more, please.
+until assist: Claude asks to Edit LineForm.m9:
+click 735 340
+until assist: (denied)
+until assist: claude: You did not allow it: LineForm.m9 is as it was.
+shell [ "$(grep -c 'Claude was here' LineForm.m9)" = 1 ]
 shell test -f .claude/skills/m9studio/SKILL.md && test -f .claude/skills/m9studio/.m9studio && test -f .claude/skills/m9/SKILL.md
 shell grep -q 'a skill of my own' .claude/skills/m9-lookup/SKILL.md && test ! -f .claude/skills/m9-lookup/.m9studio
 wait 0.3

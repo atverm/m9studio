@@ -20,7 +20,14 @@ STATEFUL DEFINITION MODULE Assist ;
    runs it, for the tests).  Before the first question it puts the
    skills Claude needs in the project's .claude/skills: m9, m9-lookup
    and oracles-gates from m9 (where m9c --guide says), and m9studio from
-   the Studio; a skill of the user's own of the same name is left. *)
+   the Studio; a skill of the user's own of the same name is left.
+
+   Before a tool changes a file or runs a command, claude asks the IDE
+   (a control_request can_use_tool on its stream, the Agent SDK's
+   protocol, on with --permission-prompt-tool stdio; the IDE says
+   initialize first; seen so with the real claude 2.1.358): the pane shows the tool and
+   its change, the old and the new lines, and Allow or Deny goes back as
+   the control_response.  Nothing is written without the user's Allow. *)
 
 IMPORT Gui ;
 
@@ -31,6 +38,9 @@ PROCEDURE Login () RAISES Gui.GuiError ;
      looks again whether claude is logged in. *)
 PROCEDURE Toggle () RAISES Gui.GuiError ;
   (* Toggle shows the pane, or hides it. *)
+PROCEDURE Answer (allow: BOOL) RAISES Gui.GuiError ;
+  (* Answer tells claude, which asked before a tool (can_use_tool), that
+     the user allows it or does not. *)
 
 PROCEDURE Ask (RO folder: STR) RAISES Gui.GuiError ;
   (* Ask sends the Question's text, starting claude in folder first. *)
@@ -66,6 +76,7 @@ VAR
   opened : BOOL ;                (* a terminal runs claude's login *)
   skilled : STR ;                (* the folder the skills were put in *)
   waiting : STR ;                (* a question that could not go yet *)
+  pending, pendingInput, pendingTool : STR ;   (* the request claude waits on: its id, the tool's input as JSON, the tool *)
   running, told, heard, talks : BOOL ;
   partial : STR ;                (* a line not yet ended *)
   session : STR ;                (* claude's, to go on with it *)
@@ -116,7 +127,11 @@ BEGIN
   IF NOT Text.Eq (folder, '') AND NOT Text.Eq (folder, skilled) THEN Skilled (folder) END ;
   IF NOT running THEN
     exe := Exe () ;
-    params := Text.Join (['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], '' + 0AC) ;
+    (* --permission-prompt-tool stdio: claude asks this host before a tool,
+       by can_use_tool on its stream; without it -p refuses edits itself
+       (seen with Claude Code 2.1.358, 2026-12-29) *)
+    params := Text.Join (['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+                          '--permission-prompt-tool', 'stdio'], '' + 0AC) ;
     IF NOT Text.Eq (session, '') THEN params := params + 0AC + '--resume' + 0AC + session END ;
     Gui.SetString (ui.Claude, Gui.Prop.Executable, exe) ;
     Gui.SetString (ui.Claude, Gui.Prop.Parameters, params) ;
@@ -124,7 +139,9 @@ BEGIN
     heard := FALSE ;
     partial := '' ;
     Gui.Start (ui.Claude) ;
-    running := TRUE
+    running := TRUE ;
+    (* the IDE is the host that answers claude's questions before a tool *)
+    Gui.Feed (ui.Claude, '{"type":"control_request","request_id":"m9studio_init","request":{"subtype":"initialize","hooks":null}}' + 0AC)
   END ;
   Gui.Feed (ui.Claude, '{"type":"user","message":{"role":"user","content":[{"type":"text","text":' + Json.Quote (q) + '}]}}' + 0AC)
 EXCEPT
@@ -165,6 +182,8 @@ BEGIN
         ELSIF Text.Eq (s, 'tool_use') THEN Show ('  [' + Json.PathStr (b, '$.name', '') + ' ' + About (b) + ']') END
       END
     END
+  ELSIF Text.Eq (kind, 'control_request') AND Text.Eq (Json.PathStr (doc, '$.request.subtype', ''), 'can_use_tool') THEN
+    Asked (doc)
   ELSIF Text.Eq (kind, 'result') THEN
     s := Json.PathStr (doc, '$.session_id', '') ;
     IF NOT Text.Eq (s, '') THEN session := Text.Keep (pool, s) END ;
@@ -403,11 +422,80 @@ EXCEPT
 | ValueRange, IndexError : Show ('The skills could not be put in .claude/skills.')
 END Skilled ;
 
+(* claude asks before a tool: the tool, its file or command, and what it
+   would change, shown; Allow and Deny below *)
+PROCEDURE Asked (doc: PTR Json.Node) RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  tool, s : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  tool := Json.PathStr (doc, '$.request.tool_name', '') ;
+  pending := Text.Keep (pool, Json.PathStr (doc, '$.request_id', '')) ;
+  pendingTool := Text.Keep (pool, tool) ;
+  pendingInput := '{}' ;
+  IF Json.Path (doc, '$.request.input') IS SOME input THEN pendingInput := Text.Keep (pool, Json.Compact (input)) END ;
+  s := Json.PathStr (doc, '$.request.input.file_path', '') ;
+  IF Text.LastChar (s, '/') >= 0 THEN s := SLICE (s, Text.LastChar (s, '/') + 1, Text.BLen (s) - Text.LastChar (s, '/') - 1) END ;
+  IF Text.Eq (s, '') THEN s := Json.PathStr (doc, '$.request.input.command', '') END ;
+  Show ('Claude asks to ' + tool + ' ' + s + ':') ;
+  Changes (Json.PathStr (doc, '$.request.input.old_string', ''), '- ') ;
+  Changes (Json.PathStr (doc, '$.request.input.new_string', ''), '+ ') ;
+  Changes (Json.PathStr (doc, '$.request.input.content', ''), '+ ') ;
+  Gui.SetText (ui.Asking, 'Claude asks to ' + tool + ' ' + s) ;
+  Gui.SetOn (ui.ApproveBar, Gui.Prop.Visible, TRUE)
+EXCEPT
+| Json.ParseError (a, b) : Show ('  a question claude asked could not be read')
+| Json.TypeMismatch : Show ('  a question claude asked could not be read')
+| ValueRange, IndexError : Show ('  a question claude asked could not be read')
+END Asked ;
+
+(* text's lines shown each after mark, at most twelve *)
+PROCEDURE Changes (RO text, mark: STR) RAISES Gui.GuiError =
+VAR
+  lines : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  IF Text.Eq (text, '') THEN RETURN END ;
+  lines := Text.Split (text, 0AC) ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    IF i < 12 THEN Show ('  ' + mark + lines[i]) END
+  END ;
+  IF LEN (lines) > 12 THEN Show ('  ... and ' + Fmt.I64Str (LEN (lines) - 12) + ' lines more') END
+EXCEPT
+| IndexError : RETURN
+END Changes ;
+
+PROCEDURE Answer (allow: BOOL) RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  r : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  IF Text.Eq (pending, '') THEN RETURN END ;
+  IF allow THEN
+    r := '{"behavior":"allow","updatedInput":' + pendingInput + '}' ;
+    Show ('(allowed)')
+  ELSE
+    r := '{"behavior":"deny","message":' + Json.Quote ('The user did not allow ' + pendingTool + ' here.') + '}' ;
+    Show ('(denied)')
+  END ;
+  IF running THEN
+    Gui.Feed (ui.Claude, '{"type":"control_response","response":{"subtype":"success","request_id":' + Json.Quote (pending)
+                         + ',"response":' + r + '}}' + 0AC)
+  END ;
+  pending := '' ;
+  Gui.SetOn (ui.ApproveBar, Gui.Prop.Visible, FALSE)
+END Answer ;
+
 BEGIN
   account := Account.Unknown ;
   opened := FALSE ;
   skilled := '' ;
   waiting := '' ;
+  pending := '' ;
+  pendingInput := '' ;
+  pendingTool := '' ;
   running := FALSE ;
   told := FALSE ;
   heard := FALSE ;

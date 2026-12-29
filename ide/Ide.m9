@@ -40,10 +40,11 @@ BEGIN
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
-    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
-    DiskTimer, Checker, Builder, Runner, Claude :
+    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
+    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
+    Checker, Builder, Runner, Claude :
   END
 END MainOnClosed ;
 
@@ -61,10 +62,11 @@ BEGIN
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
-    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
-    DiskTimer, Checker, Builder, Runner, Claude :
+    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
+    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
+    Checker, Builder, Runner, Claude :
   END
 END MainOnReturn ;
 
@@ -82,10 +84,11 @@ BEGIN
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
-    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
-    DiskTimer, Checker, Builder, Runner, Claude :
+    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
+    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
+    Checker, Builder, Runner, Claude :
   END
 END MainOnCloseQuery ;
 
@@ -138,15 +141,17 @@ BEGIN
   | PageTool : MainForm.PageClick (theMain, c)
   | StopTool : MainForm.StopClick (theMain, c)
   | LoginButton : MainForm.LoginButtonClick (theMain, c)
+  | DenyButton : MainForm.DenyButtonClick (theMain, c)
+  | AllowButton : MainForm.AllowButtonClick (theMain, c)
   | SendButton : MainForm.SendButtonClick (theMain, c)
   | Errors : MainForm.ErrorsClick (theMain, c)
   | Main, Menu, FileMenu, Line1, Line2, EditMenu, Line3, Line4, Line5,
     ViewMenu, Line6, Line7, RunMenu, HelpMenu, FilePopup, TabPopup, Tools,
     Gap1, Palette, Status, Files, Split1, Assistant, AccountBar, Account,
-    AskBar, Question, Talk, Split3, Below, ErrorsPage, OutputPage, Output,
-    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
-    Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner,
-    Claude :
+    ApproveBar, Asking, AskBar, Question, Talk, Split3, Below, ErrorsPage,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
+    Checker, Builder, Runner, Claude :
   END
 END MainOnClick ;
 
@@ -165,10 +170,10 @@ BEGIN
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Split1, Assistant, AccountBar, LoginButton,
-    Account, AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude :
+    Account, ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
+    Question, Talk, Split3, Below, ErrorsPage, OutputPage, Output, Split2,
+    Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events, Pages,
+    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnDblClick ;
 
@@ -187,10 +192,10 @@ BEGIN
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Split1, Assistant, AccountBar, LoginButton,
-    Account, AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude :
+    Account, ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
+    Question, Talk, Split3, Below, ErrorsPage, OutputPage, Output, Split2,
+    Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events, Pages,
+    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnKeyDown ;
 
@@ -208,10 +213,11 @@ BEGIN
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, AskBar, SendButton, Talk, Split3, Below,
-    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
-    DiskTimer, Checker, Builder, Runner, Claude :
+    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
+    AskBar, SendButton, Talk, Split3, Below, ErrorsPage, Errors, OutputPage,
+    Output, Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage,
+    Events, Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder,
+    Runner, Claude :
   END
 END MainOnEditingDone ;
 
@@ -229,10 +235,11 @@ BEGIN
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
-    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Opening, Making, CheckTimer,
-    DiskTimer, Checker, Builder, Runner, Claude :
+    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
+    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Opening, Making, CheckTimer, DiskTimer, Checker,
+    Builder, Runner, Claude :
   END
 END MainOnChange ;
 
@@ -251,10 +258,11 @@ BEGIN
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
-    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Pages, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude :
+    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
+    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Pages, CheckTimer, DiskTimer, Checker, Builder,
+    Runner, Claude :
   END
 END MainOnAccept ;
 
@@ -273,10 +281,11 @@ BEGIN
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
-    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, Checker,
-    Builder, Runner, Claude :
+    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
+    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Pages, Opening, Making, Checker, Builder, Runner,
+    Claude :
   END
 END MainOnTimer ;
 
@@ -297,10 +306,10 @@ BEGIN
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
-    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
-    DiskTimer :
+    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
+    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer :
   END
 END MainOnEnded ;
 
@@ -320,10 +329,11 @@ BEGIN
     TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
     OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
     StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
-    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
-    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
-    DiskTimer, Checker :
+    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
+    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
+    Checker :
   END
 END MainOnOutput ;
 

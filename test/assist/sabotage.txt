@@ -1,0 +1,6 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+the answer not sent to claude~never said: assist: claude: Done~ide/Assist.m9~    Gui.Feed (ui.Claude, '{"type":"control_response","response":{"subtype":"success","request_id":' + Json.Quote (pending)~    Gui.SetText (ui.Asking, '{"type":"control_response","response":{"subtype":"success","request_id":' + Json.Quote (pending)
+an allow without the tool's input~never said: assist: claude: Done~ide/Assist.m9~    r := '{"behavior":"allow","updatedInput":' + pendingInput + '}' ;~    r := '{"behavior":"allow"}' ;
+Deny taken as Allow~never said: assist: (denied)~ide/MainForm.m9~BEGIN\n  Assist.Answer (FALSE)\nEND DenyButtonClick ;~BEGIN\n  Assist.Answer (TRUE)\nEND DenyButtonClick ;
+the change asked about not shown~never said: assist:   + (* Claude was here. *)~ide/Assist.m9~  Changes (Json.PathStr (doc, '$.request.input.new_string', ''), '+ ') ;~
+the host not made the one claude asks~never said: assist: claude: I will add a line to LineForm.m9.~ide/Assist.m9~                          '--permission-prompt-tool', 'stdio'], '' + 0AC) ;~                          '--strict-mcp-config'], '' + 0AC) ;
