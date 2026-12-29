@@ -239,38 +239,42 @@ PROCEDURE Make () RAISES Gui.GuiError =
 VAR
   view, layers, lines, grid, l : I64 ;
 BEGIN
-  win := Gui.Form ('Map settings', 692, 400) ;
+  win := Gui.Form ('Map settings', 692, 448) ;
   Gui.SetNumber (win, Gui.Prop.Style, 1) ;           (* Bootstrap's look, as Curve's and Grid's own *)
-  view := Gui.Add (Gui.Kind.GroupBox, win, 'View', 12, 8, 400, 150) ;
-  proj := Choice (view, 'Projection', 'Natural Earth' + Nl + 'Plate Carrée' + Nl + 'Globe (orthographic)', 10, 6) ;
-  west := Spin (view, 'West', 10, 40, -180, 180) ;
-  east := Spin (view, 'East', 206, 40, -180, 180) ;
-  south := Spin (view, 'South', 10, 72, -90, 90) ;
-  north := Spin (view, 'North', 206, 72, -90, 90) ;
-  zoom := Gui.Add (Gui.Kind.CheckBox, view, 'Zoom with the wheel, move by dragging', 10, 104, 370, 22) ;
-  layers := Gui.Add (Gui.Kind.GroupBox, win, 'Layers', 12, 166, 400, 130) ;
-  backdrop := Choice (layers, 'Backdrop', 'None' + Nl + 'Blue Marble' + Nl + 'Blue Marble, finer', 10, 6) ;
-  detail := Choice (layers, 'Lines', 'Coarse (1:110m)' + Nl + 'Fine (1:50m)' + Nl + 'Finest (1:10m)', 10, 38) ;
-  borders := Gui.Add (Gui.Kind.CheckBox, layers, "Countries' borders", 10, 72, 160, 22) ;
-  lakes := Gui.Add (Gui.Kind.CheckBox, layers, 'Lakes', 206, 72, 150, 22) ;
-  lines := Gui.Add (Gui.Kind.GroupBox, win, 'Graticule', 12, 304, 400, 52) ;
-  graticule := Spin (lines, 'Every', 10, 4, 0, 90) ;
-  l := Gui.Label (lines, 'degrees (0: none)', 196, 8, 180, 20) ;
-  grid := Gui.Add (Gui.Kind.GroupBox, win, 'Grid colours', 424, 8, 260, 348) ;
-  palette := Choice (grid, 'Palette', 'Viridis' + Nl + 'Coolwarm' + Nl + 'Cividis' + Nl + 'Turbo' + Nl + 'Thermal' + Nl + 'Red-blue', 8, 6) ;
-  opacity := Spin (grid, 'Opacity', 8, 40, 0, 100) ;
-  l := Gui.Label (grid, '%', 190, 44, 30, 20) ;
-  ends := Choice (grid, 'Ends', 'Percentiles' + Nl + 'Fixed values', 8, 74) ;
-  l := Gui.Label (grid, 'Low', 8, 112, 50, 20) ;
-  low := Gui.Add (Gui.Kind.Edit, grid, '', 92, 108, 160, 26) ;
-  l := Gui.Label (grid, 'High', 8, 146, 50, 20) ;
-  high := Gui.Add (Gui.Kind.Edit, grid, '', 92, 142, 160, 26) ;
-  around := Gui.Add (Gui.Kind.CheckBox, grid, 'Centred on 0', 8, 178, 220, 22) ;
-  logScale := Gui.Add (Gui.Kind.CheckBox, grid, 'Logarithmic', 8, 206, 220, 22) ;
-  l := Gui.Label (grid, 'Units', 8, 242, 50, 20) ;
-  units := Gui.Add (Gui.Kind.Edit, grid, '', 92, 238, 160, 26) ;
-  ok := Gui.Button (win, 'OK', 504, 364, 84, 28) ;
-  cancel := Gui.Button (win, 'Cancel', 600, 364, 84, 28) ;
+  (* Bootstrap's cards: a header 32 pixels high, what is in a card below it *)
+  view := Gui.Add (Gui.Kind.Card, win, 'View', 12, 8, 400, 168) ;
+  proj := Choice (view, 'Projection', 'Natural Earth' + Nl + 'Plate Carrée' + Nl + 'Globe (orthographic)', 10, 40) ;
+  west := Spin (view, 'West', 10, 74, -180, 180) ;
+  east := Spin (view, 'East', 206, 74, -180, 180) ;
+  south := Spin (view, 'South', 10, 106, -90, 90) ;
+  north := Spin (view, 'North', 206, 106, -90, 90) ;
+  zoom := Gui.Add (Gui.Kind.CheckBox, view, 'Zoom with the wheel, move by dragging', 10, 138, 370, 22) ;
+  layers := Gui.Add (Gui.Kind.Card, win, 'Layers', 12, 184, 400, 136) ;
+  backdrop := Choice (layers, 'Backdrop', 'None' + Nl + 'Blue Marble' + Nl + 'Blue Marble, finer', 10, 40) ;
+  detail := Choice (layers, 'Lines', 'Coarse (1:110m)' + Nl + 'Fine (1:50m)' + Nl + 'Finest (1:10m)', 10, 72) ;
+  borders := Gui.Add (Gui.Kind.CheckBox, layers, "Countries' borders", 10, 106, 160, 22) ;
+  lakes := Gui.Add (Gui.Kind.CheckBox, layers, 'Lakes', 206, 106, 150, 22) ;
+  lines := Gui.Add (Gui.Kind.Card, win, 'Graticule', 12, 328, 400, 74) ;
+  graticule := Spin (lines, 'Every', 10, 40, 0, 90) ;
+  l := Gui.Label (lines, 'degrees (0: none)', 196, 44, 180, 20) ;
+  grid := Gui.Add (Gui.Kind.Card, win, 'Grid colours', 424, 8, 260, 394) ;
+  palette := Choice (grid, 'Palette', 'Viridis' + Nl + 'Coolwarm' + Nl + 'Cividis' + Nl + 'Turbo' + Nl + 'Thermal' + Nl + 'Red-blue', 8, 40) ;
+  opacity := Spin (grid, 'Opacity', 8, 74, 0, 100) ;
+  l := Gui.Label (grid, '%', 190, 78, 30, 20) ;
+  ends := Choice (grid, 'Ends', 'Percentiles' + Nl + 'Fixed values', 8, 108) ;
+  l := Gui.Label (grid, 'Low', 8, 146, 50, 20) ;
+  low := Gui.Add (Gui.Kind.Edit, grid, '', 92, 142, 160, 26) ;
+  l := Gui.Label (grid, 'High', 8, 180, 50, 20) ;
+  high := Gui.Add (Gui.Kind.Edit, grid, '', 92, 176, 160, 26) ;
+  around := Gui.Add (Gui.Kind.CheckBox, grid, 'Centred on 0', 8, 212, 220, 22) ;
+  logScale := Gui.Add (Gui.Kind.CheckBox, grid, 'Logarithmic', 8, 240, 220, 22) ;
+  l := Gui.Label (grid, 'Units', 8, 276, 50, 20) ;
+  units := Gui.Add (Gui.Kind.Edit, grid, '', 92, 272, 160, 26) ;
+  ok := Gui.Button (win, 'OK', 504, 412, 84, 28) ;
+  cancel := Gui.Button (win, 'Cancel', 600, 412, 84, 28) ;
+  Gui.SetNumber (ok, Gui.Prop.Variant, 1) ;          (* Primary *)
+  Gui.SetNumber (cancel, Gui.Prop.Variant, 2) ;      (* Secondary, outlined *)
+  Gui.SetOn (cancel, Gui.Prop.Outline, TRUE) ;
   Gui.Listen (palette, Heard) ; Gui.Listen (opacity, Heard) ; Gui.Listen (ends, Heard) ;
   Gui.Listen (low, Heard) ; Gui.Listen (high, Heard) ; Gui.Listen (around, Heard) ;
   Gui.Listen (logScale, Heard) ; Gui.Listen (units, Heard) ;

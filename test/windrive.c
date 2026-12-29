@@ -8,6 +8,9 @@
 
    UNTIL TEXT and WHEEL X Y N are native.sh's.
 
+   MOVETO X Y puts the window the steps are in at X Y on the screen, above
+   the others, so that a picture shows it whole.
+
    ARGS.TXT beside STEPS, when there is one, is the program's command line
    after its name, and the program starts in that folder: so a program that
    reads files named by its arguments (examples/Curve) finds them there.
@@ -125,6 +128,7 @@ static void named (const char *s)
   static const struct { const char *name; int vk; } names[] = {
     {"Tab", VK_TAB}, {"Enter", VK_RETURN}, {"Return", VK_RETURN}, {"space", VK_SPACE}, {"End", VK_END}, {"Home", VK_HOME},
     {"ArrowUp", VK_UP}, {"ArrowDown", VK_DOWN}, {"ArrowLeft", VK_LEFT}, {"ArrowRight", VK_RIGHT},
+    {"Up", VK_UP}, {"Down", VK_DOWN}, {"Left", VK_LEFT}, {"Right", VK_RIGHT},          /* xdotool's names, as native.sh's steps say them */
     {"Escape", VK_ESCAPE}, {"Delete", VK_DELETE}, {"Backspace", VK_BACK}};
   int held = 0;
   if (!strncmp (s, "Control+", 8)) { held = 0x200; s += 8; }
@@ -272,6 +276,7 @@ int main (int argc, char **argv)
       since = at + 1;
     }
     else if (!strcmp (step, "wheel")) wheel (a[0], a[1], a[2]);
+    else if (!strcmp (step, "moveto")) { SetWindowPos (win, HWND_TOPMOST, a[0], a[1], 0, 0, SWP_NOSIZE); SetForegroundWindow (win); Sleep (300); }
     else if (!strcmp (step, "shot")) { if (*shot) { Sleep (300); sprintf (name, "%s%s.bmp", shot, shots++ ? "2" : ""); picture (name); } }
     else fail ("no such step:", line);
   }
