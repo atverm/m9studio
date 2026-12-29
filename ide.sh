@@ -13,5 +13,6 @@ BIN=$HERE/build/native/Ide
 if [ ! -x "$BIN" ] || [ -n "$(find ide src native/m9gui.lpr native/m9first.pas -newer "$BIN" -not -path '*/build/*' -type f)" ]; then
   echo "ide.sh: building the IDE"
   sh build-native.sh ide/Ide.project
+  sh build-native.sh ide/ClaudeTools.m9
 fi
 exec "$BIN" "$@"

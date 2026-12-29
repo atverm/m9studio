@@ -58,6 +58,7 @@ sh m9form.sh ide/Ide.project > "$W/gen" 2>&1 || fail "m9form on Ide.project" "$W
 
 # the libraries first: the builds beside each other share them
 sh build-native.sh ide/Ide.project > "$W/bi" 2>&1 || fail "building the IDE" "$W/bi"
+sh build-native.sh ide/ClaudeTools.m9 > "$W/bc" 2>&1 || fail "building ClaudeTools" "$W/bc"
 sh build-native.sh examples/Mean.form > "$W/bm" 2>&1 || fail "building Mean" "$W/bm"
 ! ldd build/native/Mean | grep -q m9code && ldd build/native/Ide | grep -q m9code || fail "which library a program has"
 sh build-native.sh test/Tools.m9 > "$W/bt" 2>&1 || fail "building Tools for the desktop" "$W/bt"

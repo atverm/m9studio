@@ -8,6 +8,7 @@ STATEFUL DEFINITION MODULE Work ;
    is in its editor: the texts that are not saved go to a folder of the
    IDE's own, where m9c finds them before the files on disk. *)
 
+IMPORT Designer ;
 IMPORT Gui ;
 IMPORT Search ;
 
@@ -33,6 +34,21 @@ PROCEDURE End () RAISES Gui.GuiError ;
 
 PROCEDURE ProjectFile () : STR ;
   (* the project's file, '' none *)
+PROCEDURE Channel () : STR ;
+  (* the folder the IDE shares with its tools for Claude (ClaudeTools):
+     errors.txt, and the requests ask-N with their answers answer-N *)
+PROCEDURE Checks () : I64 ;
+  (* how many checks have finished, to wait for the next *)
+PROCEDURE ShareErrors () ;
+  (* ShareErrors writes the errors shown into Channel, as errors.txt *)
+PROCEDURE FormModel (RO form: STR) : STR RAISES Gui.GuiError ;
+  (* the form named (a .form file of the project, opened if it is not;
+     '' the one in front) as Designer.Model has it, its text not saved
+     included; else why not, in words *)
+PROCEDURE FormEdit (RO form: STR ; RO e: Designer.Edit) : STR RAISES Gui.GuiError ;
+  (* that form with Designer's edit made, in its editor as the designer
+     would make it (not saved, undone by Undo): what was done, or why
+     not *)
 PROCEDURE Home () : STR ;
   (* the Studio's folder, with a / at its end *)
 PROCEDURE Compiler () : STR ;
@@ -117,6 +133,7 @@ END Work.
 IMPLEMENTATION MODULE Work ;
 
 IMPORT Code ;
+IMPORT Designer ;
 IMPORT Design ;
 IMPORT Diag ;
 IMPORT DynStr ;
@@ -171,6 +188,7 @@ VAR
   tree : ARRAY 1000 OF STR ;       (* the path of each line of the tree *)
   treeCount : I64 ;
   looks : I64 ;                  (* how many times Look ran *)
+  checks : I64 ;                 (* how many checks have finished *)
   branchShown : STR ;            (* the branch the status bar shows *)
   project : STR ;                  (* .project, .form or .m9; '' is none *)
   home : STR ;                     (* where the Studio is, with a / *)
@@ -354,21 +372,50 @@ BEGIN
   Gui.SetMarks (files[k].edit, SLICE (marks, 0, n))
 END Mark ;
 
+(* a file in the folder shared with Claude's tools, when there is one *)
+PROCEDURE Share (RO name, text: STR) =
+BEGIN
+  IF NOT Text.Eq (shadow, '') AND Io.IsDir (Channel ()) THEN Io.WriteFile (Channel () + name, text) END
+EXCEPT
+| Io.IOError (p) : Io.ErrLine ('Ide: cannot write ' + p)
+| ValueRange : Io.ErrLine ('Ide: cannot write ' + name)
+END Share ;
+
+(* the errors shown, a line each; said for the tests when told *)
+PROCEDURE ErrorLines (VAR d: PTR DynStr.DString ; told: BOOL) =
+VAR
+  i : I64 ;
+  line : STR ;
+BEGIN
+  FOR i := 0 TO errorCount - 1 DO
+    IF i > 0 THEN DynStr.AppendChar (d, 0AC) END ;
+    line := Name (errors[i].path) + ':' + Fmt.I64Str (errors[i].row) + ':' + Fmt.I64Str (errors[i].col) + '  ' + errors[i].why ;
+    IF told THEN Say ('error ' + line) END ;
+    DynStr.Append (d, line)
+  END
+END ErrorLines ;
+
+(* the errors for Claude's tools (ClaudeTools' errors) *)
+PROCEDURE ShareErrors () =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString IN scratch ;
+BEGIN
+  d := DynStr.New (scratch) ;
+  ErrorLines (d, FALSE) ;
+  IF errorCount = 0 THEN Share ('errors.txt', 'No errors.' + 0AC) ELSE Share ('errors.txt', DynStr.View (d) + 0AC) END
+END ShareErrors ;
+
 PROCEDURE ShowErrors () RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
   d : PTR DynStr.DString IN scratch ;
   i : I64 ;
-  line : STR ;
 BEGIN
   d := DynStr.New (scratch) ;
-  FOR i := 0 TO errorCount - 1 DO
-    IF i > 0 THEN DynStr.AppendChar (d, 0AC) END ;
-    line := Name (errors[i].path) + ':' + Fmt.I64Str (errors[i].row) + ':' + Fmt.I64Str (errors[i].col) + '  ' + errors[i].why ;
-    Say ('error ' + line) ;
-    DynStr.Append (d, line)
-  END ;
+  ErrorLines (d, TRUE) ;
   Gui.SetString (ui.Errors, Gui.Prop.Items, DynStr.View (d)) ;
+  ShareErrors () ;
   IF errorCount = 0 THEN Gui.SetText (ui.ErrorsPage, 'Errors')
   ELSE Gui.SetText (ui.ErrorsPage, 'Errors (' + Fmt.I64Str (errorCount) + ')') END ;
   FOR i := 0 TO count - 1 DO Mark (i) END
@@ -1479,13 +1526,15 @@ VAR
   text, file, more : STR ;
 BEGIN
   Gui.SetOn (ui.CheckTimer, Gui.Prop.Enabled, FALSE) ;
+  (* a check done here and now counts as finished (Checks), for Claude's
+     check tool waits for it *)
   k := Front () ;
-  IF k < 0 THEN RETURN END ;
+  IF k < 0 THEN checks := checks + 1 ; RETURN END ;
   IF checking THEN again := TRUE ; RETURN END ;
   text := Gui.GetText (files[k].edit) ;
-  IF Text.EndsWith (files[k].path, '.form') THEN CheckForm (k, text) ; Shown (k) ; RETURN END ;
-  IF Text.EndsWith (files[k].path, '.project') THEN CheckProject (k, text) ; Shown (k) ; RETURN END ;
-  IF NOT Text.EndsWith (files[k].path, '.m9') THEN RETURN END ;
+  IF Text.EndsWith (files[k].path, '.form') THEN CheckForm (k, text) ; Shown (k) ; checks := checks + 1 ; RETURN END ;
+  IF Text.EndsWith (files[k].path, '.project') THEN CheckProject (k, text) ; Shown (k) ; checks := checks + 1 ; RETURN END ;
+  IF NOT Text.EndsWith (files[k].path, '.m9') THEN checks := checks + 1 ; RETURN END ;
   Io.MkDirs (Bare (shadow)) ;
   FOR i := 0 TO count - 1 DO
     IF Text.EndsWith (files[i].path, '.m9') THEN
@@ -1508,8 +1557,8 @@ BEGIN
   Gui.Start (ui.Checker) ;
   checking := TRUE
 EXCEPT
-| Io.IOError (p) : Refuse (p, 'it cannot be written, so nothing is checked')
-| ValueRange : Refuse (shadow, 'it cannot be used, so nothing is checked')
+| Io.IOError (p) : Refuse (p, 'it cannot be written, so nothing is checked') ; checks := checks + 1
+| ValueRange : Refuse (shadow, 'it cannot be used, so nothing is checked') ; checks := checks + 1
 END Check ;
 
 (* a folder without the / *)
@@ -1542,7 +1591,7 @@ BEGIN
     Shown (k) ;
     Insight.Ahead (Gui.GetText (files[k].edit), Dirs (scratch, k))
   END ;
-  IF again THEN again := FALSE ; Check () END
+  IF again THEN again := FALSE ; Check () ELSE checks := checks + 1 END
 END Checked ;
 
 (* the folders that m9.path beside file `path', and beside the project,
@@ -1819,6 +1868,86 @@ PROCEDURE ProjectFile () : STR =
 BEGIN
   RETURN project
 END ProjectFile ;
+
+PROCEDURE Channel () : STR =
+BEGIN
+  RETURN shadow + 'claude/'
+END Channel ;
+
+(* the open file of a form Claude names, opened if need be: -1 none, and
+   why in why *)
+PROCEDURE FormFile (RO form: STR ; VAR why: STR) : I64 RAISES Gui.GuiError =
+VAR
+  k, i : I64 ;
+  path : STR ;
+BEGIN
+  IF Text.Eq (form, '') THEN
+    k := Front () ;
+    IF k >= 0 AND Text.EndsWith (files[k].path, '.form') THEN RETURN k END ;
+    why := 'No form is in front in M9 Studio: name one.' ;
+    RETURN -1
+  END ;
+  IF NOT Text.EndsWith (form, '.form') OR Text.FindChar (form, '/') >= 0 OR Text.FindChar (form, '\') >= 0 THEN
+    why := form + ' is not the name of a form: FILE.form, in the project folder.' ;
+    RETURN -1
+  END ;
+  FOR i := 0 TO count - 1 DO
+    IF Text.Eq (Name (files[i].path), form) THEN RETURN i END
+  END ;
+  path := ProjectFolder () + '/' + form ;
+  IF Text.Eq (ProjectFolder (), '') OR NOT Io.Exists (path) THEN
+    why := 'The project has no form ' + form + '.' ;
+    RETURN -1
+  END ;
+  Open (path) ;
+  k := Opened (path) ;
+  IF k < 0 THEN why := form + ' could not be opened.' END ;
+  RETURN k
+EXCEPT
+| ValueRange : why := form + ' is not a name M9 Studio can use.' ; RETURN -1
+END FormFile ;
+
+PROCEDURE FormModel (RO form: STR) : STR RAISES Gui.GuiError =
+VAR
+  f : Forms.Form ;
+  k : I64 ;
+  why, name : STR ;
+BEGIN
+  why := '' ;
+  k := FormFile (form, why) ;
+  IF k < 0 THEN RETURN why END ;
+  name := Designer.Apply (f, Gui.GetText (files[k].edit), Designer.Edit (Designer.Op.Open, '', '', '', '', 0, 0, 0, 0, 0)) ;
+  Say ('tools: the model of ' + Name (files[k].path)) ;
+  RETURN Designer.Model (f)
+EXCEPT
+| Forms.FormError (line, col, why2) :
+    RETURN Name (files[k].path) + ' cannot be read (' + Fmt.I64Str (line) + ':' + Fmt.I64Str (col) + ' ' + why2 + '): mend its text first.'
+END FormModel ;
+
+PROCEDURE FormEdit (RO form: STR ; RO e: Designer.Edit) : STR RAISES Gui.GuiError =
+VAR
+  f : Forms.Form ;
+  k : I64 ;
+  why, name, text : STR ;
+BEGIN
+  why := '' ;
+  k := FormFile (form, why) ;
+  IF k < 0 THEN RETURN why END ;
+  IF files[k].made THEN RETURN Name (files[k].path) + ' is made by a program, and not edited by hand.' END ;
+  name := Designer.Apply (f, Gui.GetText (files[k].edit), e) ;
+  text := Forms.Write (f) ;
+  Act (Design.Ask (Design.Want.Text, files[k].edit, text, '')) ;
+  Design.Retext (files[k].edit, text) ;
+  Say ('tools: ' + NAME (e.op) + ' ' + e.name + ' ' + e.prop + ' ' + e.value + ' -> ' + name + ' in ' + Name (files[k].path)) ;
+  RETURN 'Done in ' + Name (files[k].path) + ' (not saved; Undo takes it back): ' + name + ' is chosen.'
+EXCEPT
+| Forms.FormError (line, col, why2) : RETURN 'Refused: ' + why2
+END FormEdit ;
+
+PROCEDURE Checks () : I64 =
+BEGIN
+  RETURN checks
+END Checks ;
 
 PROCEDURE Home () : STR =
 BEGIN

@@ -58,6 +58,22 @@ type and default, and a name it does not know is refused with its path.
 The user changes a chart in its settings window (a right click), which
 writes the same spec.
 
+## The IDE's own tools
+
+In the IDE, Claude has tools of M9 Studio's (`mcp__m9studio__...`).
+Prefer them to reading files or running m9c yourself, because they see
+what the user sees, unsaved texts included:
+
+- `errors`: the errors the IDE shows now; `check`: check the file in
+  front now, and answer its errors when the check is done.
+- `form` (a `NAME.form`, or none for the form in front): every control
+  with its name, class, parent, rectangle and properties.
+  `form_classes`: the classes a form may hold.
+- `form_edit`: one edit, as the designer makes it (AddNew, SetProp,
+  Bounds, Remove, Rename, Reparent, Order).  The user is asked first and
+  sees it at once.  Read the form before you edit it, and edit a form
+  this way rather than writing its file.
+
 ## When a change is done
 
 Not when it looks right.  When these say so, and their output is what

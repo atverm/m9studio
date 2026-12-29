@@ -8,7 +8,13 @@ Claude's Edit tool would, and ends the turn with a result.
 `claude auth status --json` answers as Claude Code does, logged in or not:
 not when the file M9IDE_LOGIN names says "out", which `claude auth login`
 turns to "in" (as the browser's login would).  Without M9IDE_LOGIN it is
-logged in."""
+logged in.
+
+Started with --mcp-config, it starts the IDE's own tools (ClaudeTools) as
+claude does, and a question that asks to check uses them: errors and check,
+or check alone when it says "again".  It reports what the IDE answered,
+told short ("1 error, in LineForm.m9.").  A tool that --allowedTools does
+not name it asks for first, so that the IDE would show the question."""
 import json, os, sys
 
 login = os.environ.get('M9IDE_LOGIN', '')
@@ -28,11 +34,68 @@ if sys.argv[1:] == ['auth', 'login']:
 
 want = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio']
 args = sys.argv[1:]
-if args[:8] != want or (args[8:] and args[8] != '--resume'):
+if args[:8] != want:
     print ('claude.py: not started as claude is: ' + ' '.join (args), file = sys.stderr)
     sys.exit (2)
+# --mcp-config JSON (the IDE's own tools, an MCP server), --allowedTools
+# NAMES (a tool so named is used without asking), --resume SESSION
+config, allowed, rest = None, [], args[8:]
+while rest:
+    # a file, as M9 Studio gives it: Windows takes the quotes out of JSON
+    # given inline, so the stand-in takes only a file
+    if rest[0] == '--mcp-config' and len (rest) > 1:
+        if not os.path.isfile (rest[1]):
+            # as claude 2.1 on Windows said, given JSON with its quotes taken out
+            print ('Error: Invalid MCP configuration:\nMCP config file not found: ' + rest[1], file = sys.stderr)
+            sys.exit (1)
+        config = json.load (open (rest[1]))
+    elif rest[0] == '--allowedTools' and len (rest) > 1: allowed = rest[1].replace (',', ' ').split ()
+    elif rest[0] != '--resume' or len (rest) < 2:
+        print ('claude.py: not started as claude is: ' + ' '.join (args), file = sys.stderr)
+        sys.exit (2)
+    rest = rest[2:]
 def say (o): print (json.dumps (o), flush = True)
 session = 'recorded-0001'
+
+# The MCP server, started as claude starts one from --mcp-config: JSON-RPC
+# 2.0 a line each on its standard input and output, initialize first.
+import subprocess
+server, ids = None, 0
+def rpc (method, params):
+    global ids
+    ids += 1
+    server.stdin.write (json.dumps ({'jsonrpc': '2.0', 'id': ids, 'method': method, 'params': params}) + '\n')
+    server.stdin.flush ()
+    while True:
+        line = server.stdout.readline ()
+        if not line:
+            print ('claude.py: the MCP server ended before it answered ' + method, file = sys.stderr)
+            sys.exit (3)
+        got = json.loads (line)
+        if got.get ('id') == ids: break
+    if got.get ('jsonrpc') != '2.0' or 'result' not in got:
+        print ('claude.py: the MCP server answered ' + method + ' with ' + line, file = sys.stderr)
+        sys.exit (3)
+    return got['result']
+tools = []
+if config:
+    spec = config['mcpServers']['m9studio']
+    server = subprocess.Popen ([spec['command']] + spec.get ('args', []), stdin = subprocess.PIPE, stdout = subprocess.PIPE, text = True)
+    hello = rpc ('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'claude-code', 'version': '2.1.358'}})
+    if hello.get ('protocolVersion') != '2025-06-18' or 'tools' not in hello.get ('capabilities', {}):
+        print ('claude.py: the MCP server introduced itself as ' + json.dumps (hello), file = sys.stderr)
+        sys.exit (3)
+    server.stdin.write (json.dumps ({'jsonrpc': '2.0', 'method': 'notifications/initialized'}) + '\n')
+    server.stdin.flush ()
+    tools = ['mcp__m9studio__' + t['name'] for t in rpc ('tools/list', {})['tools']]
+
+# what the IDE says, told short: the errors counted, by file
+def told (text):
+    text = text.strip ()
+    if text in ('No errors.', 'M9 Studio has not checked the project yet.') or text.startswith ('M9 Studio'): return text
+    lines = [l for l in text.split ('\n') if l.strip ()]
+    files = sorted (set (l.split (':')[0] for l in lines))
+    return '%d error%s, in %s.' % (len (lines), '' if len (lines) == 1 else 's', ', '.join (files))
 say ({'type': 'system', 'subtype': 'init', 'session_id': session, 'cwd': os.getcwd (), 'tools': ['Read', 'Edit', 'Bash']})
 # Before the edit it asks the host, as Claude Code does in stream-json
 # (the Agent SDK's control protocol): a control_request can_use_tool,
@@ -49,6 +112,77 @@ for line in lines:
         continue
     if msg.get ('type') != 'user': continue
     text = ''.join (b.get ('text', '') for b in msg['message']['content'])
+    if '.form' in text:
+        # a question about a form: the classes, the form read, the control
+        # whose Caption is 'Go' found in it, and an edit of its Caption to
+        # 'Jump' (asked first, unless allowed)
+        def use (name, arguments):
+            global asked
+            tool = 'mcp__m9studio__' + name
+            asked += 1
+            say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [
+                  {'type': 'tool_use', 'id': 'tu%d' % asked, 'name': tool, 'input': arguments}]}})
+            if tool not in tools:
+                return None
+            if tool not in allowed:
+                rid = 'e019bf01-a6bd-4e26-9742-32d49266%04d' % asked
+                say ({'type': 'control_request', 'request_id': rid, 'request': {'subtype': 'can_use_tool', 'tool_name': tool,
+                      'display_name': name, 'input': arguments, 'description': name, 'tool_use_id': 'tu%d' % asked, 'permission_suggestions': []}})
+                answer = None
+                for line in lines:
+                    if not line.strip (): continue
+                    got = json.loads (line)
+                    if got.get ('type') == 'control_response' and got['response'].get ('request_id') == rid:
+                        answer = got['response']['response']; break
+                if answer is None or answer.get ('behavior') != 'allow':
+                    say ({'type': 'user', 'session_id': session, 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'tu%d' % asked, 'content': 'denied', 'is_error': True}]}})
+                    return None
+                arguments = answer.get ('updatedInput', arguments)
+            result = rpc ('tools/call', {'name': name, 'arguments': arguments})
+            out = ''.join (c.get ('text', '') for c in result.get ('content', []) if c.get ('type') == 'text')
+            say ({'type': 'user', 'session_id': session, 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'tu%d' % asked, 'content': out, 'is_error': bool (result.get ('isError'))}]}})
+            return out
+        def tell (t): say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': t}]}})
+        classes = use ('form_classes', {})
+        if classes is not None:
+            tell ('M9 Studio, form_classes: Button among them: %s.' % any (c['name'] == 'Button' for c in json.loads (classes)))
+        model = use ('form', {'form': 'Line.form'})
+        go = None
+        if model is not None:
+            try: controls = json.loads (model)
+            except ValueError: controls = []; tell ('M9 Studio, form: ' + model)
+            go = next ((c['name'] for c in controls if ['Caption', 'Go'] == [p[0] for p in c['props'] if p[0] == 'Caption'] + [p[1] for p in c['props'] if p[0] == 'Caption']), None)
+            if controls: tell ('M9 Studio, form: %d controls in Line.form, %s says Go.' % (len (controls), go))
+        if go:
+            done = use ('form_edit', {'form': 'Line.form', 'op': 'SetProp', 'name': go, 'prop': 'Caption', 'value': 'Jump'})
+            tell ('M9 Studio, form_edit: ' + (done if done is not None else 'not allowed.'))
+        say ({'type': 'result', 'subtype': 'success', 'session_id': session, 'result': 'Done.'})
+        continue
+    if 'heck' in text:
+        # a question about the errors: the IDE's own tools, errors and
+        # check (only check when asked "again"), each used without asking
+        # only when allowed, as claude does; else it asks, and waits
+        for name in (['check'] if 'again' in text else ['errors', 'check']):
+            tool = 'mcp__m9studio__' + name
+            asked += 1
+            say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [
+                  {'type': 'tool_use', 'id': 'tu%d' % asked, 'name': tool, 'input': {}}]}})
+            if tool not in tools:
+                say ({'type': 'user', 'session_id': session, 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'tu%d' % asked, 'content': 'No such tool available: ' + tool, 'is_error': True}]}})
+                say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'I have no tool ' + tool + '.'}]}})
+                continue
+            if tool not in allowed:
+                rid = 'e019bf01-a6bd-4e26-9742-32d49266%04d' % asked
+                say ({'type': 'control_request', 'request_id': rid, 'request': {'subtype': 'can_use_tool', 'tool_name': tool,
+                      'display_name': name, 'input': {}, 'description': name, 'tool_use_id': 'tu%d' % asked, 'permission_suggestions': []}})
+                for line in lines:
+                    if line.strip () and json.loads (line).get ('type') == 'control_response': break
+            result = rpc ('tools/call', {'name': name, 'arguments': {}})
+            answer = ''.join (c.get ('text', '') for c in result.get ('content', []) if c.get ('type') == 'text')
+            say ({'type': 'user', 'session_id': session, 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'tu%d' % asked, 'content': answer, 'is_error': bool (result.get ('isError'))}]}})
+            say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'M9 Studio, ' + name + ': ' + told (answer)}]}})
+        say ({'type': 'result', 'subtype': 'success', 'session_id': session, 'result': 'Done.'})
+        continue
     path = os.path.join (os.getcwd (), 'LineForm.m9')
     edit = {'file_path': path, 'old_string': '', 'new_string': '(* Claude was here. *)'}
     asked += 1

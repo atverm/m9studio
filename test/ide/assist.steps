@@ -34,6 +34,41 @@ click 735 340
 until assist: (denied)
 until assist: claude: You did not allow it: LineForm.m9 is as it was.
 shell [ "$(grep -c 'Claude was here' LineForm.m9)" = 1 ]
+click 550 371
+type Check the project, please.
+key Return
+until assist: you: Check the project, please.
+until assist: claude: M9 Studio, errors: No errors.
+until assist: tools: Claude asks for a check
+until checked LineForm.m9
+until assist: tools: checked for Claude
+until assist: claude: M9 Studio, check: No errors.
+shell printf 'Broken here\n' >> LineForm.m9
+until read again LineForm.m9
+click 550 371
+type Check again, please.
+key Return
+until assist: you: Check again, please.
+until assist: tools: Claude asks for a check
+until checked LineForm.m9
+until assist: tools: checked for Claude
+until assist: claude: M9 Studio, check: 2 errors, in LineForm.m9.
+click 550 371
+type Make the Go button of Line.form say Jump.
+key Return
+until assist: you: Make the Go button of Line.form say Jump.
+until assist: claude: M9 Studio, form_classes: Button among them: True.
+until assist: claude: M9 Studio, form: 5 controls in Line.form, OkButton says Go.
+until assist: Claude asks to change the form Line.form:
+until assist:   SetProp OkButton Caption
+until assist:   = Jump
+click 645 340
+until assist: (allowed)
+until tools: SetProp OkButton Caption Jump -> OkButton in Line.form
+until assist: claude: M9 Studio, form_edit: Done in Line.form (not saved; Undo takes it back): OkButton is chosen.
+key Control+s
+until saved Line.form
+shell grep -q "Caption = 'Jump'" Line.form && ! grep -q "Caption = 'Go'" Line.form
 shell test -f .claude/skills/m9studio/SKILL.md && test -f .claude/skills/m9studio/.m9studio && test -f .claude/skills/m9/SKILL.md
 shell grep -q 'a skill of my own' .claude/skills/m9-lookup/SKILL.md && test ! -f .claude/skills/m9-lookup/.m9studio
 wait 0.3

@@ -5,3 +5,6 @@ until panes: floating
 window M9 Studio: inspector
 moveto 420 180
 wait 0.5
+window M9 Studio: Ide
+moveto 60 380
+wait 0.5

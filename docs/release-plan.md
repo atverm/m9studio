@@ -150,6 +150,15 @@ dialog of the IDE's with the change shown.
 edits, writes its handler, and the IDE builds and runs it; a refused
 approval leaves every file as it was.
 
+*Done so far* (`ide/ClaudeTools.m9`, gate `test/assist.sh`): the
+server, which Assist names in `--mcp-config`; `errors` and `check`
+(answered once the check has finished); `form`, `form_classes` and
+`form_edit`, the last asked first in the IDE's approval bar with the
+edit shown.  The IDE and the server share a folder: errors.txt, and a
+request file answered by an answer file.  *Still to do:* a picture of
+the form, and the plan's whole session (a form drawn, its handler
+written, built and run).
+
 ### 4. Windows and macOS as Linux
 
 The IDE, the designer and the data controls run on Linux only.  Each on

@@ -4,3 +4,15 @@ an allow without the tool's input~never said: assist: claude: Done~ide/Assist.m9
 Deny taken as Allow~never said: assist: (denied)~ide/MainForm.m9~BEGIN\n  Assist.Answer (FALSE)\nEND DenyButtonClick ;~BEGIN\n  Assist.Answer (TRUE)\nEND DenyButtonClick ;
 the change asked about not shown~never said: assist:   + (* Claude was here. *)~ide/Assist.m9~  Changes (Json.PathStr (doc, '$.request.input.new_string', ''), '+ ') ;~
 the host not made the one claude asks~never said: assist: claude: I will add a line to LineForm.m9.~ide/Assist.m9~                          '--permission-prompt-tool', 'stdio'], '' + 0AC) ;~                          '--strict-mcp-config'], '' + 0AC) ;
+the IDE's tools not given to claude~never said: assist: claude: M9 Studio, errors: No errors.~ide/Assist.m9~    IF Io.IsDir (Work.Channel ()) AND Io.Exists (tools) AND Configured (tools) THEN~    IF FALSE THEN
+the errors not shared with the tools~never said: assist: claude: M9 Studio, errors: No errors.~ide/Work.m9~  IF errorCount = 0 THEN Share ('errors.txt', 'No errors.' + 0AC) ELSE Share ('errors.txt', DynStr.View (d) + 0AC) END~  RETURN
+the tools asked about first~never said: assist: tools: Claude asks for a check~ide/Assist.m9~'mcp__m9studio__errors,mcp__m9studio__check,mcp__m9studio__form,~'mcp__m9studio__errors,mcp__m9studio__form,
+check answered before it is done~never said: assist: tools: checked for Claude~ide/Assist.m9~  IF NOT Text.Eq (checkFor, '') AND Work.Checks () > checksThen THEN~  IF NOT Text.Eq (checkFor, '') AND Work.Checks () >= checksThen THEN
+the answer never whole~never said: assist: claude: M9 Studio, check: No errors.~ide/Assist.m9~  Io.Rename (c + 'answer-' + n + '.tmp', c + 'answer-' + n)~  Io.WriteFile (c + 'answer-' + n + '.part', text)
+the server listing no check~never said: assist: tools: Claude asks for a check~ide/ClaudeTools.m9~{"name":"check","description"~{"name":"checks","description"
+the errors not shared when claude starts~never said: assist: claude: M9 Studio, errors: No errors.~ide/Assist.m9~    IF Made (Work.Channel ()) THEN Work.ShareErrors () END ;~    IF Made (Work.Channel ()) THEN END ;
+form_edit used without asking~never said: assist: Claude asks to change the form Line.form:~ide/Assist.m9~mcp__m9studio__form,mcp__m9studio__form_classes'~mcp__m9studio__form,mcp__m9studio__form_classes,mcp__m9studio__form_edit'
+the edit not put in the form's editor~never said: saved Line.form~ide/Work.m9~  Act (Design.Ask (Design.Want.Text, files[k].edit, text, '')) ;~
+the form's model not given~never said: assist: claude: M9 Studio, form: 5 controls in Line.form, OkButton says Go.~ide/Work.m9~  RETURN Designer.Model (f)~  RETURN '[]'
+the form edit not shown when asked~never said: assist:   SetProp OkButton Caption~ide/Assist.m9~  IF Text.Eq (tool, 'change the form') THEN\n    Show~  IF FALSE THEN\n    Show
+the configuration given inline~MCP config file not found~ide/Assist.m9~'--mcp-config' + 0AC + Work.Channel () + 'mcp.json'~'--mcp-config' + 0AC + '{}'

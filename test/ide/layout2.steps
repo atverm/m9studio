@@ -2,7 +2,12 @@ offset 0 27
 until panes: floating
 until panes: Inspector at 420 180 280 600
 until checked Ide.project
+window M9 Studio: inspector
+moveto 300 150
+wait 0.5
 window M9 Studio: editor
 click 400 300
+key ctrl+shift+s
+shell for i in 1 2 3 4 5 6 7 8 9 10; do grep -E '^  place (Main|Inspector) ' Ide.project | cmp -s - expected && exit 0; sleep 0.3; done; grep -E '^  place ' Ide.project expected; exit 1
 key ctrl+alt+k
 until panes: docked

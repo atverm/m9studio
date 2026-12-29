@@ -151,6 +151,7 @@ type
     Win: TItem;                  { the window it stands in; a window's is itself }
     Title: string;               { of a window: macOS takes an & out of the one it shows }
     Wide, High: Integer;         { of a window: its inside, as Gui last heard of it }
+    Sized: Boolean;              { of a window: its size set by the program (WindowWidth, WindowHeight) }
     Modal, Seen: Boolean;        { of a window: it is, and it was shown before }
     Disabled: TList;             { of a modal one: the windows that wait }
     Picture: TBitmap;            { of a PaintBox: what was drawn }
@@ -4299,10 +4300,13 @@ begin
       end;
     {$ENDIF}
     { a window's place on the screen and its size }
-    pWindowLeft: if T.Kind = kWindow then TForm(T.C).Left := V else Exit(False);
-    pWindowTop: if T.Kind = kWindow then TForm(T.C).Top := V else Exit(False);
-    pWindowWidth: if T.Kind = kWindow then TForm(T.C).Width := V else Exit(False);
-    pWindowHeight: if T.Kind = kWindow then TForm(T.C).Height := V else Exit(False);
+    { a window placed by the program stays there: centred (poScreenCenter,
+      poMainFormCenter) it would be centred again when it is shown, as
+      Win32 and Cocoa do }
+    pWindowLeft: if T.Kind = kWindow then begin TForm(T.C).Position := poDesigned; TForm(T.C).Left := V; end else Exit(False);
+    pWindowTop: if T.Kind = kWindow then begin TForm(T.C).Position := poDesigned; TForm(T.C).Top := V; end else Exit(False);
+    pWindowWidth: if T.Kind = kWindow then begin T.Sized := True; TForm(T.C).Width := V; end else Exit(False);
+    pWindowHeight: if T.Kind = kWindow then begin T.Sized := True; TForm(T.C).Height := V; end else Exit(False);
     { a control moved into another window or a control that holds others
       (docking): it and what stands in it are that window's from now on }
     pParent:
@@ -4861,8 +4865,10 @@ begin
     {$IFDEF LCLgtk3}
     { The menu bar came after the size was set and takes its height from
       the inside, which LCL does not see in what it remembers.  So the
-      widget set is asked, and the window made larger by what is missing. }
-    if LCLIntf.GetClientRect(Form.Handle, Inside) then
+      widget set is asked, and the window made larger by what is missing.
+      Not when the program gave the window its size (a layout put back):
+      that size is the one it had, menu and all. }
+    if not ItemAt(0).Sized and LCLIntf.GetClientRect(Form.Handle, Inside) then
       Form.SetBounds(Form.Left, Form.Top,
         Form.Width + ItemAt(0).Wide - Inside.Right,
         Form.Height + ItemAt(0).High - Inside.Bottom);

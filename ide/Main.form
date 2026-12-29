@@ -449,6 +449,13 @@ form Main
     OnReadData = RunnerReadData
     OnTerminate = RunnerTerminate
   end
+  (* what Claude's tools ask of the IDE (ClaudeTools), looked at while
+     claude runs: Assist.Asks *)
+  Timer AskTimer
+    Enabled = FALSE
+    Interval = 300
+    OnTimer = AskTimerTimer
+  end
   (* claude, in stream-json both ways: Assist *)
   Process Claude
     OnReadData = ClaudeReadData

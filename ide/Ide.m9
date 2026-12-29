@@ -44,7 +44,7 @@ BEGIN
     AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
     OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
     EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude :
+    Checker, Builder, Runner, AskTimer, Claude :
   END
 END MainOnClosed ;
 
@@ -66,7 +66,7 @@ BEGIN
     AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
     OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
     EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude :
+    Checker, Builder, Runner, AskTimer, Claude :
   END
 END MainOnReturn ;
 
@@ -88,7 +88,7 @@ BEGIN
     AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
     OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
     EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude :
+    Checker, Builder, Runner, AskTimer, Claude :
   END
 END MainOnCloseQuery ;
 
@@ -151,7 +151,7 @@ BEGIN
     ApproveBar, Asking, AskBar, Question, Talk, Split3, Below, ErrorsPage,
     OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
     EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude :
+    Checker, Builder, Runner, AskTimer, Claude :
   END
 END MainOnClick ;
 
@@ -173,7 +173,8 @@ BEGIN
     Account, ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
     Question, Talk, Split3, Below, ErrorsPage, OutputPage, Output, Split2,
     Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events, Pages,
-    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner, Claude :
+    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner,
+    AskTimer, Claude :
   END
 END MainOnDblClick ;
 
@@ -195,7 +196,8 @@ BEGIN
     Account, ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
     Question, Talk, Split3, Below, ErrorsPage, OutputPage, Output, Split2,
     Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events, Pages,
-    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner, Claude :
+    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner,
+    AskTimer, Claude :
   END
 END MainOnKeyDown ;
 
@@ -217,7 +219,7 @@ BEGIN
     AskBar, SendButton, Talk, Split3, Below, ErrorsPage, Errors, OutputPage,
     Output, Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage,
     Events, Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder,
-    Runner, Claude :
+    Runner, AskTimer, Claude :
   END
 END MainOnEditingDone ;
 
@@ -239,7 +241,7 @@ BEGIN
     AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
     OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
     EventsPage, Events, Opening, Making, CheckTimer, DiskTimer, Checker,
-    Builder, Runner, Claude :
+    Builder, Runner, AskTimer, Claude :
   END
 END MainOnChange ;
 
@@ -262,7 +264,7 @@ BEGIN
     AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
     OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
     EventsPage, Events, Pages, CheckTimer, DiskTimer, Checker, Builder,
-    Runner, Claude :
+    Runner, AskTimer, Claude :
   END
 END MainOnAccept ;
 
@@ -271,6 +273,7 @@ BEGIN
   CASE c OF
   | CheckTimer : MainForm.CheckTimerTimer (theMain, c)
   | DiskTimer : MainForm.DiskTimerTimer (theMain, c)
+  | AskTimer : MainForm.AskTimerTimer (theMain, c)
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
@@ -309,7 +312,8 @@ BEGIN
     LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
     AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
     OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer :
+    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
+    AskTimer :
   END
 END MainOnEnded ;
 
@@ -333,7 +337,7 @@ BEGIN
     AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
     OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
     EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker :
+    Checker, AskTimer :
   END
 END MainOnOutput ;
 

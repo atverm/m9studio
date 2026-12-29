@@ -25,7 +25,7 @@ TYPE
              ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
              Parts, Sides, PropsPage, Props, EventsPage, Events, Pages,
              Opening, Making, CheckTimer, DiskTimer, Checker, Builder,
-             Runner, Claude) ;
+             Runner, AskTimer, Claude) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
@@ -43,7 +43,7 @@ TYPE
     AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
     OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
     EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude : I64 ;
+    Checker, Builder, Runner, AskTimer, Claude : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -245,6 +245,9 @@ BEGIN
   ui.Checker := Gui.Add (Gui.Kind.Process, ui.Main, '', 0, 0, 0, 0) ;
   ui.Builder := Gui.Add (Gui.Kind.Process, ui.Main, '', 0, 0, 0, 0) ;
   ui.Runner := Gui.Add (Gui.Kind.Process, ui.Main, '', 0, 0, 0, 0) ;
+  ui.AskTimer := Gui.Add (Gui.Kind.Timer, ui.Main, '', 0, 0, 0, 0) ;
+  Gui.SetOn (ui.AskTimer, Gui.Prop.Enabled, FALSE) ;
+  Gui.SetNumber (ui.AskTimer, Gui.Prop.Interval, 300) ;
   ui.Claude := Gui.Add (Gui.Kind.Process, ui.Main, '', 0, 0, 0, 0) ;
   Gui.SetNumber (ui.Files, Gui.Prop.PopupMenu, ui.FilePopup) ;
   Gui.SetNumber (ui.Pages, Gui.Prop.PopupMenu, ui.TabPopup) ;

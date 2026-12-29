@@ -1,0 +1,165 @@
+MODULE ClaudeTools ;
+
+(* ClaudeTools is the IDE's own tools for Claude Code (docs/final-plan.md
+   A, step 3): an MCP server that claude starts (Assist gives it
+   --mcp-config), speaking JSON-RPC a line each on its standard input and
+   output.  It knows nothing itself: the IDE and it share a folder, its
+   argument.  What the IDE keeps there, the tools read:
+     errors      errors.txt, the errors as the IDE has them, the texts
+                 not saved too
+   What the IDE must do, a tool asks for by a file, ask-N, and waits
+   for answer-N:
+     check       the IDE checks the file in front now and answers its errors
+     form        a form as the designer has it (Designer.Model)
+     form_classes  the classes a form may hold (Designer.Classes)
+     form_edit   one of Designer's edits, made in the form's editor
+   A request is the tool's name on a line, its arguments as JSON on the
+   next.
+   A tool the IDE does not answer within a minute says so. *)
+
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Json ;
+IMPORT Text ;
+IMPORT Time ;
+
+CONST
+  FormArg = '{"type":"string","description":"the form' + "'" + 's file, NAME.form, in the project folder; none is the form in front"}' ;
+  Asked = ['check', 'form', 'form_classes', 'form_edit'] ;   (* what the IDE answers *)
+  Tools = '[{"name":"errors","description":"The errors M9 Studio shows for this project now, as m9c reported them, the texts not yet saved included: FILE:ROW:COL  WHY, a line each.","inputSchema":{"type":"object","properties":{}}},'
+          + '{"name":"check","description":"Ask M9 Studio to check the file in front now (m9c --check, its unsaved text included) and answer the errors it then shows.","inputSchema":{"type":"object","properties":{}}},'
+          + '{"name":"form","description":"A form as M9 Studio' + "'" + 's designer has it, its text not yet saved included, as JSON: for each control its name, class, parent, rectangle, and every property as [name, value, kind, choices]. Read it before form_edit.","inputSchema":{"type":"object","properties":{"form":' + FormArg + '}}},'
+          + '{"name":"form_classes","description":"The classes of control a form may hold, as JSON: for each its name, whether it has a place in the form, and what may stand in it.","inputSchema":{"type":"object","properties":{}}},'
+          + '{"name":"form_edit","description":"Make one edit to a form, as the designer would: in its editor, not saved, undone by the user' + "'" + 's Undo. The user is asked first. Ops: AddNew (class, into name, at x y w h in it; w 0 is the class' + "'" + 's own size), SetProp (name, prop, value; a text, colour or file plain, without quotes; an empty value takes the property back), Bounds (name, x y w h), Remove (name), Rename (name to value), Reparent (name into value), Order (name, by -1 earlier or 1 later). Answers what was done, or why it was refused.","inputSchema":{"type":"object","properties":{"form":' + FormArg
+          + ',"op":{"type":"string","enum":["AddNew","SetProp","Bounds","Remove","Rename","Reparent","Order"]},"name":{"type":"string"},"prop":{"type":"string"},"value":{"type":"string"},"class":{"type":"string"},'
+          + '"x":{"type":"integer"},"y":{"type":"integer"},"w":{"type":"integer"},"h":{"type":"integer"},"by":{"type":"integer"}},"required":["op","name"]}}]' ;
+
+VAR
+  pool : POOL ;
+  folder, buffer : STR ;
+  asks : I64 ;
+
+PROCEDURE Send (RO line: STR) =
+BEGIN
+  Io.WriteLine (line) ;
+  Io.Flush ()
+END Send ;
+
+(* a tool's answer: its text *)
+PROCEDURE Answered (RO id, text: STR ; error: BOOL) =
+VAR
+  e : STR ;
+BEGIN
+  e := 'false' ;
+  IF error THEN e := 'true' END ;
+  Send ('{"jsonrpc":"2.0","id":' + id + ',"result":{"content":[{"type":"text","text":' + Json.Quote (text) + '}],"isError":' + e + '}}')
+END Answered ;
+
+(* the IDE's errors as it keeps them *)
+PROCEDURE Errors () : STR =
+BEGIN
+  IF NOT Io.Exists (folder + 'errors.txt') THEN RETURN 'M9 Studio has not checked the project yet.' END ;
+  RETURN Io.ReadFile (folder + 'errors.txt')
+EXCEPT
+| Io.IOError (p) : RETURN 'the errors cannot be read'
+| ValueRange : RETURN 'the errors cannot be read'
+END Errors ;
+
+(* ask the IDE to do what, and wait for its answer *)
+PROCEDURE Ask (RO what: STR ; VAR answer: STR) : BOOL =
+VAR
+  n : STR ;
+  i : I64 ;
+BEGIN
+  asks := asks + 1 ;
+  n := Fmt.I64Str (asks) ;
+  Io.WriteFile (folder + 'ask-' + n + '.tmp', what) ;
+  Io.Rename (folder + 'ask-' + n + '.tmp', folder + 'ask-' + n) ;     (* whole when the IDE sees it *)
+  FOR i := 1 TO 600 DO
+    IF Io.Exists (folder + 'answer-' + n) THEN
+      answer := Io.ReadFile (folder + 'answer-' + n) ;
+      IF Io.Remove (folder + 'answer-' + n) THEN END ;
+      RETURN TRUE
+    END ;
+    Time.Sleep (100)
+  END ;
+  RETURN FALSE
+EXCEPT
+| Io.IOError (p) : RETURN FALSE
+| ValueRange : RETURN FALSE
+END Ask ;
+
+PROCEDURE Call (RO id: STR ; doc: PTR Json.Node) =
+VAR
+  name, answer, args : STR ;
+BEGIN
+  name := Json.PathStr (doc, '$.params.name', '') ;
+  IF Text.Eq (name, 'errors') THEN
+    Answered (id, Errors (), FALSE)
+  ELSIF Text.OneOf (name, Asked) THEN
+    args := '{}' ;
+    IF Json.Path (doc, '$.params.arguments') IS SOME a THEN args := Json.Compact (a) END ;
+    IF Ask (name + 0AC + args, answer) THEN Answered (id, answer, Text.StartsWith (answer, 'Refused: '))
+    ELSE Answered (id, 'M9 Studio did not answer within a minute: is the IDE open?', TRUE) END
+  ELSE
+    Send ('{"jsonrpc":"2.0","id":' + id + ',"error":{"code":-32602,"message":' + Json.Quote ('no tool ' + name) + '}}')
+  END
+EXCEPT
+| Json.ParseError (a, b) : Answered (id, 'the call could not be read', TRUE)
+| Json.TypeMismatch, ValueRange : Answered (id, 'the call could not be read', TRUE)
+END Call ;
+
+(* one message: a request answered by its id, a notification not *)
+PROCEDURE Message (RO line: STR) =
+VAR
+  doc : PTR Json.Node ;
+  method, id : STR ;
+BEGIN
+  doc := Json.Parse (line) ;
+  method := Json.PathStr (doc, '$.method', '') ;
+  id := '' ;
+  IF Json.Path (doc, '$.id') IS SOME i THEN id := Json.Compact (i) END ;
+  IF Text.Eq (id, '') THEN RETURN END ;            (* notifications/initialized and the like *)
+  IF Text.Eq (method, 'initialize') THEN
+    Send ('{"jsonrpc":"2.0","id":' + id + ',"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},'
+          + '"serverInfo":{"name":"m9studio","version":"0.1"}}}')
+  ELSIF Text.Eq (method, 'tools/list') THEN
+    Send ('{"jsonrpc":"2.0","id":' + id + ',"result":{"tools":' + Tools + '}}')
+  ELSIF Text.Eq (method, 'tools/call') THEN
+    Call (id, doc)
+  ELSIF Text.Eq (method, 'ping') THEN
+    Send ('{"jsonrpc":"2.0","id":' + id + ',"result":{}}')
+  ELSE
+    Send ('{"jsonrpc":"2.0","id":' + id + ',"error":{"code":-32601,"message":' + Json.Quote ('no method ' + method) + '}}')
+  END
+EXCEPT
+| Json.ParseError (a, b) : Io.ErrLine ('ClaudeTools: a line that is no JSON')
+| Json.TypeMismatch : Io.ErrLine ('ClaudeTools: a message of another shape')
+| ValueRange : Io.ErrLine ('ClaudeTools: a message out of range')
+END Message ;
+
+VAR
+  b : SLICE OF BYTE ;
+  at : I64 ;
+
+BEGIN
+  IF Io.ArgCount () < 2 THEN Io.ErrLine ('ClaudeTools FOLDER') ; Io.Halt (2) END ;
+  folder := Text.Keep (pool, Io.Arg (pool, 1)) ;
+  IF NOT Text.EndsWith (folder, '/') THEN folder := Text.Keep (pool, folder + '/') END ;
+  asks := 0 ;
+  buffer := '' ;
+  LOOP
+    b := Io.ReadStdin (65536) ;
+    IF LEN (b) = 0 THEN EXIT END ;
+    buffer := Text.Keep (pool, buffer + UTF (pool, b)) ;
+    at := Text.FindChar (buffer, 0AC) ;
+    WHILE at >= 0 DO
+      IF at > 0 THEN Message (SLICE (buffer, 0, at)) END ;
+      buffer := Text.Keep (pool, SLICE (buffer, at + 1, Text.BLen (buffer) - at - 1)) ;
+      at := Text.FindChar (buffer, 0AC)
+    END
+  END
+EXCEPT
+| ValueRange : Io.ErrLine ('ClaudeTools: what came in is not UTF-8') ; Io.Halt (1)
+| IndexError : Io.ErrLine ('ClaudeTools: a line out of range') ; Io.Halt (1)
+END ClaudeTools.

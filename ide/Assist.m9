@@ -38,6 +38,10 @@ PROCEDURE Login () RAISES Gui.GuiError ;
      looks again whether claude is logged in. *)
 PROCEDURE Toggle () RAISES Gui.GuiError ;
   (* Toggle shows the pane, or hides it. *)
+PROCEDURE Asks () RAISES Gui.GuiError ;
+  (* Asks does what Claude's tools ask of the IDE (ClaudeTools: a request
+     ask-N in Work.Channel, answered by answer-N): check, the errors once
+     it is done *)
 PROCEDURE Answer (allow: BOOL) RAISES Gui.GuiError ;
   (* Answer tells claude, which asked before a tool (can_use_tool), that
      the user allows it or does not. *)
@@ -55,6 +59,7 @@ END Assist.
 
 IMPLEMENTATION MODULE Assist ;
 
+IMPORT Designer ;
 IMPORT Fmt ;
 IMPORT Io ;
 IMPORT Json ;
@@ -76,7 +81,9 @@ VAR
   opened : BOOL ;                (* a terminal runs claude's login *)
   skilled : STR ;                (* the folder the skills were put in *)
   waiting : STR ;                (* a question that could not go yet *)
-  pending, pendingInput, pendingTool : STR ;   (* the request claude waits on: its id, the tool's input as JSON, the tool *)
+  pending, pendingInput, pendingTool : STR ;
+  checkFor : STR ;               (* the request a check answers, '' none *)
+  checksThen : I64 ;             (* Work.Checks when it was asked *)   (* the request claude waits on: its id, the tool's input as JSON, the tool *)
   running, told, heard, talks : BOOL ;
   partial : STR ;                (* a line not yet ended *)
   session : STR ;                (* claude's, to go on with it *)
@@ -100,7 +107,7 @@ PROCEDURE Ask (RO folder: STR) RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
   ui : MainUi.Ui ;
-  q, exe, params : STR ;
+  q, exe, params, tools : STR ;
 BEGIN
   ui := MainUi.Get () ;
   talks := NOT Text.Eq (Io.Env (scratch, 'M9IDE_TALK'), '') ;
@@ -132,6 +139,22 @@ BEGIN
        (seen with Claude Code 2.1.358, 2026-12-29) *)
     params := Text.Join (['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
                           '--permission-prompt-tool', 'stdio'], '' + 0AC) ;
+    (* the IDE's own tools (ClaudeTools, beside the IDE), which change
+       nothing and so are allowed without asking *)
+    tools := Folder (Text.Replace (System.ExecutableUtf (scratch), '\', '/')) + 'ClaudeTools' ;
+    IF Text.Eq (System.Os (), 'windows') THEN tools := tools + '.exe' END ;
+    (* made only now: an IDE stopped without its End (one run from the
+       IDE itself) leaves nothing behind *)
+    IF Made (Work.Channel ()) THEN Work.ShareErrors () END ;
+    (* the configuration as a file, for Windows takes the quotes out of
+       an argument; the tools by commas, with no space to quote *)
+    IF Io.IsDir (Work.Channel ()) AND Io.Exists (tools) AND Configured (tools) THEN
+      params := params + 0AC + '--mcp-config' + 0AC + Work.Channel () + 'mcp.json'
+                + 0AC + '--allowedTools' + 0AC + 'mcp__m9studio__errors,mcp__m9studio__check,mcp__m9studio__form,mcp__m9studio__form_classes'
+    ELSE
+      Said ('no ClaudeTools beside the IDE: Claude has no tools of its own')
+    END ;
+    Gui.SetOn (ui.AskTimer, Gui.Prop.Enabled, TRUE) ;
     IF NOT Text.Eq (session, '') THEN params := params + 0AC + '--resume' + 0AC + session END ;
     Gui.SetString (ui.Claude, Gui.Prop.Executable, exe) ;
     Gui.SetString (ui.Claude, Gui.Prop.Parameters, params) ;
@@ -438,7 +461,18 @@ BEGIN
   s := Json.PathStr (doc, '$.request.input.file_path', '') ;
   IF Text.LastChar (s, '/') >= 0 THEN s := SLICE (s, Text.LastChar (s, '/') + 1, Text.BLen (s) - Text.LastChar (s, '/') - 1) END ;
   IF Text.Eq (s, '') THEN s := Json.PathStr (doc, '$.request.input.command', '') END ;
+  (* an edit of a form, by the IDE's own tool: the form, and the edit *)
+  IF Text.Eq (tool, 'mcp__m9studio__form_edit') THEN
+    tool := 'change the form' ;
+    s := Json.PathStr (doc, '$.request.input.form', '') ;
+    IF Text.Eq (s, '') THEN s := 'in front' END
+  END ;
   Show ('Claude asks to ' + tool + ' ' + s + ':') ;
+  IF Text.Eq (tool, 'change the form') THEN
+    Show ('  ' + Words ([Json.PathStr (doc, '$.request.input.op', ''), Json.PathStr (doc, '$.request.input.class', ''),
+                         Json.PathStr (doc, '$.request.input.name', ''), Json.PathStr (doc, '$.request.input.prop', '')]))
+  END ;
+  Changes (Json.PathStr (doc, '$.request.input.value', ''), '= ') ;
   Changes (Json.PathStr (doc, '$.request.input.old_string', ''), '- ') ;
   Changes (Json.PathStr (doc, '$.request.input.new_string', ''), '+ ') ;
   Changes (Json.PathStr (doc, '$.request.input.content', ''), '+ ') ;
@@ -449,6 +483,24 @@ EXCEPT
 | Json.TypeMismatch : Show ('  a question claude asked could not be read')
 | ValueRange, IndexError : Show ('  a question claude asked could not be read')
 END Asked ;
+
+(* the words that are there, a space between *)
+PROCEDURE Words (RO words: SLICE OF STR) : STR =
+VAR
+  s : STR ;
+  i : I64 ;
+BEGIN
+  s := '' ;
+  FOR i := 0 TO LEN (words) - 1 DO
+    IF NOT Text.Eq (words[i], '') THEN
+      IF NOT Text.Eq (s, '') THEN s := s + ' ' END ;
+      s := s + words[i]
+    END
+  END ;
+  RETURN s
+EXCEPT
+| IndexError : RETURN s
+END Words ;
 
 (* text's lines shown each after mark, at most twelve *)
 PROCEDURE Changes (RO text, mark: STR) RAISES Gui.GuiError =
@@ -488,12 +540,149 @@ BEGIN
   Gui.SetOn (ui.ApproveBar, Gui.Prop.Visible, FALSE)
 END Answer ;
 
+(* the MCP configuration that names the IDE's tools, in Channel's mcp.json *)
+PROCEDURE Configured (RO tools: STR) : BOOL =
+BEGIN
+  Io.WriteFile (Work.Channel () + 'mcp.json',
+                '{"mcpServers":{"m9studio":{"command":' + Json.Quote (tools) + ',"args":[' + Json.Quote (Work.Channel ()) + ']}}}' + 0AC) ;
+  RETURN TRUE
+EXCEPT
+| Io.IOError (p) : Io.ErrLine ('Ide: cannot write ' + p) ; RETURN FALSE
+| ValueRange : RETURN FALSE
+END Configured ;
+
+(* a folder made, or there already *)
+PROCEDURE Made (RO folder: STR) : BOOL =
+BEGIN
+  Io.MkDirs (folder) ;
+  RETURN TRUE
+EXCEPT
+| Io.IOError (p) : Io.ErrLine ('Ide: cannot make ' + p) ; RETURN FALSE
+| ValueRange : RETURN FALSE
+END Made ;
+
+(* the folder a path is in, with its / *)
+PROCEDURE Folder (RO path: STR) : STR =
+BEGIN
+  IF Text.LastChar (path, '/') < 0 THEN RETURN './' END ;
+  RETURN SLICE (path, 0, Text.LastChar (path, '/') + 1)
+EXCEPT
+| IndexError : RETURN './'
+END Folder ;
+
+(* an answer for request n of Claude's tools: whole when it is seen *)
+PROCEDURE Reply (RO n, text: STR) =
+VAR
+  c : STR ;
+BEGIN
+  c := Work.Channel () ;
+  Io.WriteFile (c + 'answer-' + n + '.tmp', text) ;
+  Io.Rename (c + 'answer-' + n + '.tmp', c + 'answer-' + n)
+EXCEPT
+| Io.IOError (p) : Io.ErrLine ('Ide: cannot answer ' + p)
+| ValueRange : Io.ErrLine ('Ide: cannot answer request ' + n)
+END Reply ;
+
+(* an edit's operation by its name; Open (nothing) for another *)
+PROCEDURE OpNamed (RO name: STR) : Designer.Op =
+BEGIN
+  IF Text.Eq (name, 'AddNew') THEN RETURN Designer.Op.AddNew
+  ELSIF Text.Eq (name, 'SetProp') THEN RETURN Designer.Op.SetProp
+  ELSIF Text.Eq (name, 'Bounds') THEN RETURN Designer.Op.Bounds
+  ELSIF Text.Eq (name, 'Remove') THEN RETURN Designer.Op.Remove
+  ELSIF Text.Eq (name, 'Rename') THEN RETURN Designer.Op.Rename
+  ELSIF Text.Eq (name, 'Reparent') THEN RETURN Designer.Op.Reparent
+  ELSIF Text.Eq (name, 'Order') THEN RETURN Designer.Op.Order
+  END ;
+  RETURN Designer.Op.Open
+END OpNamed ;
+
+(* a whole number among a tool's arguments, 0 when it is not there *)
+PROCEDURE Number (args: PTR Json.Node ; RO name: STR) : I64 RAISES Json.TypeMismatch, ValueRange =
+BEGIN
+  IF Json.Field (args, name) IS SOME v THEN RETURN Json.AsI64 (v) END ;
+  RETURN 0
+END Number ;
+
+(* one request of Claude's tools: the tool on its first line, its
+   arguments as JSON on the next *)
+PROCEDURE Do (RO n, request: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  lines : SLICE OF STR ;
+  tool, form : STR ;
+  args : PTR Json.Node ;
+  e : Designer.Edit ;
+BEGIN
+  lines := Text.Split (request, 0AC) ;
+  tool := Text.Trim (lines[0]) ;
+  args := Json.Parse ('{}') ;
+  IF LEN (lines) > 1 AND NOT Text.Eq (Text.Trim (lines[1]), '') THEN args := Json.Parse (lines[1]) END ;
+  form := Json.PathStr (args, '$.form', '') ;
+  IF Text.Eq (tool, 'check') THEN
+    IF NOT Text.Eq (checkFor, '') THEN Reply (n, 'M9 Studio is checking for Claude already.') ; RETURN END ;
+    checkFor := Text.Keep (pool, n) ;
+    checksThen := Work.Checks () ;
+    Said ('tools: Claude asks for a check') ;
+    Work.Check ()
+  ELSIF Text.Eq (tool, 'form') THEN
+    Reply (n, Work.FormModel (form))
+  ELSIF Text.Eq (tool, 'form_classes') THEN
+    Reply (n, Designer.Classes ())
+  ELSIF Text.Eq (tool, 'form_edit') THEN
+    e := Designer.Edit (OpNamed (Json.PathStr (args, '$.op', '')), Json.PathStr (args, '$.name', ''),
+                        Json.PathStr (args, '$.prop', ''), Json.PathStr (args, '$.value', ''), Json.PathStr (args, '$.class', ''),
+                        Number (args, 'x'), Number (args, 'y'), Number (args, 'w'), Number (args, 'h'), Number (args, 'by')) ;
+    IF e.op = Designer.Op.Open THEN Reply (n, 'No such op: ' + Json.PathStr (args, '$.op', '') + '.')
+    ELSE Reply (n, Work.FormEdit (form, e)) END
+  ELSE
+    Reply (n, 'M9 Studio has no tool ' + tool + '.')
+  END
+EXCEPT
+| Json.ParseError (a, b) : Reply (n, 'The arguments could not be read.')
+| Json.TypeMismatch : Reply (n, 'An argument has another type than the tool says.')
+| ValueRange, IndexError : Reply (n, 'The request could not be read.')
+END Do ;
+
+PROCEDURE Asks () RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  c, n, what : STR ;
+  names : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  c := Work.Channel () ;
+  IF NOT Io.IsDir (c) THEN RETURN END ;
+  (* a check asked for, done: its errors *)
+  IF NOT Text.Eq (checkFor, '') AND Work.Checks () > checksThen THEN
+    what := 'No errors.' ;
+    IF Io.Exists (c + 'errors.txt') THEN what := Io.ReadFile (c + 'errors.txt') END ;
+    Reply (checkFor, what) ;
+    Said ('tools: checked for Claude') ;
+    checkFor := ''
+  END ;
+  names := Io.ListDir (scratch, c) ;
+  FOR i := 0 TO LEN (names) - 1 DO
+    IF Text.StartsWith (names[i], 'ask-') AND NOT Text.EndsWith (names[i], '.tmp') THEN
+      n := SLICE (names[i], 4, Text.BLen (names[i]) - 4) ;
+      what := Io.ReadFile (c + names[i]) ;
+      IF Io.Remove (c + names[i]) THEN END ;
+      Do (n, what)
+    END
+  END
+EXCEPT
+| Io.IOError (p) : Said ('tools: ' + p + ' cannot be read')
+| ValueRange, IndexError : Said ('tools: a request could not be read')
+END Asks ;
+
 BEGIN
   account := Account.Unknown ;
   opened := FALSE ;
   skilled := '' ;
   waiting := '' ;
   pending := '' ;
+  checkFor := '' ;
+  checksThen := 0 ;
   pendingInput := '' ;
   pendingTool := '' ;
   running := FALSE ;

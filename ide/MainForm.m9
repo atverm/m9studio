@@ -15,6 +15,7 @@ PROCEDURE LoginButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.Gui
 PROCEDURE AssistItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE DockItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE AllowButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE AskTimerTimer (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE DenyButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE FloatItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE MainClose (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
@@ -89,6 +90,11 @@ BEGIN
   Assist.Begin ()
 END MainCreate ;
 
+PROCEDURE AskTimerTimer (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Assist.Asks ()
+END AskTimerTimer ;
+
 PROCEDURE AllowButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
   Assist.Answer (TRUE)
@@ -121,7 +127,6 @@ END AssistItemClick ;
 
 PROCEDURE MainClose (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
-  Panes.Kept (Work.ProjectFile ()) ;
   Work.End ()
 END MainClose ;
 
@@ -143,6 +148,9 @@ END MainReturn ;
 
 PROCEDURE MainCloseQuery (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
+  (* the windows' places, kept while the main window is still there: GTK
+     has taken it off the screen by MainClose, and says 0 0 for it *)
+  Panes.Kept (Work.ProjectFile ()) ;
   Work.Leave ()
 END MainCloseQuery ;
 
@@ -165,7 +173,9 @@ PROCEDURE SaveAllClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiErro
 VAR
   all : BOOL ;
 BEGIN
-  all := Work.SaveAll ()
+  all := Work.SaveAll () ;
+  (* the windows' places too, in the project's layout lines *)
+  Panes.Kept (Work.ProjectFile ())
 END SaveAllClick ;
 
 PROCEDURE CloseClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
