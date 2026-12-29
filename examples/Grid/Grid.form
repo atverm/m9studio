@@ -34,6 +34,7 @@ form Grid
     Top = 16
     Width = 620
     Height = 20
+    Anchors = [Left, Top, Right]
     Caption = ''
   end
   MapChart Map
@@ -41,6 +42,7 @@ form Grid
     Top = 48
     Width = 884
     Height = 504
+    Anchors = [Left, Top, Right, Bottom]
     Graticule = 30
     Zoom = TRUE
   end
