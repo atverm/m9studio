@@ -1,0 +1,19 @@
+# what~a text the gate must print~text in src/ChartData.m9 (once)~its replacement
+an index twice in the rows~want 'rows~    IF all[j] = all[j] AND (nrow = 0 OR all[j] # rows[nrow - 1]) THEN~    IF all[j] = all[j] THEN
+more than 256 rows shown~want 'rows 257'~  RETURN Math.MinI64 (LEN (t.x), MaxRows) + 1~  RETURN LEN (t.x) + 1
+the limit not said~want 'row 256 Rows display and editing limited to 256|'~    IF row = MaxRows AND LEN (t.x) > MaxRows AND col = 0 THEN RETURN Limited END ;~
+the row after the limit edited~want 'refused Rows display and editing limited to 256'~  IF row >= MaxRows THEN RAISE Refused (Limited) END ;~
+the program's values edited~want 'refused the program gives its values~    IF Text.BLen (t.cols[col].why) > 0 THEN RAISE Refused (t.cols[col].why) END ;~
+a row with the program's point moved~want 'refused the row has values of Weekly~    IF t.cols[k].has[row] AND Text.BLen (t.cols[k].why) > 0 THEN~    IF FALSE THEN
+a cleared value taken away, not missing~null~      t.cols[col].y[row] := Missing ()\n    ELSE~      t.cols[col].has[row] := FALSE\n    ELSE
+a title one character too long~a title of seventy characters~    IF n < MaxTitle THEN out := out + c ; n := n + 1 END~    IF n <= MaxTitle THEN out := out + c ; n := n + 1 END
+a date without its time refused~2024-02-20~  IF Text.BLen (s) = 10 THEN s := s + 'T00:00:00Z' END ;~
+a moved row left in its place~"Y": [422.1, null, 100.0]~  FOR j := 0 TO n - 1 DO IF j # r AND t.x[j] < v THEN to := to + 1 END END ;~  to := r ;
+a row added by hand forgotten~2024-04-01T00:00:00Z~    IF NOT any THEN out[n] := t.x[j] ; n := n + 1 END~
+a band given a column~titles time (UTC)|monthly mean|Weekly~  RETURN Text.Eq (kind, 'Line') OR Text.Eq (kind, 'Points') OR Text.Eq (kind, 'Bar')~  RETURN Text.Eq (kind, 'Line') OR Text.Eq (kind, 'Points') OR Text.Eq (kind, 'Bar') OR Text.Eq (kind, 'Band')
+a series with error bars edited~want 'refused its error bars would not follow~          t.cols[k].why := 'its error bars would not follow: shown, not edited'~          t.cols[k].why := ''
+two rows at one index~want 'refused 2024-03-15T00:00:00Z is a row already'~    IF v = t.x[row] THEN RETURN spec END ;\n    IF Row (t.x, v) >= 0 THEN RAISE Refused (text + ' is a row already') END ;~    IF v = t.x[row] THEN RETURN spec END ;
+the index' title in the left axis~month~  IF col = 0 THEN path := 'BottomAxis.Title.Text'~  IF col = 0 THEN path := 'LeftAxis.Title.Text'
+a missing value written as 0~line~      IF t.cols[k].y[j] = t.cols[k].y[j] THEN ys := ys + Fmt.Short (t.cols[k].y[j]) ELSE ys := ys + 'null' END ;~      IF t.cols[k].y[j] = t.cols[k].y[j] THEN ys := ys + Fmt.Short (t.cols[k].y[j]) ELSE ys := ys + '0' END ;
+the spec's values shown where the program gives others~420.0~      IF NOT fed THEN\n        xs := Figure.Column~      IF TRUE THEN\n        xs := Figure.Column
+a value in the empty row taken~want 'refused give the row its index first'~    IF row >= n THEN RAISE Refused ('give the row its index first') END ;~

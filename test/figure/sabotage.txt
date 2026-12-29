@@ -77,3 +77,12 @@ the minor grid ignored~minor grid at~  a.minorGrid := On (spec, axis + '.MinorGr
 a logarithmic axis drawn straight~powers of ten~  a.log := NOT time AND On (spec, axis + '.Logarithmic', FALSE) ;~  a.log := FALSE ;
 the left axis' look not given~not one step~  c.yAxis := Axised (spec, 'LeftAxis', FALSE)~  c.yAxis := Axised (spec, 'None', FALSE)
 the bottom axis read as a value axis~time axis: grid lines at~  c.xAxis := Axised (spec, 'BottomAxis', TRUE)~  c.xAxis := Axised (spec, 'BottomAxis', FALSE)
+a line on the right axis drawn on the left~the right axis' title~        lines[k].right := OnRight (spec, i) AND NOT Text.Eq (kind, 'Bar') ;~        lines[k].right := FALSE ;
+a line on the top axis drawn on the bottom~the top axis' title~        lines[k].top := OnTop (spec, i) AND NOT Text.Eq (kind, 'Bar') ;~        lines[k].top := FALSE ;
+the right axis' range ignored~right axis: labels~  IF right AND NOT On (spec, 'RightAxis.Automatic', TRUE) THEN~  IF FALSE THEN
+the top axis' window ignored~top axis: labels at~  IF top THEN SpanOf (spec, data, TRUE, c.tx0, c.tx1) END ;~  IF FALSE THEN SpanOf (spec, data, TRUE, c.tx0, c.tx1) END ;
+the bottom window widened by the top axis' series~time axis: grid lines at~      IF (all OR OnTop (spec, i) = top) AND~      IF TRUE AND
+the right axis' look not given~right axis: labels~  c.rightAxis := Axised (spec, 'RightAxis', FALSE) ;~  c.rightAxis := Axised (spec, 'None', FALSE) ;
+the top axis' look not given~top axis: labels~  c.topAxis := Axised (spec, 'TopAxis', TRUE) ;~  c.topAxis := Axised (spec, 'None', TRUE) ;
+the right axis' title lost~the right axis' title~  IF On (spec, 'RightAxis.Title.Visible', TRUE) THEN c.rightLabel :=~  IF FALSE THEN c.rightLabel :=
+the top axis' title lost~the top axis' title~  IF On (spec, 'TopAxis.Title.Visible', TRUE) THEN c.topLabel :=~  IF FALSE THEN c.topLabel :=

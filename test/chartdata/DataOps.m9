@@ -1,0 +1,138 @@
+MODULE DataOps ;
+
+(* DataOps reads operations on the chart editor's table of values
+   (src/ChartData.m9), a line each, from the file its argument names,
+   does them, and prints the table and the spec after each
+   (test/chartdata.sh, whose chartdata.py does the same in Python):
+     spec JSON          the spec becomes JSON, the program's data none
+     data NAME JSON     the program gives series NAME the values of JSON,
+                        {"X": [...], "Y": [...]} (X as RFC 3339 times on
+                        a time axis)
+     rows N             the spec becomes one series, Big, of N points:
+                        X 0 .. N-1, Y half of it, on a number axis
+     edit COL ROW TEXT  ChartData.Edit (TEXT may be empty)
+     title COL TEXT     ChartData.Retitle
+     addcol             ChartData.AddColumn
+   After each, the table is built again from the spec, with the rows that
+   have no value yet kept (as the editor does).  A refused one prints
+   "refused WHY" and leaves the spec and the table as they were.  Then:
+     spec JSON
+     titles TITLE|TITLE...
+     why WHY|WHY...     ('' a column that is edited)
+     rows N
+     row R CELL|CELL... for each row the editor shows *)
+
+IMPORT Fmt ;
+IMPORT Figure ;
+IMPORT ChartData ;
+IMPORT Io ;
+IMPORT Text ;
+
+VAR
+  spec, line, op, rest, a, b, c, s : STR ;
+  lines : SLICE OF STR ;
+  i, r, k, n : I64 ;
+  data, more : SLICE OF Figure.Data ;
+  t, was : ChartData.Table ;
+  keep : SLICE OF F64 ;
+  pool : POOL ;
+
+(* the first word of s, and what is after it *)
+PROCEDURE Cut (RO s: STR ; VAR first, after: STR) =
+VAR
+  at : I64 ;
+BEGIN
+  at := Text.FindChar (s, ' ') ;
+  IF at < 0 THEN first := s ; after := '' ; RETURN END ;
+  first := SLICE (s, 0, at) ;
+  after := SLICE (s, at + 1, Text.BLen (s) - at - 1)
+END Cut ;
+
+PROCEDURE Show (RO spec: STR ; RO t: ChartData.Table) =
+VAR
+  r, k : I64 ;
+  s : STR ;
+BEGIN
+  Io.WriteLine ('spec ' + spec) ;
+  s := '' ;
+  FOR k := 0 TO LEN (t.cols) - 1 DO IF k > 0 THEN s := s + '|' END ; s := s + t.cols[k].title END ;
+  Io.WriteLine ('titles ' + s) ;
+  s := '' ;
+  FOR k := 0 TO LEN (t.cols) - 1 DO IF k > 0 THEN s := s + '|' END ; s := s + t.cols[k].why END ;
+  Io.WriteLine ('why ' + s) ;
+  Io.WriteLine ($'rows ${ChartData.Rows (t)}') ;
+  FOR r := 0 TO ChartData.Rows (t) - 1 DO
+    s := '' ;
+    FOR k := 0 TO LEN (t.cols) - 1 DO IF k > 0 THEN s := s + '|' END ; s := s + ChartData.Cell (t, k, r) END ;
+    Io.WriteLine ($'row ${r} ${s}')
+  END
+EXCEPT
+| IndexError : Io.WriteLine ('no such cell')
+END Show ;
+
+BEGIN
+  IF Io.ArgCount () < 2 THEN Io.ErrLine ('DataOps OPS') ; Io.Halt (2) END ;
+  lines := Text.Split (Io.ReadFile (Io.Arg (pool, 1)), 0AC) ;
+  spec := '' ;
+  data := NEW (pool, Figure.Data, 0) ;
+  keep := NEW (pool, F64, 0) ;
+  t := ChartData.Build (pool, spec, data, keep) ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    line := lines[i] ;
+    IF Text.BLen (line) > 0 AND NOT Text.StartsWith (line, '#') THEN
+      Cut (line, op, rest) ;
+      Io.WriteLine ('op ' + line) ;
+      was := t ;
+      BEGIN
+        IF Text.Eq (op, 'spec') THEN
+          spec := Text.Keep (pool, rest) ;
+          data := NEW (pool, Figure.Data, 0) ;
+          keep := NEW (pool, F64, 0)
+        ELSIF Text.Eq (op, 'data') THEN
+          Cut (rest, a, b) ;
+          more := NEW (pool, Figure.Data, LEN (data) + 1) ;
+          FOR k := 0 TO LEN (data) - 1 DO more[k] := data[k] END ;
+          s := '{"D":' + b + '}' ;
+          more[LEN (data)].name := Text.Keep (pool, a) ;
+          more[LEN (data)].x := Figure.Column (s, 'D.X', Figure.On (spec, 'BottomAxis.DateTime', FALSE)) ;
+          more[LEN (data)].y := Figure.Column (s, 'D.Y', FALSE) ;
+          more[LEN (data)].low := NEW (pool, F64, 0) ;
+          more[LEN (data)].high := NEW (pool, F64, 0) ;
+          more[LEN (data)].error := NEW (pool, F64, 0) ;
+          data := more
+        ELSIF Text.Eq (op, 'rows') THEN
+          n := Io.ParseI64 (rest) ;
+          a := '' ;
+          b := '' ;
+          FOR k := 0 TO n - 1 DO
+            IF k > 0 THEN a := a + ',' ; b := b + ',' END ;
+            a := a + Fmt.I64Str (k) ;
+            b := b + Fmt.Short (F64 (k) / 2.0)
+          END ;
+          spec := Text.Keep (pool, '{"Series":[{"Name":"Big","Data":{"X":[' + a + '],"Y":[' + b + ']}}]}') ;
+          data := NEW (pool, Figure.Data, 0) ;
+          keep := NEW (pool, F64, 0)
+        ELSIF Text.Eq (op, 'edit') THEN
+          Cut (rest, a, b) ;
+          Cut (b, c, s) ;
+          spec := Text.Keep (pool, ChartData.Edit (pool, spec, t, Io.ParseI64 (a), Io.ParseI64 (c), s)) ;
+          keep := ChartData.Kept (pool, t)
+        ELSIF Text.Eq (op, 'title') THEN
+          Cut (rest, a, b) ;
+          spec := Text.Keep (pool, ChartData.Retitle (spec, t, Io.ParseI64 (a), b))
+        ELSIF Text.Eq (op, 'addcol') THEN
+          spec := Text.Keep (pool, ChartData.AddColumn (spec))
+        ELSE Io.ErrLine ('DataOps: no operation ' + op) ; Io.Halt (2) END ;
+        t := ChartData.Build (pool, spec, data, keep)
+      EXCEPT
+      | ChartData.Refused (why) : Io.WriteLine ('refused ' + why) ; t := was
+      | ValueRange : Io.ErrLine ('DataOps: a number out of range in ' + line) ; Io.Halt (2)
+      END ;
+      Show (spec, t)
+    END
+  END
+EXCEPT
+| Io.IOError : Io.ErrLine ('DataOps: the file could not be read') ; Io.Halt (2)
+| ValueRange : Io.ErrLine ('DataOps: a value out of range') ; Io.Halt (2)
+| IndexError : Io.ErrLine ('DataOps: an index out of range') ; Io.Halt (2)
+END DataOps.

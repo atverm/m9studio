@@ -8,7 +8,7 @@ so that both sides work at once.
 ## The branch m9-develop (2026-12-29)
 
 What m9 develop has added since 0.33.1 is connected on the branch
-`m9-develop`, built with m9c from m9 develop (371e67f1, 0.34.0-dev):
+`m9-develop`, built with m9c from m9 develop (ae7f40f9, 0.34.0-dev):
 `M9C=<m9 develop>/out/m9c`, the corpus and runtime beside it.  main
 keeps building with the released 0.33.1.  The branch merges into main
 when m9 0.34.0 is released and `tools/m9win.pin` names its Windows zip.
@@ -36,8 +36,23 @@ On the branch:
   strftime, its angle, length, colour and dash (test/figure/axes*.txt);
   the editor's Axes tab has every one.
 
-Still to come: the right and top axes (Plot's ae7f40f9: rightAxis,
-topAxis, Trace.right and top), then PlotSpec.
+- the right and top axes (Plot's ae7f40f9): RightAxis and TopAxis take
+  the same keys, a fixed range or window and a title; a Line series goes
+  on them by VertAxis Right and HorizAxis Top (a bar, a band and points
+  stay on the first two).  draw.py places the right axis' labels and
+  ticks by its fixed range, the top axis' by its window, and each line's
+  points by its own axes (test/figure/axes4.txt); the Axes tab has Right
+  and Top, the Series tab each series' axes;
+- the chart editor's Data tab (src/ChartData.m9): the index (times or
+  numbers) and a column per Line, Points or Bar series, at most 256 rows
+  (the row after them says so), a value edited, a row moved, added or
+  taken away, a column's title, a series added.  A series the program
+  feeds, or one with error bars, is shown and not edited.
+  test/chartdata.sh holds it to chartdata.py, which does the same
+  operations by the same rules in Python.
+
+Still to come: PlotSpec (Read and Text are on m9 develop as 609669fe,
+Render next).
 
 ## A. The rest of the JSON shape, for time-series charts and the frame
 

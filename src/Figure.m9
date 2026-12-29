@@ -16,7 +16,11 @@ DEFINITION MODULE Figure ;
        (Visible, Alignment), both ranges, each axis' look (Visible,
        Increment or Count, Ticks: Visible, Inner, Length; Labels: Visible,
        Format, Angle, Font; Grid: Visible, Style, Color, Width;
-       MinorTickCount, MinorGrid.Visible; LeftAxis.Logarithmic), Line series with their width,
+       MinorTickCount, MinorGrid.Visible; LeftAxis.Logarithmic), the right
+       and top axes (RightAxis, TopAxis: the same keys, a fixed range or
+       window, a title) for the Line series on them (VertAxis Right,
+       HorizAxis Top; a bar, a band and points stay on the first two),
+       Line series with their width,
        line style, markers (Pointer: Visible, Style, Size, Color, Pen,
        Legend) and end label, a
        band in two depths (Band series with a Depth: Inner, Outer or
@@ -35,8 +39,8 @@ DEFINITION MODULE Figure ;
        Scatter's): every other series shown, paired with the reference,
        a case placed by the ratio of their standard deviations and their
        correlation (Stats.Std, Stats.Corr, Plot.RenderTaylor).
-   The rest (the right and top axes, a number axis' look) is kept in the
-   spec and drawn when PlotSpec is. *)
+   The rest (a number axis' look; error bars on a second axis) is kept
+   in the spec and drawn when PlotSpec is. *)
 
 TYPE
   (* the values of one series, which a program gives at run time *)
@@ -90,6 +94,11 @@ PROCEDURE AddSeries (RO spec, name, kind: STR) : STR RAISES BadPath ;
 PROCEDURE Swap (RO spec: STR ; i, j: I64) : STR RAISES BadPath ;
   (* Swap answers the spec with series i and j in each other's place, so
      that one is drawn before the other *)
+
+PROCEDURE Column (RO spec, path: STR ; time: BOOL) : SLICE OF F64 ;
+  (* Column answers the array at path as numbers: RFC 3339 times as
+     nanoseconds since the epoch when time, null as NaN; none when there
+     is no array of them there *)
 
 PROCEDURE Pretty (RO spec: STR) : STR ;
   (* the spec indented, a member a line; '' when it is no JSON *)
@@ -1246,6 +1255,7 @@ BEGIN
   lo := 0.0 ;
   hi := 0.0 ;
   FOR i := 0 TO LEN (m) - 1 DO
+    IF NOT c.lines[i].right AND NOT c.lines[i].top THEN
     FOR j := 0 TO LEN (c.lines[i].x) - 1 DO
       y := c.lines[i].y[j] ;
       IF y = y AND c.lines[i].x[j] >= c.x0 AND c.lines[i].x[j] <= c.x1 THEN
@@ -1256,6 +1266,7 @@ BEGIN
           hi := Math.Max (hi, m[i].ehi[j])
         END
       END
+    END
     END
   END ;
   IF c.band THEN
@@ -1350,18 +1361,47 @@ END Marked ;
    is not Automatic, else from the first to the last time of the series
    shown, and a day wide at least *)
 PROCEDURE Span (RO spec: STR ; RO data: SLICE OF Data ; VAR x0, x1: F64) RAISES ValueRange =
+BEGIN
+  SpanOf (spec, data, FALSE, x0, x1)
+END Span ;
+
+(* a series on the top axis (HorizAxis Top), or on the right one
+   (VertAxis Right) *)
+PROCEDURE OnTop (RO spec: STR ; i: I64) : BOOL =
+BEGIN
+  RETURN Text.Eq (Str (spec, 'Series[' + Fmt.I64Str (i) + '].HorizAxis', 'Bottom'), 'Top')
+END OnTop ;
+
+PROCEDURE OnRight (RO spec: STR ; i: I64) : BOOL =
+BEGIN
+  RETURN Text.Eq (Str (spec, 'Series[' + Fmt.I64Str (i) + '].VertAxis', 'Left'), 'Right')
+END OnRight ;
+
+(* the window of the bottom time axis, or of the top one (top): from the
+   spec's Minimum and Maximum, else from the times of the series on that
+   axis (on the bottom, every series when none is) *)
+PROCEDURE SpanOf (RO spec: STR ; RO data: SLICE OF Data ; top: BOOL ; VAR x0, x1: F64) RAISES ValueRange =
 VAR
   d : Data ;
-  i, j : I64 ;
+  i, j, n : I64 ;
   lo, hi : F64 ;
-  any : BOOL ;
+  any, all : BOOL ;
+  axis : STR ;
 BEGIN
-  IF On (spec, 'BottomAxis.Automatic', TRUE) THEN
+  axis := 'BottomAxis' ;
+  IF top THEN axis := 'TopAxis' END ;
+  all := FALSE ;
+  IF NOT top THEN
+    all := TRUE ;
+    n := Count (spec) ;
+    FOR i := 0 TO n - 1 DO IF NOT OnTop (spec, i) THEN all := FALSE END END
+  END ;
+  IF On (spec, axis + '.Automatic', TRUE) THEN
     any := FALSE ;
     lo := 0.0 ;
     hi := 0.0 ;
     FOR i := 0 TO Count (spec) - 1 DO
-      IF On (spec, 'Series[' + Fmt.I64Str (i) + '].Visible', TRUE) AND Values (spec, data, i, TRUE, d) THEN
+      IF (all OR OnTop (spec, i) = top) AND On (spec, 'Series[' + Fmt.I64Str (i) + '].Visible', TRUE) AND Values (spec, data, i, TRUE, d) THEN
         FOR j := 0 TO LEN (d.x) - 1 DO
           IF NOT any OR d.x[j] < lo THEN lo := d.x[j] END ;
           IF NOT any OR d.x[j] > hi THEN hi := d.x[j] END ;
@@ -1372,13 +1412,13 @@ BEGIN
     x0 := lo / NanosADay ;
     x1 := hi / NanosADay
   ELSE
-    x0 := DayAt (spec, 'BottomAxis.Minimum') ;
-    x1 := DayAt (spec, 'BottomAxis.Maximum')
+    x0 := DayAt (spec, axis + '.Minimum') ;
+    x1 := DayAt (spec, axis + '.Maximum')
   END ;
   IF x1 <= x0 THEN x1 := x0 + 1.0 END
 EXCEPT
 | IndexError : x1 := x0 + 1.0
-END Span ;
+END SpanOf ;
 
 PROCEDURE Window (RO spec: STR ; RO data: SLICE OF Data ; VAR x0, x1: F64) : BOOL RAISES ValueRange =
 BEGIN
@@ -1492,7 +1532,13 @@ BEGIN
   c.legendAt := '' ;
   IF Text.Eq (at, 'Bottom') THEN c.legendAt := 'bottom' ELSIF Text.Eq (at, 'Right') THEN c.legendAt := 'right' END ;
   c.xAxis := Axised (spec, 'BottomAxis', TRUE) ;
-  c.yAxis := Axised (spec, 'LeftAxis', FALSE)
+  c.yAxis := Axised (spec, 'LeftAxis', FALSE) ;
+  c.rightAxis := Axised (spec, 'RightAxis', FALSE) ;
+  c.topAxis := Axised (spec, 'TopAxis', TRUE) ;
+  c.rightLabel := '' ;
+  IF On (spec, 'RightAxis.Title.Visible', TRUE) THEN c.rightLabel := Str (spec, 'RightAxis.Title.Text', '') END ;
+  c.topLabel := '' ;
+  IF On (spec, 'TopAxis.Title.Visible', TRUE) THEN c.topLabel := Str (spec, 'TopAxis.Title.Text', '') END
 END Framed ;
 
 (* the figure on a time axis, by Plot.Chart *)
@@ -1513,10 +1559,13 @@ VAR
   layers : SLICE OF Layer ;        (* error bars and band edges over the lines *)
   nl : I64 ;
   opIn, opOut : STR ;              (* the bands' opacities from their Transparency; '' Plot's *)
+  right, top : BOOL ;              (* a line on the right axis, on the top axis *)
   ik, ok : I64 ;                   (* the inner and the outer band's keys, -1 none *)
   elo, ehi, keep, jx, jy : SLICE OF F64 ;
 BEGIN
   n := Count (spec) ;
+  right := FALSE ;
+  top := FALSE ;
   marks := NEW (Marks, n) ;
   layers := NEW (Layer, n + 2) ;
   nl := 0 ;
@@ -1599,6 +1648,12 @@ BEGIN
       ELSE
         lines[k].label := TitleOf (spec, s) ;
         lines[k].short := Str (spec, s + '.EndLabel', '') ;
+        (* the second axes take Line series that Plot draws; a bar, the
+           band and the points stay on the bottom and left axes *)
+        lines[k].right := OnRight (spec, i) AND NOT Text.Eq (kind, 'Bar') ;
+        lines[k].top := OnTop (spec, i) AND NOT Text.Eq (kind, 'Bar') ;
+        IF lines[k].right THEN right := TRUE END ;
+        IF lines[k].top THEN top := TRUE END ;
         lines[k].key := Keys[key] ;
         lines[k].x := Days (d.x) ;
         lines[k].y := d.y ;
@@ -1641,7 +1696,9 @@ BEGIN
         marks[k].elo := NEW (F64, 0) ;
         marks[k].ehi := NEW (F64, 0) ;
         IF marks[k].bar AND On (spec, s + '.ErrorBar.Visible', TRUE) THEN Ends (d, marks[k].elo, marks[k].ehi)
-        ELSIF NOT marks[k].bar THEN
+        ELSIF NOT marks[k].bar AND NOT lines[k].right AND NOT lines[k].top THEN
+          (* error bars on the first two axes only: Figure places them by
+             the left axis' ends, which the figure gives *)
           IF On (spec, s + '.ErrorBar.Visible', TRUE) AND nl < LEN (layers) THEN
           Ends (d, elo, ehi) ;
           IF LEN (elo) > 0 THEN
@@ -1698,6 +1755,16 @@ BEGIN
     c.y0 := Num (spec, 'LeftAxis.Minimum', 0.0) ;
     c.y1 := Num (spec, 'LeftAxis.Maximum', 0.0)
   END ;
+  (* the second axes: a fixed right range, the top axis' window *)
+  c.ry0 := 0.0 ;
+  c.ry1 := 0.0 ;
+  IF right AND NOT On (spec, 'RightAxis.Automatic', TRUE) THEN
+    c.ry0 := Num (spec, 'RightAxis.Minimum', 0.0) ;
+    c.ry1 := Num (spec, 'RightAxis.Maximum', 0.0)
+  END ;
+  c.tx0 := 0.0 ;
+  c.tx1 := 0.0 ;
+  IF top THEN SpanOf (spec, data, TRUE, c.tx0, c.tx1) END ;
 
   (* the readout: at the first line's positions, a cell for each line,
      then one for each depth of the band, inner first *)

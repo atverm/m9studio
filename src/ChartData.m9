@@ -1,0 +1,538 @@
+DEFINITION MODULE ChartData ;
+
+(* ChartData is the chart editor's table of a figure spec's values
+   (src/Figure.m9): for looking at them, and for giving a simple plot its
+   values by hand.
+
+   The first column is the index: times on a time axis (BottomAxis.
+   DateTime), else numbers.  Each other column is a series of Kind Line,
+   Points or Bar, in the spec's order; the index and a column are that
+   series' X and Y.  A Band (two edges) has no column.  The rows are the
+   times (or numbers) of every column, each once, in order; a column has
+   a value in a row where its series has a point there.
+
+   A column is shown and not edited when the program gives its values
+   (PlotChart.SetData: the series' Name in data), or when its series has
+   error bars (Data.Error): those would not follow a point moved or
+   added.  An edit writes the series' Data.X and Data.Y into the spec.
+
+   At most MaxRows rows are shown and edited.  When there are more, the
+   row after them says Limited and takes no edit; when there are fewer,
+   the row after them is empty, to add a row by giving its index.  A
+   title has at most MaxTitle characters. *)
+
+IMPORT Figure ;
+
+CONST
+  MaxRows = 256 ;
+  MaxTitle = 64 ;
+  Limited = 'Rows display and editing limited to 256' ;
+
+TYPE
+  Column = RECORD
+    series : I64 ;               (* the spec's series; -1 the index *)
+    title : STR ;                (* the series' Title, else its Name; the
+                                    index: the bottom axis' title *)
+    why : STR ;                  (* why it is not edited; '' it is *)
+    has : SLICE OF BOOL ;        (* a point of the series in each row *)
+    y : SLICE OF F64 ;           (* its value there; NaN a missing value *)
+  END ;
+
+  Table = RECORD
+    time : BOOL ;                (* the index is times *)
+    x : SLICE OF F64 ;           (* the rows' index: nanoseconds since the
+                                    epoch on a time axis *)
+    cols : SLICE OF Column ;     (* cols[0] is the index *)
+  END ;
+
+EXCEPTION
+  Refused (why : STR) ;
+
+PROCEDURE Build (VAR pool: POOL ; RO spec: STR ; RO data: SLICE OF Figure.Data ; RO keep: SLICE OF F64) : Table ;
+  (* Build answers the table of spec, the program's values being data, in
+     pool.
+       keep -- rows added by hand that have no value yet, kept as rows *)
+
+PROCEDURE Rows (RO t: Table) : I64 ;
+  (* the rows under the titles: those shown, and the one after them (to
+     add a row, or Limited) *)
+
+PROCEDURE Cell (RO t: Table ; col, row: I64) : STR ;
+  (* the text of a cell: a time as RFC 3339, a number as Fmt.Short, a
+     missing value or no point ''; Limited in the index of the row after
+     MaxRows when there are more *)
+
+PROCEDURE Edit (VAR pool: POOL ; RO spec: STR ; VAR t: Table ; col, row: I64 ; RO text: STR) : STR RAISES Refused ;
+  (* Edit answers spec with the cell at col, row given text, and t as it
+     is then, in pool.  A value: a number, or '' for a missing value.  An index: a
+     time (RFC 3339, or a date YYYY-MM-DD at midnight UTC) or a number,
+     which moves the row; '' takes the row away.  An index in the empty
+     row adds a row, kept in t until a value is given in it *)
+
+PROCEDURE Retitle (RO spec: STR ; RO t: Table ; col: I64 ; RO title: STR) : STR RAISES Refused ;
+  (* Retitle answers spec with column col's title: a series' Title, the
+     index's the bottom axis' title.  Longer than MaxTitle characters, it
+     is cut; '' takes it away (a series is then shown by its Name) *)
+
+PROCEDURE AddColumn (RO spec: STR) : STR RAISES Refused ;
+  (* AddColumn answers spec with a Line series more, without values yet:
+     a column at the end *)
+
+PROCEDURE Kept (VAR pool: POOL ; RO t: Table) : SLICE OF F64 ;
+  (* the rows of t that no column has a point in: Build's keep *)
+
+END ChartData.
+
+
+IMPLEMENTATION MODULE ChartData ;
+
+IMPORT Figure ;
+IMPORT Fmt ;
+IMPORT Math ;
+IMPORT Sort ;
+IMPORT Text ;
+IMPORT Time ;
+
+CONST
+  Billion = 1.0E9 ;
+
+TYPE
+  Values = SLICE OF F64 ;
+
+(* NaN, a missing value *)
+PROCEDURE Missing () : F64 =
+VAR
+  z : F64 ;
+BEGIN
+  z := 0.0 ;
+  RETURN z / z
+END Missing ;
+
+(* a series the table has a column for *)
+PROCEDURE Listed (RO spec: STR ; i: I64) : BOOL =
+VAR
+  kind : STR ;
+BEGIN
+  kind := Figure.Str (spec, Path (i) + '.Kind', 'Line') ;
+  RETURN Text.Eq (kind, 'Line') OR Text.Eq (kind, 'Points') OR Text.Eq (kind, 'Bar')
+END Listed ;
+
+PROCEDURE Path (i: I64) : STR =
+BEGIN
+  RETURN 'Series[' + Fmt.I64Str (i) + ']'
+END Path ;
+
+(* a title as shown: at most MaxTitle characters *)
+PROCEDURE Cut (RO s: STR) : STR =
+VAR
+  out : STR ;
+  n : I64 ;
+  c : CHAR ;
+BEGIN
+  IF Text.CpCount (s) <= MaxTitle THEN RETURN s END ;
+  out := '' ;
+  n := 0 ;
+  FOR c IN s DO
+    IF n < MaxTitle THEN out := out + c ; n := n + 1 END
+  END ;
+  RETURN out
+END Cut ;
+
+PROCEDURE Build (VAR pool: POOL ; RO spec: STR ; RO data: SLICE OF Figure.Data ; RO keep: SLICE OF F64) : Table =
+VAR
+  t : Table ;
+  xs, ys, all, rows : SLICE OF F64 ;
+  fed : BOOL ;
+  i, j, k, n, ncol, nall, nrow, at : I64 ;
+  name : STR ;
+  colx, coly : SLICE OF Values ;
+BEGIN
+  t.time := Figure.On (spec, 'BottomAxis.DateTime', FALSE) ;
+  n := Figure.Count (spec) ;
+  ncol := 1 ;
+  FOR i := 0 TO n - 1 DO IF Listed (spec, i) THEN ncol := ncol + 1 END END ;
+  t.cols := NEW (pool, Column, ncol) ;
+  colx := NEW (pool, Values, ncol) ;
+  coly := NEW (pool, Values, ncol) ;
+  t.cols[0].series := -1 ;
+  t.cols[0].title := Text.Keep (pool, Cut (Figure.Str (spec, 'BottomAxis.Title.Text', ''))) ;
+  t.cols[0].why := '' ;
+  colx[0] := NEW (pool, F64, 0) ;
+  coly[0] := NEW (pool, F64, 0) ;
+  k := 1 ;
+  nall := LEN (keep) ;
+  FOR i := 0 TO n - 1 DO
+    IF Listed (spec, i) THEN
+      name := Figure.Str (spec, Path (i) + '.Name', '') ;
+      t.cols[k].series := i ;
+      t.cols[k].title := Text.Keep (pool, Cut (Figure.Str (spec, Path (i) + '.Title', name))) ;
+      t.cols[k].why := '' ;
+      fed := FALSE ;
+      xs := NEW (pool, F64, 0) ;
+      ys := NEW (pool, F64, 0) ;
+      FOR j := 0 TO LEN (data) - 1 DO
+        IF NOT fed AND Text.Eq (data[j].name, name) THEN
+          fed := TRUE ;
+          xs := data[j].x ;
+          ys := data[j].y ;
+          t.cols[k].why := 'the program gives its values: shown, not edited'
+        END
+      END ;
+      IF NOT fed THEN
+        xs := Figure.Column (spec, Path (i) + '.Data.X', t.time) ;
+        ys := Figure.Column (spec, Path (i) + '.Data.Y', FALSE) ;
+        IF Figure.Has (spec, Path (i) + '.Data.Error') THEN
+          t.cols[k].why := 'its error bars would not follow: shown, not edited'
+        END
+      END ;
+      colx[k] := xs ;
+      coly[k] := ys ;
+      nall := nall + LEN (xs) ;
+      k := k + 1
+    END
+  END ;
+  (* the rows: every index once, in order *)
+  all := NEW (pool, F64, nall) ;
+  at := 0 ;
+  (* a time or number that is no number (NaN) has no row *)
+  FOR j := 0 TO LEN (keep) - 1 DO IF keep[j] = keep[j] THEN all[at] := keep[j] ; at := at + 1 END END ;
+  FOR k := 1 TO ncol - 1 DO
+    FOR j := 0 TO LEN (colx[k]) - 1 DO IF colx[k][j] = colx[k][j] THEN all[at] := colx[k][j] ; at := at + 1 END END
+  END ;
+  nall := at ;
+  all := SLICE (all, 0, nall) ;
+  Sort.F64s (all) ;
+  rows := NEW (pool, F64, nall) ;
+  nrow := 0 ;
+  FOR j := 0 TO nall - 1 DO
+    IF all[j] = all[j] AND (nrow = 0 OR all[j] # rows[nrow - 1]) THEN rows[nrow] := all[j] ; nrow := nrow + 1 END
+  END ;
+  t.x := SLICE (rows, 0, nrow) ;
+  FOR k := 0 TO ncol - 1 DO
+    t.cols[k].has := NEW (pool, BOOL, nrow) ;
+    t.cols[k].y := NEW (pool, F64, nrow) ;
+    FOR j := 0 TO nrow - 1 DO t.cols[k].has[j] := FALSE ; t.cols[k].y[j] := Missing () END ;
+    (* a point's row; a second point at the same index is left out *)
+    FOR j := 0 TO LEN (colx[k]) - 1 DO
+      at := Row (t.x, colx[k][j]) ;
+      IF at >= 0 AND NOT t.cols[k].has[at] THEN
+        t.cols[k].has[at] := TRUE ;
+        IF j < LEN (coly[k]) THEN t.cols[k].y[at] := coly[k][j] END
+      END
+    END
+  END ;
+  RETURN t
+EXCEPT
+| IndexError, Sort.NotANumber : RETURN t
+END Build ;
+
+(* the row of index x, -1 none *)
+PROCEDURE Row (RO x: SLICE OF F64 ; v: F64) : I64 =
+VAR
+  lo, hi, mid : I64 ;
+BEGIN
+  lo := 0 ;
+  hi := LEN (x) - 1 ;
+  WHILE lo <= hi DO
+    mid := (lo + hi) DIV 2 ;
+    IF x[mid] = v THEN RETURN mid END ;
+    IF x[mid] < v THEN lo := mid + 1 ELSE hi := mid - 1 END
+  END ;
+  RETURN -1
+EXCEPT
+| IndexError : RETURN -1
+END Row ;
+
+PROCEDURE Rows (RO t: Table) : I64 =
+BEGIN
+  RETURN Math.MinI64 (LEN (t.x), MaxRows) + 1
+END Rows ;
+
+(* an index as text *)
+PROCEDURE IndexText (RO t: Table ; v: F64) : STR =
+VAR
+  n : Time.Nanos ;
+  s : F64 ;
+BEGIN
+  IF NOT t.time THEN RETURN Fmt.Short (v) END ;
+  s := Math.Floor (v / Billion) ;
+  n.secs := I64 (s) ;
+  n.nanos := Math.ClampI64 (I64 (Math.Round (v - s * Billion)), 0, 999999999) ;
+  RETURN Time.IsoNanos (n)
+EXCEPT
+| ValueRange : RETURN '?'
+END IndexText ;
+
+PROCEDURE Cell (RO t: Table ; col, row: I64) : STR =
+BEGIN
+  IF col < 0 OR col >= LEN (t.cols) OR row < 0 THEN RETURN '' END ;
+  IF row >= LEN (t.x) OR row >= MaxRows THEN
+    IF row = MaxRows AND LEN (t.x) > MaxRows AND col = 0 THEN RETURN Limited END ;
+    RETURN ''
+  END ;
+  IF col = 0 THEN RETURN IndexText (t, t.x[row]) END ;
+  IF t.cols[col].has[row] AND t.cols[col].y[row] = t.cols[col].y[row] THEN RETURN Fmt.Short (t.cols[col].y[row]) END ;
+  RETURN ''
+EXCEPT
+| IndexError : RETURN ''
+END Cell ;
+
+(* a number typed: a finite one *)
+PROCEDURE Number (RO text: STR) : F64 RAISES Refused =
+VAR
+  v : F64 ;
+BEGIN
+  v := Fmt.ParseF64 (Text.Trim (text)) ;
+  IF v # v OR v - v # 0.0 THEN RAISE Refused (text + ' is not a finite number') END ;
+  RETURN v
+EXCEPT
+| ValueRange : RAISE Refused (text + ' is not a number (a decimal point, no thousands)')
+END Number ;
+
+(* an index typed: a time or a number *)
+PROCEDURE Index (RO t: Table ; RO text: STR) : F64 RAISES Refused =
+VAR
+  s : STR ;
+  n : Time.Nanos ;
+BEGIN
+  IF NOT t.time THEN RETURN Number (text) END ;
+  s := Text.Trim (text) ;
+  IF Text.BLen (s) = 10 THEN s := s + 'T00:00:00Z' END ;
+  n := Time.ParseRfc3339 (s) ;
+  RETURN F64 (n.secs) * Billion + F64 (n.nanos)
+EXCEPT
+| ValueRange : RAISE Refused (text + ' is not a time: 2024-06-01 or 2024-06-01T12:00:00Z')
+END Index ;
+
+(* the series of column k written into spec: its points, in row order *)
+PROCEDURE Written (RO spec: STR ; RO t: Table ; k: I64) : STR RAISES Refused =
+VAR
+  xs, ys, s : STR ;
+  j, n : I64 ;
+BEGIN
+  xs := '' ;
+  ys := '' ;
+  n := 0 ;
+  FOR j := 0 TO LEN (t.x) - 1 DO
+    IF t.cols[k].has[j] THEN
+      IF n > 0 THEN xs := xs + ',' ; ys := ys + ',' END ;
+      IF t.time THEN xs := xs + '"' + IndexText (t, t.x[j]) + '"' ELSE xs := xs + Fmt.Short (t.x[j]) END ;
+      IF t.cols[k].y[j] = t.cols[k].y[j] THEN ys := ys + Fmt.Short (t.cols[k].y[j]) ELSE ys := ys + 'null' END ;
+      n := n + 1
+    END
+  END ;
+  s := Figure.Put (spec, Path (t.cols[k].series) + '.Data.X', '[' + xs + ']') ;
+  RETURN Figure.Put (s, Path (t.cols[k].series) + '.Data.Y', '[' + ys + ']')
+EXCEPT
+| Figure.BadPath (path, what) : RAISE Refused (path + ': ' + what)
+| IndexError : RAISE Refused ('no such column')
+END Written ;
+
+(* t with row r at index v, kept in order: each column's point goes with
+   it.  ins: a new row (r is where it goes) *)
+PROCEDURE Moved (VAR pool: POOL ; VAR t: Table ; r: I64 ; v: F64) RAISES IndexError =
+VAR
+  n, k, j, to : I64 ;
+  x : SLICE OF F64 ;
+  has : SLICE OF BOOL ;
+  y : SLICE OF F64 ;
+BEGIN
+  n := LEN (t.x) ;
+  (* where row r goes once its index is v *)
+  to := 0 ;
+  FOR j := 0 TO n - 1 DO IF j # r AND t.x[j] < v THEN to := to + 1 END END ;
+  x := NEW (pool, F64, n) ;
+  FOR j := 0 TO n - 1 DO x[j] := t.x[j] END ;
+  Shift (x, r, to) ;
+  x[to] := v ;
+  t.x := x ;
+  FOR k := 0 TO LEN (t.cols) - 1 DO
+    has := NEW (pool, BOOL, n) ;
+    y := NEW (pool, F64, n) ;
+    FOR j := 0 TO n - 1 DO has[j] := t.cols[k].has[j] ; y[j] := t.cols[k].y[j] END ;
+    ShiftB (has, r, to) ;
+    Shift (y, r, to) ;
+    t.cols[k].has := has ;
+    t.cols[k].y := y
+  END
+END Moved ;
+
+(* the element at from moved to to, the others closing up *)
+PROCEDURE Shift (VAR v: SLICE OF F64 ; from, to: I64) RAISES IndexError =
+VAR
+  keep : F64 ;
+  j : I64 ;
+BEGIN
+  keep := v[from] ;
+  IF from < to THEN FOR j := from TO to - 1 DO v[j] := v[j + 1] END
+  ELSE FOR j := from TO to + 1 BY -1 DO v[j] := v[j - 1] END END ;
+  v[to] := keep
+END Shift ;
+
+PROCEDURE ShiftB (VAR v: SLICE OF BOOL ; from, to: I64) RAISES IndexError =
+VAR
+  keep : BOOL ;
+  j : I64 ;
+BEGIN
+  keep := v[from] ;
+  IF from < to THEN FOR j := from TO to - 1 DO v[j] := v[j + 1] END
+  ELSE FOR j := from TO to + 1 BY -1 DO v[j] := v[j - 1] END END ;
+  v[to] := keep
+END ShiftB ;
+
+(* t with a row more at index v, empty, in its place *)
+PROCEDURE Added (VAR pool: POOL ; VAR t: Table ; v: F64) RAISES IndexError =
+VAR
+  n, k, j : I64 ;
+  x : SLICE OF F64 ;
+  has : SLICE OF BOOL ;
+  y : SLICE OF F64 ;
+BEGIN
+  n := LEN (t.x) ;
+  x := NEW (pool, F64, n + 1) ;
+  FOR j := 0 TO n - 1 DO x[j] := t.x[j] END ;
+  x[n] := v ;
+  t.x := x ;
+  FOR k := 0 TO LEN (t.cols) - 1 DO
+    has := NEW (pool, BOOL, n + 1) ;
+    y := NEW (pool, F64, n + 1) ;
+    FOR j := 0 TO n - 1 DO has[j] := t.cols[k].has[j] ; y[j] := t.cols[k].y[j] END ;
+    has[n] := FALSE ;
+    y[n] := Missing () ;
+    t.cols[k].has := has ;
+    t.cols[k].y := y
+  END ;
+  Moved (pool, t, n, v)
+END Added ;
+
+(* t without row r *)
+PROCEDURE Taken (VAR t: Table ; r: I64) RAISES IndexError =
+VAR
+  n, k, j : I64 ;
+BEGIN
+  n := LEN (t.x) ;
+  Shift (t.x, r, n - 1) ;
+  t.x := SLICE (t.x, 0, n - 1) ;
+  FOR k := 0 TO LEN (t.cols) - 1 DO
+    ShiftB (t.cols[k].has, r, n - 1) ;
+    Shift (t.cols[k].y, r, n - 1) ;
+    t.cols[k].has := SLICE (t.cols[k].has, 0, n - 1) ;
+    t.cols[k].y := SLICE (t.cols[k].y, 0, n - 1)
+  END
+END Taken ;
+
+PROCEDURE Edit (VAR pool: POOL ; RO spec: STR ; VAR t: Table ; col, row: I64 ; RO text: STR) : STR RAISES Refused =
+VAR
+  s : STR ;
+  v : F64 ;
+  k, n : I64 ;
+  hit : SLICE OF BOOL ;           (* the columns with a point in the row an index edit moves *)
+BEGIN
+  n := LEN (t.x) ;
+  IF col < 0 OR col >= LEN (t.cols) THEN RAISE Refused ('no such column') END ;
+  IF row < 0 OR row >= Rows (t) THEN RAISE Refused ('no such row') END ;
+  IF row >= MaxRows THEN RAISE Refused (Limited) END ;
+  IF col > 0 THEN
+    IF Text.BLen (t.cols[col].why) > 0 THEN RAISE Refused (t.cols[col].why) END ;
+    IF row >= n THEN RAISE Refused ('give the row its index first') END ;
+    IF Text.BLen (Text.Trim (text)) = 0 THEN
+      IF NOT t.cols[col].has[row] THEN RETURN spec END ;
+      t.cols[col].y[row] := Missing ()
+    ELSE
+      v := Number (text) ;
+      t.cols[col].has[row] := TRUE ;
+      t.cols[col].y[row] := v
+    END ;
+    RETURN Written (spec, t, col)
+  END ;
+  (* the index *)
+  IF row >= n THEN
+    IF Text.BLen (Text.Trim (text)) = 0 THEN RETURN spec END ;
+    v := Index (t, text) ;
+    IF Row (t.x, v) >= 0 THEN RAISE Refused (text + ' is a row already') END ;
+    Added (pool, t, v) ;
+    RETURN spec
+  END ;
+  FOR k := 1 TO LEN (t.cols) - 1 DO
+    IF t.cols[k].has[row] AND Text.BLen (t.cols[k].why) > 0 THEN
+      RAISE Refused ('the row has values of ' + t.cols[k].title + ', which ' + t.cols[k].why)
+    END
+  END ;
+  hit := NEW (BOOL, LEN (t.cols)) ;
+  FOR k := 0 TO LEN (t.cols) - 1 DO hit[k] := t.cols[k].has[row] END ;
+  IF Text.BLen (Text.Trim (text)) = 0 THEN
+    Taken (t, row)
+  ELSE
+    v := Index (t, text) ;
+    IF v = t.x[row] THEN RETURN spec END ;
+    IF Row (t.x, v) >= 0 THEN RAISE Refused (text + ' is a row already') END ;
+    Moved (pool, t, row, v)
+  END ;
+  s := spec ;
+  FOR k := 1 TO LEN (t.cols) - 1 DO
+    IF hit[k] AND Text.BLen (t.cols[k].why) = 0 THEN s := Written (s, t, k) END
+  END ;
+  RETURN s
+EXCEPT
+| IndexError : RAISE Refused ('no such cell')
+END Edit ;
+
+PROCEDURE Retitle (RO spec: STR ; RO t: Table ; col: I64 ; RO title: STR) : STR RAISES Refused =
+VAR
+  path, s : STR ;
+BEGIN
+  IF col < 0 OR col >= LEN (t.cols) THEN RAISE Refused ('no such column') END ;
+  IF col = 0 THEN path := 'BottomAxis.Title.Text'
+  ELSE path := Path (t.cols[col].series) + '.Title' END ;
+  s := Cut (Text.Trim (title)) ;
+  IF Text.BLen (s) = 0 THEN
+    IF Figure.Has (spec, path) THEN RETURN Figure.Drop (spec, path) END ;
+    RETURN spec
+  END ;
+  RETURN Figure.PutStr (spec, path, s)
+EXCEPT
+| Figure.BadPath (p, what) : RAISE Refused (p + ': ' + what)
+| IndexError : RAISE Refused ('no such column')
+END Retitle ;
+
+PROCEDURE AddColumn (RO spec: STR) : STR RAISES Refused =
+VAR
+  n, k, i : I64 ;
+  name, s : STR ;
+  taken : BOOL ;
+BEGIN
+  n := Figure.Count (spec) ;
+  k := n + 1 ;
+  LOOP
+    name := 'Series' + Fmt.I64Str (k) ;
+    taken := FALSE ;
+    FOR i := 0 TO n - 1 DO IF Text.Eq (Figure.Str (spec, Path (i) + '.Name', ''), name) THEN taken := TRUE END END ;
+    IF NOT taken THEN EXIT END ;
+    k := k + 1
+  END ;
+  s := Figure.AddSeries (spec, name, 'Line') ;
+  s := Figure.Put (s, Path (n) + '.Data', '{"X":[],"Y":[]}') ;
+  RETURN s
+EXCEPT
+| Figure.BadPath (p, what) : RAISE Refused (p + ': ' + what)
+END AddColumn ;
+
+PROCEDURE Kept (VAR pool: POOL ; RO t: Table) : SLICE OF F64 =
+VAR
+  out : SLICE OF F64 ;
+  j, k, n : I64 ;
+  any : BOOL ;
+BEGIN
+  out := NEW (pool, F64, LEN (t.x)) ;
+  n := 0 ;
+  FOR j := 0 TO LEN (t.x) - 1 DO
+    any := FALSE ;
+    FOR k := 1 TO LEN (t.cols) - 1 DO IF t.cols[k].has[j] THEN any := TRUE END END ;
+    IF NOT any THEN out[n] := t.x[j] ; n := n + 1 END
+  END ;
+  RETURN SLICE (out, 0, n)
+EXCEPT
+| IndexError : RETURN SLICE (out, 0, n)
+END Kept ;
+
+END ChartData.

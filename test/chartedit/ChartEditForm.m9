@@ -123,6 +123,31 @@ EXCEPT
 | IndexError : RETURN n
 END Steps ;
 
+(* how many labels stand right of the plot: tick labels that hang from
+   their start and are not turned, the right axis' (Plot's YLookOf) *)
+PROCEDURE Rights (RO svg: STR) : I64 =
+VAR
+  n, at, e : I64 ;
+  rest, tag : STR ;
+BEGIN
+  n := 0 ;
+  rest := svg ;
+  LOOP
+    at := Text.Find (rest, '<text ') ;
+    IF at < 0 THEN EXIT END ;
+    rest := SLICE (rest, at, Text.BLen (rest) - at) ;
+    e := Text.FindChar (rest, '>') ;
+    IF e < 0 THEN EXIT END ;
+    tag := SLICE (rest, 0, e) ;
+    IF Text.Find (tag, 'class="cv-tick"') >= 0 AND Text.Find (tag, 'text-anchor="start"') >= 0
+       AND Text.Find (tag, 'rotate') < 0 THEN n := n + 1 END ;
+    rest := SLICE (rest, e, Text.BLen (rest) - e)
+  END ;
+  RETURN n
+EXCEPT
+| IndexError : RETURN n
+END Rights ;
+
 (* an attribute of the document's root, <svg ...>, or '' *)
 PROCEDURE Root (RO svg, name: STR) : STR =
 VAR
@@ -174,6 +199,7 @@ BEGIN
   Io.WriteLine ($'bars ${Times (svg, Bars)}') ;
   Io.WriteLine ($'stairs ${Steps (svg)}') ;
   IF Times (svg, Minor) > 0 THEN Io.WriteLine ('minor yes') ELSE Io.WriteLine ('minor no') END ;
+  IF Rights (svg) > 0 THEN Io.WriteLine ('right yes') ELSE Io.WriteLine ('right no') END ;
   Io.Flush ()
 EXCEPT
 | IndexError, ValueRange : Io.WriteLine ('figure none') ; Io.Flush ()

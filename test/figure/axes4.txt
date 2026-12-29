@@ -1,0 +1,32 @@
+# test/figure.sh: the right and top axes (Plot's second axes): a line on each, with its range, title, ticks, labels and grid
+str Title.Text Two scales
+str LeftAxis.Title.Text ppm
+put BottomAxis.DateTime true
+str BottomAxis.Increment P1M
+put BottomAxis.Labels {"Format":"mmm"}
+str RightAxis.Title.Text °C
+put RightAxis.Automatic false
+put RightAxis.Minimum -5
+put RightAxis.Maximum 25
+put RightAxis.Increment 5
+put RightAxis.Ticks {"Visible":true,"Length":6}
+put RightAxis.Labels {"Format":".1","Font":{"Size":11,"Color":"#aa3300"}}
+put RightAxis.Grid {"Visible":false}
+str TopAxis.Title.Text a week of January 2025
+put TopAxis.Automatic false
+str TopAxis.Minimum 2025-01-06T00:00:00Z
+str TopAxis.Maximum 2025-01-13T00:00:00Z
+str TopAxis.Increment P1D
+put TopAxis.Labels {"Format":"dd"}
+put TopAxis.Grid {"Visible":false}
+add Monthly Line
+str Series[0].Title CO2
+put Series[0].Data {"X":["2024-01-15T00:00:00Z","2024-03-15T00:00:00Z","2024-05-15T00:00:00Z","2024-07-15T00:00:00Z","2024-09-15T00:00:00Z","2024-11-15T00:00:00Z"],"Y":[421.0,422.6,423.4,420.1,418.9,421.7]}
+add Temperature Line
+str Series[1].Title temperature
+str Series[1].VertAxis Right
+put Series[1].Data {"X":["2024-01-15T00:00:00Z","2024-03-15T00:00:00Z","2024-05-15T00:00:00Z","2024-07-15T00:00:00Z","2024-09-15T00:00:00Z","2024-11-15T00:00:00Z"],"Y":[-2.5,4.0,13.5,21.0,15.5,3.0]}
+add Hourly Line
+str Series[2].Title a week, daily
+str Series[2].HorizAxis Top
+put Series[2].Data {"X":["2025-01-06T12:00:00Z","2025-01-07T12:00:00Z","2025-01-08T12:00:00Z","2025-01-09T12:00:00Z","2025-01-10T12:00:00Z","2025-01-11T12:00:00Z","2025-01-12T12:00:00Z"],"Y":[419.5,420.4,421.8,420.9,419.2,418.7,420.0]}

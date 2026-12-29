@@ -653,7 +653,7 @@ BEGIN
   p := Of (control) ;
   IF event = Gui.Event.MouseDown AND Gui.MouseButton () = 1 THEN       (* the right one *)
     IF held[p].userEdit AND Text.BLen (held[p].spec) > 0 THEN
-      ChartEditor.Open (control, held[p].spec, SetSpec) ;
+      ChartEditor.Open (control, held[p].spec, SLICE (held[p].data, 0, held[p].ndata), SetSpec) ;
       RETURN Gui.Keeps
     END ;
     RETURN 0

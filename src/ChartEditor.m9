@@ -19,16 +19,22 @@ STATEFUL DEFINITION MODULE ChartEditor ;
    window serves every chart of a program.
 
    What Plot draws of the settings until m9's PlotSpec draws them all is
-   in src/Figure.m9: the rest is kept in the spec. *)
+   in src/Figure.m9: the rest is kept in the spec.
 
+   The Data tab shows the values (src/ChartData.m9): the index and a
+   column a series, at most 256 rows, each edited where the spec holds
+   it; a column added is a Line series more. *)
+
+IMPORT Figure ;
 IMPORT Gui ;
 
 TYPE
   (* Apply gives the chart its new spec: PlotChart.SetSpec *)
   Apply = PROCEDURE (chart: I64 ; RO spec: STR) RAISES Gui.GuiError ;
 
-PROCEDURE Open (chart: I64 ; RO current: STR ; apply: Apply) RAISES Gui.GuiError ;
-  (* Open shows the window for chart, whose spec is current *)
+PROCEDURE Open (chart: I64 ; RO current: STR ; RO data: SLICE OF Figure.Data ; apply: Apply) RAISES Gui.GuiError ;
+  (* Open shows the window for chart, whose spec is current and whose
+     program gives it data (shown in the Data tab, not edited there) *)
 
 PROCEDURE Window () : I64 ;
   (* the window, 0 before it was made: for the tests *)
@@ -43,6 +49,7 @@ END ChartEditor.
 
 IMPLEMENTATION MODULE ChartEditor ;
 
+IMPORT ChartData ;
 IMPORT Figure ;
 IMPORT Fmt ;
 IMPORT Io ;
@@ -51,7 +58,7 @@ IMPORT Time ;
 
 CONST
   Nl = 0AC ;
-  Axes = ['BottomAxis', 'LeftAxis'] ;
+  Axes = ['BottomAxis', 'LeftAxis', 'RightAxis', 'TopAxis'] ;
   Palette = ['net', 's1', 's2', 's3', 's4', 's5', 's6', 'ink', 'grey'] ;
 
 TYPE
@@ -81,6 +88,12 @@ VAR
   fields : SLICE OF Field ;
   nfields : I64 ;
   axis, list, add, remove, up, down, export, ok, cancel, auto : I64 ;
+  (* the Data tab: the table of values (src/ChartData.m9) *)
+  grid, heading, addCol, note : I64 ;
+  given : SLICE OF Figure.Data ;   (* the program's values, a copy *)
+  table : ChartData.Table ;
+  added : SLICE OF F64 ;           (* rows added by hand, no value yet *)
+  column : I64 ;                   (* the column the title field shows *)
   series, axisAt : I64 ;           (* the series and the axis the fields show,
                                       -1 no series.  A field's event applies
                                       to those, never to what the list or the
@@ -149,6 +162,10 @@ END PathOf ;
 
 PROCEDURE TimeAxis () : BOOL RAISES Gui.GuiError =
 BEGIN
+  (* the top axis is a time axis as the bottom one is; the right one,
+     values *)
+  IF Text.Eq (AxisPath (), 'TopAxis') THEN RETURN Figure.On (spec, 'BottomAxis.DateTime', FALSE) END ;
+  IF Text.Eq (AxisPath (), 'RightAxis') THEN RETURN FALSE END ;
   RETURN Figure.On (spec, AxisPath () + '.DateTime', FALSE)
 END TimeAxis ;
 
@@ -396,8 +413,81 @@ BEGIN
   Apply0 (spec) ;
   filling := TRUE ;
   Gui.SetText (export, Figure.Pretty (spec)) ;
-  filling := FALSE
+  filling := FALSE ;
+  FillData ()
 END Give ;
+
+(* --- the Data tab --- *)
+
+(* the grid as the table of the spec has it: the titles in its fixed
+   first row, a row a grid row under it *)
+PROCEDURE FillData () RAISES Gui.GuiError =
+VAR
+  r, k, n : I64 ;
+BEGIN
+  table := ChartData.Build (pool, spec, given, added) ;
+  n := LEN (table.cols) ;
+  filling := TRUE ;
+  Gui.SetNumber (grid, Gui.Prop.ColCount, n) ;
+  Gui.SetNumber (grid, Gui.Prop.RowCount, ChartData.Rows (table) + 1) ;
+  Gui.SetNumber (grid, Gui.Prop.FixedRows, 1) ;
+  FOR k := 0 TO n - 1 DO
+    Gui.SetCell (grid, k, 0, table.cols[k].title) ;
+    FOR r := 0 TO ChartData.Rows (table) - 1 DO Gui.SetCell (grid, k, r + 1, ChartData.Cell (table, k, r)) END
+  END ;
+  IF column >= n THEN column := 0 END ;
+  Gui.SetText (heading, table.cols[column].title) ;
+  filling := FALSE
+EXCEPT
+| IndexError : filling := FALSE
+END FillData ;
+
+(* a cell edited: the spec takes it, or the note says why not and the
+   cell shows what it was *)
+PROCEDURE Celled () RAISES Gui.GuiError =
+VAR
+  col, row : I64 ;
+BEGIN
+  col := Gui.GetNumber (grid, Gui.Prop.Col) ;
+  row := Gui.GetNumber (grid, Gui.Prop.Row) - 1 ;
+  Gui.SetText (note, '') ;
+  Give (ChartData.Edit (pool, spec, table, col, row, Gui.GetCell (grid, col, row + 1))) ;
+  added := ChartData.Kept (pool, table) ;
+  FillData ()
+EXCEPT
+| ChartData.Refused (why) : Gui.SetText (note, why) ; FillData ()
+END Celled ;
+
+(* the column of the chosen cell: its title in the field, and why it is
+   not edited, if it is not *)
+PROCEDURE Columned () RAISES Gui.GuiError =
+BEGIN
+  column := Gui.GetNumber (grid, Gui.Prop.Col) ;
+  IF column < 0 OR column >= LEN (table.cols) THEN column := 0 END ;
+  filling := TRUE ;
+  Gui.SetText (heading, table.cols[column].title) ;
+  filling := FALSE ;
+  Gui.SetText (note, table.cols[column].why)
+EXCEPT
+| IndexError : filling := FALSE
+END Columned ;
+
+PROCEDURE Headed () RAISES Gui.GuiError =
+BEGIN
+  Give (ChartData.Retitle (spec, table, column, Gui.GetText (heading))) ;
+  FillList (series)
+EXCEPT
+| ChartData.Refused (why) : Gui.SetText (note, why)
+END Headed ;
+
+PROCEDURE Grown () RAISES Gui.GuiError =
+BEGIN
+  Give (ChartData.AddColumn (spec)) ;
+  FillList (series) ;
+  Gui.SetText (note, 'a series more: give it values under its title')
+EXCEPT
+| ChartData.Refused (why) : Gui.SetText (note, why)
+END Grown ;
 
 (* the range from the data again: no bounds then, as PlotSpec wants, and
    the fields empty; or the range the bounds say *)
@@ -451,6 +541,15 @@ BEGIN
   IF control = cancel AND event = Gui.Event.Click THEN Finish (FALSE) ; RETURN END ;
   IF filling THEN RETURN END ;
   IF control = list AND event = Gui.Event.Selection THEN FillList (Chosen ()) ; Fill (Scope.Series) ; RETURN END ;
+  IF control = grid THEN
+    IF event = Gui.Event.EditingDone THEN Celled () ELSIF event = Gui.Event.Selection THEN Columned () END ;
+    RETURN
+  END ;
+  IF control = heading THEN
+    IF event = Gui.Event.EditingDone THEN Headed () END ;
+    RETURN
+  END ;
+  IF control = addCol AND event = Gui.Event.Click THEN Grown () ; RETURN END ;
   IF event # Gui.Event.Change AND event # Gui.Event.Click THEN RETURN END ;
   IF control = add OR control = remove OR control = up OR control = down THEN Listed (control) ; RETURN END ;
   IF control = axis THEN axisAt := Gui.GetNumber (axis, Gui.Prop.ItemIndex) ; Fill (Scope.Axis) ; RETURN END ;
@@ -563,9 +662,9 @@ BEGIN
   styles := 'Solid' + Nl + 'Dash' + Nl + 'Dot' + Nl + 'DashDot' ;
   places := 'Top' + Nl + 'Bottom' + Nl + 'Left' + Nl + 'Right' ;
   fields := NEW (pool, Field, 0) ;
-  win := Gui.Form ('Chart settings', 720, 440) ;
+  win := Gui.Form ('Chart settings', 720, 480) ;
   Gui.SetNumber (win, Gui.Prop.Style, 1) ;           (* Bootstrap's look, as Curve's and Grid's own *)
-  pages := Gui.Add (Gui.Kind.PageControl, win, '', 8, 8, 704, 384) ;
+  pages := Gui.Add (Gui.Kind.PageControl, win, '', 8, 8, 704, 424) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Chart', 0, 0, 0, 0) ;
   first := page ;
@@ -595,7 +694,7 @@ BEGIN
   Caption (page, 'Axis', 10, 12) ;
   axis := Gui.Add (Gui.Kind.ComboBox, page, '', 110, 12, 140, 26) ;
   Gui.SetNumber (axis, Gui.Prop.ComboStyle, 1) ;
-  Gui.SetString (axis, Gui.Prop.Items, 'Bottom' + Nl + 'Left') ;
+  Gui.SetString (axis, Gui.Prop.Items, 'Bottom' + Nl + 'Left' + Nl + 'Right' + Nl + 'Top') ;
   Gui.Listen (axis, Heard) ;
   c := Words (page, Scope.Axis, 'Title', 'Title.Text', Sorts.Words, 10, 44, 320) ;
   auto := Check (page, Scope.Axis, 'Range from the data', 'Automatic', 'TRUE', 110, 74, 220) ;
@@ -640,6 +739,9 @@ BEGIN
   c := Choice (page, Scope.Series, 'Marker',  'Pointer.Style',
                'Circle' + Nl + 'Rectangle' + Nl + 'Triangle' + Nl + 'Diamond' + Nl + 'Cross' + Nl + 'DiagCross', 'Circle', 160, 286) ;
   c := Count (page, Scope.Series, 'Marker size', 'Pointer.Size', '3', 160, 318, 1, 12) ;
+  (* the axes a line is drawn on: the right value axis, the top time axis *)
+  c := Choice (page, Scope.Series, 'Value axis', 'VertAxis', 'Left' + Nl + 'Right', 'Left', 160, 350) ;
+  c := Choice (page, Scope.Series, 'Time axis', 'HorizAxis', 'Bottom' + Nl + 'Top', 'Bottom', 420, 350) ;
   (* a third column: gaps, stairs, error bars, a band's fill and edge *)
   c := Picker (page, Scope.Series, 'Marker colour', 'Pointer.Color', '#898781', 450, 8) ;
   c := Picker (page, Scope.Series, 'Marker edge', 'Pointer.Pen.Color', '#fcfcfb', 450, 40) ;
@@ -653,13 +755,26 @@ BEGIN
   c := Count (page, Scope.Series, 'Edge width', 'Pen.Width', '1', 420, 288, 1, 8) ;
   c := Check (page, Scope.Series, 'Regression', 'Regression.Visible', 'FALSE', 520, 320, 140) ;
 
+  (* the values: the index and a column a series, at most 256 rows *)
+  page := Gui.Add (Gui.Kind.TabSheet, pages, 'Data', 0, 0, 0, 0) ;
+  grid := Gui.Add (Gui.Kind.StringGrid, page, '', 8, 8, 684, 300) ;
+  Gui.SetNumber (grid, Gui.Prop.DefaultColWidth, 168) ;
+  Gui.SetNumber (grid, Gui.Prop.FixedCols, 0) ;
+  Gui.SetOn (grid, Gui.Prop.Editing, TRUE) ;
+  Caption (page, 'Column title', 8, 320) ;
+  heading := Gui.Edit (page, '', 108, 316, 300, 26) ;
+  (* no MaxLength: GTK makes a field as wide as it; ChartData cuts a title at MaxTitle *)
+  addCol := Gui.Button (page, 'Add series', 424, 315, 110, 28) ;
+  note := Gui.Label (page, '', 8, 352, 684, 20) ;
+  Gui.Listen (grid, Heard) ; Gui.Listen (heading, Heard) ; Gui.Listen (addCol, Heard) ;
+
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Export', 0, 0, 0, 0) ;
   export := Gui.Add (Gui.Kind.Memo, page, '', 8, 8, 680, 334) ;
   Gui.SetOn (export, Gui.Prop.ReadOnly, TRUE) ;
 
   Gui.SetNumber (pages, Gui.Prop.ActivePage, first) ;   (* Windows hid no page without it *)
-  ok := Gui.Button (win, 'OK', 528, 402, 84, 28) ;
-  cancel := Gui.Button (win, 'Cancel', 624, 402, 84, 28) ;
+  ok := Gui.Button (win, 'OK', 528, 442, 84, 28) ;
+  cancel := Gui.Button (win, 'Cancel', 624, 442, 84, 28) ;
   Gui.SetNumber (ok, Gui.Prop.Variant, 1) ;          (* Primary *)
   Gui.SetNumber (cancel, Gui.Prop.Variant, 2) ;      (* Secondary, outlined *)
   Gui.SetOn (cancel, Gui.Prop.Outline, TRUE) ;
@@ -671,13 +786,41 @@ BEGIN
   made := TRUE
 END Make ;
 
-PROCEDURE Open (chart: I64 ; RO current: STR ; apply: Apply) RAISES Gui.GuiError =
+(* v in the window's pool *)
+PROCEDURE Copied (RO v: SLICE OF F64) : SLICE OF F64 =
+VAR
+  c : SLICE OF F64 ;
+  i : I64 ;
+BEGIN
+  c := NEW (pool, F64, LEN (v)) ;
+  FOR i := 0 TO LEN (v) - 1 DO c[i] := v[i] END ;
+  RETURN c
+EXCEPT
+| IndexError : RETURN c
+END Copied ;
+
+PROCEDURE Open (chart: I64 ; RO current: STR ; RO data: SLICE OF Figure.Data ; apply: Apply) RAISES Gui.GuiError =
+VAR
+  i : I64 ;
 BEGIN
   IF NOT made THEN Make () END ;
   shown := chart ;
   give := SOME (apply) ;
   spec := Text.Keep (pool, current) ;
   was := spec ;
+  given := NEW (pool, Figure.Data, LEN (data)) ;
+  FOR i := 0 TO LEN (data) - 1 DO
+    given[i].name := Text.Keep (pool, data[i].name) ;
+    given[i].x := Copied (data[i].x) ;
+    given[i].y := Copied (data[i].y) ;
+    given[i].low := Copied (data[i].low) ;
+    given[i].high := Copied (data[i].high) ;
+    given[i].error := Copied (data[i].error)
+  END ;
+  added := NEW (pool, F64, 0) ;
+  column := 0 ;
+  Gui.SetText (note, '') ;
+  FillData () ;
   filling := TRUE ;
   Gui.SetNumber (axis, Gui.Prop.ItemIndex, 0) ;
   axisAt := 0 ;
@@ -686,6 +829,8 @@ BEGIN
   Fill (Scope.Whole) ;
   Gui.SetText (win, 'Chart settings') ;
   Gui.ShowModal (win)                   (* above its chart: on Windows a shown window went behind it *)
+EXCEPT
+| IndexError : Gui.ShowModal (win)
 END Open ;
 
 END ChartEditor.

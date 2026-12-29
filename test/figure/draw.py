@@ -385,8 +385,11 @@ def frame(spec, svg):
     lf = spec.get('LeftAxis', {}).get('Labels', {}).get('Font')
     bf = spec.get('BottomAxis', {}).get('Labels', {}).get('Font')
     shared = lf if lf is not None else bf if bf is not None else {}
-    for tag, x in re.findall(r'(<text x="([-0-9.]+)" [^>]*class="cv-tick"[^>]*>)', svg):
-        own = lf if float(x) < l else bf
+    rf = spec.get('RightAxis', {}).get('Labels', {}).get('Font')
+    tf = spec.get('TopAxis', {}).get('Labels', {}).get('Font')
+    for tag, x, y in re.findall(r'(<text x="([-0-9.]+)" y="([-0-9.]+)" [^>]*class="cv-tick"[^>]*>)', svg):
+        x, y = float(x), float(y)
+        own = lf if x < l else rf if x > l + w else tf if y < t else bf
         font('a tick label', tag, own if own is not None else shared)
     if 'Color' in spec:
         bg = re.search(r'<rect class="cv-bg" fill="([^"]+)"', svg)
@@ -468,6 +471,82 @@ def instants(inc, d0, d1):
     return out
 
 
+def seconds(spec, svg, l, t, r, b, ttick, rtick, toplabels, rlabels, styled, X, Y):
+    # the right value axis and the top time axis: drawn when a line is on
+    # them, with their title, labels (where a fixed range puts them, in
+    # their format and font), ticks and grid
+    h = b - t
+    num = lambda n, tag: float(re.search(r' %s="([-0-9.]+)"' % n, tag).group(1))
+    series = [s for s in spec['Series'] if s.get('Visible', True) and s.get('Kind', 'Line') == 'Line']
+    ra, ta = spec.get('RightAxis', {}), spec.get('TopAxis', {})
+    onr = any(s.get('VertAxis') == 'Right' for s in series)
+    ont = any(s.get('HorizAxis') == 'Top' for s in series)
+    tag, text = element(svg, 'cv-ylabel cv-right')
+    if onr and ra.get('Title', {}).get('Text'):
+        check(unescape(text or '') == ra['Title']['Text'], "the right axis' title %r, not %r" % (text, ra['Title']['Text']))
+    elif not onr:
+        check(tag is None and not rlabels and not rtick, 'a right axis with no line on it')
+    tag, text = element(svg, 'cv-xlabel cv-top')
+    if ont and ta.get('Title', {}).get('Text'):
+        check(unescape(text or '') == ta['Title']['Text'], "the top axis' title %r, not %r" % (text, ta['Title']['Text']))
+    elif not ont:
+        check(tag is None and not toplabels and not ttick, 'a top axis with no line on it')
+    if onr and ra.get('Automatic', True) is False and 'Increment' in ra:
+        lo, hi, st = ra['Minimum'], ra['Maximum'], ra['Increment']
+        Yr = lambda v: b - (v - lo) / (hi - lo) * h
+        exp = [k * st for k in range(math.ceil(lo / st - 1e-9), math.floor(hi / st + 1e-9) + 1)]
+        lab = ra.get('Labels', {})
+        try:
+            got = sorted((float(z[3]), z) for z in rlabels)
+        except ValueError:
+            got = []
+            check(False, 'right axis: a label not a number: %s' % [z[3] for z in rlabels])
+        check([round(v, 9) for v, z in got] == [round(e, 9) for e in exp], 'right axis: labels %s, not %s' % ([v for v, z in got], exp))
+        for v, z in got:
+            check(abs(z[1] - 4.0 - Yr(v)) <= 0.15 and z[0] > r, 'right axis: %s at %.1f, not right of the plot at %.1f' % (z[3], z[1] - 4.0, Yr(v)))
+            font('a right label', z[2], lab.get('Font', {}))
+        fm = lab.get('Format')
+        if fm and re.fullmatch(r'\.\d+', fm):
+            dec = int(fm[1:])
+            check(all(re.fullmatch(r'-?\d+\.\d{%d}' % dec, z[3]) for z in rlabels), 'right axis: labels %s not with %d decimals' % ([z[3] for z in rlabels], dec))
+        tk = ra.get('Ticks', {})
+        if tk.get('Visible') is True:
+            n = tk.get('Length', 5)
+            at = [q for q in rtick if any(abs(q[1] - Yr(e)) <= 0.15 for e in exp)]
+            check(len(at) == len(exp) and all(abs(min(q[0], q[2]) - r) <= 0.15 and abs(max(q[0], q[2]) - r - n) <= 0.15 for q in at),
+                  'right axis: %d ticks from %.1f to %.1f, not %d' % (len(at), r, r + n, len(exp)))
+    if ont and ta.get('Automatic', True) is False and 'Increment' in ta:
+        t0, t1 = days(ta['Minimum']), days(ta['Maximum'])
+        Xt = lambda d: l + (d - t0) / (t1 - t0) * (r - l)
+        want = instants(ta['Increment'], t0, t1) or []
+        at = [Xt((d - EPOCH).total_seconds() / 86400) for d in want]
+        got = sorted(toplabels)
+        check(len(got) == len(want) and all(abs(z[0] - a) <= 0.15 for z, a in zip(got, at)),
+              'top axis: labels at %s, not %s' % ([z[0] for z in got], ['%.1f' % a for a in at]))
+        fm = ta.get('Labels', {}).get('Format')
+        if fm:
+            check([z[3] for z in got] == [strftime(fm, d) for d in want], 'top axis: labels %s, not %s' % ([z[3] for z in got], [strftime(fm, d) for d in want]))
+        tk = ta.get('Ticks', {})
+        if tk.get('Visible', True) is not False:
+            n = tk.get('Length', 5)
+            hit = [q for q in ttick if any(abs(q[0] - a) <= 0.15 for a in at)]
+            check(len(hit) == len(at) and all(abs(min(q[1], q[3]) - t + n) <= 0.15 and abs(max(q[1], q[3]) - t) <= 0.15 for q in hit),
+                  'top axis: %d ticks from %.1f up to %.1f, not %d' % (len(hit), t, t - n, len(at)))
+    # a second axis' grid: none where the spec hides it
+    vg = [num('x1', tag) for cls, tag in re.findall(r'<line class="(cv-grid[^"]*)"([^>]*)/>', svg) if num('x1', tag) == num('x2', tag)]
+    hg = [num('y1', tag) for cls, tag in re.findall(r'<line class="(cv-grid[^"]*)"([^>]*)/>', svg) if num('y1', tag) == num('y2', tag)]
+    if onr and ra.get('Grid', {}).get('Visible') is False:
+        # every level line is the left axis', at one of its labels
+        lefts = [float(y) - 4.0 for x, y in re.findall(r'<text x="([-0-9.]+)" y="([-0-9.]+)" class="cv-tick"', svg) if float(x) < l]
+        stray = [y for y in hg if not any(abs(y - q) <= 0.15 for q in lefts)]
+        check(not stray, 'right axis: %d grid lines the spec does not show' % len(stray))
+    if ont and ta.get('Grid', {}).get('Visible') is False and ta.get('Automatic', True) is False and 'Increment' in ta:
+        t0, t1 = days(ta['Minimum']), days(ta['Maximum'])
+        xs = [l + ((d - EPOCH).total_seconds() / 86400 - t0) / (t1 - t0) * (r - l) for d in instants(ta['Increment'], t0, t1) or []]
+        stray = [x for x in vg if any(abs(x - q) <= 0.15 for q in xs) and not any(abs(x - q) <= 0.15 for q in [l, r])]
+        check(not stray, 'top axis: %d grid lines the spec does not show' % len(stray))
+
+
 def axes(spec, svg):
     # each axis as its keys say: where its lines, ticks and labels are,
     # their text, angle, length, colour and dash
@@ -479,7 +558,8 @@ def axes(spec, svg):
     y0, y1 = num('data-y0', root), num('data-y1', root)
     ba, la = spec.get('BottomAxis', {}), spec.get('LeftAxis', {})
     log = la.get('Logarithmic', False)
-    xs = [days(x) for s in spec['Series'] if s.get('Visible', True) for x in s['Data']['X']]
+    bottom = [s for s in spec['Series'] if s.get('Visible', True) and s.get('HorizAxis') != 'Top']
+    xs = [days(x) for s in (bottom or spec['Series']) for x in s['Data']['X']]
     d0, d1 = min(xs), max(xs)
     X = lambda d: l + (d - d0) / (d1 - d0) * (r - l)
     if log and (y0 <= 0 or y1 <= 0):
@@ -493,12 +573,20 @@ def axes(spec, svg):
     seg = lambda tag: tuple(num(k, tag) for k in ('x1', 'y1', 'x2', 'y2'))
     vgrid = [(cls, tag) for cls, tag in lines if cls.startswith('cv-grid') and seg(tag)[0] == seg(tag)[2]]
     hgrid = [(cls, tag) for cls, tag in lines if cls.startswith('cv-grid') and seg(tag)[1] == seg(tag)[3]]
-    vtick = [seg(tag) for cls, tag in lines if cls == 'cv-axis' and seg(tag)[0] == seg(tag)[2] and abs(seg(tag)[1] - seg(tag)[3]) <= 20]
-    htick = [seg(tag) for cls, tag in lines if cls == 'cv-axis' and seg(tag)[1] == seg(tag)[3] and abs(seg(tag)[0] - seg(tag)[2]) <= 20]
+    # the short tick lines of each edge: those that touch it
+    touches = lambda a, c, e: min(a, c) - 0.15 <= e <= max(a, c) + 0.15
+    vticks = [seg(tag) for cls, tag in lines if cls == 'cv-axis' and seg(tag)[0] == seg(tag)[2] and abs(seg(tag)[1] - seg(tag)[3]) <= 20]
+    hticks = [seg(tag) for cls, tag in lines if cls == 'cv-axis' and seg(tag)[1] == seg(tag)[3] and abs(seg(tag)[0] - seg(tag)[2]) <= 20]
+    vtick = [q for q in vticks if touches(q[1], q[3], b)]
+    htick = [q for q in hticks if touches(q[0], q[2], l)]
+    ttick = [q for q in vticks if touches(q[1], q[3], t)]
+    rtick = [q for q in hticks if touches(q[0], q[2], r)]
     labels = [(float(x), float(y), tag, unescape(txt)) for tag, x, y, txt in
               re.findall(r'(<text x="([-0-9.]+)" y="([-0-9.]+)" class="cv-tick"[^>]*>)([^<]*)</text>', svg)]
-    tlabels = [z for z in labels if z[1] > b]
+    tlabels = [z for z in labels if z[1] > b and l - 0.15 <= z[0] <= r + 2.15]   # under the plot (a turned label starts 2 right of its tick)
     vlabels = [z for z in labels if z[0] < l]
+    toplabels = [z for z in labels if z[1] < t]
+    rlabels = [z for z in labels if z[0] > r]
 
     def styled(name, tags, g):
         for tag in tags:
@@ -618,17 +706,29 @@ def axes(spec, svg):
         styled('a value grid line', [tag for cls, tag in hgrid], g)
         if 'Count' in la and 'Increment' not in la:
             check(la['Count'] - 1 <= len(hgrid) <= la['Count'] + 2, 'value axis: %d grid lines for about %d' % (len(hgrid), la['Count']))
-    # the line's points where the axes put them (a log axis: in powers of ten)
+    seconds(spec, svg, l, t, r, b, ttick, rtick, toplabels, rlabels, styled, X, Y)
+    # the line's points where the axes put them (a log axis: in powers of
+    # ten; a line on the right or the top axis by that axis)
+    ra, ta = spec.get('RightAxis', {}), spec.get('TopAxis', {})
+    if ra.get('Automatic', True) is False:
+        Yr = lambda v: b - (v - ra['Minimum']) / (ra['Maximum'] - ra['Minimum']) * h
+    if ta.get('Automatic', True) is False:
+        t0, t1 = days(ta['Minimum']), days(ta['Maximum'])
+        Xt = lambda d: l + (d - t0) / (t1 - t0) * (r - l)
     for s in spec['Series']:
         if s.get('Kind', 'Line') != 'Line' or not s.get('Visible', True) or s.get('Stairs') \
                 or s.get('LinePen', {}).get('Visible') is False:
             continue                       # no line, or one not through its points
         path = [p for p in re.findall(r'<path class="cv-line [^"]*"[^>]*d="([^"]*)"', svg) if 'h22' not in p]
         verts = [(float(a), float(c)) for a, c in re.findall(r'[ML]([-0-9.]+) ([-0-9.]+)', ' '.join(path))]
+        onr, ont = s.get('VertAxis') == 'Right', s.get('HorizAxis') == 'Top'
+        if (onr and ra.get('Automatic', True) is not False) or (ont and ta.get('Automatic', True) is not False):
+            continue                       # the oracle places a second axis' line only by a fixed range
         for x, v in zip(s['Data']['X'], s['Data']['Y']):
             if v is None or (log and v <= 0):
                 continue
-            px, py = X(days(x)), Y(v)
+            px = Xt(days(x)) if ont else X(days(x))
+            py = Yr(v) if onr else Y(v)
             check(any(abs(a - px) <= 0.15 and abs(c - py) <= 0.15 for a, c in verts),
                   '%s: no point of its line at %s %s (%.1f %.1f)' % (s['Name'], x, v, px, py))
 
@@ -636,7 +736,8 @@ def axes(spec, svg):
 def timed(spec, svg):
     words = [unescape(t) for t in texts(svg)]
     frame(spec, svg)
-    if any(k in ax for ax in (spec.get('BottomAxis', {}), spec.get('LeftAxis', {})) for k in AXIS_KEYS):
+    if any(k in ax for ax in (spec.get('BottomAxis', {}), spec.get('LeftAxis', {})) for k in AXIS_KEYS) \
+            or 'RightAxis' in spec or 'TopAxis' in spec:
         axes(spec, svg)
     check(spec['Title']['Text'] in words, 'the title is not drawn')
     check(spec['LeftAxis']['Title']['Text'] in words, "the left axis' title is not drawn")
