@@ -1,7 +1,11 @@
 MODULE LayoutTest ;
 
 (* LayoutTest FILE replays what the LCL did (test/lcl/oracle.lpr says
-   how FILE is written) and holds Layout to every number.            *)
+   how FILE is written) and holds Layout to every number.  Each form is
+   laid out again renumbered, the window's own controls after all those
+   that stand in them (so that a parent comes after its children, as a
+   control docked into a window made later does), siblings in their
+   order: every place must be the same.                              *)
 
 IMPORT Io ;
 IMPORT Fmt ;
@@ -11,8 +15,8 @@ IMPORT Layout ;
 VAR
   pool : POOL ;
   lines : SLICE OF STR ;
-  items : SLICE OF Layout.Item ;
-  w, h, forms, places, bad, badForms, i, k, n, before : I64 ;
+  items, was : SLICE OF Layout.Item ;
+  w, h, forms, places, bad, badForms, i, k, n, before, moved : I64 ;
 
 PROCEDURE Num (RO f: SLICE OF STR ; i: I64) : I64 RAISES ValueRange =
 BEGIN
@@ -87,6 +91,50 @@ BEGIN
   END
 END Compare ;
 
+(* the form laid out again with the window's own controls last: each
+   control's place as it was *)
+PROCEDURE Renumbered (RO was: SLICE OF Layout.Item ; dw, dh, ww, wh: I64) =
+VAR
+  scratch : POOL ;
+  re : SLICE OF Layout.Item ;
+  to : SLICE OF I64 ;            (* old 1-based number to new *)
+  k, j : I64 ;
+BEGIN
+  re := NEW (scratch, Layout.Item, LEN (items)) ;
+  to := NEW (scratch, I64, LEN (items) + 1) ;
+  j := 0 ;
+  FOR k := 0 TO LEN (items) - 1 DO IF items[k].parent # 0 THEN to[k + 1] := j + 1 ; j := j + 1 END END ;
+  FOR k := 0 TO LEN (items) - 1 DO IF items[k].parent = 0 THEN to[k + 1] := j + 1 ; j := j + 1 END END ;
+  FOR k := 0 TO LEN (items) - 1 DO
+    re[to[k + 1] - 1] := was[k] ;
+    re[to[k + 1] - 1].parent := Moved (to, was[k].parent) ;
+    re[to[k + 1] - 1].left.to := Moved (to, was[k].left.to) ;
+    re[to[k + 1] - 1].top.to := Moved (to, was[k].top.to) ;
+    re[to[k + 1] - 1].right.to := Moved (to, was[k].right.to) ;
+    re[to[k + 1] - 1].bottom.to := Moved (to, was[k].bottom.to)
+  END ;
+  Layout.Arrange (re, dw, dh, ww, wh) ;
+  FOR k := 0 TO LEN (items) - 1 DO
+    IF Seen (k) AND NOT Text.Eq (Show (re[to[k + 1] - 1].at), Show (items[k].at)) THEN
+      moved := moved + 1 ;
+      IF moved <= 12 THEN
+        Io.WriteLine ('form ' + Fmt.I64Str (forms) + ', control ' + Fmt.I64Str (k + 1) + ' renumbered: '
+                      + Show (re[to[k + 1] - 1].at) + ', not ' + Show (items[k].at))
+      END
+    END
+  END
+EXCEPT
+| IndexError : moved := moved + 1 ; Io.WriteLine ('form ' + Fmt.I64Str (forms) + ': renumbered out of range')
+END Renumbered ;
+
+(* a number of a control, renumbered: 0 (the window or the parent) and
+   Loose stay *)
+PROCEDURE Moved (RO to: SLICE OF I64 ; k: I64) : I64 RAISES IndexError =
+BEGIN
+  IF k > 0 AND k <= LEN (to) - 1 THEN RETURN to[k] END ;
+  RETURN k
+END Moved ;
+
 VAR
   f : SLICE OF STR ;
 
@@ -108,15 +156,19 @@ BEGIN
       i := i + 1
     ELSE
       before := bad ;
+      was := NEW (pool, Layout.Item, LEN (items)) ;
+      FOR k := 0 TO LEN (items) - 1 DO was[k] := items[k] END ;
       Layout.Arrange (items, w, h, Num (f, 1), Num (f, 2)) ;
       Compare (i) ;
+      Renumbered (was, w, h, Num (f, 1), Num (f, 2)) ;
       IF bad > before THEN badForms := badForms + 1 END ;
       i := i + 1 + n
     END
   END ;
   Io.WriteLine ('LayoutTest: ' + Fmt.I64Str (forms) + ' forms, ' + Fmt.I64Str (places) + ' places, '
-                + Fmt.I64Str (bad) + ' not where the LCL puts them') ;
-  IF bad > 0 OR places = 0 THEN Io.Halt (1) END
+                + Fmt.I64Str (bad) + ' not where the LCL puts them, ' + Fmt.I64Str (moved)
+                + ' not where they were when renumbered, parents after their children') ;
+  IF bad > 0 OR moved > 0 OR places = 0 THEN Io.Halt (1) END
 EXCEPT
 | ValueRange : Io.ErrLine ('LayoutTest: a line that does not read') ; Io.Halt (2)
 | Io.IOError (p) : Io.ErrLine ('LayoutTest: cannot read ' + p) ; Io.Halt (2)

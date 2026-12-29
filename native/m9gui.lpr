@@ -50,7 +50,11 @@ type
     pShortCut, pInterval, pTitle, pFilter, pDefaultExt, pChartStyle, pBottomTitle, pLeftTitle,
     pModalResult, pModified, pSelText, pExecutable, pParameters, pCurrentDirectory, pEnvironment, pExitCode,
     pProjection, pWest, pEast, pSouth, pNorth, pGraticule, pBackdrop, pDetail, pBorders, pLakes, pZoom,
-    pStyle, pVariant, pOutline, pDismissible, pSize, pTip, pScheme, pUserEdit);   { the last are Gui's alone, of a MapChart }
+    pStyle, pVariant, pOutline, pDismissible, pSize, pTip, pScheme, pUserEdit,
+    pParent, pWindowLeft, pWindowTop, pWindowWidth, pWindowHeight,
+    pScreenCount, pScreenLeft, pScreenTop, pScreenWidth, pScreenHeight);
+  { UserEdit is Gui's alone, of a MapChart; Parent moves a control to another
+    window (docking); then a window's place, and the screens }
 
   TNews = (eClick, eDblClick, eChange, eEditingDone, eSelection, eEnter, eExit, eMouseDown, eMouseMove,
     eMouseUp, ePaint, eTimer, eAccept, eResize, eClosed, eShow, eReturn,
@@ -274,6 +278,17 @@ type
     colours, light and dark (docs/style-plan.md) }
   { a panel, not a custom control: on GTK 3 the keyboard's Tab does not
     find what stands in a custom control (2026-12-26, Boot's buttons) }
+  {$IFDEF LCLwin32}
+  { a tab page of a Bootstrap window: after its own painting it paints the
+    border and the focus ring of each field on it (Rings), as a panel and
+    a card do.  Win32 draws no rounded border round a field itself, and a
+    tab page has no OnPaint to hang Rings on }
+  TBootSheet = class(TTabSheet)
+  protected
+    procedure WMPaint(var Message: TLMPaint); message LM_PAINT;
+  end;
+  {$ENDIF}
+
   TCard = class(TCustomPanel)
   public
     constructor Create(AOwner: TComponent); override;
@@ -1612,6 +1627,22 @@ procedure TItem.PanelRings(Sender: TObject);
 begin
   Rings(TPanel(C), TPanel(C).Canvas);
 end;
+
+{$IFDEF LCLwin32}
+procedure TBootSheet.WMPaint(var Message: TLMPaint);
+var
+  Cv: TControlCanvas;
+begin
+  inherited WMPaint(Message);
+  Cv := TControlCanvas.Create;
+  try
+    Cv.Control := Self;
+    Rings(Self, Cv);
+  finally
+    Cv.Free;
+  end;
+end;
+{$ENDIF}
 
 const
   BoxSize = 13;                  { .form-check-input: 1em of our 13 pixels }
@@ -3471,6 +3502,9 @@ begin
       end;
     kTabSheet:
       begin
+        {$IFDEF LCLwin32}
+        if (T.Win <> nil) and T.Win.Boot then T.C := TBootSheet.Create(F) else
+        {$ENDIF}
         T.C := TTabSheet.Create(F);
         TTabSheet(T.C).PageControl := TPageControl(P.C);
       end;
@@ -3991,6 +4025,22 @@ begin
   end;
 end;
 
+{ T, moved into O, and what stands in T: O's window's from now on }
+procedure Rewin(T, O: TItem);
+var
+  W, X: TItem;
+  K: Integer;
+begin
+  if O.Kind = kWindow then W := O else W := O.Win;
+  T.Win := W;
+  if not (T.C is TWinControl) then Exit;
+  for K := 1 to Items.Count - 1 do
+  begin
+    X := TItem(Items[K]);
+    if (X <> nil) and (X.Control <> nil) and TWinControl(T.C).ContainsControl(X.Control) then X.Win := W;
+  end;
+end;
+
 function PutInt(T: TItem; Prop, I, V: LongInt): Boolean;
 const
   Bevels: array[0..2] of TPanelBevel = (bvNone, bvLowered, bvRaised);
@@ -4243,6 +4293,20 @@ begin
         if V = 0 then TSynEdit(T.C).MarkTextAsSaved;
       end;
     {$ENDIF}
+    { a window's place on the screen and its size }
+    pWindowLeft: if T.Kind = kWindow then TForm(T.C).Left := V else Exit(False);
+    pWindowTop: if T.Kind = kWindow then TForm(T.C).Top := V else Exit(False);
+    pWindowWidth: if T.Kind = kWindow then TForm(T.C).Width := V else Exit(False);
+    pWindowHeight: if T.Kind = kWindow then TForm(T.C).Height := V else Exit(False);
+    { a control moved into another window or a control that holds others
+      (docking): it and what stands in it are that window's from now on }
+    pParent:
+      begin
+        O := ItemAt(V);
+        if (O = nil) or (T.Control = nil) or (T.Kind = kWindow) or not (O.C is TWinControl) then Exit(False);
+        T.Control.Parent := TWinControl(O.C);
+        Rewin(T, O);
+      end;
   else
     Exit(False);
   end;
@@ -4373,6 +4437,25 @@ begin
     pCol:
       if T.Kind = kStringGrid then Result := TStringGrid(T.C).Col
       {$IFDEF CODEEDIT} else if T.Kind = kCodeEdit then Result := ToColumn(TSynEdit(T.C), TSynEdit(T.C).LogicalCaretXY) {$ENDIF};
+    { the control, or the window, the control stands in now }
+    pParent:
+      if (T.Control <> nil) and (T.Control.Parent <> nil) then
+        for W := 0 to Items.Count - 1 do
+          if (Items[W] <> nil) and (TItem(Items[W]).C = T.Control.Parent) then Result := W;
+    pWindowLeft: if T.Kind = kWindow then Result := TForm(T.C).Left;
+    pWindowTop: if T.Kind = kWindow then Result := TForm(T.C).Top;
+    pWindowWidth: if T.Kind = kWindow then Result := TForm(T.C).Width;
+    pWindowHeight: if T.Kind = kWindow then Result := TForm(T.C).Height;
+    { the screens there are, each's work area (without the task bar) }
+    pScreenCount: Result := Screen.MonitorCount;
+    pScreenLeft: if (I >= 0) and (I < Screen.MonitorCount) then Result := Screen.Monitors[I].WorkareaRect.Left;
+    pScreenTop: if (I >= 0) and (I < Screen.MonitorCount) then Result := Screen.Monitors[I].WorkareaRect.Top;
+    pScreenWidth:
+      if (I >= 0) and (I < Screen.MonitorCount) then
+        Result := Screen.Monitors[I].WorkareaRect.Right - Screen.Monitors[I].WorkareaRect.Left;
+    pScreenHeight:
+      if (I >= 0) and (I < Screen.MonitorCount) then
+        Result := Screen.Monitors[I].WorkareaRect.Bottom - Screen.Monitors[I].WorkareaRect.Top;
     {$IFDEF CODEEDIT}
     pModified: if T.Kind = kCodeEdit then Result := Ord(TSynEdit(T.C).Modified);
     {$IFDEF CODEEDIT} pTip: if T.Kind = kCodeEdit then Result := Ord(Hovered = T); {$ENDIF}

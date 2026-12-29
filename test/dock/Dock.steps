@@ -1,0 +1,20 @@
+wait 2
+click 50 104
+until side 400 0 200 300 in main
+until memo 0 0 200 300
+until screens 1
+click 50 144
+wait 1
+click 50 104
+until window 300 120 360 240
+until inside 360 240
+click 50 24
+wait 1
+click 50 104
+until side 160 0 200 240 in other
+until memo 0 0 200 240
+click 50 64
+wait 1
+click 50 104
+until side 400 0 200 300 in main
+until memo 0 0 200 300

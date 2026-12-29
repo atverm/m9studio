@@ -88,7 +88,9 @@ TYPE
           ShortCut, Interval, Title, Filter, DefaultExt, ChartStyle, BottomTitle, LeftTitle,
           ModalResult, Modified, SelText, Executable, Parameters, CurrentDirectory, Environment, ExitCode,
           Projection, West, East, South, North, Graticule, Backdrop, Detail, Borders, Lakes, Zoom,
-          Style, Variant, Outline, Dismissible, Size, Tip, Scheme, UserEdit) ;
+          Style, Variant, Outline, Dismissible, Size, Tip, Scheme, UserEdit,
+          Parent, WindowLeft, WindowTop, WindowWidth, WindowHeight,
+          ScreenCount, ScreenLeft, ScreenTop, ScreenWidth, ScreenHeight) ;
   (* A Prop is a property that SetString, SetNumber or SetOn sets.  Those
      Catalog has are as there; Row and Col are the chosen cell of a
      StringGrid.  Items are lines, each but the last with a line end; in
@@ -220,6 +222,18 @@ PROCEDURE SetString (control: I64 ; prop: Prop ; RO value: STR) RAISES GuiError 
 PROCEDURE SetNumber (control: I64 ; prop: Prop ; value: I64) RAISES GuiError ;
 PROCEDURE SetOn (control: I64 ; prop: Prop ; on: BOOL) RAISES GuiError ;
 PROCEDURE GetString (control: I64 ; prop: Prop) : STR RAISES GuiError ;
+PROCEDURE Reparent (control, parent: I64) RAISES GuiError ;
+  (* Reparent moves control into parent, a window or a control that holds
+     others, with what stands in it; its place is laid out there, by its
+     Align and Anchors, from then on (an IDE's parts docked or each in a
+     window of its own).  A window is not moved. *)
+PROCEDURE Screens () : I64 RAISES GuiError ;
+PROCEDURE Screen (i: I64 ; VAR x, y, width, height: I64) RAISES GuiError ;
+  (* the screens there are, and screen i's work area (0 the first): to
+     put a window back where it was, on a screen that is still there.
+     A window's own place and size are WindowLeft, WindowTop,
+     WindowWidth and WindowHeight (GetNumber, SetNumber). *)
+
 PROCEDURE GetNumber (control: I64 ; prop: Prop) : I64 RAISES GuiError ;
 PROCEDURE GetOn (control: I64 ; prop: Prop) : BOOL RAISES GuiError ;
   (* These write and read a property.  One the control does not have
@@ -1280,6 +1294,44 @@ BEGIN
   IF on THEN v := 1 END ;
   SetNumber (control, prop, v)
 END SetOn ;
+
+PROCEDURE Reparent (control, parent: I64) RAISES GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  IF control <= 0 OR control > count THEN NoControl (control) END ;
+  IF parent < 0 OR parent > count THEN NoControl (parent) END ;
+  k := control - 1 ;
+  IF owns[k].kind = Kind.Window THEN NoProp (control, 'Parent: a window is not docked') END ;
+  IF I64 (CSetInt (C.Int (control), C.Int (ORD (Prop.Parent)), C.Int (0), C.Int (parent))) < 0 THEN
+    NoProp (control, 'Parent')
+  END ;
+  items[k].parent := parent ;
+  Refit ()
+EXCEPT
+| ValueRange : RAISE GuiError ('no control ' + Fmt.I64Str (control))
+END Reparent ;
+
+PROCEDURE Screens () : I64 RAISES GuiError =
+VAR
+  n : I64 ;
+BEGIN
+  n := I64 (CInt (C.Int (Window), C.Int (ORD (Prop.ScreenCount)), C.Int (0))) ;
+  IF n < 1 THEN n := 1 END ;
+  RETURN n
+EXCEPT
+| ValueRange : RETURN 1
+END Screens ;
+
+PROCEDURE Screen (i: I64 ; VAR x, y, width, height: I64) RAISES GuiError =
+BEGIN
+  x := I64 (CInt (C.Int (Window), C.Int (ORD (Prop.ScreenLeft)), C.Int (i))) ;
+  y := I64 (CInt (C.Int (Window), C.Int (ORD (Prop.ScreenTop)), C.Int (i))) ;
+  width := I64 (CInt (C.Int (Window), C.Int (ORD (Prop.ScreenWidth)), C.Int (i))) ;
+  height := I64 (CInt (C.Int (Window), C.Int (ORD (Prop.ScreenHeight)), C.Int (i)))
+EXCEPT
+| ValueRange : RAISE GuiError ('no screen ' + Fmt.I64Str (i))
+END Screen ;
 
 PROCEDURE GetNumber (control: I64 ; prop: Prop) : I64 RAISES GuiError =
 VAR

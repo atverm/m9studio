@@ -533,18 +533,44 @@ PROCEDURE Arrange (VAR items: SLICE OF Item ; drawnW, drawnH, w, h: I64) =
 VAR
   scratch : POOL ;
   holds : SLICE OF BOOL ;        (* a control of those that are seen stands in it *)
-  k, oldW, oldH, newW, newH : I64 ;
+  queue : SLICE OF I64 ;         (* the parents whose children are placed next *)
+  k, oldW, oldH, newW, newH, n, head, p : I64 ;
 BEGIN
   holds := NEW (scratch, BOOL, LEN (items) + 1) ;
   FOR k := 0 TO LEN (items) - 1 DO
     IF NOT items[k].hidden AND items[k].parent > 0 THEN holds[items[k].parent] := TRUE END
   END ;
+  (* down the tree, a parent's children once its own place is known:
+     a control moved into a window made after it (docking) has a number
+     larger than its parent's, which an order by number would place
+     before its parent was *)
   Children (items, 0, drawnW, drawnH, w, h) ;
+  queue := NEW (scratch, I64, LEN (items) + 1) ;
+  queue[0] := 0 ;
+  n := 1 ;
+  head := 0 ;
+  (* the other windows (a parent outside the items: Gui's Nowhere) are
+     roots too: what stands in each is placed in its inside *)
   FOR k := 0 TO LEN (items) - 1 DO
-    IF holds[k + 1] THEN
+    IF (items[k].parent < 0 OR items[k].parent > LEN (items)) AND holds[k + 1] AND n <= LEN (items) THEN
       Inside (items[k], items[k].drawn, oldW, oldH) ;
       Inside (items[k], items[k].at, newW, newH) ;
-      Children (items, k + 1, oldW, oldH, newW, newH)
+      Children (items, k + 1, oldW, oldH, newW, newH) ;
+      queue[n] := k + 1 ;
+      n := n + 1
+    END
+  END ;
+  WHILE head < n DO
+    p := queue[head] ;
+    head := head + 1 ;
+    FOR k := 0 TO LEN (items) - 1 DO
+      IF items[k].parent = p AND holds[k + 1] AND n <= LEN (items) THEN
+        Inside (items[k], items[k].drawn, oldW, oldH) ;
+        Inside (items[k], items[k].at, newW, newH) ;
+        Children (items, k + 1, oldW, oldH, newW, newH) ;
+        queue[n] := k + 1 ;
+        n := n + 1
+      END
     END
   END
 END Arrange ;

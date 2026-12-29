@@ -56,6 +56,8 @@ rc=0; sh test/mapfiles.sh > "$W/mapfiles" 2>&1 || rc=$?
 cat "$W/mapfiles"
 sh test/chartedit.sh > "$W/chartedit" 2>&1 || fail "a chart's settings window" "$W/chartedit"
 cat "$W/chartedit"
+sh test/dock.sh > "$W/dock" 2>&1 || fail "a control moved to another window, and a window's place" "$W/dock"
+cat "$W/dock"
 rc=0; sh test/wintls.sh > "$W/wintls" 2>&1 || rc=$?
 [ $rc -eq 0 ] || [ $rc -eq 77 ] || fail "https and Blosc on Windows" "$W/wintls"
 cat "$W/wintls"

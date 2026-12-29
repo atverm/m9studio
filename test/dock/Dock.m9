@@ -1,0 +1,93 @@
+MODULE Dock ;
+
+(* Dock holds Gui.Reparent and a window's place (test/dock.sh): a panel
+   aligned to the right of the main window, with a memo filling it, is
+   moved into a window of its own (Away), where it is at that window's
+   right, and back (Back), where it is on the right again; the other
+   window is shown and put at a place and size first (Place), which it
+   then reports.  Report prints:
+     side X Y W H in WINDOW   the panel's place in its parent (Gui's
+                      layout), and the window the desktop has it in
+     memo X Y W H     the memo's, in the panel
+     window X Y W H   the other window's place on the screen and size
+     inside W H       the other window's inside
+     screens N        how many screens there are *)
+
+IMPORT Gui ;
+IMPORT Io ;
+IMPORT Layout ;
+
+VAR
+  side, memo, other, place, away, back, report : I64 ;
+
+PROCEDURE Say (RO s: STR) =
+BEGIN
+  Io.WriteLine (s) ;
+  Io.Flush ()
+END Say ;
+
+(* the window the desktop has the panel in *)
+PROCEDURE Name (k: I64) : STR =
+BEGIN
+  IF k = Gui.Window THEN RETURN 'main' END ;
+  IF k = other THEN RETURN 'other' END ;
+  RETURN 'neither'
+END Name ;
+
+PROCEDURE Report () RAISES Gui.GuiError =
+VAR
+  x, y, w, h : I64 ;
+BEGIN
+  Gui.Bounds (side, x, y, w, h) ;
+  Say ($'side ${x} ${y} ${w} ${h} in ${Name (Gui.GetNumber (side, Gui.Prop.Parent))}') ;
+  Gui.Bounds (memo, x, y, w, h) ;
+  Say ($'memo ${x} ${y} ${w} ${h}') ;
+  x := Gui.GetNumber (other, Gui.Prop.WindowLeft) ;
+  y := Gui.GetNumber (other, Gui.Prop.WindowTop) ;
+  w := Gui.GetNumber (other, Gui.Prop.WindowWidth) ;
+  h := Gui.GetNumber (other, Gui.Prop.WindowHeight) ;
+  Say ($'window ${x} ${y} ${w} ${h}') ;
+  Gui.Bounds (other, x, y, w, h) ;
+  Say ($'inside ${w} ${h}') ;
+  Say ($'screens ${Gui.Screens ()}')
+END Report ;
+
+PROCEDURE Heard (control: I64 ; event: Gui.Event) =
+BEGIN
+  IF event # Gui.Event.Click THEN RETURN END ;
+  IF control = place THEN
+    Gui.Show (other) ;
+    Gui.SetNumber (other, Gui.Prop.WindowLeft, 300) ;
+    Gui.SetNumber (other, Gui.Prop.WindowTop, 120) ;
+    Gui.SetNumber (other, Gui.Prop.WindowWidth, 360) ;
+    Gui.SetNumber (other, Gui.Prop.WindowHeight, 240)
+  ELSIF control = away THEN
+    Gui.Reparent (side, other)
+  ELSIF control = back THEN
+    Gui.Reparent (side, Gui.Window)
+  ELSIF control = report THEN
+    Report ()
+  END
+EXCEPT
+| Gui.GuiError (why) : Say ('Dock: ' + why)
+END Heard ;
+
+BEGIN
+  Gui.Open ('M9: dock', 600, 300) ;
+  side := Gui.Panel (Gui.Window, 400, 0, 200, 300) ;
+  Gui.Dock (side, Layout.Align.Right) ;
+  memo := Gui.Add (Gui.Kind.Memo, side, 'a memo', 0, 0, 200, 300) ;
+  Gui.Dock (memo, Layout.Align.Client) ;
+  away := Gui.Button (Gui.Window, 'Away', 10, 10, 80, 28) ;
+  back := Gui.Button (Gui.Window, 'Back', 10, 50, 80, 28) ;
+  report := Gui.Button (Gui.Window, 'Report', 10, 90, 80, 28) ;
+  place := Gui.Button (Gui.Window, 'Place', 10, 130, 80, 28) ;
+  other := Gui.Form ('Other', 400, 300) ;
+  Gui.Listen (away, Heard) ;
+  Gui.Listen (back, Heard) ;
+  Gui.Listen (report, Heard) ;
+  Gui.Listen (place, Heard) ;
+  Gui.Run (Heard)
+EXCEPT
+| Gui.GuiError (why) : Io.ErrLine ('Dock: ' + why) ; Io.Halt (1)
+END Dock.

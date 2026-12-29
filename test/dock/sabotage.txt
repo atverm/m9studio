@@ -1,0 +1,5 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+Gui's layout not told of the move~never said: side 160 0 200 240 in other~src/Gui.m9~  items[k].parent := parent ;\n  Refit ()~  Refit ()
+the desktop's control not moved~never said: side 160 0 200 240 in other~native/m9gui.lpr~        T.Control.Parent := TWinControl(O.C);~
+the other windows' controls not laid out~never said: side 160 0 200 240 in other~src/Layout.m9~    IF (items[k].parent < 0 OR items[k].parent > LEN (items)) AND holds[k + 1] AND n <= LEN (items) THEN~    IF FALSE THEN
+a window not put where it was asked~never said: window 300 120 360 240~native/m9gui.lpr~    pWindowLeft: if T.Kind = kWindow then TForm(T.C).Left := V else Exit(False);~    pWindowLeft: Exit(False);
