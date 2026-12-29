@@ -8,7 +8,7 @@ so that both sides work at once.
 ## The branch m9-develop (2026-12-29)
 
 What m9 develop has added since 0.33.1 is connected on the branch
-`m9-develop`, built with m9c from m9 develop (ebf3e147, 0.34.0-dev):
+`m9-develop`, built with m9c from m9 develop (8c7f42f6, 0.34.0-dev):
 `M9C=<m9 develop>/out/m9c`, the corpus and runtime beside it.  main
 keeps building with the released 0.33.1.  The branch merges into main
 when m9 0.34.0 is released and `tools/m9win.pin` names its Windows zip.
@@ -25,8 +25,7 @@ On the branch:
   size, Pointer.Color, Pointer.Pen) and the frame: SubTitle, the bottom
   axis' title, the background, the Fonts, Frame and Legend.  Figure
   keeps its layers: bars, error bars, stairs, joins, band opacity and
-  edges, the inner band's colour, a marker on a drawn line's legend
-  swatch (asked of m9 as a Trace field).
+  edges, the inner band's colour, a bar series' square in the legend.
 
 Still to come from m9: the axes batch (Increment, ticks, label formats,
 grid, minor ticks), then the logarithmic time chart and the right and

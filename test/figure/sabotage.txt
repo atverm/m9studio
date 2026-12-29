@@ -14,8 +14,6 @@ a colour on a number axis not drawn~A: its colour #123456 is not drawn~        I
 the left title on a number axis lost~the left axis' title is not drawn~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), Str (spec, 'LeftAxis.Title.Text', ''))~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), '')
 a series taken away by the user back in the next spec~fresh {"Title":{"Text":"CO2 at two stations"~      IF Json.IsNull (mine) THEN t := ''\n      ELSIF IsObject (mine) THEN t := Laid (it, mine) END~      IF IsObject (mine) THEN t := Laid (it, mine) END
 a change to a series lost from the overlay~delta: Figure~    IF Named (a, NameOf (it)) IS SOME old THEN t := Delta (old, it, FALSE)~    IF Named (a, NameOf (it)) IS SOME old THEN t := ''
-the marker's size not taken~from its centre to its edge~        marks[k].r := Num (spec, s + '.Pointer.Size', PlotR) ;~        marks[k].r := PlotR ;
-no marker in the legend~markers in the legend, not 1~    IF m[i].legend AND c.lines[i].width > 0.0 THEN head := Swatched (head, c.lines[i].key, m[i], FALSE) END ;~
 no bars on a time axis~bars, not~  RETURN head + bars + body + more + tail~  RETURN head + body + more + tail
 bars from the plot's edge, not from 0~not from 0 to it~  base := Math.Clamp (b - (0.0 - y0) / (y1 - y0) * (b - t), t, b) ;~  base := b ;
 error bars half as long above~an error bar not from~        hi[i] := d.y[i] + d.error[i]~        hi[i] := d.y[i] + d.error[i] / 2.0
@@ -36,11 +34,9 @@ markers without Pointer.Visible~markers, not~        lines[k].marks := On (spec,
 markers left to Plot past 40 points~Daily: ~        lines[k].every := TRUE ;~        lines[k].every := FALSE ;
 the marker's style not taken~markers drawn as~        lines[k].shape := Text.Lower (Str (spec, s + '.Pointer.Style', 'Circle')) ;~        lines[k].shape := 'circle' ;
 the plot's markers' size not taken~a marker ~        lines[k].markR := Num (spec, s + '.Pointer.Size', 0.0) ;~        lines[k].markR := 0.0 ;
-a legend's marker larger than its row~to its edge, not 6~          RETURN SLICE (doc, 0, at + e)\n                 + Shape (m, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), Math.Min (m.r, LegendR))~          RETURN SLICE (doc, 0, at + e)\n                 + Shape (m, key, Fmt.ParseF64 (parts[0]) + 11.0, Fmt.ParseF64 (parts[1]), m.r)
 Pointer.Color ignored~a marker filled~        IF Has (spec, s + '.Pointer.Color') THEN lines[k].markFill := Hex (Str (spec, s + '.Pointer.Color', '')) END ;~
 Pointer.Pen's colour ignored~a marker filled~        IF Has (spec, s + '.Pointer.Pen.Color') THEN lines[k].markPen := Hex (Str (spec, s + '.Pointer.Pen.Color', '')) END ;~
 Pointer.Pen's width ignored~a marker filled~        lines[k].markPenWidth := Num (spec, s + '.Pointer.Pen.Width', 0.0) ;~        lines[k].markPenWidth := 0.0 ;
-the legend's marker in the key's fill~Weekly: a marker filled #eb6834~        marks[k].fill := lines[k].markFill ;~        marks[k].fill := '' ;
 a hidden subtitle drawn~a subtitle the spec does not show~  IF On (spec, 'SubTitle.Visible', TRUE) THEN c.subtitle := Str (spec, 'SubTitle.Text', '') END ;~  c.subtitle := Str (spec, 'SubTitle.Text', '') ;
 the subtitle left out~the subtitle~  IF On (spec, 'SubTitle.Visible', TRUE) THEN c.subtitle := Str (spec, 'SubTitle.Text', '') END ;~  c.subtitle := '' ;
 the bottom axis' title left out~the bottom axis' title~  IF On (spec, 'BottomAxis.Title.Visible', TRUE) THEN c.xlabel := Str (spec, 'BottomAxis.Title.Text', '') END ;~
@@ -59,4 +55,3 @@ a hidden legend drawn~a legend the spec does not show~  c.noLegend := NOT On (sp
 the legend not put at the bottom~the legend not at the Bottom~  IF Text.Eq (at, 'Bottom') THEN c.legendAt := 'bottom' ELSIF~  IF FALSE THEN c.legendAt := 'bottom' ELSIF
 the legend not put at the right~the legend not at the Right~ELSIF Text.Eq (at, 'Right') THEN c.legendAt := 'right' END~ELSIF FALSE THEN c.legendAt := 'right' END
 Plot's legend marker not asked for~Daily: 0 markers in the legend~        lines[k].markLegend := lines[k].marks AND On (spec, s + '.Pointer.Legend', TRUE) ;~        lines[k].markLegend := FALSE ;
-the first line's legend marker left out~Monthly: 0 markers in the legend~        marks[k].legend := lines[k].markLegend AND k = 0 ;~        marks[k].legend := FALSE ;

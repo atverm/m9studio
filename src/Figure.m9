@@ -153,7 +153,6 @@ TYPE
     ecolor : STR ;               (* ErrorBar.Color *)
     ewidth : F64 ;               (* ErrorBar.Width *)
     stairs : BOOL ;              (* Stairs: the line in steps *)
-    legend : BOOL ;              (* the first line's legend marker: Figure's (Marked) *)
   END ;
 
   (* a layer Figure draws over the lines: error bars at x, from lo to hi
@@ -166,7 +165,6 @@ TYPE
   END ;
 
 CONST
-  PlotR = 2.8 ;                (* Plot's marker, from its centre to its edge *)
   LegendR = 6.0 ;              (* the largest marker the legend's row holds *)
   ErrorInk = '#0b0b0b' ;       (* an error bar's colour when its ErrorBar has none *)
   Cap = 3.0 ;                  (* half an error bar's cap, in pixels *)
@@ -1292,7 +1290,7 @@ VAR
 BEGIN
   any := FALSE ;
   any := LEN (layers) > 0 ;
-  FOR i := 0 TO LEN (m) - 1 DO IF m[i].legend OR m[i].bar OR m[i].stairs THEN any := TRUE END END ;
+  FOR i := 0 TO LEN (m) - 1 DO IF m[i].bar OR m[i].stairs THEN any := TRUE END END ;
   IF NOT any THEN RETURN svg END ;
   at := Text.Find (svg, Rect) ;
   IF at < 0 THEN RETURN svg END ;
@@ -1329,7 +1327,6 @@ BEGIN
   FOR i := 0 TO LEN (layers) - 1 DO more := more + Layered (layers[i], c, l, t, r, b, y0, y1) END ;
   FOR i := 0 TO LEN (m) - 1 DO
     IF m[i].stairs THEN body := Stairs (body, c.lines[i].key) END ;
-    IF m[i].legend AND c.lines[i].width > 0.0 THEN head := Swatched (head, c.lines[i].key, m[i], FALSE) END ;
     IF m[i].bar THEN
       (* Plot's dots of the line with no pen go; its legend's becomes a
          square of the bars' colour *)
@@ -1564,16 +1561,11 @@ BEGIN
         lines[k].markPen := '' ;
         IF Has (spec, s + '.Pointer.Pen.Color') THEN lines[k].markPen := Hex (Str (spec, s + '.Pointer.Pen.Color', '')) END ;
         lines[k].markPenWidth := Num (spec, s + '.Pointer.Pen.Width', 0.0) ;
-        marks[k].shape := lines[k].shape ;
-        marks[k].r := Num (spec, s + '.Pointer.Size', PlotR) ;
-        marks[k].fill := lines[k].markFill ;
-        marks[k].pen := lines[k].markPen ;
-        marks[k].penw := lines[k].markPenWidth ;
+        marks[k].fill := '' ;              (* a bar's square in the legend: its key's colour *)
+        marks[k].pen := '' ;
+        marks[k].penw := 0.0 ;
         (* the marker on a drawn line's legend key: Plot's (markLegend) *)
         lines[k].markLegend := lines[k].marks AND On (spec, s + '.Pointer.Legend', TRUE) ;
-        (* Plot (ebf3e147) reads markLegend from its second line on; the
-           first line's marker is Figure's *)
-        marks[k].legend := lines[k].markLegend AND k = 0 ;
         marks[k].hex := KeyHex[key] ;
         marks[k].bar := Text.Eq (kind, 'Bar') ;
         marks[k].stairs := On (spec, s + '.Stairs', FALSE) ;
@@ -1604,7 +1596,6 @@ BEGIN
           lines[k].width := 0.0 ;
           lines[k].marks := FALSE ;
           lines[k].markLegend := FALSE ;
-          marks[k].legend := FALSE ;
           lines[k].shape := ''
         END ;
         names[k] := Str (spec, s + '.HoverTitle', lines[k].label) ;
