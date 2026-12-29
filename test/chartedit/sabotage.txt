@@ -14,3 +14,5 @@ a marker size not in the settings~it never said: spec {"Title":{"Text":"CO2, edi
 a marker style not drawn~it never said: shapes 12 diamonds~src/Figure.m9~        lines[k].shape := Text.Lower (Str (spec, s + '.Pointer.Style', 'Circle')) ;~        lines[k].shape := 'circle' ;
 no Bar among the kinds~it never said: bars 11~src/ChartEditor.m9~'Line' + Nl + 'Points' + Nl + 'Band' + Nl + 'Bar', 'Line', 160, 72)~'Line' + Nl + 'Points' + Nl + 'Band', 'Line', 160, 72)
 no Stairs in the settings~it never said: stairs 1~src/ChartEditor.m9~  c := Check (page, Scope.Series, 'Stairs', 'Stairs', 'FALSE', 520, 104, 140) ;~
+the minor ticks under another name~never said: spec {"Title":{"Text":"CO2, edited"},"LeftAxis":{"Title":{"Text":"ppm"},"Automatic":false,"Minimum":420,"Maximum":430},"BottomAxis":{"DateTime":true,"MinorTickCount"~src/ChartEditor.m9~'Minor ticks', 'MinorTickCount', '0'~'Minor ticks', 'MinorTicks', '0'
+the minor grid not drawn~never said: minor yes~src/Figure.m9~  a.minorGrid := On (spec, axis + '.MinorGrid.Visible', FALSE) ;~  a.minorGrid := FALSE ;

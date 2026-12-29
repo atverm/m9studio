@@ -1,0 +1,17 @@
+# test/figure.sh: a time chart's axes (Plot's layout): increment, label format and angle, ticks, grid, minor ticks
+str Title.Text Axes
+str LeftAxis.Title.Text ppm
+put BottomAxis.DateTime true
+str BottomAxis.Increment P3M
+put BottomAxis.Labels {"Visible":true,"Format":"mmm yy","Angle":30,"Font":{"Size":11,"Color":"#226644"}}
+put BottomAxis.Ticks {"Visible":true,"Length":8,"Inner":true}
+put BottomAxis.Grid {"Visible":true,"Style":"Dash","Color":"#cc8800","Width":2}
+put BottomAxis.MinorTickCount 2
+put BottomAxis.MinorGrid {"Visible":true}
+put LeftAxis.Increment 0.5
+put LeftAxis.Labels {"Format":".2","Font":{"Size":12,"Color":"#884400"}}
+put LeftAxis.Ticks {"Visible":true,"Length":6}
+put LeftAxis.Grid {"Visible":false}
+add Monthly Line
+str Series[0].Title monthly
+put Series[0].Data {"X":["2024-01-15T00:00:00Z","2024-02-15T00:00:00Z","2024-03-15T00:00:00Z","2024-04-15T00:00:00Z","2024-05-15T00:00:00Z","2024-06-15T00:00:00Z","2024-07-15T00:00:00Z","2024-08-15T00:00:00Z","2024-09-15T00:00:00Z","2024-10-15T00:00:00Z","2024-11-15T00:00:00Z","2024-12-15T00:00:00Z"],"Y":[421.2,421.9,422.6,423.1,422.4,421.0,419.8,419.1,419.6,420.4,421.3,422.1]}

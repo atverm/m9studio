@@ -114,3 +114,16 @@ gone
 wait 1
 click 545 58
 until stairs 1
+until minor no
+rclick 200 150
+window Chart settings
+click 111 25
+click 657 312
+click 657 312
+click 571 338
+click 570 416
+gone
+wait 1
+click 545 58
+until spec {"Title":{"Text":"CO2, edited"},"LeftAxis":{"Title":{"Text":"ppm"},"Automatic":false,"Minimum":420,"Maximum":430},"BottomAxis":{"DateTime":true,"MinorTickCount":2,"MinorGrid":{"Visible":true}},"Series":[{"Name":"Trend","Title":"trend","LinePen":{"Style":"Dash"},"Stairs":true},{"Name":"Monthly","Title":"monthly mean","Color":"#000000","Pointer":{"Visible":true,"Style":"Diamond","Size":6},"Kind":"Bar"}]}
+until minor yes

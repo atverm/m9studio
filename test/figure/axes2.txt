@@ -1,0 +1,12 @@
+# test/figure.sh: a hidden time axis and a logarithmic value axis with its minor ticks; a value at or below 0 not drawn
+str Title.Text Logarithmic
+str LeftAxis.Title.Text counts
+put BottomAxis.DateTime true
+put BottomAxis.Visible false
+put LeftAxis.Logarithmic true
+put LeftAxis.MinorTickCount 1
+put LeftAxis.Ticks {"Visible":true,"Length":7}
+put LeftAxis.Labels {"Format":"0"}
+add Counts Line
+str Series[0].Title counts
+put Series[0].Data {"X":["2024-01-01T00:00:00Z","2024-01-02T00:00:00Z","2024-01-03T00:00:00Z","2024-01-04T00:00:00Z","2024-01-05T00:00:00Z","2024-01-06T00:00:00Z"],"Y":[3.0,40.0,0.0,700.0,2500.0,12.0]}

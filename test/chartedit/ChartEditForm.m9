@@ -30,6 +30,7 @@ CONST
   Black = '#000000' ;
   Shaped = '<path class="cv-mark' ;   (* Plot's triangles, diamonds and crosses *)
   Bars = '<rect class="cv-bar' ;   (* Figure's bars on a time axis *)
+  Minor = 'class="cv-grid cv-minor"' ;   (* Plot's minor grid lines *)
   Dashed = 'stroke-dasharray' ;
 
 (* the figure spec and two series of twelve months: a line with a gap,
@@ -172,6 +173,7 @@ BEGIN
   Io.WriteLine ($'shapes ${Diamonds (svg)} diamonds') ;
   Io.WriteLine ($'bars ${Times (svg, Bars)}') ;
   Io.WriteLine ($'stairs ${Steps (svg)}') ;
+  IF Times (svg, Minor) > 0 THEN Io.WriteLine ('minor yes') ELSE Io.WriteLine ('minor no') END ;
   Io.Flush ()
 EXCEPT
 | IndexError, ValueRange : Io.WriteLine ('figure none') ; Io.Flush ()

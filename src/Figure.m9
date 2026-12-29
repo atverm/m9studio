@@ -13,7 +13,10 @@ DEFINITION MODULE Figure ;
      on a time axis (BottomAxis.DateTime) Plot.Chart: the title and
        SubTitle, both axis titles, the Fonts of titles, axis titles, tick
        labels and legend, the background Color, the Frame, the Legend
-       (Visible, Alignment), both ranges, Line series with their width,
+       (Visible, Alignment), both ranges, each axis' look (Visible,
+       Increment or Count, Ticks: Visible, Inner, Length; Labels: Visible,
+       Format, Angle, Font; Grid: Visible, Style, Color, Width;
+       MinorTickCount, MinorGrid.Visible; LeftAxis.Logarithmic), Line series with their width,
        line style, markers (Pointer: Visible, Style, Size, Color, Pen,
        Legend) and end label, a
        band in two depths (Band series with a Depth: Inner, Outer or
@@ -32,8 +35,8 @@ DEFINITION MODULE Figure ;
        Scatter's): every other series shown, paired with the reference,
        a case placed by the ratio of their standard deviations and their
        correlation (Stats.Std, Stats.Corr, Plot.RenderTaylor).
-   The rest (fonts, grids, ticks, labels, the legend, the frame) is kept
-   in the spec and drawn when PlotSpec is. *)
+   The rest (the right and top axes, a number axis' look) is kept in the
+   spec and drawn when PlotSpec is. *)
 
 TYPE
   (* the values of one series, which a program gives at run time *)
@@ -133,6 +136,7 @@ IMPLEMENTATION MODULE Figure ;
 
 IMPORT Faults ;
 IMPORT Fmt ;
+IMPORT Io ;
 IMPORT Json ;
 IMPORT Math ;
 IMPORT Plot ;
@@ -1394,6 +1398,67 @@ BEGIN
   RETURN f
 END FontAt ;
 
+(* a value axis' Labels.Format as Plot's: Fmt's hole '.2' is '0.00', and
+   '0', '0.0', '0.00' are Plot's own.  Other text is '': Plot's choice *)
+PROCEDURE Decimals (RO format: STR) : STR =
+VAR
+  n, i : I64 ;
+  s : STR ;
+BEGIN
+  IF Text.BLen (format) >= 2 AND Text.BIs (format, 0, '.') AND Text.AllDigits (SLICE (format, 1, Text.BLen (format) - 1)) THEN
+    n := Io.ParseI64 (SLICE (format, 1, Text.BLen (format) - 1)) ;
+    IF n > 12 THEN RETURN '' END ;
+    s := '0' ;
+    IF n > 0 THEN s := '0.' END ;
+    FOR i := 1 TO n DO s := s + '0' END ;
+    RETURN s
+  END ;
+  IF Text.Eq (format, '0') THEN RETURN format END ;
+  IF Text.BLen (format) >= 3 AND Text.BIs (format, 0, '0') AND Text.BIs (format, 1, '.')
+     AND Text.AllIn (SLICE (format, 2, Text.BLen (format) - 2), '0') THEN RETURN format END ;
+  RETURN ''
+EXCEPT
+| ValueRange : RETURN ''
+END Decimals ;
+
+(* one axis of the spec (BottomAxis, LeftAxis) as Plot's look of it; what
+   the spec leaves out is zero, Plot's own.  time: the time axis, whose
+   Increment is a duration ('P1Y') and whose Format is the time tokens *)
+PROCEDURE Axised (RO spec, axis: STR ; time: BOOL) : Plot.AxisLook =
+VAR
+  a : Plot.AxisLook ;
+BEGIN
+  a.hidden := NOT On (spec, axis + '.Visible', TRUE) ;
+  a.step := 0.0 ;
+  a.increment := '' ;
+  IF time THEN a.increment := Str (spec, axis + '.Increment', '')
+  ELSE a.step := Num (spec, axis + '.Increment', 0.0) END ;
+  a.count := 0 ;
+  IF Num (spec, axis + '.Count', 0.0) >= 1.0 THEN a.count := I64 (Num (spec, axis + '.Count', 0.0)) END ;
+  a.ticks := '' ;
+  IF NOT On (spec, axis + '.Ticks.Visible', TRUE) THEN a.ticks := 'none'
+  ELSIF On (spec, axis + '.Ticks.Inner', FALSE) THEN a.ticks := 'inside'
+  ELSIF Has (spec, axis + '.Ticks') THEN a.ticks := 'outside' END ;
+  a.tickLen := Num (spec, axis + '.Ticks.Length', 0.0) ;
+  a.noLabels := NOT On (spec, axis + '.Labels.Visible', TRUE) ;
+  a.format := Str (spec, axis + '.Labels.Format', '') ;
+  IF NOT time THEN a.format := Decimals (a.format) END ;
+  a.angle := Num (spec, axis + '.Labels.Angle', 0.0) ;
+  a.font := FontAt (spec, axis + '.Labels.Font') ;
+  a.noGrid := NOT On (spec, axis + '.Grid.Visible', TRUE) ;
+  a.gridColor := '' ;
+  IF Has (spec, axis + '.Grid.Color') THEN a.gridColor := Hex (Str (spec, axis + '.Grid.Color', '')) END ;
+  a.gridWidth := Num (spec, axis + '.Grid.Width', 0.0) ;
+  a.gridDash := Dash (Str (spec, axis + '.Grid.Style', 'Solid')) ;
+  a.minor := 0 ;
+  IF Num (spec, axis + '.MinorTickCount', 0.0) >= 1.0 THEN a.minor := I64 (Num (spec, axis + '.MinorTickCount', 0.0)) END ;
+  a.minorGrid := On (spec, axis + '.MinorGrid.Visible', FALSE) ;
+  a.log := NOT time AND On (spec, axis + '.Logarithmic', FALSE) ;
+  RETURN a
+EXCEPT
+| ValueRange : RETURN a
+END Axised ;
+
 (* the chart's frame as the spec says it: the subtitle, the bottom axis'
    title, the background, the fonts, the frame and the legend.  What the
    spec leaves out stays Plot's own *)
@@ -1425,7 +1490,9 @@ BEGIN
      Left is drawn above, Plot having no column at the left *)
   at := Str (spec, 'Legend.Alignment', 'Top') ;
   c.legendAt := '' ;
-  IF Text.Eq (at, 'Bottom') THEN c.legendAt := 'bottom' ELSIF Text.Eq (at, 'Right') THEN c.legendAt := 'right' END
+  IF Text.Eq (at, 'Bottom') THEN c.legendAt := 'bottom' ELSIF Text.Eq (at, 'Right') THEN c.legendAt := 'right' END ;
+  c.xAxis := Axised (spec, 'BottomAxis', TRUE) ;
+  c.yAxis := Axised (spec, 'LeftAxis', FALSE)
 END Framed ;
 
 (* the figure on a time axis, by Plot.Chart *)

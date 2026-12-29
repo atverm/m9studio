@@ -8,12 +8,13 @@ so that both sides work at once.
 ## The branch m9-develop (2026-12-29)
 
 What m9 develop has added since 0.33.1 is connected on the branch
-`m9-develop`, built with m9c from m9 develop (8c7f42f6, 0.34.0-dev):
+`m9-develop`, built with m9c from m9 develop (371e67f1, 0.34.0-dev):
 `M9C=<m9 develop>/out/m9c`, the corpus and runtime beside it.  main
 keeps building with the released 0.33.1.  The branch merges into main
 when m9 0.34.0 is released and `tools/m9win.pin` names its Windows zip.
-Until then the Windows builds of the branch cannot be made: they take
-the corpus from 0.33.1's zip.
+Its Windows programs are cross-built on Linux with the same m9c
+(build-windows.sh); a build on Windows itself takes the corpus from
+0.33.1's zip and cannot be made until then.
 
 On the branch:
 - the map grid's six palettes (Plot.Cmap: Viridis, Coolwarm, Cividis,
@@ -25,11 +26,18 @@ On the branch:
   size, Pointer.Color, Pointer.Pen) and the frame: SubTitle, the bottom
   axis' title, the background, the Fonts, Frame and Legend.  Figure
   keeps its layers: bars, error bars, stairs, joins, band opacity and
-  edges, the inner band's colour, a bar series' square in the legend.
+  edges, the inner band's colour, a bar series' square in the legend;
+- each axis' look (Plot.AxisLook): Visible, Increment (a duration on the
+  time axis, a step on the value axis) or Count, Ticks (Visible, Inner,
+  Length), Labels (Visible, Format in the time tokens or `.2` decimals,
+  Angle, Font), Grid (Visible, Style, Color, Width), MinorTickCount,
+  MinorGrid.Visible and LeftAxis.Logarithmic.  draw.py works out from the
+  spec and the data where each line, tick and label falls, its text by
+  strftime, its angle, length, colour and dash (test/figure/axes*.txt);
+  the editor's Axes tab has every one.
 
-Still to come from m9: the axes batch (Increment, ticks, label formats,
-grid, minor ticks), then the logarithmic time chart and the right and
-top axes.
+Still to come: the right and top axes (Plot's ae7f40f9: rightAxis,
+topAxis, Trace.right and top), then PlotSpec.
 
 ## A. The rest of the JSON shape, for time-series charts and the frame
 

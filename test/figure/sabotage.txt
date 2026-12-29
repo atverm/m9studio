@@ -55,3 +55,25 @@ a hidden legend drawn~a legend the spec does not show~  c.noLegend := NOT On (sp
 the legend not put at the bottom~the legend not at the Bottom~  IF Text.Eq (at, 'Bottom') THEN c.legendAt := 'bottom' ELSIF~  IF FALSE THEN c.legendAt := 'bottom' ELSIF
 the legend not put at the right~the legend not at the Right~ELSIF Text.Eq (at, 'Right') THEN c.legendAt := 'right' END~ELSIF FALSE THEN c.legendAt := 'right' END
 Plot's legend marker not asked for~Daily: 0 markers in the legend~        lines[k].markLegend := lines[k].marks AND On (spec, s + '.Pointer.Legend', TRUE) ;~        lines[k].markLegend := FALSE ;
+a hidden axis drawn~a hidden time axis drawn~  a.hidden := NOT On (spec, axis + '.Visible', TRUE) ;~  a.hidden := FALSE ;
+the time axis' increment ignored~time axis: grid lines at~  IF time THEN a.increment := Str (spec, axis + '.Increment', '')~  IF time THEN a.increment := ''
+the value axis' step ignored~not one step~  ELSE a.step := Num (spec, axis + '.Increment', 0.0) END ;~  ELSE a.step := 0.0 END ;
+the value axis' count ignored~grid lines for about~  IF Num (spec, axis + '.Count', 0.0) >= 1.0 THEN a.count :=~  IF FALSE THEN a.count :=
+hidden ticks drawn~ticks the spec hides~  IF NOT On (spec, axis + '.Ticks.Visible', TRUE) THEN a.ticks := 'none'~  IF FALSE THEN a.ticks := 'none'
+inner ticks drawn outside~ticks not from~  ELSIF On (spec, axis + '.Ticks.Inner', FALSE) THEN a.ticks := 'inside'~  ELSIF FALSE THEN a.ticks := 'inside'
+the value axis' ticks left out~ticks at the~  ELSIF Has (spec, axis + '.Ticks') THEN a.ticks := 'outside' END ;~  ELSIF FALSE THEN a.ticks := 'outside' END ;
+the tick length ignored~ticks not from~  a.tickLen := Num (spec, axis + '.Ticks.Length', 0.0) ;~  a.tickLen := 0.0 ;
+hidden labels drawn~labels the spec hides~  a.noLabels := NOT On (spec, axis + '.Labels.Visible', TRUE) ;~  a.noLabels := FALSE ;
+the time format ignored~time axis: labels~  a.format := Str (spec, axis + '.Labels.Format', '') ;~  a.format := '' ;
+one decimal short~not with 2 decimals~    FOR i := 1 TO n DO s := s + '0' END ;~    FOR i := 2 TO n DO s := s + '0' END ;
+the label angle ignored~turned~  a.angle := Num (spec, axis + '.Labels.Angle', 0.0) ;~  a.angle := 0.0 ;
+an axis' own label font ignored~a tick label: font size~  a.font := FontAt (spec, axis + '.Labels.Font') ;~  a.font := FontAt (spec, 'None') ;
+a hidden grid drawn~grid lines the spec does not show~  a.noGrid := NOT On (spec, axis + '.Grid.Visible', TRUE) ;~  a.noGrid := FALSE ;
+the grid colour ignored~grid line: not in~  IF Has (spec, axis + '.Grid.Color') THEN a.gridColor :=~  IF FALSE THEN a.gridColor :=
+the grid width ignored~ wide~  a.gridWidth := Num (spec, axis + '.Grid.Width', 0.0) ;~  a.gridWidth := 0.0 ;
+the grid style ignored~dashed~  a.gridDash := Dash (Str (spec, axis + '.Grid.Style', 'Solid')) ;~  a.gridDash := '' ;
+minor ticks ignored~minor ticks at~  IF Num (spec, axis + '.MinorTickCount', 0.0) >= 1.0 THEN a.minor :=~  IF FALSE THEN a.minor :=
+the minor grid ignored~minor grid at~  a.minorGrid := On (spec, axis + '.MinorGrid.Visible', FALSE) ;~  a.minorGrid := FALSE ;
+a logarithmic axis drawn straight~powers of ten~  a.log := NOT time AND On (spec, axis + '.Logarithmic', FALSE) ;~  a.log := FALSE ;
+the left axis' look not given~not one step~  c.yAxis := Axised (spec, 'LeftAxis', FALSE)~  c.yAxis := Axised (spec, 'None', FALSE)
+the bottom axis read as a value axis~time axis: grid lines at~  c.xAxis := Axised (spec, 'BottomAxis', TRUE)~  c.xAxis := Axised (spec, 'BottomAxis', FALSE)

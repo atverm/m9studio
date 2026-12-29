@@ -1,0 +1,14 @@
+# test/figure.sh: a value axis with about two lines and no labels, dotted; a time axis by the month without ticks or grid
+str Title.Text Counted
+str LeftAxis.Title.Text ppm
+put BottomAxis.DateTime true
+str BottomAxis.Increment P1M
+put BottomAxis.Labels {"Format":"yyyy-mm"}
+put BottomAxis.Ticks {"Visible":false}
+put BottomAxis.Grid {"Visible":false}
+put LeftAxis.Count 2
+put LeftAxis.Labels {"Visible":false}
+put LeftAxis.Grid {"Visible":true,"Style":"Dot","Color":"#3366cc","Width":1.5}
+add Daily Line
+str Series[0].Title daily
+put Series[0].Data {"X":["2024-03-10T00:00:00Z","2024-04-02T00:00:00Z","2024-05-20T00:00:00Z","2024-06-11T00:00:00Z","2024-07-30T00:00:00Z"],"Y":[410.0,415.5,412.25,418.0,409.5]}
