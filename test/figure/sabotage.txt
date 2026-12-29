@@ -96,3 +96,5 @@ the outer left axis' title lost~LeftOuterAxis' title~  IF On (spec, 'LeftOuterAx
 no titles made by unit~LeftAxis' title~  IF NOT any THEN RETURN END ;\n  FOR k := 0 TO 3 DO~  IF TRUE THEN RETURN END ;\n  FOR k := 0 TO 3 DO
 a title made by unit without its unit~LeftAxis' title~      IF first THEN u := Str (spec, s + '.Unit', '') ; first := FALSE END ;~      IF first THEN first := FALSE END ;
 an axis' colour ignored~a label not in~  IF Has (spec, axis + '.Color') THEN a.color :=~  IF FALSE THEN a.color :=
+
+PlotSpec never asked~drawn by Figure: planted, not PlotSpec~  by := 'PlotSpec' ;\n  RETURN svg~  by := 'Figure: planted' ;\n  RETURN Draw (spec, data, width, height)

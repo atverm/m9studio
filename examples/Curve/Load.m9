@@ -172,7 +172,7 @@ PROCEDURE Figured (RO dir, query, size: STR ; today: I64) : STR =
 VAR
   scratch : POOL ;
   q, fq : View.Query ;
-  drawn, figure, spec : STR ;
+  drawn, figure, spec, by : STR ;
   data : SLICE OF Figure.Data ;
 BEGIN
   q := View.Parse (scratch, query, today) ;
@@ -185,7 +185,7 @@ BEGIN
        document View.Figure draws (test/curvespec.sh), and a page cannot
        work one out *)
     spec := CurveSpec.Spec (scratch, dir, fq, data) ;
-    figure := Figure.Draw (spec, data, fq.width, fq.height) ;
+    figure := Figure.Picture (spec, data, fq.width, fq.height, by) ;
     drawn := ',"spec":' + Json.Quote (spec) + ',"data":' + CurveSpec.DataText (data)
            + ',"sha":' + Json.Quote (Hash.Hex (Hash.Sha256Of (OCTETS (figure))))
   END ;

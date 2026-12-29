@@ -32,9 +32,11 @@ TYPE
   (* Apply gives the chart its new spec: PlotChart.SetSpec *)
   Apply = PROCEDURE (chart: I64 ; RO spec: STR) RAISES Gui.GuiError ;
 
-PROCEDURE Open (chart: I64 ; RO current: STR ; RO data: SLICE OF Figure.Data ; apply: Apply) RAISES Gui.GuiError ;
+PROCEDURE Open (chart: I64 ; RO current: STR ; RO data: SLICE OF Figure.Data ; width, height: I64 ; apply: Apply) RAISES Gui.GuiError ;
   (* Open shows the window for chart, whose spec is current and whose
-     program gives it data (shown in the Data tab, not edited there) *)
+     program gives it data (shown in the Data tab, not edited there);
+     the chart is width by height, for the axes its figure takes (shown
+     as hints where the spec leaves them to Plot) *)
 
 PROCEDURE Window () : I64 ;
   (* the window, 0 before it was made: for the tests *)
@@ -51,6 +53,7 @@ IMPLEMENTATION MODULE ChartEditor ;
 
 IMPORT ChartData ;
 IMPORT Figure ;
+IMPORT PlotSpec ;
 IMPORT Fmt ;
 IMPORT Io ;
 IMPORT Text ;
@@ -94,6 +97,10 @@ VAR
   table : ChartData.Table ;
   added : SLICE OF F64 ;           (* rows added by hand, no value yet *)
   column : I64 ;                   (* the column the title field shows *)
+  (* the axes the chart's figure takes (PlotSpec.Chosen), in the order of
+     Axes: the hints of the fields the spec leaves to Plot *)
+  chosen : SLICE OF PlotSpec.AxisChosen ;
+  chartW, chartH : I64 ;
   series, axisAt : I64 ;           (* the series and the axis the fields show,
                                       -1 no series.  A field's event applies
                                       to those, never to what the list or the
@@ -169,6 +176,39 @@ BEGIN
   RETURN Figure.On (spec, AxisPath () + '.DateTime', FALSE)
 END TimeAxis ;
 
+(* what Plot takes for an axis field the spec leaves out: its Minimum,
+   Maximum, Increment or Labels.Format (PlotSpec.Chosen); '' none *)
+PROCEDURE Hint (RO path: STR) : STR =
+BEGIN
+  IF axisAt < 0 OR axisAt >= LEN (chosen) THEN RETURN '' END ;
+  IF Text.Eq (path, 'Minimum') THEN RETURN chosen[axisAt].minimum END ;
+  IF Text.Eq (path, 'Maximum') THEN RETURN chosen[axisAt].maximum END ;
+  IF Text.Eq (path, 'Increment') THEN RETURN chosen[axisAt].increment END ;
+  IF Text.Eq (path, 'Labels.Format') THEN RETURN chosen[axisAt].format END ;
+  RETURN ''
+EXCEPT
+| IndexError : RETURN ''
+END Hint ;
+
+(* s with the chosen axis' bounds both given: a bound the spec has not
+   is the one Plot takes now, so that PlotSpec reads a fixed range *)
+PROCEDURE Bounded (RO s: STR) : STR RAISES Gui.GuiError, Figure.BadPath =
+VAR
+  a, b, v, out : STR ;
+  i : I64 ;
+BEGIN
+  a := AxisPath () ;
+  out := s ;
+  FOR i := 0 TO 1 DO
+    IF i = 0 THEN b := 'Minimum' ELSE b := 'Maximum' END ;
+    v := Hint (b) ;
+    IF NOT Figure.Has (out, a + '.' + b) AND Text.BLen (v) > 0 THEN
+      IF TimeAxis () THEN out := Figure.PutStr (out, a + '.' + b, v) ELSE out := Figure.Put (out, a + '.' + b, v) END
+    END
+  END ;
+  RETURN out
+END Bounded ;
+
 (* a check box's default: TRUE, FALSE, or AXIS: true on a time axis and
    false on a value axis, as Plot's ticks are *)
 PROCEDURE Ticked (RO f: Field) : BOOL RAISES Gui.GuiError =
@@ -241,7 +281,9 @@ BEGIN
     Gui.SetNumber (f.control, Gui.Prop.Value, I64 (n + 0.5))
   | Choice : Gui.SetNumber (f.control, Gui.Prop.ItemIndex, Place (f.items, Figure.Str (spec, path, f.default)))
   | Colour : Gui.SetText (f.control, Figure.Hex (Figure.Str (spec, path, f.default)))
-  | Words, Bound, Step : Gui.SetText (f.control, TextAt (path))
+  | Words, Bound, Step :
+    Gui.SetText (f.control, TextAt (path)) ;
+    IF f.scope = Scope.Axis THEN Gui.SetString (f.control, Gui.Prop.TextHint, Hint (f.path)) END
   END
 EXCEPT
 | ValueRange : Io.ErrLine ('ChartEditor: no number at ' + f.path)
@@ -345,7 +387,7 @@ BEGIN
   filling := TRUE ;
   Gui.SetOn (auto, Gui.Prop.Checked, FALSE) ;
   filling := FALSE ;
-  RETURN Figure.Put (spec, a, 'false')
+  RETURN Bounded (Figure.Put (spec, a, 'false'))
 END Manual ;
 
 (* the spec with what field f says now: as it was when the field says
@@ -411,6 +453,7 @@ PROCEDURE Give (RO s: STR) RAISES Gui.GuiError =
 BEGIN
   spec := Text.Keep (pool, s) ;
   Apply0 (spec) ;
+  chosen := Figure.Chosen (pool, spec, given, chartW, chartH) ;
   filling := TRUE ;
   Gui.SetText (export, Figure.Pretty (spec)) ;
   filling := FALSE ;
@@ -505,7 +548,9 @@ BEGIN
     Give (s) ;
     Fill (Scope.Axis)
   ELSIF Figure.On (s, a + '.Automatic', TRUE) THEN
-    Give (Figure.Put (s, a + '.Automatic', 'false'))
+    (* the range fixed where it is now: both bounds, from Plot *)
+    Give (Bounded (Figure.Put (s, a + '.Automatic', 'false'))) ;
+    Fill (Scope.Axis)
   END
 END Automatic ;
 
@@ -565,7 +610,15 @@ BEGIN
     FillList (series) ;
     filling := FALSE
   END ;
-  IF fields[at].scope = Scope.Axis AND Text.Eq (fields[at].path, 'DateTime') THEN Fill (Scope.Axis) END
+  IF fields[at].scope = Scope.Axis AND Text.Eq (fields[at].path, 'DateTime') THEN Fill (Scope.Axis) END ;
+  (* a bound typed: the other, fixed at Plot's value (Bounded), is shown;
+     not the one being typed in, which a refill would take from under the
+     keys *)
+  IF fields[at].sort = Sorts.Bound THEN
+    FOR i := 0 TO nfields - 1 DO
+      IF i # at AND fields[i].scope = Scope.Axis AND fields[i].sort = Sorts.Bound THEN FillOne (fields[i]) END
+    END
+  END
 EXCEPT
 | Gui.GuiError (why) : filling := FALSE ; Io.ErrLine ('ChartEditor: ' + why)
 | Figure.BadPath (path, what) : Io.ErrLine ('ChartEditor: ' + path + ': ' + what)
@@ -804,7 +857,7 @@ EXCEPT
 | IndexError : RETURN c
 END Copied ;
 
-PROCEDURE Open (chart: I64 ; RO current: STR ; RO data: SLICE OF Figure.Data ; apply: Apply) RAISES Gui.GuiError =
+PROCEDURE Open (chart: I64 ; RO current: STR ; RO data: SLICE OF Figure.Data ; width, height: I64 ; apply: Apply) RAISES Gui.GuiError =
 VAR
   i : I64 ;
 BEGIN
@@ -824,6 +877,10 @@ BEGIN
   END ;
   added := NEW (pool, F64, 0) ;
   column := 0 ;
+  chartW := width ;
+  chartH := height ;
+  IF chartW <= 0 OR chartH <= 0 THEN chartW := 640 ; chartH := 400 END ;
+  chosen := Figure.Chosen (pool, spec, given, chartW, chartH) ;
   Gui.SetText (note, '') ;
   FillData () ;
   filling := TRUE ;

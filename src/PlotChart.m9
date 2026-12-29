@@ -49,6 +49,11 @@ PROCEDURE SetFigures (chart: I64 ; RO picture, page: STR) RAISES Gui.GuiError ;
      a browser takes it (Plot.Chart's style: its light and dark); a page
      draws picture when page is '' *)
 
+PROCEDURE DrawnBy (chart: I64) : STR RAISES Gui.GuiError ;
+  (* who drew the chart's figure from its spec: 'PlotSpec' (m9's
+     PlotSpec.Render), or 'Figure: ' and why PlotSpec would not; '' when
+     it was not drawn from a spec (Figure.Picture) *)
+
 PROCEDURE Figure (chart: I64) : STR RAISES Gui.GuiError ;
   (* the document it shows, '' before any *)
 
@@ -119,6 +124,7 @@ TYPE
     ndata : I64 ;
     drawnW, drawnH : I64 ;       (* the size svg was last drawn for from spec, 0 never *)
     stale : BOOL ;               (* spec or data changed since *)
+    drawer : STR ;               (* who drew svg: PlotSpec, or Figure and why (Figure.Picture) *)
     userEdit : BOOL ;            (* a right click opens ChartEditor *)
     zoomed : BOOL ;              (* drawn in the zoom's window *)
     zx0, zx1, zy0, zy1 : F64 ;   (* the zoom: days since the epoch, and values *)
@@ -159,6 +165,7 @@ BEGIN
   held[count].hovered := -1 ;
   held[count].refused := '' ;
   held[count].spec := '' ;
+  held[count].drawer := '' ;
   held[count].data := NEW (pool, Figure.Data, 0) ;
   held[count].ndata := 0 ;
   held[count].drawnW := 0 ;
@@ -356,12 +363,15 @@ END Zoom ;
 (* the figure of held[p]'s spec, drawn w by h when it was drawn for
    another size or not at all *)
 PROCEDURE Drawn (p, w, h: I64) RAISES Gui.GuiError, IndexError =
+VAR
+  by : STR ;
 BEGIN
   IF Text.BLen (held[p].spec) = 0 OR (NOT held[p].stale AND held[p].drawnW = w AND held[p].drawnH = h) THEN RETURN END ;
   held[p].stale := FALSE ;
   held[p].drawnW := w ;
   held[p].drawnH := h ;
-  held[p].svg := Text.Keep (pool, Figure.Draw (Shown (p), SLICE (held[p].data, 0, held[p].ndata), w, h)) ;
+  held[p].svg := Text.Keep (pool, Figure.Picture (Shown (p), SLICE (held[p].data, 0, held[p].ndata), w, h, by)) ;
+  held[p].drawer := Text.Keep (pool, by) ;
   held[p].page := '' ;
   held[p].w := 0 ;
   held[p].refused := '' ;
@@ -380,6 +390,7 @@ BEGIN
   held[p].svg := Text.Keep (pool, picture) ;
   held[p].page := Text.Keep (pool, page) ;
   held[p].spec := '' ;
+  held[p].drawer := '' ;
   held[p].w := 0 ;                         (* the picture is made again *)
   held[p].refused := '' ;
   Hover (chart, p, -1) ;
@@ -388,6 +399,13 @@ BEGIN
 EXCEPT
 | IndexError : RAISE Gui.GuiError ('the figure has no place')
 END SetFigures ;
+
+PROCEDURE DrawnBy (chart: I64) : STR RAISES Gui.GuiError =
+BEGIN
+  RETURN held[Of (chart)].drawer
+EXCEPT
+| IndexError : RETURN ''
+END DrawnBy ;
 
 PROCEDURE Figure (chart: I64) : STR RAISES Gui.GuiError =
 VAR
@@ -653,7 +671,7 @@ BEGIN
   p := Of (control) ;
   IF event = Gui.Event.MouseDown AND Gui.MouseButton () = 1 THEN       (* the right one *)
     IF held[p].userEdit AND Text.BLen (held[p].spec) > 0 THEN
-      ChartEditor.Open (control, held[p].spec, SLICE (held[p].data, 0, held[p].ndata), SetSpec) ;
+      ChartEditor.Open (control, held[p].spec, SLICE (held[p].data, 0, held[p].ndata), held[p].drawnW, held[p].drawnH, SetSpec) ;
       RETURN Gui.Keeps
     END ;
     RETURN 0

@@ -7,8 +7,11 @@ the readout's own names lost~band=gray~src/Figure.m9~      names[k + j] := Str (
 a month's name in the readout as a number~differs at~src/Figure.m9~out := out + Plot.MonthName (m) ; i := i + 3~out := out + Fmt.I64Pad (m, 2, TRUE) ; i := i + 3
 a reference's value at another month~differs at~src/Figure.m9~      IF PeriodOf (x[i], unit) = want THEN RETURN y[i] END~      IF PeriodOf (x[i], unit) = want + 1 THEN RETURN y[i] END
 an empty series dropped~end=2025-03-03~src/Figure.m9~    IF Text.Eq (data[k].name, name) THEN d := data[k] ; RETURN TRUE END~    IF Text.Eq (data[k].name, name) AND LEN (data[k].x) > 0 THEN d := data[k] ; RETURN TRUE END
-a fixed value axis not kept~ymin=405~src/Figure.m9~  IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN~  IF FALSE THEN
+a fixed value axis not kept~ymin=405~src/Figure.m9~  IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN\n    c.y0 := Num~  IF FALSE THEN\n    c.y0 := Num
 the gas's decimals not kept~gas=ch4~src/Figure.m9~    dec := I64 (Num (spec, 'Hover.Decimals', 2.0)) ;~    dec := 2 ;
 the median as thin as the rest~differs at~examples/Curve/CurveSpec.m9~  spec := Figure.Put (spec, sp + '.LinePen', '{"Width":3}') ;~  spec := Figure.Put (spec, sp + '.LinePen', '{"Width":2}') ;
 a band's Depth not read~differs at~src/Figure.m9~        depth := Str (spec, s + '.Depth', 'Both') ;~        depth := 'Both' ;
 a readout period coarser than its format~differs at~src/Figure.m9~  IF Text.Contains (format, 'mm') THEN RETURN 2 END ;~  IF Text.Contains (format, 'mm') THEN RETURN 1 END ;
+the program's values not given to PlotSpec~differs at~src/Figure.m9~    ELSE PlotSpec.SetData (ps, data[i].name, data[i].x, data[i].y) END~    ELSE END
+a band's edges given as values~drawn by Figure~src/Figure.m9~    IF LEN (data[i].low) > 0 THEN PlotSpec.SetBand (ps, data[i].name, data[i].x, data[i].low, data[i].high)~    IF LEN (data[i].low) > 0 THEN PlotSpec.SetData (ps, data[i].name, data[i].x, data[i].low)
+PlotSpec's figure not taken~drawn by Figure: planted~src/Figure.m9~  by := 'PlotSpec' ;\n  RETURN svg~  by := 'Figure: planted' ;\n  RETURN Draw (spec, data, width, height)

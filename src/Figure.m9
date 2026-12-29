@@ -46,6 +46,8 @@ DEFINITION MODULE Figure ;
    The rest (a number axis' look; error bars on a second axis) is kept
    in the spec and drawn when PlotSpec is. *)
 
+IMPORT PlotSpec ;
+
 TYPE
   (* the values of one series, which a program gives at run time *)
   Data = RECORD
@@ -142,6 +144,20 @@ PROCEDURE Draw (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : ST
      Data in the spec (X as RFC 3339 times on a time axis); a series with
      neither is left out. *)
 
+PROCEDURE Chosen (VAR pool: POOL ; RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : SLICE OF PlotSpec.AxisChosen ;
+  (* Chosen answers, in pool, the axes PlotSpec's figure of spec and data
+     takes (PlotSpec.Chosen): for Bottom, Left, Right, Top, LeftOuter and
+     RightOuter their Minimum, Maximum, Increment and Labels.Format as
+     the spec would write them.  None when PlotSpec refuses the spec *)
+
+PROCEDURE Picture (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64 ; VAR by: STR) : STR RAISES ValueRange ;
+  (* Picture answers the figure as m9's PlotSpec draws it: Read of spec,
+     data given by SetData and SetBand, then Render; by is then
+     'PlotSpec'.  Where PlotSpec refuses the spec (a name it does not
+     know, or what Render does not draw yet: bars, stairs, error bars, a
+     chart on a value axis ...), or the data has error bars, Picture is
+     Draw's figure, and by says 'Figure: ' and why *)
+
 END Figure.
 
 
@@ -153,6 +169,7 @@ IMPORT Io ;
 IMPORT Json ;
 IMPORT Math ;
 IMPORT Plot ;
+IMPORT PlotSpec ;
 IMPORT Sort ;
 IMPORT Stats ;
 IMPORT Text ;
@@ -2229,5 +2246,69 @@ BEGIN
   IF On (spec, 'BottomAxis.DateTime', FALSE) THEN RETURN Timed (spec, data, width, height) END ;
   RETURN Numbered (spec, data)
 END Draw ;
+
+(* the figure by PlotSpec where it draws the spec, else by Draw *)
+PROCEDURE Picture (RO spec: STR ; RO data: SLICE OF Data ; width, height: I64 ; VAR by: STR) : STR RAISES ValueRange =
+VAR
+  ps : PlotSpec.Spec ;
+  pool : POOL ;
+  i : I64 ;
+  svg : STR ;
+BEGIN
+  FOR i := 0 TO LEN (data) - 1 DO
+    IF LEN (data[i].error) > 0 THEN
+      by := 'Figure: the program gives ' + data[i].name + ' error bars' ;
+      RETURN Draw (spec, data, width, height)
+    END
+  END ;
+  ps := Given (pool, spec, data) ;
+  svg := PlotSpec.Render (ps, width, height) ;
+  by := 'PlotSpec' ;
+  RETURN svg
+EXCEPT
+| PlotSpec.BadSpec (path, what) :
+  by := 'Figure: ' + path + ': ' + what ;
+  RETURN Draw (spec, data, width, height)
+| IndexError :
+  by := 'Figure: no such value' ;
+  RETURN Draw (spec, data, width, height)
+END Picture ;
+
+(* spec read by PlotSpec, with the program's values *)
+PROCEDURE Given (VAR pool: POOL ; RO spec: STR ; RO data: SLICE OF Data) : PlotSpec.Spec RAISES PlotSpec.BadSpec, ValueRange, IndexError =
+VAR
+  ps : PlotSpec.Spec ;
+  i : I64 ;
+BEGIN
+  ps := PlotSpec.Read (pool, spec) ;
+  FOR i := 0 TO LEN (data) - 1 DO
+    IF LEN (data[i].low) > 0 THEN PlotSpec.SetBand (ps, data[i].name, data[i].x, data[i].low, data[i].high)
+    ELSE PlotSpec.SetData (ps, data[i].name, data[i].x, data[i].y) END
+  END ;
+  RETURN ps
+END Given ;
+
+PROCEDURE Chosen (VAR pool: POOL ; RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : SLICE OF PlotSpec.AxisChosen =
+VAR
+  c, out : SLICE OF PlotSpec.AxisChosen ;
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO LEN (data) - 1 DO
+    IF LEN (data[i].error) > 0 THEN RETURN NEW (pool, PlotSpec.AxisChosen, 0) END
+  END ;
+  c := PlotSpec.Chosen (Given (pool, spec, data), width, height) ;
+  out := NEW (pool, PlotSpec.AxisChosen, LEN (c)) ;
+  FOR i := 0 TO LEN (c) - 1 DO
+    out[i].drawn := c[i].drawn ;
+    out[i].minimum := Text.Keep (pool, c[i].minimum) ;
+    out[i].maximum := Text.Keep (pool, c[i].maximum) ;
+    out[i].increment := Text.Keep (pool, c[i].increment) ;
+    out[i].format := Text.Keep (pool, c[i].format)
+  END ;
+  RETURN out
+EXCEPT
+| PlotSpec.BadSpec (path, what) : RETURN NEW (pool, PlotSpec.AxisChosen, 0)
+| ValueRange, IndexError : RETURN NEW (pool, PlotSpec.AxisChosen, 0)
+END Chosen ;
 
 END Figure.

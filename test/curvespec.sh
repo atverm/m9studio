@@ -1,8 +1,9 @@
 #!/bin/sh
 # curvespec.sh holds Curve's figure as a figure spec (examples/Curve/
 # CurveSpec.m9) to Curve's own figure: for each request of
-# test/curvespec/requests.txt, on test/curve's fixture, Figure.Draw of the
-# spec and its values must be the very bytes View.Figure draws through
+# test/curvespec/requests.txt, on test/curve's fixture, m9's PlotSpec.Render
+# of the spec and its values (Figure.Picture, which must not fall back to
+# Figure.Draw) must be the very bytes View.Figure draws through
 # Plot.Chart (m9curve's code, which test/curve.sh holds to m9curve's
 # references).  The requests cover both gases, every band, the references,
 # one to four stations, hourly points (with hours and without), a fixed
@@ -20,4 +21,4 @@ if ! "$W/check" "$HERE/test/curve/fixture" 2025-06-15 test/curvespec/requests.tx
 fi
 n=$(grep -c '^same' "$W/res"); b=$(awk '{s += $2} END {print s}' "$W/res")
 [ "$n" -ge 14 ] || { echo "curvespec: FAIL: only $n requests ran"; exit 1; }
-echo "curvespec: $n requests, $b bytes of figure: Curve's figure from its spec is the very figure Curve draws"
+echo "curvespec: $n requests, $b bytes of figure: Curve's figure from its spec, by PlotSpec.Render and by Figure.Draw, is the very figure Curve draws"

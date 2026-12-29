@@ -3,8 +3,10 @@ MODULE CurveSpecCheck ;
 (* CurveSpecCheck DIR TODAY REQUESTS OUT draws, for each request of the
    file REQUESTS (a line each, in m9curve's words), Curve's figure two
    ways: View.Figure, m9curve's own through Plot.Chart (the oracle), and
-   Figure.Draw of CurveSpec's spec and values.  It prints "same BYTES" or
-   "differs at OFFSET" a line each, and writes both documents and the
+   Figure.Picture of CurveSpec's spec and values, which must be m9's
+   PlotSpec.Render's (not Figure.Draw's); and Figure.Draw's too, which
+   draws a spec PlotSpec refuses.  It prints "same BYTES", "differs at
+   OFFSET", "Figure.Draw differs at OFFSET" or "drawn by WHO" a line each, and writes both documents and the
    spec of a request that differs into OUT (want-N.svg, got-N.svg,
    spec-N.json), and the spec of the first request to OUT/spec-1.json. *)
 
@@ -18,7 +20,7 @@ IMPORT View ;
 
 VAR
   pool : POOL ;
-  dir, out, want, got, spec : STR ;
+  dir, out, want, got, spec, by, old : STR ;
   reqs : SLICE OF STR ;
   data : SLICE OF Figure.Data ;
   today, i, k, n, bad, nreq : I64 ;
@@ -54,10 +56,17 @@ BEGIN
       q := View.Parse (pool, reqs[i], today) ;
       want := View.Figure (dir, q, FALSE) ;
       spec := CurveSpec.Spec (pool, dir, q, data) ;
-      got := Figure.Draw (spec, data, q.width, q.height) ;
+      got := Figure.Picture (spec, data, q.width, q.height, by) ;
       IF nreq = 1 THEN Io.WriteFile (out + '/spec-1.json', Figure.Pretty (spec)) END ;
       k := Where (want, got) ;
-      IF k < 0 THEN
+      old := Figure.Draw (spec, data, q.width, q.height) ;
+      IF NOT Text.Eq (by, 'PlotSpec') THEN
+        bad := bad + 1 ;
+        Io.WriteLine ($'drawn by ${by}: ${reqs[i]}')
+      ELSIF Where (want, old) >= 0 THEN
+        bad := bad + 1 ;
+        Io.WriteLine ($'Figure.Draw differs at ${Where (want, old)} of ${Text.BLen (want)} ${reqs[i]}')
+      ELSIF k < 0 THEN
         Io.WriteLine ($'same ${Text.BLen (want)} ${reqs[i]}')
       ELSE
         bad := bad + 1 ;

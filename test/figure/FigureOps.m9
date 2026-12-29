@@ -18,8 +18,10 @@ MODULE FigureOps ;
      fresh JSON        the spec becomes Figure.Overlaid of JSON and the
                        overlay
    A refused one prints "bad PATH: WHAT" and leaves the spec as it was.
-   With a second argument, it then writes Draw's figure of the spec,
-   640 by 400, to that file. *)
+   With a second argument, it then writes Figure.Picture's figure of the
+   spec, 640 by 400, to that file, and who drew it (PlotSpec, or Figure
+   and why) to the file named so with .by after it; with a third,
+   Figure.Draw's figure of it to that file. *)
 
 IMPORT Fmt ;
 IMPORT Figure ;
@@ -30,7 +32,7 @@ CONST
   Dash = '-' ;
 
 VAR
-  spec, line, op, rest, a, b, before, overlay, d : STR ;
+  spec, line, op, rest, a, b, before, overlay, d, by : STR ;
   lines : SLICE OF STR ;
   i : I64 ;
   none : SLICE OF Figure.Data ;
@@ -84,7 +86,10 @@ BEGIN
   END ;
   IF Io.ArgCount () > 2 THEN
     none := NEW (Figure.Data, 0) ;
-    Io.WriteFile (Io.Arg (pool, 2), Figure.Draw (spec, none, 640, 400))
+    Io.WriteFile (Io.Arg (pool, 2), Figure.Picture (spec, none, 640, 400, by)) ;
+    Io.WriteFile (Io.Arg (pool, 2) + '.by', by + 0AC) ;
+    (* Draw's own figure too: it draws what PlotSpec refuses *)
+    IF Io.ArgCount () > 3 THEN Io.WriteFile (Io.Arg (pool, 3), Figure.Draw (spec, none, 640, 400)) END
   END
 EXCEPT
 | Io.IOError : Io.ErrLine ('FigureOps: a file could not be read or written') ; Io.Halt (2)
