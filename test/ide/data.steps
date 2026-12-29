@@ -1,6 +1,8 @@
 offset 0 27
 resize 780 560
 until checked Ide.project
+key ctrl+alt+a
+until assist: assistant hidden
 shell cp ../../../test/data/Notes.form ../../../test/data/NotesForm.m9 . && python3 -I ../../../test/data/make.py notes.db
 key Control+o
 choose Notes.form

@@ -1,0 +1,5 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+a window's place not asked of GTK~the inspector's place is not kept~native/m9gui.lpr~    Result := Point(X, Y);\n  end;\n  {$ENDIF}~  end;\n  {$ENDIF}
+the layout not written into the project~no layout Floating in the project~ide/Panes.m9~  Project.Put (project, Project.Laid (text, plan)) ;~
+the places not put back~never said: panes: Inspector at 420 180~ide/Panes.m9~    IF k >= 0 THEN Put (k, plan.places[i]) END~    IF FALSE THEN Put (k, plan.places[i]) END
+the layout not taken when the project opens~never said: panes: floating~ide/Panes.m9~  IF Text.Eq (plan.layout, 'Floating') THEN Float () ELSIF~  IF FALSE THEN Float () ELSIF

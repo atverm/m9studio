@@ -1,0 +1,8 @@
+offset 0 27
+until panes: floating
+until panes: Inspector at 420 180 280 600
+until checked Ide.project
+window M9 Studio: editor
+click 400 300
+key ctrl+alt+k
+until panes: docked

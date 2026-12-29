@@ -340,7 +340,8 @@ BEGIN
   on := NOT Gui.GetOn (ui.Assistant, Gui.Prop.Visible) ;
   Gui.SetOn (ui.Assistant, Gui.Prop.Visible, on) ;
   Gui.SetOn (ui.Split3, Gui.Prop.Visible, on) ;
-  Gui.SetOn (ui.AssistItem, Gui.Prop.Checked, on)
+  Gui.SetOn (ui.AssistItem, Gui.Prop.Checked, on) ;
+  IF on THEN Said ('assistant shown') ELSE Said ('assistant hidden') END
 END Toggle ;
 
 (* where m9 keeps its skills, as m9c --guide says: the line after the one

@@ -3,5 +3,5 @@
 1:11: a project has a form at least: form NAME|project P end
 1:23: there is a form A already|project P form A form a end
 1:16: the program will be P.m9, so the form P needs another name|project P form P end
-1:18: expected form or end, not "button"|project P form A button B end
+1:18: expected form, layout, place, size or end, not "button"|project P form A button B end
 1:22: there is something after end|project P form A end end

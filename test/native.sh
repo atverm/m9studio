@@ -13,6 +13,7 @@
 #   save FILE    in the one for saving: in a folder of this run's own,
 #                and what it holds is printed at the end
 #   resize W H   make the window's inside this large
+#   moveto X Y   put the window at X Y on the screen
 #   lines N      wait until the program has printed N lines
 #   until TEXT   wait until it has printed this line, since the last `until'
 #   select X Y N the N-th choice, from 0, of the combo or list at X Y (page)
@@ -176,6 +177,7 @@ while read -r step arg; do
          xdotool key "$(echo "$arg" | sed 's/Control/ctrl/; s/Arrow//; s/Enter/Return/; s/Backspace/BackSpace/')" ;;
   all)   xdotool key ctrl+a ;;
   resize) xdotool windowsize --sync "$WIN" $arg; sleep 0.3 ;;   # no window manager: it is the inside
+  moveto) xdotool windowmove --sync "$WIN" $arg; sleep 0.3 ;;   # the window's place on the screen
   lines) i=0
          while [ "$(wc -l < "$W/out")" -lt "$arg" ]; do
            i=$((i+1)); [ $i -lt 100 ] || fail "no line $arg"; sleep 0.05

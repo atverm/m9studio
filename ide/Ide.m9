@@ -34,16 +34,16 @@ BEGIN
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude :
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
+    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
+    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnClosed ;
 
@@ -55,16 +55,16 @@ BEGIN
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude :
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
+    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
+    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnReturn ;
 
@@ -76,16 +76,16 @@ BEGIN
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude :
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
+    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
+    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnCloseQuery ;
 
@@ -114,6 +114,8 @@ BEGIN
   | TextItem : MainForm.TextClick (theMain, c)
   | LiveItem : MainForm.LiveClick (theMain, c)
   | ClassicItem : MainForm.ClassicClick (theMain, c)
+  | DockItem : MainForm.DockItemClick (theMain, c)
+  | FloatItem : MainForm.FloatItemClick (theMain, c)
   | AssistItem : MainForm.AssistItemClick (theMain, c)
   | RunItem : MainForm.RunClick (theMain, c)
   | BuildItem : MainForm.BuildClick (theMain, c)
@@ -139,11 +141,12 @@ BEGIN
   | SendButton : MainForm.SendButtonClick (theMain, c)
   | Errors : MainForm.ErrorsClick (theMain, c)
   | Main, Menu, FileMenu, Line1, Line2, EditMenu, Line3, Line4, Line5,
-    ViewMenu, Line6, RunMenu, HelpMenu, FilePopup, TabPopup, Tools, Gap1,
-    Palette, Status, Files, Split1, Assistant, AccountBar, Account, AskBar,
-    Question, Talk, Split3, Below, ErrorsPage, OutputPage, Output, Split2,
-    Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events, Pages,
-    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner, Claude :
+    ViewMenu, Line6, Line7, RunMenu, HelpMenu, FilePopup, TabPopup, Tools,
+    Gap1, Palette, Status, Files, Split1, Assistant, AccountBar, Account,
+    AskBar, Question, Talk, Split3, Below, ErrorsPage, OutputPage, Output,
+    Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+    Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner,
+    Claude :
   END
 END MainOnClick ;
 
@@ -156,16 +159,16 @@ BEGIN
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Split1, Assistant, AccountBar, LoginButton, Account, AskBar,
-    SendButton, Question, Talk, Split3, Below, ErrorsPage, OutputPage,
-    Output, Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage,
-    Events, Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder,
-    Runner, Claude :
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Split1, Assistant, AccountBar, LoginButton,
+    Account, AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
+    Checker, Builder, Runner, Claude :
   END
 END MainOnDblClick ;
 
@@ -178,16 +181,16 @@ BEGIN
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Split1, Assistant, AccountBar, LoginButton, Account, AskBar,
-    SendButton, Question, Talk, Split3, Below, ErrorsPage, OutputPage,
-    Output, Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage,
-    Events, Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder,
-    Runner, Claude :
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Split1, Assistant, AccountBar, LoginButton,
+    Account, AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage,
+    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
+    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
+    Checker, Builder, Runner, Claude :
   END
 END MainOnKeyDown ;
 
@@ -199,16 +202,16 @@ BEGIN
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
-    AskBar, SendButton, Talk, Split3, Below, ErrorsPage, Errors, OutputPage,
-    Output, Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage,
-    Events, Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder,
-    Runner, Claude :
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
+    LoginButton, Account, AskBar, SendButton, Talk, Split3, Below,
+    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnEditingDone ;
 
@@ -220,16 +223,16 @@ BEGIN
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Opening, Making, CheckTimer, DiskTimer, Checker,
-    Builder, Runner, Claude :
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
+    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
+    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Opening, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, Claude :
   END
 END MainOnChange ;
 
@@ -242,16 +245,16 @@ BEGIN
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, CheckTimer, DiskTimer, Checker, Builder,
-    Runner, Claude :
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
+    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
+    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Pages, CheckTimer, DiskTimer,
+    Checker, Builder, Runner, Claude :
   END
 END MainOnAccept ;
 
@@ -264,16 +267,16 @@ BEGIN
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, Checker, Builder, Runner,
-    Claude :
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
+    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
+    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, Checker,
+    Builder, Runner, Claude :
   END
 END MainOnTimer ;
 
@@ -288,15 +291,16 @@ BEGIN
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer :
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
+    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
+    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
+    DiskTimer :
   END
 END MainOnEnded ;
 
@@ -310,16 +314,16 @@ BEGIN
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker :
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
+    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
+    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
+    DiskTimer, Checker :
   END
 END MainOnOutput ;
 

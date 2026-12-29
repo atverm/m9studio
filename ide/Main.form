@@ -143,6 +143,20 @@ form Main
         Caption = 'Classic colours'
         OnClick = ClassicClick
       end
+      MenuItem Line7
+        Caption = '-'
+      end
+      MenuItem DockItem
+        Caption = 'Docked layout'
+        ShortCut = 'Ctrl+Alt+K'
+        Checked = TRUE
+        OnClick = DockItemClick
+      end
+      MenuItem FloatItem
+        Caption = 'Floating layout'
+        ShortCut = 'Ctrl+Alt+L'
+        OnClick = FloatItemClick
+      end
       MenuItem AssistItem
         Caption = 'Assistant'
         ShortCut = 'Ctrl+Alt+A'

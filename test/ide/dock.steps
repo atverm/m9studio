@@ -1,3 +1,5 @@
 until checked Mean.form
+key ctrl+alt+a
+until assist: assistant hidden
 click 500 208
 until design: picked Sample

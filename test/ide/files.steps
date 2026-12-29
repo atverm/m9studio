@@ -1,6 +1,8 @@
 offset 0 27
 resize 780 560
 until checked Probe.m9
+key ctrl+alt+a
+until assist: assistant hidden
 drag 100 389 100 250
 key Control+g
 window Go to line

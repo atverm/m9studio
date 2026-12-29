@@ -11,17 +11,38 @@ STATEFUL DEFINITION MODULE Project ;
 
    The first is the main form.  Each is FORM.form beside the project, and
    becomes FORMUi.m9 and FORMForm.m9, as Forms says.  The program is one
-   for them all: NAME.m9. *)
+   for them all: NAME.m9.
+
+   The IDE keeps its windows with the project, after the forms
+   (docs/release-plan.md 2b):
+
+       layout Floating
+       place Inspector 980 120 260 600
+       place Assistant 1250 120 380 600 hidden
+       size Files 210
+
+   layout is Docked or Floating; place is a window's place on the screen
+   and its size, and whether it is hidden; size is a pane's width or
+   height when docked.  m9form reads past them. *)
 
 IMPORT Forms ;
 IMPORT Io ;
 
 TYPE
+  Place = RECORD
+    name : STR ;
+    x, y, w, h : I64 ;           (* a size: w alone *)
+    hidden : BOOL ;
+  END ;
+
   Plan = RECORD
     pool : POOL ;
     name : STR ;
     forms : SLICE OF STR ;       (* the first `count' of them *)
     count : I64 ;
+    layout : STR ;               (* Docked, Floating, or '' none said *)
+    places, sizes : SLICE OF Place ;   (* the first nplaces, nsizes *)
+    nplaces, nsizes : I64 ;
   END ;
 
 EXCEPTION
@@ -53,6 +74,10 @@ PROCEDURE Without (RO src, form: STR) : STR RAISES ProjectError ;
   (* With and Without answer a project's text with one form more, at the
      end, or one less.  The rest of it stays as it is. *)
 
+PROCEDURE Laid (RO src: STR ; RO p: Plan) : STR RAISES ProjectError ;
+  (* Laid answers a project's text with the layout, places and sizes of p
+     in the place of those it had, before its end; the rest stays *)
+
 PROCEDURE Put (RO file, text: STR) RAISES ValueRange, Io.IOError ;
   (* Put writes a file, and says so, unless it holds text already: so a
      build after it has nothing to do. *)
@@ -64,6 +89,7 @@ IMPLEMENTATION MODULE Project ;
 
 IMPORT DynStr ;
 IMPORT Lex ;
+IMPORT Math ;
 IMPORT Text ;
 
 PROCEDURE Ours (RO file: STR) RAISES NotOurs, ValueRange, Io.IOError =
@@ -106,7 +132,7 @@ END Listed ;
 
 CONST
   (* Lex's codes, which it promises never to change *)
-  KEOF = 0 ; KError = 1 ; KIdent = 2 ;
+  KEOF = 0 ; KError = 1 ; KIdent = 2 ; KInt = 3 ;
 
 TYPE
   Scan = RECORD
@@ -120,6 +146,7 @@ TYPE
   Spots = RECORD
     from, to : I64 ;             (* of `form NAME', for the name asked for *)
     end : I64 ;
+    lay : I64 ;                  (* where the layout's lines begin; end when none *)
   END ;
 
 PROCEDURE Fail (RO s: Scan ; RO why: STR) RAISES ProjectError =
@@ -155,6 +182,100 @@ BEGIN
   RETURN Text.Eq (Text.Lower (a), Text.Lower (b))
 END Same ;
 
+(* a number, which may have a minus before it (a screen left of the
+   first) *)
+PROCEDURE Int (VAR s: Scan ; RO what: STR) : I64 RAISES ProjectError =
+VAR
+  minus : BOOL ;
+  v : I64 ;
+BEGIN
+  minus := Text.Eq (s.t.text, '-') ;
+  IF minus THEN Step (s) END ;
+  IF s.t.kind # KInt OR NOT Text.AllDigits (s.t.text) THEN Fail (s, 'expected ' + what + ', not "' + s.t.text + '"') END ;
+  v := Io.ParseI64 (s.t.text) ;
+  Step (s) ;
+  IF minus THEN RETURN -v END ;
+  RETURN v
+EXCEPT
+| ValueRange : Fail (s, what + ' out of range') ; RETURN 0
+END Int ;
+
+(* the IDE's windows: layout, place and size lines, before end *)
+PROCEDURE Layout (VAR p: Plan ; VAR s: Scan) RAISES ProjectError =
+VAR
+  pl : Place ;
+BEGIN
+  LOOP
+    IF Text.Eq (s.t.text, 'layout') THEN
+      Step (s) ;
+      IF NOT Text.Eq (s.t.text, 'Docked') AND NOT Text.Eq (s.t.text, 'Floating') THEN
+        Fail (s, 'a layout is Docked or Floating, not "' + s.t.text + '"')
+      END ;
+      p.layout := Text.Keep (p.pool, s.t.text) ;
+      Step (s)
+    ELSIF Text.Eq (s.t.text, 'place') THEN
+      Step (s) ;
+      pl.name := Name (p, s, "a window's name") ;
+      Step (s) ;
+      pl.x := Int (s, 'its left') ;
+      pl.y := Int (s, 'its top') ;
+      pl.w := Int (s, 'its width') ;
+      pl.h := Int (s, 'its height') ;
+      pl.hidden := Text.Eq (s.t.text, 'hidden') ;
+      IF pl.hidden THEN Step (s) END ;
+      IF p.nplaces < LEN (p.places) THEN p.places[p.nplaces] := pl ; p.nplaces := p.nplaces + 1 END
+    ELSIF Text.Eq (s.t.text, 'size') THEN
+      Step (s) ;
+      pl.name := Name (p, s, "a pane's name") ;
+      Step (s) ;
+      pl.x := 0 ; pl.y := 0 ; pl.h := 0 ; pl.hidden := FALSE ;
+      pl.w := Int (s, 'its size') ;
+      IF p.nsizes < LEN (p.sizes) THEN p.sizes[p.nsizes] := pl ; p.nsizes := p.nsizes + 1 END
+    ELSE
+      EXIT
+    END
+  END
+EXCEPT
+| IndexError : Fail (s, 'too many places')
+END Layout ;
+
+PROCEDURE Laid (RO src: STR ; RO p: Plan) : STR RAISES ProjectError =
+VAR
+  q : Plan ;
+  at : Spots ;
+  out : STR ;
+  i : I64 ;
+BEGIN
+  at := Scanned (q, src, '') ;
+  out := '' ;
+  IF Text.BLen (p.layout) > 0 THEN out := out + '  layout ' + p.layout + 0AC END ;
+  FOR i := 0 TO p.nplaces - 1 DO
+    out := out + $'  place ${p.places[i].name} ${p.places[i].x} ${p.places[i].y} ${p.places[i].w} ${p.places[i].h}' ;
+    IF p.places[i].hidden THEN out := out + ' hidden' END ;
+    out := out + 0AC
+  END ;
+  FOR i := 0 TO p.nsizes - 1 DO out := out + $'  size ${p.sizes[i].name} ${p.sizes[i].w}' + 0AC END ;
+  (* what stood before the layout's lines, without the blanks at its end
+     when there were none, then the lines, then end and what follows *)
+  RETURN Head (SLICE (src, 0, at.lay)) + out + SLICE (src, at.end, Text.BLen (src) - at.end)
+EXCEPT
+| IndexError : RAISE ProjectError (0, 0, 'the project cannot be laid out')
+END Laid ;
+
+(* s ending at the start of a line: its blanks after the last line end
+   go, so that the layout's lines start there *)
+PROCEDURE Head (RO s: STR) : STR =
+VAR
+  n : I64 ;
+BEGIN
+  n := Text.BLen (s) ;
+  WHILE n > 0 AND (Text.BIs (s, n - 1, ' ') OR Text.BIs (s, n - 1, 09C)) DO n := n - 1 END ;
+  IF n > 0 AND NOT Text.BIs (s, n - 1, 0AC) THEN RETURN SLICE (s, 0, n) + 0AC END ;
+  RETURN SLICE (s, 0, n)
+EXCEPT
+| IndexError : RETURN s
+END Head ;
+
 PROCEDURE Scanned (VAR p: Plan ; RO src, form: STR) : Spots RAISES ProjectError =
 VAR
   s : Scan ;
@@ -164,6 +285,11 @@ BEGIN
   at.from := -1 ;
   at.to := -1 ;
   p.count := 0 ;
+  p.layout := '' ;
+  p.nplaces := 0 ;
+  p.nsizes := 0 ;
+  p.places := NEW (p.pool, Place, Math.MaxI64 (16, Text.BLen (src) DIV 8 + 1)) ;     (* room for the IDE's to be put in *)
+  p.sizes := NEW (p.pool, Place, Math.MaxI64 (16, Text.BLen (src) DIV 8 + 1)) ;
   p.forms := NEW (p.pool, STR, Text.BLen (src) DIV 5 + 1) ;      (* `form' and a blank *)
   Lex.Init (s.lx, src) ;
   Step (s) ;
@@ -186,8 +312,11 @@ BEGIN
     Step (s)
   END ;
   IF p.count = 0 THEN Fail (s, 'a project has a form at least: form NAME') END ;
-  IF NOT Text.Eq (s.t.text, 'end') THEN Fail (s, 'expected form or end, not "' + s.t.text + '"') END ;
+  at.lay := s.from ;
+  Layout (p, s) ;
+  IF NOT Text.Eq (s.t.text, 'end') THEN Fail (s, 'expected form, layout, place, size or end, not "' + s.t.text + '"') END ;
   at.end := s.from ;
+  IF at.lay > at.end THEN at.lay := at.end END ;
   Step (s) ;
   IF s.t.kind # KEOF THEN Fail (s, 'there is something after end') END ;
   FOR i := 0 TO p.count - 1 DO Clash (p, i, s) END ;
@@ -234,9 +363,10 @@ VAR
   out, line : STR ;
 BEGIN
   at := Scanned (p, src, form) ;
-  m := Margin (src, at.end) ;
+  (* after the last form: before the IDE's layout lines, when there are *)
+  m := Margin (src, at.lay) ;
   line := '  form ' + form + 0AC ;
-  IF m = at.end AND m > 0 THEN
+  IF m = at.lay AND m > 0 THEN
     IF NOT Text.BIs (src, m - 1, 0AC) THEN line := 0AC + line END
   END ;
   out := SLICE (src, 0, m) + line + SLICE (src, m, Text.BLen (src) - m) ;

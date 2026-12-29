@@ -13,17 +13,18 @@ TYPE
              RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem,
              Line4, FindItem, ReplaceItem, NextItem, PreviousItem, LineItem,
              Line5, ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem,
-             Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-             PageItem, StopItem, HelpMenu, AboutItem, FilePopup,
-             FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-             TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem,
-             Tools, OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool,
-             RunTool, PageTool, StopTool, Palette, Status, Files, Split1,
-             Assistant, AccountBar, LoginButton, Account, AskBar, SendButton,
-             Question, Talk, Split3, Below, ErrorsPage, Errors, OutputPage,
-             Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-             EventsPage, Events, Pages, Opening, Making, CheckTimer,
-             DiskTimer, Checker, Builder, Runner, Claude) ;
+             Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+             RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu,
+             AboutItem, FilePopup, FileOpenItem, FileCloseItem, FileSaveItem,
+             FileRenameItem, TabPopup, TabOpenItem, TabCloseItem,
+             TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+             SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool,
+             Palette, Status, Files, Split1, Assistant, AccountBar,
+             LoginButton, Account, AskBar, SendButton, Question, Talk,
+             Split3, Below, ErrorsPage, Errors, OutputPage, Output, Split2,
+             Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events,
+             Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder,
+             Runner, Claude) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
@@ -31,16 +32,16 @@ TYPE
     CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
     CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
     PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, AssistItem, RunMenu, RunItem, BuildItem,
-    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
-    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
-    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
-    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
-    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, Claude : I64 ;
+    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
+    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
+    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
+    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
+    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
+    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
+    LoginButton, Account, AskBar, SendButton, Question, Talk, Split3, Below,
+    ErrorsPage, Errors, OutputPage, Output, Split2, Inspector, Parts, Sides,
+    PropsPage, Props, EventsPage, Events, Pages, Opening, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, Claude : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -115,6 +116,12 @@ BEGIN
   Gui.SetString (ui.LiveItem, Gui.Prop.ShortCut, 'Ctrl+Alt+D') ;
   ui.Line6 := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, '-', 0, 0, 0, 0) ;
   ui.ClassicItem := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, 'Classic colours', 0, 0, 0, 0) ;
+  ui.Line7 := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, '-', 0, 0, 0, 0) ;
+  ui.DockItem := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, 'Docked layout', 0, 0, 0, 0) ;
+  Gui.SetOn (ui.DockItem, Gui.Prop.Checked, TRUE) ;
+  Gui.SetString (ui.DockItem, Gui.Prop.ShortCut, 'Ctrl+Alt+K') ;
+  ui.FloatItem := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, 'Floating layout', 0, 0, 0, 0) ;
+  Gui.SetString (ui.FloatItem, Gui.Prop.ShortCut, 'Ctrl+Alt+L') ;
   ui.AssistItem := Gui.Add (Gui.Kind.MenuItem, ui.ViewMenu, 'Assistant', 0, 0, 0, 0) ;
   Gui.SetOn (ui.AssistItem, Gui.Prop.Checked, TRUE) ;
   Gui.SetString (ui.AssistItem, Gui.Prop.ShortCut, 'Ctrl+Alt+A') ;

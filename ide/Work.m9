@@ -31,6 +31,8 @@ PROCEDURE Answered () RAISES Gui.GuiError ;
   (* Answered goes on with what AskForm was asked. *)
 PROCEDURE End () RAISES Gui.GuiError ;
 
+PROCEDURE ProjectFile () : STR ;
+  (* the project's file, '' none *)
 PROCEDURE Home () : STR ;
   (* the Studio's folder, with a / at its end *)
 PROCEDURE Compiler () : STR ;
@@ -125,6 +127,7 @@ IMPORT Insight ;
 IMPORT Io ;
 IMPORT Layout ;
 IMPORT Lex ;
+IMPORT Panes ;
 IMPORT Project ;
 IMPORT Regex ;
 IMPORT System ;
@@ -500,7 +503,8 @@ BEGIN
   IF Text.EndsWith (path, '.project') OR Text.Eq (project, '') THEN
     project := Text.Keep (pool, path) ;
     Gui.SetText (ui.Main, 'M9 Studio: ' + Stem (path)) ;
-    Tree ()
+    Tree () ;
+    Panes.Opened (project)        (* its windows where they were left *)
   END ;
   k := Opened (path) ;
   IF k >= 0 THEN TurnTo (k) ; RETURN END ;
@@ -1787,6 +1791,11 @@ BEGIN
 END Stop ;
 
 (* ---- the beginning and the end ---- *)
+
+PROCEDURE ProjectFile () : STR =
+BEGIN
+  RETURN project
+END ProjectFile ;
 
 PROCEDURE Home () : STR =
 BEGIN

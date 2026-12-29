@@ -107,6 +107,8 @@ wait $G || fail "the tips of words and calls" "$W/ii"
 wait $H || fail "find and replace against Python's re" "$W/is"
 wait $J || fail "the files' popup menus" "$W/if"
 wait $K || fail "a map's settings in the drawing" "$W/im"
+# the layouts, after the others: it starts the IDE twice on one project
+sh test/layout.sh > "$W/il" 2>&1 || fail "the IDE's layouts, docked and floating" "$W/il"
 # LineForm used what only Work's unsaved text had
 ! grep '^error LineForm.*Extra' "$W/ie" || fail "a text that was not saved is not seen by another"
-echo "stage5: $(wc -l < test/Tools.expect) lines of new controls and $(wc -l < test/Draw.expect) of drawing on the desktop, in the browser$where; the editor in web/$same; the IDE edited, checked, built and ran itself, drew one of its forms and one with data, asked the assistant, and made a new page"
+echo "stage5: $(wc -l < test/Tools.expect) lines of new controls and $(wc -l < test/Draw.expect) of drawing on the desktop, in the browser$where; the editor in web/$same; the IDE edited, checked, built and ran itself, drew one of its forms and one with data, asked the assistant, floated and docked its windows, and made a new page"

@@ -96,6 +96,10 @@ form apart from the IDE's window.  What is new is `Gui`'s side: moving a
 control from one window to another (docking it), and asking a window
 its place and the screens there are.
 
+The menu's short cuts work from every window of the floating layout,
+as Delphi's do (Gui hears them in each; test/layout.sh docks by one
+pressed in the editor's window).
+
 *Gate:* the IDE driven (test/native.sh, windrive on win11) into the
 floating layout, its windows moved and sized, the project saved and
 opened again: each window where it was left, the `.project` holding

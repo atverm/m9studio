@@ -9,6 +9,9 @@ cd "$(dirname "$0")/.."; HERE=$(pwd)
 NAME=$(basename "$STEPS" .steps); W=$HERE/build/ide/$NAME
 rm -rf "$W"; mkdir -p "$W/cache"
 cp ide/*.m9 ide/*.form ide/*.project "$STEPS" "$W/"
+# M9IDE_PREP runs in the copy before the IDE starts (test/layout.sh: the
+# project as a first run left it)
+[ -z "${M9IDE_PREP:-}" ] || (cd "$W" && sh -c "$M9IDE_PREP")
 OPEN=Ide.project
 if [ -n "${M9IDE_OPEN:-}" ]; then
   OPEN=$(basename "$M9IDE_OPEN"); cp "$M9IDE_OPEN" "$W/"

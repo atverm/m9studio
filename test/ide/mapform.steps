@@ -1,9 +1,11 @@
 until checked MapEdit.form
+key ctrl+alt+a
+until assist: assistant hidden
 rclick 300 200
 until design: map settings of Map
 window Map settings
-click 34 266
-click 271 380
+click 34 301
+click 546 426
 gone
 until design: SetProp Map Borders TRUE -> Map
 key Control+s

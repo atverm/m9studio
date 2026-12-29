@@ -1,7 +1,10 @@
 MODULE ProjectTest ;
 
 (* What With and Without make of a project's text: everything else in it
-   stays, comments too. *)
+   stays, comments too.  The IDE's layout lines: read as written, written
+   by Laid in the place of those there were (the rest of the text as it
+   was), taken away again, and refused when they say what is not a
+   layout. *)
 
 IMPORT Io ;
 IMPORT Project ;
@@ -28,6 +31,53 @@ EXCEPT
 | Project.ProjectError (line, col, why) :
 END Refused ;
 
+(* a project's text that Read refuses *)
+PROCEDURE NotRead (RO src: STR) =
+VAR
+  p : Project.Plan ;
+BEGIN
+  Project.Read (p, src) ;
+  bad := bad + 1 ;
+  Io.ErrLine ('read: ' + src)
+EXCEPT
+| Project.ProjectError (line, col, why) :
+END NotRead ;
+
+PROCEDURE Laying (RO src: STR) RAISES Project.ProjectError =
+VAR
+  p, q, none : Project.Plan ;
+  laid, again : STR ;
+BEGIN
+  Project.Read (p, src + '') ;
+  p.layout := 'Floating' ;
+  p.places[0].name := 'Inspector' ; p.places[0].x := -1280 ; p.places[0].y := 120 ;
+  p.places[0].w := 260 ; p.places[0].h := 600 ; p.places[0].hidden := FALSE ;
+  p.places[1].name := 'Assistant' ; p.places[1].x := 1250 ; p.places[1].y := 0 ;
+  p.places[1].w := 380 ; p.places[1].h := 640 ; p.places[1].hidden := TRUE ;
+  p.nplaces := 2 ;
+  p.sizes[0].name := 'Files' ; p.sizes[0].w := 210 ;
+  p.nsizes := 1 ;
+  laid := Project.Laid (src, p) ;
+  Project.Read (q, laid) ;
+  Is (q.layout, 'Floating') ;
+  IF q.nplaces # 2 OR q.nsizes # 1 THEN bad := bad + 1 ; Io.ErrLine ('read back: places and sizes') END ;
+  Is ($'${q.places[0].name} ${q.places[0].x} ${q.places[0].y} ${q.places[0].w} ${q.places[0].h} ${q.places[0].hidden}', 'Inspector -1280 120 260 600 FALSE') ;
+  Is ($'${q.places[1].name} ${q.places[1].x} ${q.places[1].y} ${q.places[1].w} ${q.places[1].h} ${q.places[1].hidden}', 'Assistant 1250 0 380 640 TRUE') ;
+  Is ($'${q.sizes[0].name} ${q.sizes[0].w}', 'Files 210') ;
+  Is (SLICE (laid, 0, Text.Find (laid, '  layout')), SLICE (src, 0, Text.Find (src, 'end'))) ;
+  Is (SLICE (laid, Text.Find (laid, '  layout'), Text.BLen (laid) - Text.Find (laid, '  layout')),
+      '  layout Floating' + 0AC + '  place Inspector -1280 120 260 600' + 0AC + '  place Assistant 1250 0 380 640 hidden' + 0AC
+      + '  size Files 210' + 0AC + SLICE (src, Text.Find (src, 'end'), Text.BLen (src) - Text.Find (src, 'end'))) ;
+  again := Project.Laid (laid, q) ;
+  Is (again, laid) ;
+  Project.Read (none, src) ;
+  Is (Project.Laid (laid, none), src) ;
+  (* a form added goes after the last form, before the layout's lines *)
+  Is (Project.With (laid, 'C'), Text.Replace (laid, '  layout', '  form C' + 0AC + '  layout'))
+EXCEPT
+| IndexError : bad := bad + 1 ; Io.ErrLine ('laying: an index')
+END Laying ;
+
 VAR
   src : STR ;
 
@@ -46,6 +96,12 @@ BEGIN
   Refused (src, 'WHILE') ;
   Refused (src, 'X Y') ;
   Refused (src, '') ;
+  Laying (src) ;
+  NotRead ('project P form A layout Sideways end') ;
+  NotRead ('project P form A place W 1 2 end') ;
+  NotRead ('project P form A place 5 1 2 3 4 end') ;
+  NotRead ('project P form A size Files wide end') ;
+  NotRead ('project P layout Docked form A end') ;
   IF bad > 0 THEN Io.Halt (1) END
 EXCEPT
 | Project.ProjectError (line, col, why) : Io.ErrLine (why) ; Io.Halt (1)

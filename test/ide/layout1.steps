@@ -1,0 +1,7 @@
+offset 0 27
+until checked Ide.project
+key ctrl+alt+l
+until panes: floating
+window M9 Studio: inspector
+moveto 420 180
+wait 0.5

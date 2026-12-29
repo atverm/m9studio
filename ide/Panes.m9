@@ -1,0 +1,257 @@
+STATEFUL DEFINITION MODULE Panes ;
+
+(* Panes is the IDE's layout (docs/release-plan.md 2b): docked, as the
+   main window is drawn, or floating, as Delphi has it -- the editor with
+   the files, the inspector, the Assistant and the messages each a window
+   of its own, the main window a strip with the menu, the tools and the
+   palette.  Each part is moved, with what stands in it, by Gui.Reparent;
+   it keeps its numbers, so docking it again puts it back where it was.
+
+   Where each window is, and when docked how wide or high each pane, is
+   kept with the project, in its layout lines (Project): read when a
+   project opens, written when the IDE closes.  A place on a screen that
+   is gone is moved onto the first.  STATEFUL: the layout now, and the
+   windows made for it. *)
+
+IMPORT Gui ;
+
+PROCEDURE Begin () ;
+  (* Begin remembers how the main window docks each part. *)
+PROCEDURE Float () RAISES Gui.GuiError ;
+  (* Float puts each part in a window of its own. *)
+PROCEDURE Dock () RAISES Gui.GuiError ;
+  (* Dock puts them back in the main window. *)
+PROCEDURE Opened (RO project: STR) RAISES Gui.GuiError ;
+  (* Opened lays the IDE out as project's layout lines say. *)
+PROCEDURE Kept (RO project: STR) RAISES Gui.GuiError ;
+  (* Kept writes the layout into project's layout lines. *)
+
+END Panes.
+
+
+IMPLEMENTATION MODULE Panes ;
+
+IMPORT Fmt ;
+IMPORT Io ;
+IMPORT Layout ;
+IMPORT Project ;
+IMPORT Text ;
+IMPORT MainUi ;
+
+CONST
+  Parts = ['Editor', 'Inspector', 'Assistant', 'Messages'] ;
+
+VAR
+  pool : POOL ;
+  floating, made : BOOL ;
+  windows : ARRAY 4 OF I64 ;     (* by Parts, made at the first Float *)
+  mainH : I64 ;                  (* the main window's height when docked *)
+  talks : BOOL ;
+
+PROCEDURE Say (RO s: STR) =
+BEGIN
+  IF talks THEN Io.WriteLine ('panes: ' + s) ; Io.Flush () END
+END Say ;
+
+PROCEDURE Begin () =
+VAR
+  scratch : POOL ;
+BEGIN
+  floating := FALSE ;
+  made := FALSE ;
+  mainH := 0 ;
+  talks := NOT Text.Eq (Io.Env (scratch, 'M9IDE_TALK'), '')
+EXCEPT
+| ValueRange : talks := FALSE
+END Begin ;
+
+(* the windows of the floating layout, once *)
+PROCEDURE Make () RAISES Gui.GuiError =
+BEGIN
+  IF made THEN RETURN END ;
+  windows[0] := Gui.Form ('M9 Studio: editor', 740, 600) ;
+  windows[1] := Gui.Form ('M9 Studio: inspector', 280, 600) ;
+  windows[2] := Gui.Form ('M9 Studio: assistant', 380, 600) ;
+  windows[3] := Gui.Form ('M9 Studio: messages', 740, 180) ;
+  made := TRUE
+END Make ;
+
+PROCEDURE Float () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  k : I64 ;
+BEGIN
+  IF floating THEN RETURN END ;
+  ui := MainUi.Get () ;
+  Make () ;
+  mainH := Gui.GetNumber (Gui.Window, Gui.Prop.WindowHeight) ;
+  (* the editor keeps the files at its left *)
+  Gui.Reparent (ui.Files, windows[0]) ;
+  Gui.Reparent (ui.Split1, windows[0]) ;
+  Gui.Reparent (ui.Pages, windows[0]) ;
+  Gui.Reparent (ui.Inspector, windows[1]) ;
+  Gui.Dock (ui.Inspector, Layout.Align.Client) ;
+  Gui.Reparent (ui.Assistant, windows[2]) ;
+  Gui.Dock (ui.Assistant, Layout.Align.Client) ;
+  Gui.Reparent (ui.Below, windows[3]) ;
+  Gui.Dock (ui.Below, Layout.Align.Client) ;
+  Gui.SetOn (ui.Split2, Gui.Prop.Visible, FALSE) ;
+  Gui.SetOn (ui.Split3, Gui.Prop.Visible, FALSE) ;
+  (* the inspector's window is there whether a form is drawn or not *)
+  Gui.SetOn (ui.Inspector, Gui.Prop.Visible, TRUE) ;
+  FOR k := 0 TO 3 DO Gui.Show (windows[k]) END ;
+  (* the main window: the menu, the tools, the palette and the status *)
+  Gui.SetNumber (Gui.Window, Gui.Prop.WindowHeight, 140) ;
+  Gui.SetOn (ui.FloatItem, Gui.Prop.Checked, TRUE) ;
+  Gui.SetOn (ui.DockItem, Gui.Prop.Checked, FALSE) ;
+  floating := TRUE ;
+  Say ('floating')
+END Float ;
+
+PROCEDURE Dock () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  k : I64 ;
+BEGIN
+  IF NOT floating THEN RETURN END ;
+  ui := MainUi.Get () ;
+  Gui.Reparent (ui.Files, Gui.Window) ;
+  Gui.Reparent (ui.Split1, Gui.Window) ;
+  Gui.Reparent (ui.Assistant, Gui.Window) ;
+  Gui.Dock (ui.Assistant, Layout.Align.Right) ;
+  Gui.Reparent (ui.Below, Gui.Window) ;
+  Gui.Dock (ui.Below, Layout.Align.Bottom) ;
+  Gui.Reparent (ui.Inspector, Gui.Window) ;
+  Gui.Dock (ui.Inspector, Layout.Align.Right) ;
+  Gui.Reparent (ui.Pages, Gui.Window) ;
+  Gui.SetOn (ui.Split2, Gui.Prop.Visible, TRUE) ;
+  Gui.SetOn (ui.Split3, Gui.Prop.Visible, Gui.GetOn (ui.Assistant, Gui.Prop.Visible)) ;
+  FOR k := 0 TO 3 DO Gui.Close (windows[k]) END ;
+  IF mainH > 0 THEN Gui.SetNumber (Gui.Window, Gui.Prop.WindowHeight, mainH) END ;
+  Gui.SetOn (ui.FloatItem, Gui.Prop.Checked, FALSE) ;
+  Gui.SetOn (ui.DockItem, Gui.Prop.Checked, TRUE) ;
+  floating := FALSE ;
+  Say ('docked')
+END Dock ;
+
+(* a window's number by its name in the layout lines: Main or a part *)
+PROCEDURE Named (RO name: STR) : I64 =
+VAR
+  k : I64 ;
+BEGIN
+  IF Text.Eq (name, 'Main') THEN RETURN Gui.Window END ;
+  IF NOT made THEN RETURN -1 END ;
+  FOR k := 0 TO 3 DO IF Text.Eq (Parts[k], name) THEN RETURN windows[k] END END ;
+  RETURN -1
+EXCEPT
+| IndexError : RETURN -1
+END Named ;
+
+(* a place that is on a screen there is; else on the first one *)
+PROCEDURE OnScreen (VAR pl: Project.Place) RAISES Gui.GuiError =
+VAR
+  i, x, y, w, h : I64 ;
+BEGIN
+  FOR i := 0 TO Gui.Screens () - 1 DO
+    Gui.Screen (i, x, y, w, h) ;
+    IF pl.x + 40 >= x AND pl.x + 40 < x + w AND pl.y + 10 >= y AND pl.y + 10 < y + h THEN RETURN END
+  END ;
+  Gui.Screen (0, x, y, w, h) ;
+  pl.x := x + 40 ;
+  pl.y := y + 40
+END OnScreen ;
+
+PROCEDURE Put (k: I64 ; VAR pl: Project.Place) RAISES Gui.GuiError =
+BEGIN
+  OnScreen (pl) ;
+  Gui.SetNumber (k, Gui.Prop.WindowLeft, pl.x) ;
+  Gui.SetNumber (k, Gui.Prop.WindowTop, pl.y) ;
+  IF pl.w > 0 THEN Gui.SetNumber (k, Gui.Prop.WindowWidth, pl.w) END ;
+  IF pl.h > 0 THEN Gui.SetNumber (k, Gui.Prop.WindowHeight, pl.h) END ;
+  Say ($'${pl.name} at ${pl.x} ${pl.y} ${pl.w} ${pl.h}')
+END Put ;
+
+PROCEDURE Opened (RO project: STR) RAISES Gui.GuiError =
+VAR
+  plan : Project.Plan ;
+  i, k : I64 ;
+BEGIN
+  IF NOT Text.EndsWith (project, '.project') THEN RETURN END ;
+  Project.Read (plan, Io.ReadFile (project)) ;
+  IF Text.Eq (plan.layout, 'Floating') THEN Float () ELSIF Text.Eq (plan.layout, 'Docked') THEN Dock () END ;
+  FOR i := 0 TO plan.nplaces - 1 DO
+    k := Named (plan.places[i].name) ;
+    IF k >= 0 THEN Put (k, plan.places[i]) END
+  END ;
+  FOR i := 0 TO plan.nsizes - 1 DO Sized (plan.sizes[i]) END
+EXCEPT
+| Project.ProjectError (line, col, why) : Say ('the layout lines are not read: ' + why)
+| Io.IOError (p) : Say ('the project cannot be read')
+| ValueRange, IndexError : Say ('the layout lines are not read')
+END Opened ;
+
+(* a docked pane's width or height, by its name *)
+PROCEDURE Sized (RO pl: Project.Place) RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  c, x, y, w, h : I64 ;
+BEGIN
+  ui := MainUi.Get () ;
+  c := -1 ;
+  IF Text.Eq (pl.name, 'Files') THEN c := ui.Files
+  ELSIF Text.Eq (pl.name, 'Assistant') THEN c := ui.Assistant
+  ELSIF Text.Eq (pl.name, 'Inspector') THEN c := ui.Inspector
+  ELSIF Text.Eq (pl.name, 'Messages') THEN c := ui.Below END ;
+  IF c < 0 OR pl.w <= 0 THEN RETURN END ;
+  Gui.Bounds (c, x, y, w, h) ;
+  IF c = ui.Below THEN Gui.Move (c, x, y, w, pl.w) ELSE Gui.Move (c, x, y, pl.w, h) END
+END Sized ;
+
+(* a window's place as the layout lines keep it *)
+PROCEDURE Placed (k: I64 ; RO name: STR ; VAR pl: Project.Place) RAISES Gui.GuiError =
+BEGIN
+  pl.name := name ;
+  pl.x := Gui.GetNumber (k, Gui.Prop.WindowLeft) ;
+  pl.y := Gui.GetNumber (k, Gui.Prop.WindowTop) ;
+  pl.w := Gui.GetNumber (k, Gui.Prop.WindowWidth) ;
+  pl.h := Gui.GetNumber (k, Gui.Prop.WindowHeight) ;
+  pl.hidden := FALSE
+END Placed ;
+
+PROCEDURE Kept (RO project: STR) RAISES Gui.GuiError =
+VAR
+  plan : Project.Plan ;
+  ui : MainUi.Ui ;
+  text : STR ;
+  k, x, y, w, h : I64 ;
+BEGIN
+  IF NOT Text.EndsWith (project, '.project') OR NOT Io.Exists (project) THEN RETURN END ;
+  ui := MainUi.Get () ;
+  text := Io.ReadFile (project) ;
+  Project.Read (plan, text) ;
+  IF floating THEN plan.layout := 'Floating' ELSE plan.layout := 'Docked' END ;
+  plan.nplaces := 0 ;
+  plan.nsizes := 0 ;
+  Placed (Gui.Window, 'Main', plan.places[0]) ;
+  plan.nplaces := 1 ;
+  IF floating THEN
+    FOR k := 0 TO 3 DO Placed (windows[k], Parts[k], plan.places[k + 1]) END ;
+    plan.nplaces := 5
+  ELSE
+    Gui.Bounds (ui.Files, x, y, w, h) ;
+    plan.sizes[0].name := 'Files' ; plan.sizes[0].w := w ;
+    Gui.Bounds (ui.Assistant, x, y, w, h) ;
+    plan.sizes[1].name := 'Assistant' ; plan.sizes[1].w := w ;
+    Gui.Bounds (ui.Below, x, y, w, h) ;
+    plan.sizes[2].name := 'Messages' ; plan.sizes[2].w := h ;
+    plan.nsizes := 3
+  END ;
+  Project.Put (project, Project.Laid (text, plan)) ;
+  Say ('kept in ' + project)
+EXCEPT
+| Project.ProjectError (line, col, why) : Say ('the layout is not kept: ' + why)
+| Io.IOError (p) : Say ('the layout is not kept: ' + p + ' cannot be written')
+| ValueRange, IndexError : Say ('the layout is not kept')
+END Kept ;
+
+END Panes.

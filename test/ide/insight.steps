@@ -1,6 +1,8 @@
 offset 0 27
 resize 780 560
 until checked Probe.m9
+key ctrl+alt+a
+until assist: assistant hidden
 move 352 332
 until tip [PROCEDURE Text.TrimUtf (RO s: UTF) : UTF]
 move 310 332

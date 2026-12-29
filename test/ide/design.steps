@@ -1,6 +1,8 @@
 offset 0 27
 resize 780 560
 until checked Ide.project
+key ctrl+alt+a
+until assist: assistant hidden
 dblclick 60 115
 until checked About.form
 click 110 68

@@ -1,6 +1,8 @@
 offset 0 27
 resize 780 560
 until checked Ide.project
+key ctrl+alt+a
+until assist: assistant hidden
 key Control+n
 save First.project
 until open Main.form

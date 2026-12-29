@@ -22,7 +22,7 @@ library {$IFDEF CODEEDIT} m9code {$ELSE} m9gui {$ENDIF};
 uses
   {$IFDEF LCLcocoa} CocoaAll, {$ENDIF}
   {$IF DEFINED(LCLgtk2)} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, gtk2, Gtk2Int,
-  {$ELSEIF DEFINED(LCLgtk3)} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, Gtk3Int, LazGtk3, LazGdk3, Gtk3Widgets,
+  {$ELSEIF DEFINED(LCLgtk3)} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, Gtk3Int, LazGtk3, LazGdk3, LazGLib2, Gtk3Widgets,
   {$ELSE} Interfaces, {$ENDIF}
   {$IFDEF UNIX} BaseUnix, {$ENDIF}
   {$IFDEF CODEEDIT} SynEdit, SynEditTypes, SynEditHighlighter, SynEditMiscClasses, SynEditKeyCmds, SynGutter, {$ENDIF}
@@ -4343,6 +4343,26 @@ begin
   end;
 end;
 
+{ where a window is on the screen: GTK 3's own word for it, which a move
+  by the user (or a window manager) changes and the form's Left and Top
+  do not follow; the form's elsewhere }
+function WindowAt(T: TItem): TPoint;
+{$IFDEF LCLgtk3}
+var
+  X, Y: gint;
+{$ENDIF}
+begin
+  Result := Point(TForm(T.C).Left, TForm(T.C).Top);
+  {$IFDEF LCLgtk3}
+  if TForm(T.C).HandleAllocated then
+  begin
+    X := 0; Y := 0;
+    PGtkWindow(TGtk3Widget(TForm(T.C).Handle).Widget)^.get_position(@X, @Y);
+    Result := Point(X, Y);
+  end;
+  {$ENDIF}
+end;
+
 function GetInt(T: TItem; Prop, I: LongInt): LongInt;
 var
   W, H: Integer;
@@ -4442,8 +4462,8 @@ begin
       if (T.Control <> nil) and (T.Control.Parent <> nil) then
         for W := 0 to Items.Count - 1 do
           if (Items[W] <> nil) and (TItem(Items[W]).C = T.Control.Parent) then Result := W;
-    pWindowLeft: if T.Kind = kWindow then Result := TForm(T.C).Left;
-    pWindowTop: if T.Kind = kWindow then Result := TForm(T.C).Top;
+    pWindowLeft: if T.Kind = kWindow then Result := WindowAt(T).X;
+    pWindowTop: if T.Kind = kWindow then Result := WindowAt(T).Y;
     pWindowWidth: if T.Kind = kWindow then Result := TForm(T.C).Width;
     pWindowHeight: if T.Kind = kWindow then Result := TForm(T.C).Height;
     { the screens there are, each's work area (without the task bar) }
