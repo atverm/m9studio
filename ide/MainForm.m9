@@ -11,6 +11,8 @@ TYPE
   END ;
 
 PROCEDURE MainCreate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE LoginButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE AssistItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE MainClose (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE MainReturn (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE MainCloseQuery (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
@@ -77,8 +79,19 @@ IMPORT RenameUi ;
 
 PROCEDURE MainCreate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
-  Work.Begin ()
+  Work.Begin () ;
+  Assist.Begin ()
 END MainCreate ;
+
+PROCEDURE LoginButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Assist.Login ()
+END LoginButtonClick ;
+
+PROCEDURE AssistItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Assist.Toggle ()
+END AssistItemClick ;
 
 PROCEDURE MainClose (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN

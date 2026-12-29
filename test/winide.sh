@@ -38,9 +38,11 @@ printf '%s\r\n' "$C/examples/Mean.form" > "$W/args.txt"
 D=build/winvm/windrive.exe
 [ -f "$D" ] && [ "$D" -nt test/windrive.c ] || { mkdir -p build/winvm; x86_64-w64-mingw32-gcc -O1 -w test/windrive.c -static -lgdi32 -o "$D"; }
 WC=$(echo "$C" | tr / '\\')
-printf '@echo off\r\nset "M9IDE_TALK=1"\r\nset "M9C=%s"\r\ncd /d %s\r\nwindrive.exe %s\\build\\native\\Ide.exe %s\\steps.txt > out.txt 2> err.txt\r\necho %s %%ERRORLEVEL%% > rc.txt\r\n' \
-  "$WM9C" "$WC" "$WC" "$WC" "$ID" > "$W/run.cmd"
-for f in "$W/steps.txt" "$W/args.txt" "$W/run.cmd" "$D"; do scp -q -o BatchMode=yes "$f" "$HOST:$C/" || fail "copying $(basename "$f")"; done
+# Claude Code stands in by test/winide/claude.cmd, never logged in, so that
+# what the IDE says of its account is the same whatever win11 has installed
+printf '@echo off\r\nset "M9IDE_TALK=1"\r\nset "M9C=%s"\r\nset "M9IDE_CLAUDE=%s\\claude.cmd"\r\ncd /d %s\r\nwindrive.exe %s\\build\\native\\Ide.exe %s\\steps.txt > out.txt 2> err.txt\r\necho %s %%ERRORLEVEL%% > rc.txt\r\n' \
+  "$WM9C" "$WC" "$WC" "$WC" "$WC" "$ID" > "$W/run.cmd"
+for f in "$W/steps.txt" "$W/args.txt" "$W/run.cmd" "$D" test/winide/claude.cmd; do scp -q -o BatchMode=yes "$f" "$HOST:$C/" || fail "copying $(basename "$f")"; done
 on "schtasks /Create /TN m9try-winide /TR '$WC\\run.cmd' /SC ONCE /ST 23:59 /IT /F | Out-Null; schtasks /Run /TN m9try-winide | Out-Null" || fail "starting the IDE on $HOST"
 got=
 for i in $(seq 1 150); do

@@ -1,0 +1,4 @@
+#!/bin/sh
+# terminal: what the IDE opens to run claude's login (Assist.Login), standing
+# for a terminal in the tests: it runs the command it is given, there and then
+exec "$@"

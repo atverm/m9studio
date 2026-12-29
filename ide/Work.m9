@@ -31,6 +31,11 @@ PROCEDURE Answered () RAISES Gui.GuiError ;
   (* Answered goes on with what AskForm was asked. *)
 PROCEDURE End () RAISES Gui.GuiError ;
 
+PROCEDURE Home () : STR ;
+  (* the Studio's folder, with a / at its end *)
+PROCEDURE Compiler () : STR ;
+  (* the m9c it runs *)
+
 PROCEDURE Turned () RAISES Gui.GuiError ;
   (* another tab is in front *)
 PROCEDURE Look () RAISES Gui.GuiError ;
@@ -1782,6 +1787,16 @@ BEGIN
 END Stop ;
 
 (* ---- the beginning and the end ---- *)
+
+PROCEDURE Home () : STR =
+BEGIN
+  RETURN home
+END Home ;
+
+PROCEDURE Compiler () : STR =
+BEGIN
+  RETURN compiler
+END Compiler ;
 
 (* The Studio's folder is above this program, wherever that was built. *)
 PROCEDURE FindHome () RAISES ValueRange, Io.IOError =

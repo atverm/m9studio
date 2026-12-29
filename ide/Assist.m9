@@ -11,9 +11,26 @@ STATEFUL DEFINITION MODULE Assist ;
    Code.  What is asked, and what Claude reads, goes to Anthropic; the
    pane says so before the first question.  M9IDE_CLAUDE names another
    program than claude: the tests' recorded session.  STATEFUL: the one
-   conversation, and what has come of a line so far. *)
+   conversation, and what has come of a line so far.
+
+   The pane is the IDE's right side (docs/release-plan.md, 2).  Above
+   the conversation it says whether Claude Code is there and logged in
+   (claude auth status), and with which account; Log in opens a terminal
+   that runs claude's own login (M9IDE_TERMINAL names the program that
+   runs it, for the tests).  Before the first question it puts the
+   skills Claude needs in the project's .claude/skills: m9, m9-lookup
+   and oracles-gates from m9 (where m9c --guide says), and m9studio from
+   the Studio; a skill of the user's own of the same name is left. *)
 
 IMPORT Gui ;
+
+PROCEDURE Begin () RAISES Gui.GuiError ;
+  (* Begin says, above the pane, whether claude is there and logged in. *)
+PROCEDURE Login () RAISES Gui.GuiError ;
+  (* Login opens a terminal running claude's login; pressed again, it
+     looks again whether claude is logged in. *)
+PROCEDURE Toggle () RAISES Gui.GuiError ;
+  (* Toggle shows the pane, or hides it. *)
 
 PROCEDURE Ask (RO folder: STR) RAISES Gui.GuiError ;
   (* Ask sends the Question's text, starting claude in folder first. *)
@@ -31,11 +48,24 @@ IMPLEMENTATION MODULE Assist ;
 IMPORT Fmt ;
 IMPORT Io ;
 IMPORT Json ;
+IMPORT System ;
 IMPORT Text ;
 IMPORT MainUi ;
+IMPORT Work ;
+
+CONST
+  Skills = ['m9', 'm9-lookup', 'oracles-gates', 'm9studio'] ;
+  Mark = '.m9studio' ;            (* in a skill's folder the Studio put there *)
+
+TYPE
+  Account = (Unknown, Missing, LoggedOut, LoggedIn) ;
 
 VAR
   pool : POOL ;
+  account : Account ;
+  opened : BOOL ;                (* a terminal runs claude's login *)
+  skilled : STR ;                (* the folder the skills were put in *)
+  waiting : STR ;                (* a question that could not go yet *)
   running, told, heard, talks : BOOL ;
   partial : STR ;                (* a line not yet ended *)
   session : STR ;                (* claude's, to go on with it *)
@@ -69,11 +99,23 @@ BEGIN
     Show ('What you ask here, and what Claude reads of your files, goes to Anthropic, as all Claude Code does.') ;
     told := TRUE
   END ;
+  IF account # Account.LoggedIn THEN Check () END ;
+  (* a question that cannot go yet stays in its field, to be sent once
+     Claude Code is there; said once, not again as the field is left *)
+  IF account # Account.LoggedIn THEN
+    IF NOT Text.Eq (q, waiting) THEN
+      IF account = Account.Missing THEN Show ('Claude Code is not installed: see above.')
+      ELSE Show ('Claude Code is not logged in: press Log in above.') END ;
+      waiting := Text.Keep (pool, q)
+    END ;
+    RETURN
+  END ;
+  waiting := '' ;
   Show ('you: ' + q) ;
   Gui.SetText (ui.Question, '') ;
+  IF NOT Text.Eq (folder, '') AND NOT Text.Eq (folder, skilled) THEN Skilled (folder) END ;
   IF NOT running THEN
-    exe := Io.Env (scratch, 'M9IDE_CLAUDE') ;
-    IF Text.Eq (exe, '') THEN exe := 'claude' END ;
+    exe := Exe () ;
     params := Text.Join (['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], '' + 0AC) ;
     IF NOT Text.Eq (session, '') THEN params := params + 0AC + '--resume' + 0AC + session END ;
     Gui.SetString (ui.Claude, Gui.Prop.Executable, exe) ;
@@ -169,7 +211,202 @@ BEGIN
   END
 END Ended ;
 
+(* the claude it runs: M9IDE_CLAUDE, else claude *)
+PROCEDURE Exe () : STR =
+VAR
+  scratch : POOL ;
+  exe : STR ;
 BEGIN
+  exe := Io.Env (scratch, 'M9IDE_CLAUDE') ;
+  IF Text.Eq (exe, '') THEN exe := 'claude' END ;
+  RETURN Text.Keep (pool, exe)
+EXCEPT
+| ValueRange : RETURN 'claude'
+END Exe ;
+
+PROCEDURE Begin () RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+BEGIN
+  talks := NOT Text.Eq (Io.Env (scratch, 'M9IDE_TALK'), '') ;
+  Check ()
+EXCEPT
+| ValueRange : Check ()
+END Begin ;
+
+(* whether claude is there and logged in, above the pane: its own words
+   for it (claude auth status --json), which the IDE only shows *)
+PROCEDURE Check () RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  ui : MainUi.Ui ;
+  r : System.ResultUtf ;
+  doc : PTR Json.Node ;
+  who, plan : STR ;
+  none : SLICE OF UTF ;
+  inside : BOOL ;
+BEGIN
+  ui := MainUi.Get () ;
+  none := NEW (UTF, 0) ;
+  account := Account.Missing ;
+  r := System.ExecWithinUtf (scratch, Exe (), ['auth', 'status', '--json'], '', none, 20.0) ;
+  doc := Json.Parse (r.out) ;
+  inside := FALSE ;
+  IF Json.Path (doc, '$.loggedIn') IS SOME b THEN inside := Json.AsBool (b) END ;
+  IF inside THEN
+    account := Account.LoggedIn ;
+    who := Json.PathStr (doc, '$.email', '') ;
+    plan := Json.PathStr (doc, '$.subscriptionType', '') ;
+    IF Text.Eq (plan, '') THEN plan := Json.PathStr (doc, '$.authMethod', '') END ;
+    IF Text.Eq (who, '') THEN who := 'logged in' END ;
+    IF NOT Text.Eq (plan, '') THEN who := who + ' (' + plan + ')' END ;
+    Gui.SetText (ui.Account, 'Claude Code: ' + who) ;
+    Gui.SetOn (ui.LoginButton, Gui.Prop.Visible, FALSE) ;
+    opened := FALSE ;
+    Said ('account: logged in')
+  ELSE
+    account := Account.LoggedOut ;
+    Gui.SetText (ui.Account, 'Claude Code is not logged in') ;
+    IF opened THEN Gui.SetText (ui.LoginButton, 'Check again') ELSE Gui.SetText (ui.LoginButton, 'Log in') END ;
+    Gui.SetOn (ui.LoginButton, Gui.Prop.Visible, TRUE) ;
+    Said ('account: not logged in')
+  END
+EXCEPT
+| Io.IOError (why) : Missing ()
+| Json.ParseError (a, b2) : Missing ()
+| Json.TypeMismatch : Missing ()
+| ValueRange : Missing ()
+END Check ;
+
+(* claude is not there, or answers nothing it can be asked *)
+PROCEDURE Missing () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+BEGIN
+  ui := MainUi.Get () ;
+  account := Account.Missing ;
+  Gui.SetText (ui.Account, 'Claude Code is not installed') ;
+  Gui.SetOn (ui.LoginButton, Gui.Prop.Visible, FALSE) ;
+  IF Text.Eq (System.Os (), 'windows') THEN
+    Show ('Claude Code is not installed.  To install it, in PowerShell: irm https://claude.ai/install.ps1 | iex')
+  ELSE
+    Show ('Claude Code is not installed.  To install it, in a terminal: curl -fsSL https://claude.ai/install.sh | bash')
+  END ;
+  Show ('Then start the IDE again.  About Claude Code: https://claude.com/claude-code') ;
+  Said ('account: not installed')
+END Missing ;
+
+(* a line for the tests (M9IDE_TALK) that the pane does not show *)
+PROCEDURE Said (RO text: STR) =
+BEGIN
+  IF talks THEN Io.WriteLine ('assist: ' + text) ; Io.Flush () END
+END Said ;
+
+PROCEDURE Login () RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  term, exe : STR ;
+  r : System.ResultUtf ;
+  none : SLICE OF UTF ;
+BEGIN
+  IF opened THEN Check () ; RETURN END ;
+  none := NEW (UTF, 0) ;
+  exe := Exe () ;
+  term := Io.Env (scratch, 'M9IDE_TERMINAL') ;
+  IF NOT Text.Eq (term, '') THEN
+    r := System.ExecWithinUtf (scratch, term, [exe, 'auth', 'login'], '', none, 60.0)
+  ELSIF Text.Eq (System.Os (), 'windows') THEN
+    r := System.ExecWithinUtf (scratch, 'cmd', ['/c', 'start', 'Claude Code', 'cmd', '/k', exe + ' auth login'], '', none, 20.0)
+  ELSIF Text.Eq (System.Os (), 'macos') THEN
+    r := System.ExecWithinUtf (scratch, 'osascript', ['-e', 'tell application "Terminal" to do script "' + exe + ' auth login"',
+                                                      '-e', 'tell application "Terminal" to activate'], '', none, 20.0)
+  ELSE
+    r := System.ExecWithinUtf (scratch, 'sh', ['-c', 'x-terminal-emulator -e ' + exe + ' auth login >/dev/null 2>&1 &'], '', none, 20.0)
+  END ;
+  opened := TRUE ;
+  Show ('A terminal runs claude auth login: log in there, in your browser.  Then press Check again.') ;
+  Check ()
+EXCEPT
+| Io.IOError (why) : Show ('No terminal could be opened (' + why + ').  Run claude auth login in one, then press Log in again.') ; opened := TRUE
+| ValueRange : Show ('No terminal could be opened.  Run claude auth login in one.') ; opened := TRUE
+END Login ;
+
+PROCEDURE Toggle () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  on : BOOL ;
+BEGIN
+  ui := MainUi.Get () ;
+  on := NOT Gui.GetOn (ui.Assistant, Gui.Prop.Visible) ;
+  Gui.SetOn (ui.Assistant, Gui.Prop.Visible, on) ;
+  Gui.SetOn (ui.Split3, Gui.Prop.Visible, on) ;
+  Gui.SetOn (ui.AssistItem, Gui.Prop.Checked, on)
+END Toggle ;
+
+(* where m9 keeps its skills, as m9c --guide says: the line after the one
+   that names them; '' when it does not say *)
+PROCEDURE M9Skills () : STR =
+VAR
+  scratch : POOL ;
+  r : System.ResultUtf ;
+  lines : SLICE OF STR ;
+  i : I64 ;
+  none : SLICE OF UTF ;
+BEGIN
+  none := NEW (UTF, 0) ;
+  r := System.ExecWithinUtf (scratch, Work.Compiler (), ['--guide'], '', none, 20.0) ;
+  lines := Text.Split (r.out, 0AC) ;
+  FOR i := 0 TO LEN (lines) - 2 DO
+    IF Text.Find (lines[i], 'skills for Claude Code') >= 0 THEN RETURN Text.Keep (pool, Text.Trim (lines[i + 1])) END
+  END ;
+  RETURN ''
+EXCEPT
+| Io.IOError (why) : RETURN ''
+| ValueRange, IndexError : RETURN ''
+END M9Skills ;
+
+(* the skills in folder's .claude/skills, before claude starts there: each
+   copied from m9's or the Studio's, again when it is the Studio's copy,
+   never over one of the user's own *)
+PROCEDURE Skilled (RO folder: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  m9, from, to, put, mine : STR ;
+  files : SLICE OF STR ;
+  i, k : I64 ;
+BEGIN
+  m9 := M9Skills () ;
+  put := '' ;
+  mine := '' ;
+  FOR k := 0 TO LEN (Skills) - 1 DO
+    IF Text.Eq (Skills[k], 'm9studio') THEN from := Work.Home () + 'skills/m9studio' ELSE from := m9 + '/' + Skills[k] END ;
+    to := folder + '/.claude/skills/' + Skills[k] ;
+    IF Io.IsDir (to) AND NOT Io.Exists (to + '/' + Mark) THEN
+      mine := mine + ' ' + Skills[k]
+    ELSIF (Text.Eq (Skills[k], 'm9studio') OR NOT Text.Eq (m9, '')) AND Io.Exists (from + '/SKILL.md') THEN
+      Io.MkDirs (to) ;
+      files := Io.ListDir (scratch, from) ;
+      FOR i := 0 TO LEN (files) - 1 DO
+        IF NOT Io.IsDir (from + '/' + files[i]) THEN Io.WriteFile (to + '/' + files[i], Io.ReadFile (from + '/' + files[i])) END
+      END ;
+      Io.WriteFile (to + '/' + Mark, 'Put here by M9 Studio from ' + from + ', and put again when it changes there.' + 0AC) ;
+      put := put + ' ' + Skills[k]
+    END
+  END ;
+  IF NOT Text.Eq (put, '') THEN Show ('Skills for Claude in .claude/skills:' + put) END ;
+  IF NOT Text.Eq (mine, '') THEN Show ('Your own skills, left as they are:' + mine) END ;
+  IF Text.Eq (m9, '') THEN Show ('m9c does not say where m9 keeps its skills: m9, m9-lookup and oracles-gates are not put in.') END ;
+  skilled := Text.Keep (pool, folder)
+EXCEPT
+| Io.IOError (why) : Show ('The skills could not be put in .claude/skills: ' + why)
+| ValueRange, IndexError : Show ('The skills could not be put in .claude/skills.')
+END Skilled ;
+
+BEGIN
+  account := Account.Unknown ;
+  opened := FALSE ;
+  skilled := '' ;
+  waiting := '' ;
   running := FALSE ;
   told := FALSE ;
   heard := FALSE ;

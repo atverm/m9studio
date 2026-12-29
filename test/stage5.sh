@@ -19,8 +19,10 @@
 #   design     a form of the IDE's own drawn in it: palette, inspector, tray,
 #              a handler made, F12, undo, the text; saved, and the IDE built
 #   assist     Claude Code beside the IDE, a recorded session standing for
-#              it (test/ide/claude.py): the question, the answer, the tool
-#              and the file it changed, which the IDE takes in
+#              it (test/ide/claude.py): not logged in, logged in by the
+#              Log in button; the skills put in .claude/skills, a user's own
+#              left; the question, the answer, the tool and the file it
+#              changed, which the IDE takes in
 #   dock       Mean.form in the IDE: a click where its docked field is
 #              drawn picks that field (test/ide/dock.steps)
 #   insight    test/ide/Probe.m9 in the IDE: the tip of a word and of a
@@ -89,7 +91,7 @@ sh test/ide.sh test/ide/edit.steps $(shot ide-edit) > "$W/ie" 2>&1 & A=$!
 sh test/ide.sh test/ide/page.steps $(shot ide-page) > "$W/ip" 2>&1 & B=$!
 sh test/ide.sh test/ide/design.steps $(shot ide-design) > "$W/id" 2>&1 & C=$!
 sh test/ide.sh test/ide/data.steps $(shot ide-data) > "$W/idd" 2>&1 & D=$!
-sh test/ide.sh test/ide/assist.steps $(shot ide-assist) > "$W/ias" 2>&1 & E=$!
+M9IDE_LOGIN_START=out sh test/ide.sh test/ide/assist.steps $(shot ide-assist) > "$W/ias" 2>&1 & E=$!
 M9IDE_OPEN=examples/Mean.form sh test/ide.sh test/ide/dock.steps > "$W/ik" 2>&1 & F=$!
 M9IDE_OPEN=test/ide/Probe.m9 sh test/ide.sh test/ide/insight.steps > "$W/ii" 2>&1 & G=$!
 sh test/search.sh > "$W/is" 2>&1 & H=$!
