@@ -9,6 +9,21 @@
 #              on a virtual display; on a Mac it is built and not run
 #   windows    the same for Windows under Wine, where MinGW and Wine are;
 #              RELEASE_WINE=no builds it only (GitHub's Wine drags otherwise)
+#   ide        this system's ready-built Studio, unpacked alone: the IDE,
+#              ClaudeTools and m9form there and newer than their sources
+#              (ide.sh does not build them again), and every library they
+#              name found; on Linux the IDE, on a virtual display with no
+#              Free Pascal, opens examples/Mean.form, checks and builds it
+#   apps       this system's examples, unpacked alone: each program there
+#              with every library it names found; on Linux Mean, GuiMean
+#              and Notes, played with test/NAME.steps, print test/NAME.expect
+#   web        the pages, unpacked alone: Mean, GuiMean and Notes in
+#              Chromium print the same (where node and Playwright are), and
+#              CurveServer of the apps serves Curve's page and refuses a
+#              request without its token
+# On a Mac the programs are not started: their windows would take the
+# screen.  Windows' are held on win11 by test/winready.sh.  RELEASE_READY=no
+# holds none of them, and says so.
 # What a release brings is what an installed Studio has: this is install
 # step 3 of docs/install-plan.md without the downloads.
 set -e
@@ -59,4 +74,81 @@ if [ -f "$R/m9studio-lib-windows-x86_64-$VERSION.tar.gz" ] && command -v x86_64-
   fi
   WINEPREFIX=$T/build/wine wineserver -k 2> /dev/null || :      # so that its folder can go
 fi
+# ---- ready built ----
+# GitHub's workflow (release.yml) makes none: RELEASE_READY=no says so
+if [ "${RELEASE_READY:-}" = no ]; then echo "release $VERSION: $said; the ready-built files not held (RELEASE_READY=no)"; exit 0; fi
+# found PROG...: every library each program names is there (ldd, otool)
+found () {
+  for _p in "$@"; do
+    case $P in
+    macos-*) for _l in $(otool -L "$_p" | awk 'NR > 1 { print $1 }'); do
+               case $_l in @rpath/*|@executable_path/*) _l=$(dirname "$_p")/${_l#*/} ;; esac
+               [ -e "$_l" ] || [ "${_l#/usr/lib/}" != "$_l" ] || [ "${_l#/System/}" != "$_l" ] || { echo "$_p: $_l is not there"; return 1; }
+             done ;;
+    *) ! ldd "$_p" | grep 'not found' | sed "s|^|$_p: |" | grep . || return 1 ;;
+    esac
+  done
+}
+I=$R/m9studio-ide-$P-$VERSION.tar.gz
+[ -f "$I" ] || fail "no ready-built Studio for $P"
+mkdir "$W/ide"; tar -C "$W/ide" -xzf "$I"; S=$W/ide/m9studio-$VERSION
+for f in build/native/Ide build/native/ClaudeTools build/tools/m9form; do [ -x "$S/$f" ] || fail "the ready-built Studio has no $f"; done
+[ -n "$(ls "$S/lib/$P" 2> /dev/null)" ] || fail "the ready-built Studio has no lib/$P"
+newer=$(cd "$S" && find ide src native/m9gui.lpr native/m9first.pas -newer build/native/Ide -not -path '*/build/*' -type f)
+[ -z "$newer" ] || fail "ide.sh would build the IDE again: newer than it, $(echo $newer | cut -c1-200)"
+found "$S/build/native/Ide" "$S/build/native/ClaudeTools" "$S/build/tools/m9form" > "$W/f" 2>&1 || fail "a library of the ready-built Studio is missing" "$W/f"
+said="$said; the ready-built Studio holds the IDE, ClaudeTools and m9form, newer than their sources, their libraries found"
+case $P in
+linux-*)
+  mkdir "$W/mean"; cp examples/Mean.form examples/MeanForm.m9 examples/Sample.m9 "$W/mean/"
+  printf 'until checked Mean.form\nuntil built Mean\n' > "$W/mean/ide.steps"
+  printf '#!/bin/sh\nexec "%s/build/native/Ide" "%s/Mean.form"\n' "$S" "$W/mean" > "$W/mean/start"; chmod +x "$W/mean/start"
+  ( cd "$W/mean" && FPC=false M9IDE_TALK=1 M9IDE_MAKE=build M9IDE_CLAUDE=$HERE/test/ide/claude M9STUDIO_BROWSER=none XDG_CACHE_HOME=$W/mean/cache \
+      sh "$HERE/test/native.sh" "$W/mean/start" "$W/mean/ide.steps" ) > "$W/ide.out" 2> "$W/ide.err" || fail "the ready-built IDE on Mean.form" "$W/ide.err"
+  grep -qx 'built Mean' "$W/ide.out" || fail "the ready-built IDE did not say: built Mean" "$W/ide.out"
+  [ -x "$W/mean/build/native/Mean" ] || fail "the ready-built IDE said it built Mean, and there is no build/native/Mean"
+  said="$said; it opened, checked and built Mean with no Free Pascal" ;;
+esac
+
+A=$R/m9studio-apps-$P-$VERSION.tar.gz
+[ -f "$A" ] || fail "no examples built for $P"
+mkdir "$W/apps"; tar -C "$W/apps" -xzf "$A"; E=$W/apps/m9studio-apps-$VERSION
+for n in Notes Mean GuiMean Grid Curve CurveServer; do [ -x "$E/$n/$n" ] || fail "the examples for $P have no $n/$n"; done
+found "$E"/*/* > "$W/f" 2>&1 || fail "a library of the examples is missing" "$W/f"
+said="$said; the examples Notes, Mean, GuiMean, Grid, Curve and CurveServer there, their libraries found"
+case $P in
+linux-*)
+  for n in Mean GuiMean Notes; do
+    sh test/native.sh "$E/$n/$n" "test/$n.steps" > "$W/$n.out" 2> "$W/$n.err" || fail "the example $n" "$W/$n.err"
+    diff "test/$n.expect" "$W/$n.out" > "$W/d" || fail "the example $n: not what test/$n.expect says" "$W/d"
+  done
+  said="$said; Mean, GuiMean and Notes played as their .expect says" ;;
+esac
+
+B=$R/m9studio-web-$VERSION.tar.gz
+[ -f "$B" ] || fail "no pages"
+mkdir "$W/web"; tar -C "$W/web" -xzf "$B"; G=$W/web/m9studio-web-$VERSION
+for n in Notes Mean GuiMean Curve; do [ -f "$G/$n/index.html" ] && [ -f "$G/$n/$n.wasm" ] || fail "the pages have no $n"; done
+said="$said; the pages Notes, Mean, GuiMean and Curve there"
+if command -v node > /dev/null && [ -n "${PLAYWRIGHT:-}" ]; then
+  for n in Mean GuiMean Notes; do
+    node test/browser.mjs "$G/$n" "test/$n.steps" > "$W/$n.web" 2> "$W/$n.werr" || fail "the page $n" "$W/$n.werr"
+    diff "test/$n.expect" "$W/$n.web" > "$W/d" || fail "the page $n: not what test/$n.expect says" "$W/d"
+  done
+  said="$said, Mean, GuiMean and Notes in Chromium as their .expect says"
+fi
+case $P in
+linux-*)
+  ( cd "$W" && M9SERVE_TOKEN=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n') exec "$E/CurveServer/CurveServer" "$G/Curve" ) > "$W/serve" 2>&1 & SP=$!
+  i=0; until URL=$(sed -n 2p "$W/serve") && [ -n "$URL" ]; do
+    i=$((i+1)); [ $i -lt 300 ] || { kill $SP; fail "CurveServer does not start" "$W/serve"; }; sleep 0.1
+  done
+  O=${URL%/#*}
+  code=$(curl -s -o "$W/page" -w '%{http_code}' "$O/") || :
+  ask=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary '{}' "$O/curve/ask") || :
+  kill $SP 2> /dev/null || :
+  [ "$code" = 200 ] && grep -q 'Curve.wasm\|gui.js' "$W/page" || fail "CurveServer did not serve Curve's page ($code)" "$W/page"
+  [ "$ask" = 403 ] || fail "CurveServer answered a request without its token ($ask)"
+  said="$said; CurveServer served Curve's page and refused a request without its token" ;;
+esac
 echo "release $VERSION: $said"

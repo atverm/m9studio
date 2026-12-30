@@ -10,6 +10,30 @@ and run it as a desktop program and as a web page.
 
 ![The designer](docs/designer.png)
 
+## Install, or try it ready built
+
+With m9c 0.34.0 or later installed, one command installs the Studio and
+builds the IDE:
+
+    curl -fsSL https://raw.githubusercontent.com/atverm/m9studio/main/install.sh | sh
+    irm https://raw.githubusercontent.com/atverm/m9studio/main/install.ps1 | iex     # Windows, PowerShell
+
+Each [release](https://github.com/atverm/m9studio/releases) also has
+files to run without building, for Linux x86_64 and arm64, macOS arm64
+and Windows x86_64:
+
+- `m9studio-apps-PLATFORM-VERSION`: the examples (Notes, Mean, GuiMean,
+  Grid, Curve) as programs, a folder each. They need no compiler.
+- `m9studio-web-VERSION`: the same examples as web pages, for any web
+  server. Curve's page is served by CurveServer, from the apps.
+- `m9studio-ide-PLATFORM-VERSION`: the Studio with the IDE built. Unpack
+  it and run `sh ide.sh` (`m9ide.cmd` on Windows); it needs m9c to build
+  programs.
+
+The Linux programs need Ubuntu 26.04's glibc or newer; the Mac's need
+Homebrew's openssl@3, the IDE libpq, and Curve and Grid c-blosc
+(`brew install openssl@3 libpq c-blosc`). [docs/release-plan.md](docs/release-plan.md) has the rest.
+
 This is stages 0 to 3 of the
 [plan](https://github.com/atverm/m9c/blob/claude/practical-brown-lypjgl/docs/gui-plan.md):
 the designer with 38 kinds of control, menus and dialogs, and the import of
@@ -236,28 +260,25 @@ is for the IDE, which it has change, check and rebuild a copy of itself.
 
 - In the IDE: completion, going to a declaration, and a
   debugger. The [plan](docs/ide-plan.md) has them.
-- Data controls, PostgreSQL and SQLite: [a plan](docs/data-plan.md).
-- An assistant (Claude Code) in the IDE, and charts from `Plot` and
-  `Map`: [a plan](docs/final-plan.md).
-- A look like Bootstrap for a form, on both sides: [a plan](docs/style-plan.md).
-- One command to install, a program for every system from any system,
-  and updates: [a plan](docs/install-plan.md).
+- Data controls (SQLite, PostgreSQL) are tested on Linux only:
+  [the plan](docs/data-plan.md).
+- The assistant (Claude Code) in the IDE is tested with recorded
+  sessions; the whole session of its plan (a form drawn, its handler
+  written, built and run) is still to do: [the plan](docs/final-plan.md).
+- Installs tried on clean machines, programs for every system from any
+  system, and updates in place: [the plan](docs/install-plan.md).
 - Undo for the code and the form together: each has its own.
-- Importing a Lazarus project whole. Several forms have run on Linux, in
-  Chromium and under Wine, but not yet on Windows itself or on a Mac.
+- Importing a Lazarus project whole.
 - `AutoSize` of a container and `ChildSizing` in the layout, and
   `Anchors` on an aligned control.
-- Building for Windows is done on Linux. The programs have run on Windows
-  Server 2025, with every mouse, keyboard and dialog step of the test;
-  Windows 10 and 11 have not been tried, nor the designer on Windows.
-- macOS has had less testing than Linux. On Apple silicon, macOS 15, the
-  form with one of every control is built and run: every property reads
-  back as elsewhere, the timer rings, and one text field and one button
-  hear the keyboard and the mouse. The rest of the mouse and keyboard
-  steps, the dialogs, the designer and Intel Macs have not been tried.
-  A program is a file with its library beside it, not yet an `.app`.
+- Windows: the programs and the IDE run on Windows 11, driven by the
+  tests (a build, a run, the steps of each example); the designer and
+  the data controls less so.
+- macOS has had less testing than Linux: the IDE is built and opened,
+  the examples are built; the mouse and keyboard steps of the tests are
+  not run there, as they would take the screen. A program is a file
+  with its library beside it, not yet an `.app`, and nothing is signed.
 - `THREAD` and `TASK` in a page: they raise `OutOfMemory` and say why.
-- GTK 2 is the only widget set tried on Linux.
 
 ## License
 

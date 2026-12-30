@@ -1,4 +1,6 @@
+colours Classic
 open Mean.form
+assist: account: not logged in
 checked Mean.form
 design: picked Sample
 building Mean

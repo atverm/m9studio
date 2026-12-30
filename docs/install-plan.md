@@ -103,12 +103,16 @@ What "self-contained" can mean, honestly, per system:
 
 ## Releases, which all of this needs
 
-The Studio has none yet. A release is a tag; a workflow built from it
-makes the desktop libraries for Linux x86_64 and arm64, Windows x86_64,
-and macOS arm64, runs each system's tests on it, and attaches the
-libraries, the source tarball, `install.sh`, `install.ps1` and the
-SHA-256 of each. It runs when the author starts it, since a Mac and a
-Windows machine on GitHub cost the user's minutes.
+A release is a tag, built on our own machines by `tools/ci/release.sh`
+(the Mac, arm64vm, an x86_64 Linux host; Windows cross-built on
+arm64vm and tried on win11), and published on GitHub with its files and
+`SHA256SUMS`.  0.1.0 (2026-12-27) carried the source tarball and the
+desktop libraries for Linux x86_64 and arm64, Windows x86_64 and macOS
+arm64.  0.2.0 (2026-12-30) adds, for each of them, the Studio with the
+IDE built and the examples as programs, and the examples as pages
+(`release-plan.md`, "0.2.0").  The workflow `.github/workflows/release.yml`
+runs only when started by hand, since a Mac and a Windows machine on
+GitHub cost the user's minutes.
 
 ## Gates
 

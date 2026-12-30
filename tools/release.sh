@@ -7,6 +7,17 @@
 #             and, where SynEdit is, libm9code
 #   windows   m9studio-lib-windows-x86_64-VERSION.tar.gz, the same for
 #             Windows, built on Linux with MinGW (as build-windows.sh does)
+#   ide       m9studio-ide-PLATFORM-VERSION.tar.gz, the Studio ready to
+#             run on this system: the sources, lib/PLATFORM, and the IDE,
+#             ClaudeTools and m9form built in build/; it needs m9c only
+#   apps      m9studio-apps-PLATFORM-VERSION.tar.gz, the examples ($APPS)
+#             as programs of this system, a folder each with its library,
+#             and CurveServer, the server of Curve's page; they need no m9c
+#   winide    m9studio-ide-windows-x86_64-VERSION.zip, as ide, for Windows,
+#             built on Linux with MinGW; m9ide.cmd starts it
+#   winapps   m9studio-apps-windows-x86_64-VERSION.zip, as apps, for Windows
+#   web       m9studio-web-VERSION.tar.gz, the examples ($PAGES) as web
+#             pages, a folder each, for any web server
 #   sums      SHA256SUMS of all the files there
 # A tree with lib/PLATFORM/ in it builds programs without Free Pascal
 # (build-native.sh, build-windows.sh); install.sh puts it there.
@@ -18,6 +29,11 @@ cd "$(dirname "$0")/.."; HERE=$(pwd)
 VERSION=$(cat VERSION)
 R=$HERE/build/release/$VERSION
 mkdir -p "$R"
+# the examples given as programs, and as pages (Grid's page is not built:
+# its data module reaches the network, which a page cannot)
+APPS="examples/Notes.project examples/Mean.form examples/GuiMean.m9 examples/Grid/Grid.form examples/Curve/Curve.form"
+PAGES="examples/Notes.project examples/Mean.form examples/GuiMean.m9 examples/Curve/Curve.form"
+name () { _n=$(basename "$1"); echo "${_n%.*}"; }
 say () { echo "release: $*"; }
 
 # a tar.gz with the same bytes for the same files, where GNU tar is
@@ -47,6 +63,34 @@ libs () {        # libs PLATFORM BUILD-SCRIPT DIR NAME...
   rm -rf "$T"
 }
 
+# zipped where Windows' Explorer opens it, packed as pack does elsewhere
+zipup () {       # zipup ARCHIVE DIR PATH
+  ( cd "$2" && find "$3" -exec touch -h -d @315532800 {} + 2> /dev/null; rm -f "$1"; find "$3" | LC_ALL=C sort | zip -X -q -@ "$1" )
+}
+
+# the map files a program's maps draw with (Curve's): build/mapdata, which
+# tools/mapdata.sh fills from the viewer kit; ci/release.sh brings them
+maps () {
+  [ -f "$HERE/build/mapdata/mapdata.pin" ] || { say "FAIL: no build/mapdata: tools/mapdata.sh fills it"; exit 1; }
+}
+
+# the Studio of HEAD, unpacked in T/m9studio-VERSION, for ide and winide,
+# with the map files, which the IDE's builds copy from it; built with
+# this tree's Lazarus unless LAZARUS names one
+tree () {
+  maps
+  T=$(mktemp -d); S=$T/m9studio-$VERSION
+  git archive --format=tar --prefix="m9studio-$VERSION/" HEAD | tar -C "$T" -xf -
+  mkdir -p "$S/build"; cp -R "$HERE/build/mapdata" "$S/build/"
+  LAZARUS=${LAZARUS:-$HERE/build/lazarus}; export LAZARUS
+}
+
+# keep only what a user runs: the programs, their libraries and pictures,
+# not the objects the build left (BUILD-DIR/NAME.d, m9form.d.*)
+trim () {        # trim DIR
+  find "$1" -depth -type d \( -name '*.d' -o -name '*.d.*' \) -exec rm -rf {} +
+}
+
 for what in "$@"; do
   case $what in
   source)
@@ -59,11 +103,76 @@ for what in "$@"; do
     libs "$P" build-native.sh "$HERE/build/native" "libm9gui.$SO" "libm9code.$SO" ;;
   windows)
     libs windows-x86_64 build-windows.sh "$HERE/build/windows.d/lib" m9gui.dll m9code.dll ;;
+  ide)
+    P=$(platform); case $P in macos-*) SO=dylib ;; *) SO=so ;; esac
+    tree
+    ( cd "$S" && sh build-native.sh ide/Ide.project && sh build-native.sh ide/ClaudeTools.m9 ) > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+    mkdir -p "$S/lib/$P"
+    for n in libm9gui.$SO libm9code.$SO; do cp "$S/build/native/$n" "$S/lib/$P/"; done
+    [ -x "$S/build/tools/m9form" ] || { say "FAIL: no m9form was built"; exit 1; }
+    trim "$S/build"
+    pack "$R/m9studio-ide-$P-$VERSION.tar.gz" "$T" "m9studio-$VERSION"
+    say "m9studio-ide-$P: $(cd "$S/build" && ls native tools | grep -v ':' | tr '\n' ' ')"
+    rm -rf "$T" ;;
+  winide)
+    tree
+    # test/Draw.m9, a program without a code editor, has m9gui.dll built,
+    # which the IDE's own builds of such programs take from lib/
+    for p in ide/Ide.project ide/ClaudeTools.m9 tools/m9form.m9 test/Draw.m9; do
+      ( cd "$S" && sh build-windows.sh $p ) > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+    done
+    mkdir -p "$S/build/native" "$S/build/tools" "$S/lib/windows-x86_64"
+    cp -R "$S/build/windows/Ide/." "$S/build/native/"
+    cp "$S/build/windows/ClaudeTools/ClaudeTools.exe" "$S/build/native/"
+    cp "$S/build/windows/m9form/m9form.exe" "$S/build/tools/"
+    cp "$S/build/windows.d/lib/m9gui.dll" "$S/build/windows.d/lib/m9code.dll" "$S/lib/windows-x86_64/"
+    cp "$S/build/windows.d/lib/m9gui.dll" "$S/build/native/"
+    # not the cross build's own: m9's Windows package, SQLite's source, a Linux m9form
+    mkdir "$T/aside"; for d in windows windows.d m9win sqlite tools/m9form; do [ ! -e "$S/build/$d" ] || mv "$S/build/$d" "$T/aside/"; done
+    trim "$S/build"
+    # m9ide.cmd: the m9c of M9C, else the one on PATH, else the one install.ps1 put in place
+    printf '@echo off\r\nrem M9 Studio %s, ready built: the IDE needs m9c (m9'"'"'s Windows package, 0.34.0 or later) and Git for Windows\r\nif not defined M9C for /f "delims=" %%%%i in ('"'"'where m9c.exe 2^>nul'"'"') do if not defined M9C set "M9C=%%%%i"\r\nif not defined M9C for /d %%%%d in ("%%LOCALAPPDATA%%\\M9Studio\\m9\\m9-*") do if exist "%%%%d\\bin\\m9c.exe" set "M9C=%%%%d\\bin\\m9c.exe"\r\nif not defined M9C (echo m9ide: there is no m9c.exe: install m9'"'"'s Windows package, or name its m9c.exe in M9C & pause & exit /b 1)\r\nstart "" "%%~dp0build\\native\\Ide.exe" %%*\r\n' "$VERSION" > "$S/m9ide.cmd"
+    zipup "$R/m9studio-ide-windows-x86_64-$VERSION.zip" "$T" "m9studio-$VERSION"
+    say "m9studio-ide-windows-x86_64: $(cd "$S/build" && ls native tools | grep -v ':' | tr '\n' ' ')"
+    rm -rf "$T" ;;
+  apps|winapps)
+    maps; T=$(mktemp -d); A=$T/m9studio-apps-$VERSION; mkdir -p "$A"
+    for p in $APPS examples/Curve/CurveServer.m9; do
+      n=$(name "$p"); mkdir "$A/$n"
+      if [ $what = apps ]; then
+        M9STUDIO_OUT=$T/out sh build-native.sh "$p" > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+        cp "$T/out/native/$n" "$A/$n/"
+        case $p in *Server.m9) ;; *)        # a program with a window has the library beside it
+          for l in "$T/out/native"/libm9gui.* "$T/out/native/map"; do [ ! -e "$l" ] || cp -R "$l" "$A/$n/"; done ;; esac
+      else
+        M9STUDIO_OUT=$T/out sh build-windows.sh "$p" > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+        cp -R "$T/out/windows/$n/." "$A/$n/"
+      fi
+    done
+    if [ $what = apps ]; then
+      P=$(platform); pack "$R/m9studio-apps-$P-$VERSION.tar.gz" "$T" "m9studio-apps-$VERSION"
+    else
+      P=windows-x86_64; zipup "$R/m9studio-apps-$P-$VERSION.zip" "$T" "m9studio-apps-$VERSION"
+    fi
+    say "m9studio-apps-$P: $(ls "$A" | tr '\n' ' ')"
+    rm -rf "$T" ;;
+  web)
+    maps; T=$(mktemp -d); A=$T/m9studio-web-$VERSION; mkdir -p "$A"
+    for p in $PAGES; do
+      n=$(name "$p")
+      M9STUDIO_OUT=$T/out sh build-web.sh "$p" > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+      cp -R "$T/out/web/$n" "$A/"
+      [ ! -f "$T/out/web/$n.data" ] || cp "$T/out/web/$n.data" "$A/"
+    done
+    pack "$R/m9studio-web-$VERSION.tar.gz" "$T" "m9studio-web-$VERSION"
+    say "m9studio-web: $(ls "$A" | tr '\n' ' ')"
+    rm -rf "$T" ;;
   sums)
     cd "$R"
-    if command -v sha256sum > /dev/null; then sha256sum m9studio-*.tar.gz > SHA256SUMS
-    else shasum -a 256 m9studio-*.tar.gz > SHA256SUMS; fi
+    F=$(ls m9studio-*.tar.gz m9studio-*.zip 2> /dev/null)
+    if command -v sha256sum > /dev/null; then sha256sum $F > SHA256SUMS
+    else shasum -a 256 $F > SHA256SUMS; fi
     say "SHA256SUMS of $(wc -l < SHA256SUMS | tr -d ' ') files" ;;
-  *) echo "usage: release.sh source | lib | windows | sums ..."; exit 2 ;;
+  *) echo "usage: release.sh source | lib | windows | ide | apps | winide | winapps | web | sums ..."; exit 2 ;;
   esac
 done

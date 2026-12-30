@@ -28,15 +28,24 @@ this project.
 - **Data controls** in the SQLdb style: Connection, Query, DBGrid, DBEdit,
   DBMemo, DBCheckBox, DBComboBox, DBText and DBNavigator, on SQLite and
   PostgreSQL. In a page, the same program gets its rows from its server.
-- **Charts and maps:** a chart control that shows a figure from M9's Plot
-  module, and a map control with coastlines, borders, a satellite
-  backdrop, zoom and markers.
+- **Charts and maps:** a chart control that draws a figure described in
+  JSON by M9's PlotSpec module: lines, bars, stairs, bands, error bars,
+  scatter plots with regression lines and Taylor diagrams, on up to four
+  value axes. The user of the program can change a chart in a settings
+  window opened with a right click: its series, axes, colours, markers
+  and fonts. A map control has coastlines, borders, a satellite backdrop,
+  a grid of values in colour with its legend, zoom and markers.
 - **An optional Bootstrap look** for a form (buttons in variants, cards,
   alerts, badges, tabs), drawn the same on the desktop and in the browser.
 - **An IDE written in M9 with M9 Studio itself.** It has an editor, a
-  designer, an inspector, building and running, and an optional assistant
-  pane for Claude Code. The editor works as you'd expect from Lazarus,
-  Delphi or Notepad++:
+  designer, an inspector, building and running. Its windows can be
+  docked in one, or each a window of its own, as in Delphi 7 and
+  Lazarus' classic layout, and the project keeps where they were. It
+  shows each file's git state and the branch. An optional assistant pane
+  runs Claude Code: the answers shown as formatted text, and each change
+  Claude wants to make shown first, to allow or deny. Claude can ask the
+  IDE for its errors and its forms, and change a form through the IDE.
+  The editor works as you'd expect from Lazarus, Delphi or Notepad++:
   - find and replace in three modes: plain text, text with escapes
     (`\n`, `\t`, `\x41`), or a regular expression with groups in the
     replacement; match case, whole word, find previous, count, replace
@@ -154,12 +163,24 @@ is at https://github.com/atverm/m9c.
 
 ## Status
 
-This is an early release (0.1.0).
+This is an early release (0.2.0).
 
 - The native IDE runs on Linux (GTK 3, x86_64 and arm64), on macOS
-  (Cocoa) and on Windows (Win32). On each it opens a project, designs
-  forms, checks, builds, runs and stops programs. Linux is the most
-  tested; on macOS and Windows the IDE is newer.
+  (Cocoa, Apple silicon) and on Windows (Win32). On each it opens a
+  project, designs forms, checks, builds, runs and stops programs. Linux
+  is the most tested. On Windows the tests drive the IDE through a build
+  and a run; on macOS the IDE is built and opened, and has had the least
+  testing.
+- Each release has ready-built downloads: the IDE ready to run for each
+  system, the example programs (a notes editor, a data grid, a chart of
+  greenhouse gas measurements, and two small ones) for each system, and
+  the same examples as web pages. The programs need no compiler; the IDE
+  needs m9c to build your programs.
+- Not done yet: completion, go to declaration and a debugger in the
+  IDE; the assistant has been tested against recorded sessions more than
+  against Claude itself; the data controls are tested on Linux only; a
+  program on macOS is a file with its library beside it, not yet an
+  `.app`.
 - M9 Studio needs m9c 0.34.0 or later, released on 30 December 2026 for
   Debian, Ubuntu, Fedora, RHEL and Arch, as a Homebrew formula, and as a
   Windows package that brings its own gcc.
@@ -186,6 +207,13 @@ It puts the Studio in `~/.m9studio`, and two commands in `~/.local/bin`
 (after asking): `m9ide` for the native IDE, and `m9studio NAME.form` for
 the form designer in a browser. It needs no Free Pascal or Lazarus: the
 desktop library comes built with the release.
+
+To try it without installing, take the files for your system from the
+release page (https://github.com/atverm/m9studio/releases):
+`m9studio-apps-...` holds the example programs, ready to run, and
+`m9studio-web-...` the same examples as web pages. `m9studio-ide-...` is
+the IDE ready to run: unpack it and start `ide.sh` (on Windows,
+`m9ide.cmd`). It needs m9c to build programs.
 
 What the system needs first:
 

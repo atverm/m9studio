@@ -35,12 +35,15 @@ VAR
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError =
 BEGIN
   ui.Grid := Gui.Form ('M9 Grid', 900, 560) ;
+  Gui.SetNumber (ui.Grid, Gui.Prop.Style, 1) ;   (* Bootstrap *)
   ui.MonthLabel := Gui.Label (ui.Grid, 'Month', 12, 16, 50, 20) ;
   ui.Month := Gui.Edit (ui.Grid, '2020-06', 64, 12, 100, 26) ;
   ui.Show := Gui.Button (ui.Grid, 'Show', 172, 10, 80, 30) ;
   ui.Status := Gui.Label (ui.Grid, '', 264, 16, 620, 20) ;
+  Gui.Anchor (ui.Status, TRUE, TRUE, TRUE, FALSE) ;
   ui.Map := Gui.Add (Gui.Kind.MapChart, ui.Grid, '', 8, 48, 884, 504) ;
   Gui.SetOn (ui.Map, Gui.Prop.Zoom, TRUE) ;
+  Gui.Anchor (ui.Map, TRUE, TRUE, TRUE, TRUE) ;
   made := ui
 END Build ;
 

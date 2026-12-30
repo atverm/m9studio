@@ -1,24 +1,58 @@
 # The next release
 
-A plan, written 2026-12-29.  0.1.0 is out.  This says what the next
-release needs, in the order it is done, and what waits.  Each part ends
+A plan, written 2026-12-29.  0.1.0 is out; 0.2.0 is made on
+2026-12-30 (below, "0.2.0").  This says what the next release needs, in the order it is done, and what waits.  Each part ends
 in a gate, as the other plans' do; a part is done when its gate says so.
 
 ## Where it stands
 
 | Part | Plan | State |
 |---|---|---|
-| Charts | `figures-plan.md`, `chart-editor-plan.md` | Far along, on the branch `m9-develop`: m9's PlotSpec draws every figure (Curve's byte for byte; bars, stairs, error bars, bands, number axes, scatter, Taylor; fonts in bold and italic), Figure's own drawing is gone (2026-12-30, m9 develop 6caabb62); axes, four value axes, the Data tab, the settings window with the fonts' styles. Merges into main with m9 0.34.0. |
+| Charts | `figures-plan.md`, `chart-editor-plan.md` | Done for the release, on main since m9 0.34.0: m9's PlotSpec draws every figure (Curve's byte for byte; bars, stairs, error bars, bands, number axes, scatter, Taylor; fonts in bold and italic), Figure's own drawing is gone; axes, four value axes, the Data tab, the settings window with the fonts' styles. |
 | Style | `style-plan.md` | Bootstrap's look in a page and on the desktop, gated; the settings windows in it. |
 | Data | `data-plan.md` | SQLite and the data controls on the desktop, Linux. Not Windows. |
-| IDE | `ide-plan.md` | Stage 1 (the IDE edits, checks and rebuilds itself) and most of stage 2 (the designer), Linux.  Not: stage 3 (it knows the code), 4 (debugger), 5 (to hand out). |
-| Assistant | `final-plan.md` A | Step 1 begun: the pane runs `claude` in stream-json against a recorded session, Linux.  Never run against the real `claude`. |
-| Install | `install-plan.md` | Releases by local CI (`tools/ci/release.sh`).  Not: installs tried on clean machines. |
+| IDE | `ide-plan.md` | Stage 1 (the IDE edits, checks and rebuilds itself) and most of stage 2 (the designer); the layouts, docked or floating, kept in the project; git, first step (each file's state, the branch).  Linux most; Windows driven by `test/winide.sh`.  Not: stage 3 (it knows the code), 4 (debugger). |
+| Assistant | `final-plan.md` A | The pane, its account, Markdown, approvals with the change shown, the IDE's own tools (errors, check, forms); gated with recorded sessions.  Not: the whole session of step 3, a picture of the form. |
+| Install | `install-plan.md` | Releases by local CI (`tools/ci/release.sh`), with ready-built Studios, examples and pages since 0.2.0.  Not: installs tried on clean machines. |
 
 m9 0.34.0 was released on 30 December 2026 (b6f0f4de).  The branch
 `m9-develop` takes it as its floor: install.sh and install.ps1 ask for
 0.34.0, and `tools/m9win.pin` names its Windows zip.  The branch merges
 into main from there.
+
+## 0.2.0
+
+Made 2026-12-30 from main, with m9 0.34.0.  Besides the source tarball
+and each system's libraries, as 0.1.0 had, a release now carries what
+can be run without building:
+
+| File | What it is |
+|---|---|
+| `m9studio-ide-PLATFORM-VERSION.tar.gz` (`.zip` for Windows) | The Studio ready to run: the sources, the libraries, and the IDE, ClaudeTools and m9form built.  `ide.sh` starts it, `m9ide.cmd` on Windows.  It needs m9c to build programs, not Free Pascal. |
+| `m9studio-apps-PLATFORM-VERSION.tar.gz` (`.zip` for Windows) | The examples as programs: Notes, Mean, GuiMean, Grid and Curve, a folder each with its library, and CurveServer, the server of Curve's page.  They need no compiler. |
+| `m9studio-web-VERSION.tar.gz` | The examples Notes, Mean, GuiMean and Curve as pages, for any web server; Curve's needs its CurveServer.  Grid has no page: its data module reaches the network, which a page cannot. |
+
+PLATFORM is linux-x86_64, linux-arm64, macos-arm64 and windows-x86_64.
+Each system builds its own (`tools/release.sh ide apps`), Windows' on
+Linux with MinGW (`winide winapps`), the pages once on Linux (`web`).
+macOS can be built only on a Mac: the LCL for Cocoa and Apple's SDK are
+there only.
+
+The Linux programs are built on Ubuntu 26.04 and need its glibc (2.43)
+or a newer one, GTK 3 (libgtk-3-0t64), and for Curve and Grid libblosc1, libsnappy1v5,
+libxxhash0 and libssl3t64 (Ubuntu's names).  The Mac's need Homebrew's openssl@3, the IDE libpq,
+and Curve, Grid and CurveServer c-blosc.  Neither is signed
+or notarized: macOS asks before it opens a downloaded program.
+
+*Gates:* `test/release.sh` on each Linux host and the Mac: the ready
+Studio unpacked alone holds the IDE, ClaudeTools and m9form, newer than
+their sources, every library they name found; on Linux the IDE opens,
+checks and builds Mean with no Free Pascal, Mean, GuiMean and Notes play
+as their `.expect` says, the same in Chromium as pages, and CurveServer
+serves Curve's page.  On the Mac nothing is started (it would take the
+screen).  `test/winready.sh` on win11: the Windows examples play as
+their `.expect` says, and the ready IDE, not built, opens, checks,
+builds, runs and stops Mean.
 
 ## What the release needs, in order
 

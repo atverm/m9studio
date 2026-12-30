@@ -61,7 +61,7 @@ jobs:
           set -- source lib             # the tarball for the test; arm64 gives only its libraries
           [ "$(uname -m)" != x86_64 ] || set -- source lib windows
           sh tools/release.sh "$@" sums
-          RELEASE_WINE=no sh test/release.sh
+          RELEASE_WINE=no RELEASE_READY=no sh test/release.sh
       - uses: actions/upload-artifact@v4
         if: matrix.runner == 'ubuntu-24.04'
         with: { name: 'release-${{ matrix.runner }}', path: 'm9studio/build/release/*/m9studio-*.tar.gz', if-no-files-found: error }
@@ -108,7 +108,7 @@ jobs:
         run: |
           export M9C="$PWD/m9c/out/m9c" LAZARUS="$PWD/lazarus"; cd m9studio
           sh tools/release.sh source lib sums
-          sh test/release.sh
+          RELEASE_READY=no sh test/release.sh
       - uses: actions/upload-artifact@v4
         with: { name: release-macos, path: 'm9studio/build/release/*/m9studio-lib-*.tar.gz', if-no-files-found: error }
   publish:

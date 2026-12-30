@@ -1,12 +1,11 @@
 until checked Mean.form
 wait 1
-click 440 165
+click 271 163
 until design: picked Sample
 click 125 11
 until built Mean
-key F9
+click 170 11
 until running Mean
 wait 3
-click 60 150
-key Control+F2
+click 235 11
 until Mean was stopped

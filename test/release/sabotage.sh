@@ -1,0 +1,43 @@
+#!/bin/sh
+# sabotage.sh RELEASE breaks a copy of the tree once for each line of
+# test/release/sabotage.txt, makes the parts the line names again in the
+# copy (tools/release.sh), beside RELEASE's other files, and requires the
+# gate it names red: test/release.sh, or test/winready.sh (M9_WINVM).
+# The text the line names must be in what the failed run shows.  RELEASE
+# is a folder tools/release.sh made from this commit.  A second argument
+# runs only the lines whose name holds it.  Run on Linux (arm64vm).
+cd "$(dirname "$0")/../.."
+R=$(realpath "${1:?names a release folder}"); V=$(cat VERSION)
+n=0; red=0
+while IFS='~' read -r what says file old new parts gate; do
+  case $what in '#'*|'') continue ;; esac
+  case $what in *"${2:-}"*) ;; *) continue ;; esac
+  n=$((n+1)); C=$(mktemp -d)
+  tar cf - --exclude=./build --exclude=./out --exclude=./.git . | (cd "$C" && tar xf -)
+  mkdir -p "$C/build/release/$V"
+  [ -d build/lazarus ] && ln -s "$(pwd)/build/lazarus" "$C/build/lazarus"
+  cp -R build/mapdata "$C/build/"
+  cp "$R"/* "$C/build/release/$V/"
+  python3 -I - "$C/$file" "$old" "$new" <<'PY' || { echo "sabotage: '$what': its text is not there once"; rm -rf "$C"; exit 1; }
+import sys
+p, old, new = (a.replace("\\n", "\n") for a in sys.argv[1:4])   # \n in a line is a line end
+s = open(p, encoding="utf-8").read()
+if s.count(old) != 1: sys.exit(1)
+open(p, "w", encoding="utf-8").write(s.replace(old, new))
+PY
+  # the ready Studio is HEAD's (git archive): the copy commits its plant
+  ( cd "$C" && git init -q && git add -A && git -c user.name=sabotage -c user.email=sabotage@localhost commit -qm plant ) > /dev/null 2>&1
+  if ! ( cd "$C" && sh tools/release.sh $parts sums ) > "$C/make.out" 2>&1; then
+    echo "sabotage: red for another reason (the parts were not made): $what"; tail -4 "$C/make.out"; rm -rf "$C"; continue
+  fi
+  case $gate in
+  winready) G="sh $C/test/winready.sh $C/build/release/$V" ;;
+  *) G="sh $C/test/release.sh $C/build/release/$V" ;;
+  esac
+  if $G > "$C/run.out" 2>&1; then echo "sabotage: GREEN, not caught: $what"
+  elif grep -q -F -- "$says" "$C/run.out"; then red=$((red+1)); echo "sabotage: red: $what"
+  else echo "sabotage: red for another reason: $what"; { grep 'FAIL' "$C/run.out" || tail -4 "$C/run.out"; } | head -8; fi
+  rm -rf "$C"
+done < test/release/sabotage.txt
+echo "sabotage: $n sabotages, $red red for the right reason"
+[ "$red" = "$n" ]
