@@ -813,12 +813,28 @@ VAR
 BEGIN
   ps := PlotSpec.Read (pool, spec) ;
   FOR i := 0 TO LEN (data) - 1 DO
-    IF LEN (data[i].low) > 0 THEN PlotSpec.SetBand (ps, data[i].name, data[i].x, data[i].low, data[i].high)
-    ELSE PlotSpec.SetData (ps, data[i].name, data[i].x, data[i].y) END ;
-    IF LEN (data[i].error) > 0 THEN PlotSpec.SetError (ps, data[i].name, data[i].error) END
+    (* Values for a name no series has are not drawn.  A chart keeps the
+       values it was given by name (PlotChart), so a series taken out of
+       the spec, a station no longer asked for, leaves its values. *)
+    IF HasSeries (ps, data[i].name) THEN
+      IF LEN (data[i].low) > 0 THEN PlotSpec.SetBand (ps, data[i].name, data[i].x, data[i].low, data[i].high)
+      ELSE PlotSpec.SetData (ps, data[i].name, data[i].x, data[i].y) END ;
+      IF LEN (data[i].error) > 0 THEN PlotSpec.SetError (ps, data[i].name, data[i].error) END
+    END
   END ;
   RETURN ps
 END Given ;
+
+(* HasSeries answers whether a series of ps has that Name. *)
+PROCEDURE HasSeries (RO ps: PlotSpec.Spec ; RO name: STR) : BOOL RAISES PlotSpec.BadSpec =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO PlotSpec.SeriesCount (ps) - 1 DO
+    IF Text.Eq (PlotSpec.Get (ps, $'Series[${i}].Name'), name) THEN RETURN TRUE END
+  END ;
+  RETURN FALSE
+END HasSeries ;
 
 PROCEDURE Chosen (VAR pool: POOL ; RO spec: STR ; RO data: SLICE OF Data ; width, height: I64) : SLICE OF PlotSpec.AxisChosen =
 VAR

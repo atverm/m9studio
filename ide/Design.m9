@@ -327,14 +327,20 @@ BEGIN
       Gui.SetNumber (l.editor, Gui.Prop.ComboStyle, 1)
   | Lines :
       l.editor := Gui.Add (Gui.Kind.Memo, box, '', labelW, y, 120, 3 * RowH - 2)
-  | Name, Text, Number, Color, Style, Anchors, Event :
+  | Name, Text, Number, Color, Style, Anchors :
       l.editor := Gui.Add (Gui.Kind.Edit, box, '', labelW, y, 120, h)
+  | Event :
+      (* the handler's name, and its button in the 32 pixels after it *)
+      l.editor := Gui.Add (Gui.Kind.Edit, box, '', labelW, y, 120 - 32, h)
   END ;
   Gui.Anchor (l.editor, TRUE, TRUE, TRUE, FALSE) ;
   Hears (l.editor) ;
   IF row.kind = Designer.RowKind.Event THEN
-    Gui.Space (l.editor, 0, 0, 28, 0) ;
-    l.button := Gui.Add (Gui.Kind.Button, box, '...', 0, y, 26, h) ;
+    (* Anchored to the right, the button keeps its distance to the right
+       edge, as the editor's right end does: it stays just after it.  Put
+       at 0 it stayed over the event's name.  GTK draws it some 46 pixels
+       wide, out to the right, short of the scroll bar. *)
+    l.button := Gui.Add (Gui.Kind.Button, box, '...', labelW + 120 - 30, y, 30, h) ;
     Gui.Anchor (l.button, FALSE, TRUE, TRUE, FALSE) ;
     Gui.SetString (l.button, Gui.Prop.Hint, 'Go to the handler, and make it when there is none') ;
     Hears (l.button)

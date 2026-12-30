@@ -27,3 +27,4 @@ the bounds Plot chose swapped~"Automatic":false,"Minimum":"2025-01-15T00:00:00Z"
 a font's Italic not written~never said: fonts Italic+- Bold+-~src/ChartEditor.m9~    IF Text.Eq (t, 'Italic') THEN RETURN Figure.Put (spec, path, '["Italic"]') END ;~
 Bold Italic written as Bold~never said: fonts Italic+- Bold+- Italic+- Bold+Italic~src/ChartEditor.m9~    IF Text.Eq (t, 'Bold Italic') THEN RETURN Figure.Put (spec, path, '["Bold","Italic"]') END ;~    IF Text.Eq (t, 'Bold Italic') THEN RETURN Figure.Put (spec, path, '["Bold"]') END ;
 the legend's style written as the title's~never said: fonts Italic+- Bold+-~src/ChartEditor.m9~  c := Styled (page, Scope.Whole, 'Legend style', 'Legend.Font.Style', 456, 286) ;~  c := Styled (page, Scope.Whole, 'Legend style', 'Title.Font.Style', 456, 286) ;
+a series' values handed to PlotSpec once it is removed~never said: drawn by PlotSpec~src/Figure.m9~    IF HasSeries (ps, data[i].name) THEN~    IF TRUE THEN

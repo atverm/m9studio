@@ -241,3 +241,14 @@ wait 1
 click 545 58
 until fonts Italic+- Bold+- Italic+- Bold+Italic
 until faces title italic legend bold axis italic labels bold-italic
+rclick 200 150
+window Chart settings
+click 170 25
+click 60 89
+click 123 323
+wait 0.5
+click 570 456
+gone
+wait 1
+click 545 58
+until drawn by PlotSpec

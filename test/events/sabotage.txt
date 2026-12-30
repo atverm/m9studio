@@ -1,0 +1,2 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+the event's button over its name~it never said: made OkButtonClick~ide/Design.m9~    l.button := Gui.Add (Gui.Kind.Button, box, '...', labelW + 120 - 30, y, 30, h) ;~    l.button := Gui.Add (Gui.Kind.Button, box, '...', 0, y, 30, h) ;

@@ -1,0 +1,14 @@
+offset 0 27
+until checked Ide.project
+dblclick 60 117
+until checked About.form
+wait 1
+click 358 163
+wait 0.5
+click 455 215
+wait 0.8
+click 535 248
+until made OkButtonClick in AboutForm.m9
+key ctrl+shift+s
+wait 0.5
+shell grep -q "OnClick = OkButtonClick" About.form

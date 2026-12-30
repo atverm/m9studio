@@ -13,3 +13,4 @@ a refusal drawn without its reason~refused: the figure does not say why~  RETURN
 a reason not escaped~refused: not XML~    | '&' : out := out + '&amp;'~    | '&' : out := out + '&'
 a refusal told as PlotSpec's~refused drawn by PlotSpec~  by := 'refused: ' + path + ': ' + what ;~  by := 'PlotSpec' ;
 PlotSpec never asked~drawn by refused: planted, not PlotSpec~  by := 'PlotSpec' ;\n  RETURN svg~  by := 'refused: planted' ;\n  RETURN Refused ('planted', width, height)
+values for a name no series has handed to PlotSpec~or values for a name no series has refused~    IF HasSeries (ps, data[i].name) THEN~    IF TRUE THEN

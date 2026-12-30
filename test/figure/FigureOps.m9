@@ -42,7 +42,8 @@ VAR
   pool : POOL ;
 
 (* spec without the Data of its Line, Bar and Points series, and those
-   values as the program's (Figure.Data) *)
+   values as the program's (Figure.Data); and values for a name no series
+   has, as a chart keeps them for a station no longer asked for *)
 PROCEDURE Moved (RO spec: STR ; VAR out: STR ; VAR data: SLICE OF Figure.Data) RAISES Figure.BadPath, IndexError =
 VAR
   i, n : I64 ;
@@ -51,7 +52,7 @@ VAR
 BEGIN
   time := Figure.On (spec, 'BottomAxis.DateTime', FALSE) ;
   out := spec ;
-  data := NEW (Figure.Data, Figure.Count (spec)) ;
+  data := NEW (Figure.Data, Figure.Count (spec) + 1) ;
   n := 0 ;
   FOR i := 0 TO Figure.Count (spec) - 1 DO
     at := 'Series[' + Fmt.I64Str (i) + ']' ;
@@ -66,7 +67,13 @@ BEGIN
       n := n + 1
     END
   END ;
-  data := SLICE (data, 0, n)
+  data[n].name := 'no such series' ;
+  data[n].x := NEW (F64, 2) ; data[n].x[0] := 1.0 ; data[n].x[1] := 2.0 ;
+  data[n].y := NEW (F64, 2) ; data[n].y[0] := 3.0 ; data[n].y[1] := 4.0 ;
+  data[n].error := NEW (F64, 0) ;
+  data[n].low := NEW (F64, 0) ;
+  data[n].high := NEW (F64, 0) ;
+  data := SLICE (data, 0, n + 1)
 END Moved ;
 
 (* the first word of s, and what is after it *)

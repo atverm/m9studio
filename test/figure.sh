@@ -32,7 +32,7 @@ done
 "$W/ops" test/figure/bars.txt "$W/bars.svg" "$W/bars-given.svg" > /dev/null || { echo "figure: FAIL: FigureOps drawing bars.txt"; exit 1; }
 by bars PlotSpec
 python3 -I test/figure/draw.py test/figure/bars.txt "$W/bars.svg" time
-cmp -s "$W/bars.svg" "$W/bars-given.svg" || { echo "figure: FAIL: bars: the program's values and error bars not drawn as the spec's"; exit 1; }
+cmp -s "$W/bars.svg" "$W/bars-given.svg" || { echo "figure: FAIL: bars: the program's values and error bars not drawn as the spec's (or values for a name no series has refused)"; exit 1; }
 "$W/ops" test/figure/numbers.txt "$W/numbers.svg" > /dev/null || { echo "figure: FAIL: FigureOps drawing numbers.txt"; exit 1; }
 by numbers PlotSpec
 python3 -I test/figure/draw.py test/figure/numbers.txt "$W/numbers.svg" numbers
