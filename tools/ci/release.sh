@@ -48,7 +48,7 @@ say "$VM: the Linux arm64 and Windows libraries, Studios and examples of $C, and
 ssh "$VM" "sudo -n date -u -s '$(date -u '+%Y-%m-%d %H:%M:%S')'" > /dev/null 2>&1 || :     # its clock drifts
 D=w/ci/m9studio-$C
 git archive --format=tar HEAD | ssh "$VM" "mkdir -p $D && tar -C $D -xf -" || fail "copying $C to $VM"
-tar -C build -cf - mapdata | ssh "$VM" "mkdir -p $D/build && tar -C $D/build -xf -" || fail "copying the map files to $VM"
+COPYFILE_DISABLE=1 tar --no-xattrs -C build -cf - mapdata | ssh "$VM" "mkdir -p $D/build && tar -C $D/build -xf -" || fail "copying the map files to $VM"
 ssh "$VM" "cd $D && M9C=$VMC LAZARUS=\$HOME/w/m9studio/build/lazarus sh tools/release.sh lib windows ide apps winide winapps web" > "$L/vm" 2>&1 ||
   fail "$VM's part" "$L/vm"
 for f in lib-linux-arm64 lib-windows-x86_64 ide-linux-arm64 apps-linux-arm64 web; do
@@ -60,7 +60,7 @@ done
 say "$X86: the Linux x86_64 libraries, Studio and examples of $C"
 X=w/m9ci/m9studio-$C
 git archive --format=tar HEAD | ssh "$X86" "mkdir -p $X && tar -C $X -xf -" || fail "copying $C to $X86"
-tar -C build -cf - mapdata | ssh "$X86" "mkdir -p $X/build && tar -C $X/build -xf -" || fail "copying the map files to $X86"
+COPYFILE_DISABLE=1 tar --no-xattrs -C build -cf - mapdata | ssh "$X86" "mkdir -p $X/build && tar -C $X/build -xf -" || fail "copying the map files to $X86"
 ssh "$X86" "cd $X && M9C=$XC LAZARUS=\$HOME/w/m9ci/m9studio/build/lazarus sh tools/release.sh lib ide apps" > "$L/x86" 2>&1 ||
   fail "$X86's part" "$L/x86"
 for f in lib ide apps; do

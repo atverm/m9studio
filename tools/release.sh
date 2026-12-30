@@ -74,13 +74,18 @@ maps () {
   [ -f "$HERE/build/mapdata/mapdata.pin" ] || { say "FAIL: no build/mapdata: tools/mapdata.sh fills it"; exit 1; }
 }
 
-# the Studio of HEAD, unpacked in T/m9studio-VERSION, for ide and winide,
+# the Studio of HEAD, put in T/m9studio-VERSION, for ide and winide,
 # with the map files, which the IDE's builds copy from it; built with
 # this tree's Lazarus unless LAZARUS names one
 tree () {
   maps
   T=$(mktemp -d); S=$T/m9studio-$VERSION
-  git archive --format=tar --prefix="m9studio-$VERSION/" HEAD | tar -C "$T" -xf -
+  # HEAD's files; on a CI host the tree is HEAD's git archive, no repository
+  if git rev-parse --git-dir > /dev/null 2>&1; then
+    git archive --format=tar --prefix="m9studio-$VERSION/" HEAD | tar -C "$T" -xf -
+  else
+    mkdir "$S"; tar -cf - --exclude=./build --exclude=./out . | tar -C "$S" -xf -
+  fi
   mkdir -p "$S/build"; cp -R "$HERE/build/mapdata" "$S/build/"
   LAZARUS=${LAZARUS:-$HERE/build/lazarus}; export LAZARUS
 }
