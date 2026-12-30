@@ -1,5 +1,5 @@
 # what~a text the failed run must show~file~text in it (once)~its replacement~the parts made again~the gate (release or winready)
-the examples' library left out~a library of the examples is missing~tools/release.sh~          for l in "$T/out/native"/libm9gui.* "$T/out/native/map"; do~          for l in "$T/out/native/map"; do~apps~release
+the examples' library left out~a library of the examples is missing~tools/release.sh~        for l in "$T/out/native"/libm9gui.* "$T/out/native/map"; do~        for l in "$T/out/native/map"; do~apps~release
 CurveServer not among the examples~have no CurveServer/CurveServer~tools/release.sh~    for p in $APPS examples/Curve/CurveServer.m9; do~    for p in $APPS; do~apps~release
 the example Mean otherwise than its source~the example Mean: not what~examples/MeanForm.m9~    Say ('cleared')~    Say ('emptied')~apps~release
 Notes left out of the pages~the pages have no Notes~tools/release.sh~PAGES="examples/Notes.project examples/Mean.form~PAGES="examples/Mean.form~web~release

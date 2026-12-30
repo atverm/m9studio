@@ -147,8 +147,8 @@ for what in "$@"; do
       if [ $what = apps ]; then
         M9STUDIO_OUT=$T/out sh build-native.sh "$p" > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
         cp "$T/out/native/$n" "$A/$n/"
-        case $p in *Server.m9) ;; *)        # a program with a window has the library beside it
-          for l in "$T/out/native"/libm9gui.* "$T/out/native/map"; do [ ! -e "$l" ] || cp -R "$l" "$A/$n/"; done ;; esac
+        # the library beside each program: on macOS a server names it too
+        for l in "$T/out/native"/libm9gui.* "$T/out/native/map"; do [ ! -e "$l" ] || cp -R "$l" "$A/$n/"; done
       else
         M9STUDIO_OUT=$T/out sh build-windows.sh "$p" > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
         cp -R "$T/out/windows/$n/." "$A/$n/"
