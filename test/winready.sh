@@ -25,8 +25,9 @@ for n in Notes Mean GuiMean Grid Curve CurveServer; do [ -f "$E/$n/$n.exe" ] || 
 D=build/winvm/windrive.exe
 [ -f "$D" ] && [ "$D" -nt test/windrive.c ] || { mkdir -p build/winvm; x86_64-w64-mingw32-gcc -O1 -w test/windrive.c -static -lgdi32 -o "$D"; }
 for n in Mean GuiMean Notes; do
-  # winvm.sh copies the folder to C:\m9try\NAME: the name says whose it is
-  T=$W/ready$n; cp -R "$E/$n" "$T"; cp "$D" "$T/"
+  # winvm.sh copies the folder to C:\m9try\NAME and never empties it: a
+  # name of this run's own, or a DLL an earlier run left there is found
+  T=$W/ready$n$$; cp -R "$E/$n" "$T"; cp "$D" "$T/"
   sh test/winvm.sh "$T" "$n.exe" "test/$n.steps" > "$W/$n.out" 2> "$W/$n.err" || fail "the example $n on $M9_WINVM" "$W/$n.err"
   diff "test/$n.expect" "$W/$n.out" > "$W/d" || fail "the example $n on $M9_WINVM: not what test/$n.expect says" "$W/d"
 done

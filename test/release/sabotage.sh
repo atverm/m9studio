@@ -27,14 +27,15 @@ open(p, "w", encoding="utf-8").write(s.replace(old, new))
 PY
   # the ready Studio is HEAD's (git archive): the copy commits its plant
   ( cd "$C" && git init -q && git add -A && git -c user.name=sabotage -c user.email=sabotage@localhost commit -qm plant ) > /dev/null 2>&1
-  if ! ( cd "$C" && sh tools/release.sh $parts sums ) > "$C/make.out" 2>&1; then
+  if ! ( cd "$C" && sh tools/release.sh $parts sums ) > "$C/make.out" 2>&1 < /dev/null; then
     echo "sabotage: red for another reason (the parts were not made): $what"; tail -4 "$C/make.out"; rm -rf "$C"; continue
   fi
   case $gate in
   winready) G="sh $C/test/winready.sh $C/build/release/$V" ;;
   *) G="sh $C/test/release.sh $C/build/release/$V" ;;
   esac
-  if $G > "$C/run.out" 2>&1; then echo "sabotage: GREEN, not caught: $what"
+  # from /dev/null: an ssh in the gate would read the lines of the list
+  if $G > "$C/run.out" 2>&1 < /dev/null; then echo "sabotage: GREEN, not caught: $what"
   elif grep -q -F -- "$says" "$C/run.out"; then red=$((red+1)); echo "sabotage: red: $what"
   else echo "sabotage: red for another reason: $what"; { grep 'FAIL' "$C/run.out" || tail -4 "$C/run.out"; } | head -8; fi
   rm -rf "$C"

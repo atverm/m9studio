@@ -6,6 +6,6 @@ Notes left out of the pages~the pages have no Notes~tools/release.sh~PAGES="exam
 the page Mean otherwise than its source~the page Mean: not what~examples/MeanForm.m9~    Say ('cleared')~    Say ('emptied')~web~release
 the ready Studio without lib/PLATFORM~the ready-built Studio has no lib/~tools/release.sh~    for n in libm9gui.$SO libm9code.$SO; do cp "$S/build/native/$n" "$S/lib/$P/"; done~    :~ide~release
 m9form trimmed away with the objects~the ready-built Studio has no build/tools/m9form~tools/release.sh~-name '*.d' -o -name '*.d.*'~-name '*.d' -o -name 'tools'~ide~release
-the ready Studio unable to build~the ready-built IDE did not say: built Mean~tools/release.sh~    trim "$S/build"\n    pack "$R/m9studio-ide-$P-$VERSION.tar.gz"~    trim "$S/build" ; mv "$S/build-native.sh" "$T/"\n    pack "$R/m9studio-ide-$P-$VERSION.tar.gz"~ide~release
+the ready Studio unable to build~the ready-built IDE on Mean.form~tools/release.sh~    trim "$S/build"\n    pack "$R/m9studio-ide-$P-$VERSION.tar.gz"~    trim "$S/build" ; mv "$S/build-native.sh" "$T/"\n    pack "$R/m9studio-ide-$P-$VERSION.tar.gz"~ide~release
 the Windows examples without their DLLs~the example Mean on~tools/release.sh~        cp -R "$T/out/windows/$n/." "$A/$n/"~        cp "$T/out/windows/$n/$n.exe" "$A/$n/"~winapps~winready
 the ready Windows IDE without its DLLs~the ready-built IDE~tools/release.sh~    cp -R "$S/build/windows/Ide/." "$S/build/native/"~    cp "$S/build/windows/Ide/Ide.exe" "$S/build/native/"~winide~winready
