@@ -1,4 +1,4 @@
-# test/figure.sh: a figure on a number axis, drawn by Figure.Draw
+# test/figure.sh: a figure on a number axis, drawn by PlotSpec
 str Title.Text Response
 str BottomAxis.Title.Text dose
 str LeftAxis.Title.Text effect

@@ -5,96 +5,11 @@ a changed member moved to the end~str Title.Text CO₂~    IF Text.Eq (Json.Name
 a swap that copies~swap 0 2:~      IF k = i THEN from := j ELSIF k = j THEN from := i END ;~      IF k = i THEN from := j END ;
 a missing series passed over~put Series[3].Color "#000000": json refused it~  IF index >= n THEN RAISE BadPath (path, 'there is no ' + parts[k]) END ;~  IF index >= n THEN RETURN Json.Compact (m) END ;
 a default read as given~get Title.Text: Figure says~  RETURN default\nEXCEPT\n| Json.TypeMismatch (msg) : RETURN default\n| ValueRange : RETURN default~  RETURN 'x'\nEXCEPT\n| Json.TypeMismatch (msg) : RETURN default\n| ValueRange : RETURN default
-a series' colour not drawn~its colour #ff0000 is not drawn~    IF Text.BLen (swap[i]) > 0 THEN svg := Text.Replace (svg, KeyHex[i], swap[i]) END~    IF FALSE THEN svg := Text.Replace (svg, KeyHex[i], swap[i]) END
-a dash of another pattern~Trend: not dashed 7 5~  IF Text.Eq (style, 'Dash') THEN RETURN '7 5' END ;~  IF Text.Eq (style, 'Dash') THEN RETURN '4,2' END ;
-a hidden series drawn~a hidden series is drawn~    IF On (spec, s + '.Visible', TRUE) AND Values (spec, data, i, TRUE, d) THEN~    IF Values (spec, data, i, TRUE, d) THEN
-a fixed range not kept~no tick above the highest value~  IF NOT On (spec, 'LeftAxis.Automatic', TRUE) THEN\n    c.y0 := Num~  IF FALSE THEN\n    c.y0 := Num
-no band~Spread: no band~        IF NOT c.band THEN c.band := TRUE ; c.bandX := Days (d.x) END~        IF FALSE THEN c.band := TRUE ; c.bandX := Days (d.x) END
-a colour on a number axis not drawn~A: its colour #123456 is not drawn~        IF Text.BLen (color) > 0 THEN Plot.SetLineColor (k, color) END ;~
-the left title on a number axis lost~the left axis' title is not drawn~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), Str (spec, 'LeftAxis.Title.Text', ''))~  RETURN Plot.Render (Heading (spec), Str (spec, 'BottomAxis.Title.Text', ''), '')
 a series taken away by the user back in the next spec~fresh {"Title":{"Text":"CO2 at two stations"~      IF Json.IsNull (mine) THEN t := ''\n      ELSIF IsObject (mine) THEN t := Laid (it, mine) END~      IF IsObject (mine) THEN t := Laid (it, mine) END
 a change to a series lost from the overlay~delta: Figure~    IF Named (a, NameOf (it)) IS SOME old THEN t := Delta (old, it, FALSE)~    IF Named (a, NameOf (it)) IS SOME old THEN t := ''
-no bars on a time axis~bars, not~  RETURN head + bars + body + more + tail~  RETURN head + body + more + tail
-bars from the plot's edge, not from 0~not from 0 to it~  base := Math.Clamp (b - (0.0 - y0) / (y1 - y0) * (b - t), t, b) ;~  base := b ;
-error bars half as long above~an error bar not from~        hi[i] := d.y[i] + d.error[i]~        hi[i] := d.y[i] + d.error[i] / 2.0
-the window not widened for the bars~not at its time~    c.x0 := c.x0 - pad ;~
-a value axis without the error bars~leaves out 0, a value or an error bar~        IF m[i].bar AND j < LEN (m[i].elo) AND j < LEN (m[i].ehi) AND m[i].elo[j] = m[i].elo[j] AND m[i].ehi[j] = m[i].ehi[j] THEN~        IF FALSE THEN
-Plot's dots left on the bars~Plot's dots on the bars~      body := Unmarked (body, c.lines[i].key, FALSE, m[i])~      body := body
-no error bars on a number axis~of Plot's error bars, not~        IF LEN (d.error) > 0 THEN Plot.SetBarErrors (nbar, d.error) END ;~
-stairs ignored~a line that is no stairs~    IF m[i].stairs THEN body := Stairs (body, c.lines[i].key) END ;~
-stairs turned the other way~the stairs are not at its points~    ELSIF Text.Eq (nums[i], 'L') THEN out := out + 'H' + nums[i + 1] + 'V' + nums[i + 2]~    ELSIF Text.Eq (nums[i], 'L') THEN out := out + 'V' + nums[i + 2] + 'H' + nums[i + 1]
-join ignored~Joined: 3 pieces of line, not 1~        IF Text.Eq (Str (spec, s + '.TreatNulls', 'Skip'), 'Join') THEN~        IF FALSE THEN
-transparency ignored~Spread: opacity~  svg := Opaque (Opaque (svg, 'cv-inner', opIn), 'cv-outer', opOut) ;~
-edges swapped~edge not along its values~      IF side = 0 THEN v := y.lo[i] ELSE v := y.hi[i] END ;~      IF side = 1 THEN v := y.lo[i] ELSE v := y.hi[i] END ;
-error bars twice as long below~an error bar not from~        lo[i] := d.y[i] - d.error[i] ;~        lo[i] := d.y[i] - 2.0 * d.error[i] ;
-error colour ignored~an error bar not in its ErrorBar's colour and width~              layers[nl].color := Hex (Str (spec, s + '.ErrorBar.Color', ErrorInk)) ;~              layers[nl].color := ErrorInk ;
-low and high ends ignored~Model: 0 error bars, not 2~  ELSIF LEN (d.low) > 0 AND LEN (d.high) > 0 THEN~  ELSIF FALSE THEN
-the inner band in the outer's colour~its cv-inner drawn in~  IF c.band AND ik # ok THEN svg := Recoloured (svg, 'cv-inner cv-k-' + Keys[ok], 'cv-inner cv-k-' + Keys[ik], KeyHex[ik]) END ;~
-markers without Pointer.Visible~markers, not~        lines[k].marks := On (spec, s + '.Pointer.Visible', FALSE) ;~        lines[k].marks := TRUE ;
-markers left to Plot past 40 points~Daily: ~        lines[k].every := TRUE ;~        lines[k].every := FALSE ;
-the marker's style not taken~markers drawn as~        lines[k].shape := Text.Lower (Str (spec, s + '.Pointer.Style', 'Circle')) ;~        lines[k].shape := 'circle' ;
-the plot's markers' size not taken~a marker ~        lines[k].markR := Num (spec, s + '.Pointer.Size', 0.0) ;~        lines[k].markR := 0.0 ;
-Pointer.Color ignored~a marker filled~        IF Has (spec, s + '.Pointer.Color') THEN lines[k].markFill := Hex (Str (spec, s + '.Pointer.Color', '')) END ;~
-Pointer.Pen's colour ignored~a marker filled~        IF Has (spec, s + '.Pointer.Pen.Color') THEN lines[k].markPen := Hex (Str (spec, s + '.Pointer.Pen.Color', '')) END ;~
-Pointer.Pen's width ignored~a marker filled~        lines[k].markPenWidth := Num (spec, s + '.Pointer.Pen.Width', 0.0) ;~        lines[k].markPenWidth := 0.0 ;
-a hidden subtitle drawn~a subtitle the spec does not show~  IF On (spec, 'SubTitle.Visible', TRUE) THEN c.subtitle := Str (spec, 'SubTitle.Text', '') END ;~  c.subtitle := Str (spec, 'SubTitle.Text', '') ;
-the subtitle left out~the subtitle~  IF On (spec, 'SubTitle.Visible', TRUE) THEN c.subtitle := Str (spec, 'SubTitle.Text', '') END ;~  c.subtitle := '' ;
-the bottom axis' title left out~the bottom axis' title~  IF On (spec, 'BottomAxis.Title.Visible', TRUE) THEN c.xlabel := Str (spec, 'BottomAxis.Title.Text', '') END ;~
-the background ignored~the background~  IF Has (spec, 'Color') THEN c.surface := Hex (Str (spec, 'Color', '')) END ;~
-the title's font ignored~the title: ~  c.titleFont := FontAt (spec, 'Title.Font') ;~  c.titleFont := FontAt (spec, 'Title.Fnt') ;
-the subtitle's font ignored~the subtitle: ~  c.subtitleFont := FontAt (spec, 'SubTitle.Font') ;~  c.subtitleFont := FontAt (spec, 'SubTitle.Fnt') ;
-the axis titles' font ignored~the axis title~  IF Has (spec, 'LeftAxis.Title.Font') THEN c.labelFont := FontAt (spec, 'LeftAxis.Title.Font')~  IF Has (spec, 'LeftAxis.Title.Font') THEN c.labelFont := FontAt (spec, 'LeftAxis.Title.Fnt')
-the tick labels' font ignored~a tick label~  IF Has (spec, 'LeftAxis.Labels.Font') THEN c.tickFont := FontAt (spec, 'LeftAxis.Labels.Font')~  IF Has (spec, 'LeftAxis.Labels.Font') THEN c.tickFont := FontAt (spec, 'LeftAxis.Labels.Fnt')
-the legend's font ignored~a legend title~  c.legendFont := FontAt (spec, 'Legend.Font') ;~  c.legendFont := FontAt (spec, 'Legend.Fnt') ;
-a font's colour ignored~: in #~  IF Has (spec, path + '.Color') THEN f.color := Hex (Str (spec, path + '.Color', '')) END ;~
-a font's size ignored~font size~  f.size := Num (spec, path + '.Size', 0.0) ;~  f.size := 0.0 ;
-a hidden frame drawn~a frame the spec does not show~  c.noFrame := NOT On (spec, 'Frame.Visible', TRUE) ;~  c.noFrame := FALSE ;
-the frame's colour ignored~the frame in~  IF Has (spec, 'Frame.Color') THEN c.frameColor := Hex (Str (spec, 'Frame.Color', '')) END ;~
-the frame's width ignored~the frame 1~  c.frameWidth := Num (spec, 'Frame.Width', 0.0) ;~  c.frameWidth := 0.0 ;
-a hidden legend drawn~a legend the spec does not show~  c.noLegend := NOT On (spec, 'Legend.Visible', TRUE) ;~  c.noLegend := FALSE ;
-the legend not put at the bottom~the legend not at the Bottom~  IF Text.Eq (at, 'Bottom') THEN c.legendAt := 'bottom' ELSIF~  IF FALSE THEN c.legendAt := 'bottom' ELSIF
-the legend not put at the right~the legend not at the Right~ELSIF Text.Eq (at, 'Right') THEN c.legendAt := 'right' END~ELSIF FALSE THEN c.legendAt := 'right' END
-Plot's legend marker not asked for~Daily: 0 markers in the legend~        lines[k].markLegend := lines[k].marks AND On (spec, s + '.Pointer.Legend', TRUE) ;~        lines[k].markLegend := FALSE ;
-a hidden axis drawn~a hidden time axis drawn~  a.hidden := NOT On (spec, axis + '.Visible', TRUE) ;~  a.hidden := FALSE ;
-the time axis' increment ignored~time axis: grid lines at~  IF time THEN a.increment := Str (spec, axis + '.Increment', '')~  IF time THEN a.increment := ''
-the value axis' step ignored~not one step~  ELSE a.step := Num (spec, axis + '.Increment', 0.0) END ;~  ELSE a.step := 0.0 END ;
-the value axis' count ignored~grid lines for about~  IF Num (spec, axis + '.Count', 0.0) >= 1.0 THEN a.count :=~  IF FALSE THEN a.count :=
-hidden ticks drawn~ticks the spec hides~  IF NOT On (spec, axis + '.Ticks.Visible', TRUE) THEN a.ticks := 'none'~  IF FALSE THEN a.ticks := 'none'
-inner ticks drawn outside~ticks not from~  ELSIF On (spec, axis + '.Ticks.Inner', FALSE) THEN a.ticks := 'inside'~  ELSIF FALSE THEN a.ticks := 'inside'
-the value axis' ticks left out~ticks at the~  ELSIF Has (spec, axis + '.Ticks') THEN a.ticks := 'outside' END ;~  ELSIF FALSE THEN a.ticks := 'outside' END ;
-the tick length ignored~ticks not from~  a.tickLen := Num (spec, axis + '.Ticks.Length', 0.0) ;~  a.tickLen := 0.0 ;
-hidden labels drawn~labels the spec hides~  a.noLabels := NOT On (spec, axis + '.Labels.Visible', TRUE) ;~  a.noLabels := FALSE ;
-the time format ignored~time axis: labels~  a.format := Str (spec, axis + '.Labels.Format', '') ;~  a.format := '' ;
-one decimal short~not with 2 decimals~    FOR i := 1 TO n DO s := s + '0' END ;~    FOR i := 2 TO n DO s := s + '0' END ;
-the label angle ignored~turned~  a.angle := Num (spec, axis + '.Labels.Angle', 0.0) ;~  a.angle := 0.0 ;
-an axis' own label font ignored~a tick label: font size~  a.font := FontAt (spec, axis + '.Labels.Font') ;~  a.font := FontAt (spec, 'None') ;
-a hidden grid drawn~grid lines the spec does not show~  a.noGrid := NOT On (spec, axis + '.Grid.Visible', TRUE) ;~  a.noGrid := FALSE ;
-the grid colour ignored~grid line: not in~  IF Has (spec, axis + '.Grid.Color') THEN a.gridColor :=~  IF FALSE THEN a.gridColor :=
-the grid width ignored~ wide~  a.gridWidth := Num (spec, axis + '.Grid.Width', 0.0) ;~  a.gridWidth := 0.0 ;
-the grid style ignored~dashed~  a.gridDash := Dash (Str (spec, axis + '.Grid.Style', 'Solid')) ;~  a.gridDash := '' ;
-minor ticks ignored~minor ticks at~  IF Num (spec, axis + '.MinorTickCount', 0.0) >= 1.0 THEN a.minor :=~  IF FALSE THEN a.minor :=
-the minor grid ignored~minor grid at~  a.minorGrid := On (spec, axis + '.MinorGrid.Visible', FALSE) ;~  a.minorGrid := FALSE ;
-a logarithmic axis drawn straight~powers of ten~  a.log := NOT time AND On (spec, axis + '.Logarithmic', FALSE) ;~  a.log := FALSE ;
-the left axis' look not given~not one step~  c.yAxis := Axised (spec, 'LeftAxis', FALSE)~  c.yAxis := Axised (spec, 'None', FALSE)
-the bottom axis read as a value axis~time axis: grid lines at~  c.xAxis := Axised (spec, 'BottomAxis', TRUE)~  c.xAxis := Axised (spec, 'BottomAxis', FALSE)
-a line on the top axis drawn on the bottom~the top axis' title~        lines[k].top := OnTop (spec, i) AND NOT Text.Eq (kind, 'Bar') ;~        lines[k].top := FALSE ;
-the right axis' range ignored~right axis: labels~  IF right AND NOT On (spec, 'RightAxis.Automatic', TRUE) THEN~  IF FALSE THEN
-the top axis' window ignored~top axis: labels at~  IF top THEN SpanOf (spec, data, TRUE, c.tx0, c.tx1) END ;~  IF FALSE THEN SpanOf (spec, data, TRUE, c.tx0, c.tx1) END ;
-the bottom window widened by the top axis' series~time axis: grid lines at~      IF (all OR OnTop (spec, i) = top) AND~      IF TRUE AND
-the right axis' look not given~right axis: labels~  c.rightAxis := Axised (spec, 'RightAxis', FALSE) ;~  c.rightAxis := Axised (spec, 'None', FALSE) ;
-the top axis' look not given~top axis: labels~  c.topAxis := Axised (spec, 'TopAxis', TRUE) ;~  c.topAxis := Axised (spec, 'None', TRUE) ;
-the right axis' title lost~the right axis' title~  IF On (spec, 'RightAxis.Title.Visible', TRUE) THEN c.rightLabel :=~  IF FALSE THEN c.rightLabel :=
-the top axis' title lost~the top axis' title~  IF On (spec, 'TopAxis.Title.Visible', TRUE) THEN c.topLabel :=~  IF FALSE THEN c.topLabel :=
-each line's value axis ignored~Temperature: no point of its line~        IF NOT Text.Eq (kind, 'Bar') THEN lines[k].vaxis := vaxes[i] END ;~        IF FALSE THEN lines[k].vaxis := vaxes[i] END ;
-a unit's axis not shared~CO2B: no point of its line~      FOR k := 0 TO 3 DO IF next < 0 AND used[k] AND Text.Eq (unit[k], u) THEN next := k END END ;~      FOR k := 0 TO 3 DO IF FALSE THEN next := k END END ;
-the free axes taken from the last~CO2A: no point of its line~      FOR k := 0 TO 3 DO IF next < 0 AND NOT used[k] THEN next := k END END ;~      FOR k := 3 TO 0 BY -1 DO IF next < 0 AND NOT used[k] THEN next := k END END ;
-a series by its unit put on the left~CH4: no point of its line~    IF of[i] < 0 AND NOT Text.Eq (v, 'ByUnit') THEN of[i] := 0 END ;~    IF of[i] < 0 THEN of[i] := 0 END ;
-the outer left axis' range ignored~LeftOuterAxis: labels~  IF right AND NOT On (spec, 'LeftOuterAxis.Automatic', TRUE) THEN~  IF FALSE THEN
-the outer right axis' range ignored~RightOuterAxis: labels~  IF right AND NOT On (spec, 'RightOuterAxis.Automatic', TRUE) THEN~  IF FALSE THEN
-the outer left axis' look not given~LeftOuterAxis: a label not in~  c.outerLeftAxis := Axised (spec, 'LeftOuterAxis', FALSE) ;~  c.outerLeftAxis := Axised (spec, 'None', FALSE) ;
-the outer left axis' title lost~LeftOuterAxis' title~  IF On (spec, 'LeftOuterAxis.Title.Visible', TRUE) THEN c.outerLeftLabel :=~  IF FALSE THEN c.outerLeftLabel :=
-no titles made by unit~LeftAxis' title~  IF NOT any THEN RETURN END ;\n  FOR k := 0 TO 3 DO~  IF TRUE THEN RETURN END ;\n  FOR k := 0 TO 3 DO
-a title made by unit without its unit~LeftAxis' title~      IF first THEN u := Str (spec, s + '.Unit', '') ; first := FALSE END ;~      IF first THEN first := FALSE END ;
-an axis' colour ignored~a label not in~  IF Has (spec, axis + '.Color') THEN a.color :=~  IF FALSE THEN a.color :=
 
-PlotSpec never asked~drawn by Figure: planted, not PlotSpec~  by := 'PlotSpec' ;\n  RETURN svg~  by := 'Figure: planted' ;\n  RETURN Draw (spec, data, width, height)
+the program's error bars not given~the program's values and error bars not drawn as the spec's~    IF LEN (data[i].error) > 0 THEN PlotSpec.SetError (ps, data[i].name, data[i].error) END~    IF FALSE THEN PlotSpec.SetError (ps, data[i].name, data[i].error) END
+a refusal drawn without its reason~refused: the figure does not say why~  RETURN Refused ('the figure spec: ' + path + ': ' + what, width, height)~  RETURN Refused ('the figure spec', width, height)
+a reason not escaped~refused: not XML~    | '&' : out := out + '&amp;'~    | '&' : out := out + '&'
+a refusal told as PlotSpec's~refused drawn by PlotSpec~  by := 'refused: ' + path + ': ' + what ;~  by := 'PlotSpec' ;
+PlotSpec never asked~drawn by refused: planted, not PlotSpec~  by := 'PlotSpec' ;\n  RETURN svg~  by := 'refused: planted' ;\n  RETURN Refused ('planted', width, height)

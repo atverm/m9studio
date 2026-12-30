@@ -1,12 +1,12 @@
-# what~a text the gate must print~text in src/Figure.m9 (once)~its replacement
-months not paired~scatter: no #1f77b4 point~    RETURN F64 (12 * Io64 ('Scatter.Pair', SLICE (iso, 0, 4)) + Io64 ('Scatter.Pair', SLICE (iso, 5, 2)))~    RETURN ns
+# what~a text the gate must print~text in m9's PlotSpec.m9 (once)~its replacement
+months not paired~scatter: no #1f77b4 point~    RETURN F64 (12 * y + m)~    RETURN F64 (y)
 sums in the place of means~scatter: no legend~    out[m] := sum / F64 (k - i) ;~    out[m] := sum ;
 r in the place of r squared~no legend~  RETURN $'${t}, r² = ${Fmt.Fixed (r.r * r.r, 3)}, n = ${r.n}, p ${p}'~  RETURN $'${t}, r² = ${Fmt.Fixed (r.r, 3)}, n = ${r.n}, p ${p}'
-a line's regression left out~A: no legend~        k := k + 1 ;\n        IF On (spec, s + '.Regression.Visible', FALSE) AND k < 4 THEN~        k := k + 1 ;\n        IF FALSE THEN
-x paired with x~scatter: no legend~    ELSE pa[n] := ma[i] ; pb[n] := mb[j] ; n := n + 1 ; i := i + 1 ; j := j + 1 END~    ELSE pa[n] := ma[i] ; pb[n] := ma[i] ; n := n + 1 ; i := i + 1 ; j := j + 1 END
+a line's regression left out~A: no legend~        k := k + 1 ;\n        IF Text.Eq (SV (s, i, 'Regression.Visible'), 'true') THEN~        k := k + 1 ;\n        IF FALSE THEN
+x paired with x~scatter: no legend~      pa[n] := ma[i] ; pb[n] := mb[j] ;~      pa[n] := ma[i] ; pb[n] := ma[i] ;
 a Taylor ratio turned over~taylor:~          rv[k] := Stats.Std (SLICE (pm, 0, n)) / Stats.Std (SLICE (pr, 0, n)) ;~          rv[k] := Stats.Std (SLICE (pr, 0, n)) / Stats.Std (SLICE (pm, 0, n)) ;
 the reference correlated with itself~taylor:~          cv[k] := Stats.Corr (SLICE (pr, 0, n), SLICE (pm, 0, n)) ;~          cv[k] := Stats.Corr (SLICE (pr, 0, n), SLICE (pr, 0, n)) ;
-the pairs drawn turned over~scatter: no #1f77b4 point~    Pointed (spec, 'Series[' + Fmt.I64Str (iy) + ']', SLICE (px, 0, n), SLICE (py, 0, n), 0) ;~    Pointed (spec, 'Series[' + Fmt.I64Str (iy) + ']', SLICE (py, 0, n), SLICE (px, 0, n), 0) ;
-a points series' colour ignored~D: 0 marks in #228833~  IF Text.BLen (color) > 0 THEN Plot.SetPointsColor (k, Hex (color)) END ;~
-a points series' marker ignored~not a triangle~    Plot.SetPointsStyle (k, Text.Lower (Str (spec, s + '.Pointer.Style', 'Circle')), Num (spec, s + '.Pointer.Size', 3.0))~    Plot.SetPointsStyle (k, Text.Lower (Str (spec, s + '.Pointer.Style', 'Circle')), 3.0)
-a points series left out~D: 0 marks~      IF Text.Eq (kind, 'Points') AND npt < 4 THEN~      IF FALSE THEN
+the pairs drawn turned over~scatter: no #1f77b4 point~    Pointed (s, iy, SLICE (px, 0, n), SLICE (py, 0, n), 0) ;~    Pointed (s, iy, SLICE (py, 0, n), SLICE (px, 0, n), 0) ;
+a points series' colour ignored~D: 0 marks in #228833~  IF Text.BLen (SV (s, i, 'Color')) > 0 THEN Plot.SetPointsColor (k, AxisHex (SV (s, i, 'Color'))) END ;~
+a points series' marker ignored~not a triangle~  Plot.SetPointsStyle (k, Text.Lower (SV (s, i, 'Pointer.Style')),~  Plot.SetPointsStyle (k, 'circle',
+a points series left out~D: 0 marks~      IF Text.Eq (kind, 'Points') THEN\n        Pointed (s, i, v.x, v.y, npt) ;~      IF FALSE THEN\n        Pointed (s, i, v.x, v.y, npt) ;

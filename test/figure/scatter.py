@@ -2,7 +2,7 @@
 regressions and its Taylor diagram.
 
 It builds the spec from OPS with ops.py's rules (Python's json), and works
-out with numpy and scipy what src/Figure.m9 says Draw draws:
+out with numpy and scipy what the figure (m9's PlotSpec.Render) must show:
   - a Scatter: the X and Y series' values paired by Pair (the instant, the
     day, or the month, as Python's datetime reads the times), each a mean
     over its period, joined on the periods both have; one point a pair, in

@@ -16,6 +16,7 @@ END ChartEditForm.
 
 IMPLEMENTATION MODULE ChartEditForm ;
 
+IMPORT Figure ;
 IMPORT Fmt ;
 IMPORT Io ;
 IMPORT PlotChart ;
@@ -36,6 +37,9 @@ CONST
   Bars = '<rect class="cv-bar' ;   (* Figure's bars on a time axis *)
   Minor = 'class="cv-grid cv-minor"' ;   (* Plot's minor grid lines *)
   Dashed = 'stroke-dasharray' ;
+  Italic = 'font-style="italic"' ;   (* Plot's italic text *)
+  Bold = 'font-weight="bold"' ;      (* and bold; a title's 600 is not *)
+  Styles = ['Title.Font.Style', 'Legend.Font.Style', 'LeftAxis.Title.Font.Style', 'LeftAxis.Labels.Font.Style'] ;
 
 (* the figure spec and two series of twelve months: a line with a gap,
    and its trend *)
@@ -168,12 +172,34 @@ EXCEPT
 | IndexError : RETURN ''
 END Root ;
 
+(* the face of the text whose tag holds what, or ends just before it:
+   bold, italic, bold-italic, regular, or none when there is no such text *)
+PROCEDURE Face (RO svg, what: STR) : STR =
+VAR
+  at, from, upto : I64 ;
+  tag : STR ;
+BEGIN
+  at := Text.Find (svg, what) ;
+  IF at < 0 THEN RETURN 'none' END ;
+  from := at ;
+  WHILE from > 0 AND NOT Text.BIs (svg, from, '<') DO from := from - 1 END ;
+  upto := at + 1 ;
+  WHILE upto < Text.BLen (svg) AND NOT Text.BIs (svg, upto, '>') DO upto := upto + 1 END ;
+  tag := SLICE (svg, from, upto - from) ;
+  IF Text.Contains (tag, Bold) AND Text.Contains (tag, Italic) THEN RETURN 'bold-italic' END ;
+  IF Text.Contains (tag, Bold) THEN RETURN 'bold' END ;
+  IF Text.Contains (tag, Italic) THEN RETURN 'italic' END ;
+  RETURN 'regular'
+EXCEPT
+| IndexError : RETURN 'none'
+END Face ;
+
 (* the spec as the user left it, and what the figure drawn from it shows:
    its title, its markers, black (the colour chosen), and dashed lines *)
 PROCEDURE ReportClick (VAR f: Form ; sender: ChartEditUi.Control) RAISES Gui.GuiError =
 VAR
-  svg, title, inside : STR ;
-  at, n, marks : I64 ;
+  svg, title, inside, fonts : STR ;
+  at, n, marks, k : I64 ;
   y0, y1 : F64 ;
 BEGIN
   Io.WriteLine ('spec ' + PlotChart.Spec (f.ui.Plot)) ;
@@ -206,6 +232,16 @@ BEGIN
   IF Rights (svg) > 0 THEN Io.WriteLine ('right yes') ELSE Io.WriteLine ('right no') END ;
   IF Text.Find (svg, 'cv-ylabel cv-left cv-outer') >= 0 THEN Io.WriteLine ('outer yes') ELSE Io.WriteLine ('outer no') END ;
   Io.WriteLine ('drawn by ' + PlotChart.DrawnBy (f.ui.Plot)) ;
+  (* the fonts' styles in the spec (the title's, the legend's, the left
+     axis' title's and labels'), and the faces the figure has *)
+  fonts := 'fonts' ;
+  FOR k := 0 TO LEN (Styles) - 1 DO
+    fonts := fonts + ' ' + Figure.Str (PlotChart.Spec (f.ui.Plot), Styles[k] + '[0]', '-')
+             + '+' + Figure.Str (PlotChart.Spec (f.ui.Plot), Styles[k] + '[1]', '-')
+  END ;
+  Io.WriteLine (fonts) ;
+  Io.WriteLine ('faces title ' + Face (svg, 'class="cv-title"') + ' legend ' + Face (svg, '>trend<')
+               + ' axis ' + Face (svg, 'class="cv-ylabel"') + ' labels ' + Face (svg, 'class="cv-tick"')) ;
   (* the figure as it was at the report before: a range fixed at the
      values Plot chose draws the same *)
   IF Text.Eq (svg, last) THEN Io.WriteLine ('same figure yes') ELSE Io.WriteLine ('same figure no') END ;

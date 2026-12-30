@@ -15,7 +15,7 @@ while IFS='~' read -r what says file old new; do
   mkdir -p "$C/build/native"
   [ -d build/lazarus ] && ln -s "$(pwd)/build/lazarus" "$C/build/lazarus"
   for l in build/native/libm9gui.* build/native/libm9code.*; do [ -f "$l" ] && cp -p "$l" "$C/build/native/"; done
-  python3 -I - "$C/$file" "$old" "$new" <<'PY' || { echo "sabotage: '$what': its text is not there once"; exit 1; }
+  python3 -I - "$C/$file" "$old" "$new" <<'PY' || { echo "sabotage: '$what': its text is not there once"; rm -rf "$C"; exit 1; }
 import sys
 p, old, new = sys.argv[1:4]
 s = open(p, encoding="utf-8").read()
@@ -25,6 +25,7 @@ PY
   if PATIENCE=200 sh "$C/test/chartedit.sh" > "$C/run.out" 2>&1; then echo "sabotage: GREEN, not caught: $what"
   elif grep -q -F -- "$says" "$C/run.out"; then red=$((red+1)); echo "sabotage: red: $what"
   else echo "sabotage: red for another reason: $what"; tail -4 "$C/run.out"; fi
+  rm -rf "$C"
 done < test/chartedit/sabotage.txt
 echo "sabotage: $n sabotages, $red red for the right reason"
 [ "$red" = "$n" ]

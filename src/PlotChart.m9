@@ -51,7 +51,7 @@ PROCEDURE SetFigures (chart: I64 ; RO picture, page: STR) RAISES Gui.GuiError ;
 
 PROCEDURE DrawnBy (chart: I64) : STR RAISES Gui.GuiError ;
   (* who drew the chart's figure from its spec: 'PlotSpec' (m9's
-     PlotSpec.Render), or 'Figure: ' and why PlotSpec would not; '' when
+     PlotSpec.Render), or 'refused: ' and why PlotSpec would not; '' when
      it was not drawn from a spec (Figure.Picture) *)
 
 PROCEDURE Figure (chart: I64) : STR RAISES Gui.GuiError ;

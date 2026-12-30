@@ -66,7 +66,7 @@ CONST
 
 TYPE
   Scope = (Whole, Axis, Series) ;          (* where a field's path starts *)
-  Sorts = (Words, Truth, Count, Choice, Colour, Bound, Step) ;
+  Sorts = (Words, Truth, Count, Choice, Colour, Bound, Step, Style) ;
   (* Words a text; Truth a check box; Count a spin edit; Choice a list of
      names (items); Colour #rrggbb; Bound an axis' end, a number or on a
      time axis an RFC 3339 time; Step a number, or on a time axis a
@@ -280,6 +280,7 @@ BEGIN
     n := Figure.Num (spec, path, Fmt.ParseF64 (f.default)) ;
     Gui.SetNumber (f.control, Gui.Prop.Value, I64 (n + 0.5))
   | Choice : Gui.SetNumber (f.control, Gui.Prop.ItemIndex, Place (f.items, Figure.Str (spec, path, f.default)))
+  | Style : Gui.SetNumber (f.control, Gui.Prop.ItemIndex, Place (f.items, StyleAt (path)))
   | Colour : Gui.SetText (f.control, Figure.Hex (Figure.Str (spec, path, f.default)))
   | Words, Bound, Step :
     Gui.SetText (f.control, TextAt (path)) ;
@@ -418,6 +419,13 @@ BEGIN
     IF Text.Eq (t, Figure.Str (spec, path, f.default)) THEN RETURN spec END ;
     IF Text.Eq (t, f.default) THEN RETURN Figure.Drop (spec, path) END ;
     RETURN Figure.PutStr (spec, path, t)
+  | Style :
+    t := NameAt (f.items, Gui.GetNumber (f.control, Gui.Prop.ItemIndex)) ;
+    IF Text.Eq (t, StyleAt (path)) THEN RETURN spec END ;
+    IF Text.Eq (t, 'Bold') THEN RETURN Figure.Put (spec, path, '["Bold"]') END ;
+    IF Text.Eq (t, 'Italic') THEN RETURN Figure.Put (spec, path, '["Italic"]') END ;
+    IF Text.Eq (t, 'Bold Italic') THEN RETURN Figure.Put (spec, path, '["Bold","Italic"]') END ;
+    RETURN Figure.Drop (spec, path)
   | Colour :
     (* a colour chosen: written as it is, a #rrggbb; one that is what the
        spec shows already (a palette name's colour) changes nothing *)
@@ -441,7 +449,7 @@ BEGIN
   | Step :
     IF TimeAxis () AND IsDuration (t) THEN RETURN Figure.PutStr (spec, path, t) END ;
     IF IsNumber (t) THEN RETURN Figure.Put (spec, path, t) END
-  | Truth, Count, Choice :
+  | Truth, Count, Choice, Style :
   END ;
   RETURN spec
 EXCEPT
@@ -707,6 +715,41 @@ BEGIN
   RETURN c
 END Choice ;
 
+(* a font's Style at path as the style field names it: Regular, Bold,
+   Italic or Bold Italic (PlotSpec: an array of Bold and Italic) *)
+PROCEDURE StyleAt (RO path: STR) : STR =
+VAR
+  bold, italic : BOOL ;
+  k : I64 ;
+  t : STR ;
+BEGIN
+  bold := FALSE ;
+  italic := FALSE ;
+  FOR k := 0 TO 1 DO
+    t := Figure.Str (spec, path + '[' + Fmt.I64Str (k) + ']', '') ;
+    IF Text.Eq (t, 'Bold') THEN bold := TRUE ELSIF Text.Eq (t, 'Italic') THEN italic := TRUE END
+  END ;
+  IF bold AND italic THEN RETURN 'Bold Italic' END ;
+  IF bold THEN RETURN 'Bold' END ;
+  IF italic THEN RETURN 'Italic' END ;
+  RETURN 'Regular'
+END StyleAt ;
+
+(* a font's style to choose: Regular, Bold, Italic or both *)
+PROCEDURE Styled (parent: I64 ; scope: Scope ; RO label, path: STR ; x, y: I64) : I64 RAISES Gui.GuiError =
+VAR
+  c : I64 ;
+  items : STR ;
+BEGIN
+  items := 'Regular' + Nl + 'Bold' + Nl + 'Italic' + Nl + 'Bold Italic' ;
+  Caption (parent, label, x, y) ;
+  c := Gui.Add (Gui.Kind.ComboBox, parent, '', x + 100, y, 140, 26) ;
+  Gui.SetNumber (c, Gui.Prop.ComboStyle, 1) ;
+  Gui.SetString (c, Gui.Prop.Items, items) ;
+  Keep (c, scope, path, Sorts.Style, items, 'Regular') ;
+  RETURN c
+END Styled ;
+
 PROCEDURE Make () RAISES Gui.GuiError =
 VAR
   pages, page, first, c : I64 ;
@@ -742,6 +785,8 @@ BEGIN
   (* a Taylor diagram: every other series against the reference *)
   c := Words (page, Scope.Whole, 'Taylor ref.', 'Taylor.Reference', Sorts.Words, 456, 150, 130) ;
   c := Choice (page, Scope.Whole, 'Paired by', 'Taylor.Pair', 'Instant' + Nl + 'Day' + Nl + 'Month', 'Instant', 456, 182) ;
+  c := Styled (page, Scope.Whole, 'Title style', 'Title.Font.Style', 456, 254) ;
+  c := Styled (page, Scope.Whole, 'Legend style', 'Legend.Font.Style', 456, 286) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Axes', 0, 0, 0, 0) ;
   Caption (page, 'Axis', 10, 12) ;
@@ -772,6 +817,8 @@ BEGIN
   c := Count (page, Scope.Axis, 'Tick length', 'Ticks.Length', '5', 450, 218, 1, 30) ;
   c := Count (page, Scope.Axis, 'Minor ticks', 'MinorTickCount', '0', 450, 250, 0, 9) ;
   c := Check (page, Scope.Axis, 'Minor grid', 'MinorGrid.Visible', 'FALSE', 550, 282, 150) ;
+  c := Styled (page, Scope.Axis, 'Title style', 'Title.Font.Style', 10, 340) ;
+  c := Styled (page, Scope.Axis, 'Label style', 'Labels.Font.Style', 450, 346) ;
 
   page := Gui.Add (Gui.Kind.TabSheet, pages, 'Series', 0, 0, 0, 0) ;
   list := Gui.Add (Gui.Kind.ListBox, page, '', 8, 8, 140, 250) ;

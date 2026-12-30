@@ -1,5 +1,5 @@
 # test/curvespec.sh: requests in m9curve's words, on test/curve's fixture
-# (2025-06-15).  Each is drawn by View.Figure and by Figure.Draw of
+# (2025-06-15).  Each is drawn by View.Figure and by PlotSpec.Render of
 # CurveSpec's spec, and the two must be the same bytes.
 gas=co2&stations=CBW207,HPB131&start=2023-01-01&end=2024-06-30&lo=50&hi=90
 gas=co2&stations=JFJ13,NOPE1&start=2015-01-01&end=2015-12-31&lo=20&hi=60

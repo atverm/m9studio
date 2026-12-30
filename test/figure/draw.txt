@@ -1,4 +1,4 @@
-# test/figure.sh: a figure on a time axis, drawn by Figure.Draw
+# test/figure.sh: a figure on a time axis, drawn by PlotSpec
 str Title.Text CO2 at the station
 str LeftAxis.Title.Text ppm
 put BottomAxis.DateTime true

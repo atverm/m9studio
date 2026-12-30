@@ -19,9 +19,11 @@ MODULE FigureOps ;
                        overlay
    A refused one prints "bad PATH: WHAT" and leaves the spec as it was.
    With a second argument, it then writes Figure.Picture's figure of the
-   spec, 640 by 400, to that file, and who drew it (PlotSpec, or Figure
-   and why) to the file named so with .by after it; with a third,
-   Figure.Draw's figure of it to that file. *)
+   spec, 640 by 400, to that file, and who drew it (PlotSpec, or
+   'refused: ' and why) to the file named so with .by after it.  With
+   a third, the figure again to that file, each series' X, Y and Error
+   given by the program (Figure.Data) in the place of its Data in the
+   spec, which must draw the same. *)
 
 IMPORT Fmt ;
 IMPORT Figure ;
@@ -35,8 +37,37 @@ VAR
   spec, line, op, rest, a, b, before, overlay, d, by : STR ;
   lines : SLICE OF STR ;
   i : I64 ;
-  none : SLICE OF Figure.Data ;
+  none, given : SLICE OF Figure.Data ;
+  moved : STR ;
   pool : POOL ;
+
+(* spec without the Data of its Line, Bar and Points series, and those
+   values as the program's (Figure.Data) *)
+PROCEDURE Moved (RO spec: STR ; VAR out: STR ; VAR data: SLICE OF Figure.Data) RAISES Figure.BadPath, IndexError =
+VAR
+  i, n : I64 ;
+  at : STR ;
+  time : BOOL ;
+BEGIN
+  time := Figure.On (spec, 'BottomAxis.DateTime', FALSE) ;
+  out := spec ;
+  data := NEW (Figure.Data, Figure.Count (spec)) ;
+  n := 0 ;
+  FOR i := 0 TO Figure.Count (spec) - 1 DO
+    at := 'Series[' + Fmt.I64Str (i) + ']' ;
+    IF NOT Text.Eq (Figure.Str (spec, at + '.Kind', 'Line'), 'Band') AND Figure.Has (spec, at + '.Data') THEN
+      data[n].name := Figure.Str (spec, at + '.Name', '') ;
+      data[n].x := Figure.Column (spec, at + '.Data.X', time) ;
+      data[n].y := Figure.Column (spec, at + '.Data.Y', FALSE) ;
+      data[n].error := Figure.Column (spec, at + '.Data.Error', FALSE) ;
+      data[n].low := NEW (F64, 0) ;
+      data[n].high := NEW (F64, 0) ;
+      out := Figure.Drop (out, at + '.Data') ;
+      n := n + 1
+    END
+  END ;
+  data := SLICE (data, 0, n)
+END Moved ;
 
 (* the first word of s, and what is after it *)
 PROCEDURE Cut (RO s: STR ; VAR first, after: STR) =
@@ -88,11 +119,14 @@ BEGIN
     none := NEW (Figure.Data, 0) ;
     Io.WriteFile (Io.Arg (pool, 2), Figure.Picture (spec, none, 640, 400, by)) ;
     Io.WriteFile (Io.Arg (pool, 2) + '.by', by + 0AC) ;
-    (* Draw's own figure too: it draws what PlotSpec refuses *)
-    IF Io.ArgCount () > 3 THEN Io.WriteFile (Io.Arg (pool, 3), Figure.Draw (spec, none, 640, 400)) END
+    IF Io.ArgCount () > 3 THEN
+      Moved (spec, moved, given) ;
+      Io.WriteFile (Io.Arg (pool, 3), Figure.Picture (moved, given, 640, 400, by))
+    END
   END
 EXCEPT
 | Io.IOError : Io.ErrLine ('FigureOps: a file could not be read or written') ; Io.Halt (2)
+| Figure.BadPath (path, what) : Io.ErrLine ($'FigureOps: moving the data: ${path}: ${what}') ; Io.Halt (2)
 | ValueRange : Io.ErrLine ('FigureOps: a value out of range') ; Io.Halt (2)
 | IndexError : Io.ErrLine ('FigureOps: an index out of range') ; Io.Halt (2)
 END FigureOps.

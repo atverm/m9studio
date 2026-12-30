@@ -8,7 +8,7 @@ in a gate, as the other plans' do; a part is done when its gate says so.
 
 | Part | Plan | State |
 |---|---|---|
-| Charts | `figures-plan.md`, `chart-editor-plan.md` | Far along, on the branch `m9-develop`: m9's PlotSpec draws what it can (Curve's figure byte for byte), Figure the rest; axes, four value axes, the Data tab, the settings window. What is left is m9's: Plot drawing what Figure patches into its SVG (bars, stairs, error bars, a band's opacity and edges, number axes, scatter, Taylor). |
+| Charts | `figures-plan.md`, `chart-editor-plan.md` | Far along, on the branch `m9-develop`: m9's PlotSpec draws every figure (Curve's byte for byte; bars, stairs, error bars, bands, number axes, scatter, Taylor; fonts in bold and italic), Figure's own drawing is gone (2026-12-30, m9 develop 6caabb62); axes, four value axes, the Data tab, the settings window with the fonts' styles. Merges into main with m9 0.34.0. |
 | Style | `style-plan.md` | Bootstrap's look in a page and on the desktop, gated; the settings windows in it. |
 | Data | `data-plan.md` | SQLite and the data controls on the desktop, Linux. Not Windows. |
 | IDE | `ide-plan.md` | Stage 1 (the IDE edits, checks and rebuilds itself) and most of stage 2 (the designer), Linux.  Not: stage 3 (it knows the code), 4 (debugger), 5 (to hand out). |

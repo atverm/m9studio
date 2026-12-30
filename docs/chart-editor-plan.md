@@ -266,7 +266,7 @@ Shaped like TeeChart's editor, with tabs:
   (GTK, by test/native.sh), sabotages in test/chartedit/sabotage.txt.
 - **Curve's figure as a spec** (examples/Curve/CurveSpec.m9): what
   View.Figure gives Plot.Chart, said in the spec, with its values by
-  series name.  Figure.Draw of it is Curve's own figure byte for byte, for
+  series name.  PlotSpec.Render of it is Curve's own figure byte for byte, for
   14 requests (test/curvespec.sh, stage 2).  It needed six things the
   spec of 2026-12-27 did not say.  The m9 session took them for PlotSpec
   (m9 develop 40364a53, docs/figure-spec-plan.md items 6-11), two made

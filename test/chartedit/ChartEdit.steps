@@ -209,4 +209,35 @@ wait 1
 click 545 58
 until spec {"Title":{"Text":"CO2, edited"},"LeftAxis":{"Title":{"Text":"ppm"},"Automatic":false,"Minimum":420,"Maximum":430},"BottomAxis":{"DateTime":true,"MinorTickCount":2,"MinorGrid":{"Visible":true}},"Series":[{"Name":"Trend","Title":"trend","LinePen":{"Style":"Dash"},"Stairs":true,"VertAxis":"Right"},{"Name":"Monthly","Title":"monthly mean","Color":"#000000","Pointer":{"Visible":true,"Style":"Diamond","Size":6},"Kind":"Bar"},{"Name":"Series3","Kind":"Line","Data":{"X":["2025-01-15T00:00:00Z"],"Y":[430.0]},"Title":"by hand","VertAxis":"ByUnit","Unit":"ppm"}]}
 until outer yes
-until drawn by Figure: Series[0].Stairs: not drawn yet
+until drawn by PlotSpec
+rclick 200 150
+window Chart settings
+click 30 25
+click 630 317
+key Down
+key Down
+key Return
+click 630 349
+key Down
+key Return
+wait 0.5
+click 95 25
+click 189 75
+key Down
+key Return
+click 190 403
+key Down
+key Down
+key Return
+click 630 409
+key Down
+key Down
+key Down
+key Return
+wait 0.5
+click 570 456
+gone
+wait 1
+click 545 58
+until fonts Italic+- Bold+- Italic+- Bold+Italic
+until faces title italic legend bold axis italic labels bold-italic

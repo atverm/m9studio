@@ -1,4 +1,4 @@
-# test/figure.sh: Bar series with error bars on a time axis, drawn by Figure.Draw
+# test/figure.sh: Bar series with error bars on a time axis, drawn by PlotSpec
 str Title.Text Net flux
 str LeftAxis.Title.Text gC m-2 d-1
 put BottomAxis.DateTime true

@@ -1,0 +1,6 @@
+# test/figure.sh: a spec PlotSpec refuses, a name it does not know (with & and < in it): the figure says why
+str Title.Text Refused
+put BottomAxis.DateTime true
+str Title.Te<x&t hello
+add Flux Line
+put Series[0].Data {"X":["2025-06-01T00:00:00Z","2025-06-02T00:00:00Z"],"Y":[1.0,2.0]}

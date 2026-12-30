@@ -8,7 +8,7 @@ so that both sides work at once.
 ## The branch m9-develop (2026-12-29)
 
 What m9 develop has added since 0.33.1 is connected on the branch
-`m9-develop`, built with m9c from m9 develop (bfae50ea, 0.34.0-dev):
+`m9-develop`, built with m9c from m9 develop (6caabb62, 0.34.0-dev):
 `M9C=<m9 develop>/out/m9c`, the corpus and runtime beside it.  main
 keeps building with the released 0.33.1.  The branch merges into main
 when m9 0.34.0 is released and `tools/m9win.pin` names its Windows zip.
@@ -60,9 +60,19 @@ On the branch:
   same rule, written again in Python, and checks each axis' labels,
   colour, line and title (test/figure/axes5.txt).
 
-Still to come: PlotSpec.Render in the place of Figure.Draw (Read, Text
-and Render are on m9 develop; Render refuses what Figure patches into
-Plot's SVG until Plot draws it).
+Done (2026-12-30, m9 develop 6caabb62): PlotSpec.Render in the place of
+Figure.Draw.  m9's Plot draws what Figure patched into its SVG (bars,
+stairs, error bars, a band's opacity and edges, the inner band's colour),
+and PlotSpec draws the number, scatter and Taylor charts as Figure drew
+them, with the spec's fonts, bold and italic, and sub- and superscript
+marks.  Figure.Picture is Read, SetData, SetBand, SetError and Render; a
+spec Render refuses is drawn as its reason.  Figure's drawing (1400
+lines) is gone.  test/figure.sh holds every figure to draw.py, the
+program's error bars to the spec's, and the refusal; test/scatter.sh the
+scatter and Taylor charts to scipy.  The settings window sets the
+title's, the legend's and an axis' title and labels' Font.Style.
+
+What follows below is the history of how the parts came to be drawn.
 
 ## A. The rest of the JSON shape, for time-series charts and the frame
 

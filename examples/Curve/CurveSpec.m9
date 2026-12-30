@@ -3,8 +3,8 @@ DEFINITION MODULE CurveSpec ;
 (* CurveSpec is Curve's figure as a figure spec (src/Figure.m9,
    docs/chart-editor-plan.md): what View.Figure gives Plot.Chart, said in
    the spec's names, and the series' values by name, as a program gives
-   them to a PlotChart (PlotChart.SetSpec, SetData).  Figure.Draw of the
-   two is View.Figure's document without its stylesheet, byte for byte:
+   them to a PlotChart (PlotChart.SetSpec, SetData).  PlotSpec.Render of
+   the two is View.Figure's document without its stylesheet, byte for byte:
    test/curvespec.sh holds it to that.
 
    The series, in the order the spec lists them:
@@ -106,7 +106,7 @@ END Rows ;
 
 (* how many of the values y at days x are in the window from start to
    end: m9curve marks a station's line when it has at most MaxMarks
-   there (Plot.Chart's rule, which Figure.Draw does not keep: a series
+   there (Plot.Chart's rule, which a spec does not keep: a series
    whose spec has Pointer.Visible is marked on every point) *)
 PROCEDURE Shown (RO x, y: SLICE OF F64 ; start, end: I64) : I64 =
 VAR

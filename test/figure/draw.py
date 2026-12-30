@@ -1,8 +1,8 @@
-"""draw.py OPS SVG [time|numbers]: what test/figure.sh holds Figure.Draw to.
+"""draw.py OPS SVG [time|numbers]: what test/figure.sh holds a figure to,
+m9's PlotSpec.Render's (Figure.Picture).
 
 It builds the spec from OPS with ops.py's rules (Python's json), and reads
-in the figure Figure.Draw made of it what src/Figure.m9 says Draw draws
-until PlotSpec does:
+in the figure made of it what the spec asks for:
   time (Plot.Chart):
     the title and the left axis' title;
     a line for each visible Line series, in its own slot (cv-k-s1 ...),
