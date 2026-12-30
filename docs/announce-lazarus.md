@@ -160,7 +160,7 @@ This is an early release (0.1.0).
   (Cocoa) and on Windows (Win32). On each it opens a project, designs
   forms, checks, builds, runs and stops programs. Linux is the most
   tested; on macOS and Windows the IDE is newer.
-- M9 Studio needs m9c 0.33.0 or later, released on 27 December 2026 for
+- M9 Studio needs m9c 0.34.0 or later, released on 30 December 2026 for
   Debian, Ubuntu, Fedora, RHEL and Arch, as a Homebrew formula, and as a
   Windows package that brings its own gcc.
 - Each release of M9 Studio is built and tested on our own machines
@@ -173,7 +173,7 @@ This is an early release (0.1.0).
 
 ## Installing
 
-You need m9c, the M9 compiler, at version 0.33 or later. Then one
+You need m9c, the M9 compiler, at version 0.34 or later. Then one
 command installs M9 Studio, builds the native IDE and starts it:
 
 ```

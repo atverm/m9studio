@@ -28,7 +28,7 @@
 # moved aside, never deleted), --no-start (the IDE is built, not started).  M9STUDIO_FROM names where the release's
 # files are, an address or a folder; else the latest release on GitHub.
 set -e
-M9C_NEEDS=0.33.0
+M9C_NEEDS=0.34.0
 FROM=${M9STUDIO_FROM:-https://github.com/atverm/m9studio/releases/latest/download}
 PREFIX=$HOME/.m9studio; BIN=$HOME/.local/bin; SOURCE=; YES=; FORCE=; START=yes
 while [ $# -gt 0 ]; do
@@ -70,15 +70,16 @@ older () {       # older A B: version A comes before B
 }
 [ -n "$HAS" ] || die "$M9C does not say its version"
 ! older "$HAS" "$M9C_NEEDS" || die "$M9C is m9c $HAS; the Studio needs $M9C_NEEDS or later"
-# its library must hold what the Studio's tools import: Sqlite came after 0.32.0
+# its library must hold what the Studio imports: Sqlite came after 0.32.0,
+# PlotSpec's error bars and fonts in 0.34.0
 L=${M9LIBRARY:-}; L=${L%%:*}
 if [ -z "$L" ]; then
   _b=$(cd "$(dirname "$("$M9C" --version > /dev/null && command -v "$M9C")")" && pwd -P)
   for _d in "$_b/../corpus" "$_b/../lib/m9" "$_b/../share/m9/lib"; do [ -f "$_d/Io.m9" ] && { L=$_d; break; }; done
 fi
 [ -n "$L" ] || die "m9c's library is not beside $M9C: name it, M9LIBRARY=/path/to/lib/m9"
-for _m in Sqlite HttpServer Tcp Json Png; do
-  [ -f "$L/$_m.m9" ] || die "m9c $HAS has no module $_m in its library ($L): the Studio needs an m9c that has (0.33 or later)"
+for _m in Sqlite HttpServer Tcp Json Png PlotSpec; do
+  [ -f "$L/$_m.m9" ] || die "m9c $HAS has no module $_m in its library ($L): the Studio needs an m9c that has (0.34 or later)"
 done
 say "$M9C, m9c $HAS, its library in $L"
 

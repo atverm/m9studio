@@ -16,7 +16,7 @@ set -e
 cd "$(dirname "$0")/.."
 HOST=${M9_WINVM:?names the Windows machine, an ssh host}
 R=${1:?the release folder}; Z=${2:?m9 Windows zip}
-WM9C=${M9_WIN_M9C:-C:/m9/m9-0.33.0-dev-windows-x86_64/bin/m9c.exe}
+WM9C=${M9_WIN_M9C:-C:/m9/m9-0.34.0-windows-x86_64/bin/m9c.exe}
 fail () { echo "installwin: FAIL: $1"; [ ! -f "${2:-}" ] || tail -15 "$2"; exit 1; }
 on () { ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@" 2>&1 | grep -v -E '^\*\*' | tr -d '\r'; }
 [ -f "$R/SHA256SUMS" ] && [ -f "$Z" ] && [ -f "$Z.receipt" ] || fail "no release in $R, or no zip and receipt at $Z"

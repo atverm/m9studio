@@ -15,9 +15,10 @@ in a gate, as the other plans' do; a part is done when its gate says so.
 | Assistant | `final-plan.md` A | Step 1 begun: the pane runs `claude` in stream-json against a recorded session, Linux.  Never run against the real `claude`. |
 | Install | `install-plan.md` | Releases by local CI (`tools/ci/release.sh`).  Not: installs tried on clean machines. |
 
-The release waits for m9 0.34.0: everything on `m9-develop` needs it.
-The branch merges into main when 0.34.0 is out and `tools/m9win.pin`
-names its Windows zip.
+m9 0.34.0 was released on 30 December 2026 (b6f0f4de).  The branch
+`m9-develop` takes it as its floor: install.sh and install.ps1 ask for
+0.34.0, and `tools/m9win.pin` names its Windows zip.  The branch merges
+into main from there.
 
 ## What the release needs, in order
 
@@ -197,7 +198,7 @@ builds through one shell that stays, `build-console.sh`, fed a line a
 build; the build scripts start no program where the shell can do it
 (each costs 0.1 to 0.15 s in Git Bash on win11).  Notes takes 2.2 s
 after one form changed, and 15 s from nothing; it took 32 to 35 s
-every time.  The gates are `test/winbuild.sh` (win11, m9 0.33.1) and
+every time.  The gates are `test/winbuild.sh` (win11, m9 0.34.0) and
 `test/console.sh`.  -O2 without LTO is open: flags after m9c's `--`
 replace all of its own, so they would be `-O2 -ffp-contract=off -iquote
 RUNTIME -iquote .`, at the cost of a slower compile of what changed.

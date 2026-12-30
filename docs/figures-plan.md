@@ -8,13 +8,11 @@ so that both sides work at once.
 ## The branch m9-develop (2026-12-29)
 
 What m9 develop has added since 0.33.1 is connected on the branch
-`m9-develop`, built with m9c from m9 develop (6caabb62, 0.34.0-dev):
-`M9C=<m9 develop>/out/m9c`, the corpus and runtime beside it.  main
-keeps building with the released 0.33.1.  The branch merges into main
-when m9 0.34.0 is released and `tools/m9win.pin` names its Windows zip.
-Its Windows programs are cross-built on Linux with the same m9c
-(build-windows.sh); a build on Windows itself takes the corpus from
-0.33.1's zip and cannot be made until then.
+`m9-develop`, built first with m9c from m9 develop (6caabb62, 0.34.0-dev) and now with
+the released m9 0.34.0 (b6f0f4de, 30 December 2026), whose library is
+6caabb62's.  install.sh and install.ps1 ask for 0.34.0, and
+`tools/m9win.pin` names its Windows zip, so a build on Windows takes
+PlotSpec from the package as Linux and macOS take it from theirs.
 
 On the branch:
 - the map grid's six palettes (Plot.Cmap: Viridis, Coolwarm, Cividis,

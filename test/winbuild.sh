@@ -1,7 +1,7 @@
 #!/bin/sh
 # winbuild.sh holds build-windows.sh on Windows itself, as the IDE's Build
 # runs it there: Git Bash and m9's Windows package (M9_WIN_M9C names its
-# m9c.exe, C:/m9/m9-0.33.1-windows-x86_64/bin/m9c.exe by default), on the
+# m9c.exe, C:/m9/m9-0.34.0-windows-x86_64/bin/m9c.exe by default), on the
 # machine M9_WINVM names.  There the objects of a build stay for the next,
 # and m9c --make compiles only what changed (test/winbuild/run.sh):
 #   again      nothing changed: Notes.o compiled (m9c always compiles the
@@ -23,7 +23,7 @@ cd "$(dirname "$0")/.."; HERE=$(pwd)
 fail () { echo "winbuild: FAIL: $1"; [ ! -f "${2:-}" ] || head -20 "$2"; exit 1; }
 [ -n "${M9_WINVM:-}" ] || { echo "winbuild: skipped: no M9_WINVM"; exit 77; }
 HOST=$M9_WINVM
-WM9C=${M9_WIN_M9C:-C:/m9/m9-0.33.1-windows-x86_64/bin/m9c.exe}
+WM9C=${M9_WIN_M9C:-C:/m9/m9-0.34.0-windows-x86_64/bin/m9c.exe}
 on () { ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
 W=$(mktemp -d); ID=$$-$(date +%s)
 C=C:/m9try/winbuild-$ID; CB=$(echo "$C" | sed 's|^C:|/c|')

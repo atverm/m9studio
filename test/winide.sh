@@ -1,7 +1,7 @@
 #!/bin/sh
 # winide.sh [RELEASE] holds the native IDE on Windows, on the machine
 # M9_WINVM names, as a user there has it: Git for Windows' sh, and m9's
-# Windows package (M9_WIN_M9C names its m9c.exe; C:/m9/m9-0.33.0-dev-
+# Windows package (M9_WIN_M9C names its m9c.exe; C:/m9/m9-0.34.0-
 # windows-x86_64/bin/m9c.exe by default), with no MSYS2 and no Free Pascal.
 #   built      the tree of this commit, with the release's Windows
 #              libraries (RELEASE, or build/release/VERSION), builds the
@@ -14,7 +14,7 @@
 set -e
 cd "$(dirname "$0")/.."; HERE=$(pwd)
 HOST=${M9_WINVM:?names the Windows machine, an ssh host}
-WM9C=${M9_WIN_M9C:-C:/m9/m9-0.33.0-dev-windows-x86_64/bin/m9c.exe}
+WM9C=${M9_WIN_M9C:-C:/m9/m9-0.34.0-windows-x86_64/bin/m9c.exe}
 V=$(cat VERSION); R=${1:-build/release/$V}
 fail () { echo "winide: FAIL: $1"; [ ! -f "${2:-}" ] || head -20 "$2"; exit 1; }
 [ -f "$R/m9studio-lib-windows-x86_64-$V.tar.gz" ] || fail "no Windows libraries in $R"

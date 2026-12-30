@@ -2,6 +2,6 @@
 # names Http or Tcp gets TLS from them, one that names ZarrStore gets Blosc
 # (build-windows.sh).  The cross build's MinGW has neither.  tools/m9win.sh
 # fetches the package and holds it to the SHA-256 of the release's receipt.
-version 0.33.1
-url https://github.com/atverm/m9c/releases/download/v0.33.1/m9-0.33.1-windows-x86_64.zip
-sha256 bf56540b684e872f1e42771c367c0175ad40735817cff3836b077c7cd520129f
+version 0.34.0
+url https://github.com/atverm/m9c/releases/download/v0.34.0/m9-0.34.0-windows-x86_64.zip
+sha256 682ed20a4df6cd6fa2257b6ebfd929e6517a6f661592790a37f6975aaadbec18

@@ -18,7 +18,7 @@
 # Nothing is
 # published: tools/ci/publish.sh puts a release on GitHub, when asked.
 # The tree must be clean: the files are HEAD's.  M9C names the Mac's m9c,
-# 0.33.0 or later, as install.sh asks of a user's.
+# 0.34.0 or later, as install.sh asks of a user's.
 set -e
 cd "$(dirname "$0")/../.."; HERE=$(pwd)
 VM=${M9_CI_VM:-arm64vm}

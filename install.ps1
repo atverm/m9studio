@@ -45,7 +45,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'          # Invoke-WebRequest is slow with its bar
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$M9cNeeds = [version]'0.33.0'      # Sqlite, and the gcc pieces a window needs
+$M9cNeeds = [version]'0.34.0'      # Sqlite, PlotSpec's error bars and fonts, and the gcc pieces a window needs
 
 function Say($s) { Write-Host "install: $s" }
 function Die($s) { Write-Host "install: $s" -ForegroundColor Red; exit 1 }
@@ -173,13 +173,13 @@ $lib = $null
 if ($env:M9LIBRARY) { $lib = ($env:M9LIBRARY -split ';')[0] }
 if (-not $lib) { foreach ($d in @("$m9top\lib\m9", "$m9top\corpus")) { if (Test-Path "$d\Io.m9") { $lib = $d; break } } }
 if (-not $lib) { Die "m9c's library is not beside ${M9C}: name it, `$env:M9LIBRARY" }
-foreach ($m in 'Sqlite', 'HttpServer', 'Tcp', 'Json', 'Png') {
-  if (-not (Test-Path "$lib\$m.m9")) { Die "m9c $has has no module $m in its library ($lib): the Studio needs an m9c that has (0.33 or later)" }
+foreach ($m in 'Sqlite', 'HttpServer', 'Tcp', 'Json', 'Png', 'PlotSpec') {
+  if (-not (Test-Path "$lib\$m.m9")) { Die "m9c $has has no module $m in its library ($lib): the Studio needs an m9c that has (0.34 or later)" }
 }
 if (-not (Test-Path "$m9top\ucrt64\bin\gcc.exe")) { Die "there is no gcc beside $M9C ($m9top\ucrt64\bin): the Studio builds with the gcc of m9's Windows package" }
 # a window needs these of m9's gcc; a 0.33.0-dev package came without them
 foreach ($f in 'lib\libgdi32.a', 'lib\libcomdlg32.a', 'lib\libpsapi.a', 'lib\libpthread.a', 'include\assert.h') {
-  if (-not (Test-Path "$m9top\ucrt64\$f")) { Die "m9's gcc in $m9top\ucrt64 has no ${f}: the Studio needs m9 0.33.0's Windows package" }
+  if (-not (Test-Path "$m9top\ucrt64\$f")) { Die "m9's gcc in $m9top\ucrt64 has no ${f}: the Studio needs m9 0.34.0's Windows package or later" }
 }
 Say "$M9C, m9c $has, its library in $lib"
 
