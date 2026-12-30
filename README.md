@@ -12,11 +12,19 @@ and run it as a desktop program and as a web page.
 
 ## Install, or try it ready built
 
-With m9c 0.34.0 or later installed, one command installs the Studio and
-builds the IDE:
+One command installs the Studio and builds the IDE.
+
+On Linux and macOS, with m9c 0.34.0 or later installed, in a terminal:
 
     curl -fsSL https://raw.githubusercontent.com/atverm/m9studio/main/install.sh | sh
-    irm https://raw.githubusercontent.com/atverm/m9studio/main/install.ps1 | iex     # Windows, PowerShell
+
+On Windows, in PowerShell; it installs Git for Windows and m9's Windows
+package too when they are not there, asking first:
+
+    irm https://raw.githubusercontent.com/atverm/m9studio/main/install.ps1 | iex
+
+[docs/announce-lazarus.md](docs/announce-lazarus.md), "Installing", says
+what each script does and what a system needs first.
 
 Each [release](https://github.com/atverm/m9studio/releases) also has
 files to run without building, for Linux x86_64 and arm64, macOS arm64

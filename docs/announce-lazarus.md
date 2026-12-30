@@ -194,26 +194,24 @@ This is an early release (0.2.0).
 
 ## Installing
 
-You need m9c, the M9 compiler, at version 0.34 or later. Then one
-command installs M9 Studio, builds the native IDE and starts it:
+One command installs M9 Studio, builds the native IDE and starts it.
+Each script says each step before it takes it. It checks every download
+against the release's SHA-256 sums and installs nothing if one differs.
+It needs no Free Pascal or Lazarus: the desktop library comes built with
+the release.
+
+### Linux and macOS
+
+You need m9c, the M9 compiler, at version 0.34 or later. Then, in a
+terminal:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/atverm/m9studio/main/install.sh | sh
 ```
 
-The script says each step before it takes it. It checks every download
-against the release's SHA-256 sums and installs nothing if one differs.
 It puts the Studio in `~/.m9studio`, and two commands in `~/.local/bin`
 (after asking): `m9ide` for the native IDE, and `m9studio NAME.form` for
-the form designer in a browser. It needs no Free Pascal or Lazarus: the
-desktop library comes built with the release.
-
-To try it without installing, take the files for your system from the
-release page (https://github.com/atverm/m9studio/releases):
-`m9studio-apps-...` holds the example programs, ready to run, and
-`m9studio-web-...` the same examples as web pages. `m9studio-ide-...` is
-the IDE ready to run: unpack it and start `ide.sh` (on Windows,
-`m9ide.cmd`). It needs m9c to build programs.
+the form designer in a browser.
 
 What the system needs first:
 
@@ -225,13 +223,43 @@ What the system needs first:
 - **macOS:** the Command Line Tools (`xcode-select --install`) and
   Homebrew's m9c, which brings what it needs. For web pages:
   `brew install wasi-libc wasi-runtimes lld`.
-- **Windows:** in PowerShell,
-  `irm https://raw.githubusercontent.com/atverm/m9studio/main/install.ps1 | iex`.
-  It installs Git for Windows (with winget, asked first) and m9's
-  Windows package, with its own gcc, when they are not there. It fetches
-  that package from m9c's latest release and checks it against the
-  release's receipt. Then it builds the IDE there, and puts `m9ide` and a
-  Start menu entry in place (each asked first).
+
+### Windows
+
+64-bit Windows (tried on Windows 11). You need nothing installed
+first. In PowerShell:
+
+```
+irm https://raw.githubusercontent.com/atverm/m9studio/main/install.ps1 | iex
+```
+
+It asks before each step that changes your system:
+
+1. **Git for Windows**, whose shell the IDE builds programs with: when it
+   is not there, the script offers to install it with winget.
+2. **m9**: an m9c 0.34 or later on PATH (or in `M9C`) is taken as it is.
+   When there is none, the script fetches m9's Windows package from
+   m9c's latest release, checks it against the release's receipt, and
+   installs it in `%LOCALAPPDATA%\M9Studio\m9`. The package brings its
+   own gcc.
+3. **M9 Studio** in `%LOCALAPPDATA%\M9Studio`, the IDE built there.
+4. **The command `m9ide`** in `%LOCALAPPDATA%\M9Studio\bin`, that folder
+   on your user PATH, and M9 Studio in the Start menu.
+
+Then it starts the IDE. To install without the questions, or somewhere
+else, save the script and run it with options, for example
+`powershell -ExecutionPolicy Bypass -File install.ps1 -Yes`; its first
+lines list the options (`-Prefix`, `-M9C`, `-NoPath`, `-NoMenu`, ...).
+
+### Without installing
+
+To try it first, take the files for your system from the release page
+(https://github.com/atverm/m9studio/releases):
+
+- `m9studio-apps-...` holds the example programs, ready to run.
+- `m9studio-web-...` holds the same examples as web pages.
+- `m9studio-ide-...` is the IDE ready to run: unpack it and start
+  `ide.sh`, or `m9ide.cmd` on Windows. It needs m9c to build programs.
 
 ## More information
 
