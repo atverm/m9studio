@@ -1,0 +1,6 @@
+MODULE Two ;
+(* Two.m9 without Gone: test/winbuild.sh copies it over Two.m9 *)
+IMPORT Io ;
+BEGIN
+  Io.WriteLine ('two alone')
+END Two.

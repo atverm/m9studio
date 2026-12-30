@@ -189,7 +189,7 @@ for line in lines:
     # as the real claude 2.1.358 does (2026-12-29): the tool first, then the
     # question (a UUID for its id, a description), then the result
     say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [
-          {'type': 'text', 'text': 'I will add a line to LineForm.m9.'},
+          {'type': 'text', 'text': 'I will add a line to **LineForm.m9**.'},
           {'type': 'tool_use', 'id': 'tu%d' % asked, 'name': 'Edit', 'input': edit}]}})
     rid = 'e019bf01-a6bd-4e26-9742-32d49266%04d' % asked
     say ({'type': 'control_request', 'request_id': rid, 'request': {'subtype': 'can_use_tool', 'tool_name': 'Edit',

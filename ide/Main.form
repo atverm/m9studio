@@ -33,6 +33,11 @@ form Main
         ShortCut = 'Ctrl+Shift+S'
         OnClick = SaveAllClick
       end
+      MenuItem SaveProjectItem
+        Caption = 'Save project as...'
+        ShortCut = 'Ctrl+Alt+S'
+        OnClick = SaveProjectClick
+      end
       MenuItem CloseItem
         Caption = 'Close'
         ShortCut = 'Ctrl+W'
@@ -349,9 +354,11 @@ form Main
         OnEditingDone = QuestionEditingDone
       end
     end
-    Memo Talk
+    (* the conversation: Claude's Markdown in its inks, lines wrapped *)
+    CodeEdit Talk
       Align = Client
       ReadOnly = TRUE
+      WordWrap = TRUE
     end
   end
   Splitter Split3
@@ -394,21 +401,45 @@ form Main
       Height = 110
       Align = Top
     end
+    Splitter PartsSplit
+      Top = 110
+      Height = 5
+      Align = Top
+    end
     PageControl Sides
       Align = Client
       TabSheet PropsPage
         Caption = 'Properties'
         ScrollBox Props
           Align = Client
+          (* between the names and the values: dragged, it moves both *)
+          Splitter PropGrip
+            Left = 108
+            Width = 4
+            Height = 600
+            OnChange = GripChange
+          end
         end
       end
       TabSheet EventsPage
         Caption = 'Events'
         ScrollBox Events
           Align = Client
+          (* between the names and the values: dragged, it moves both *)
+          Splitter EventGrip
+            Left = 108
+            Width = 4
+            Height = 600
+            OnChange = GripChange
+          end
         end
       end
     end
+  end
+  (* the inspector's own, seen with it when docked *)
+  Splitter Split4
+    Width = 5
+    Align = Right
   end
   PageControl Pages
     Align = Client
@@ -419,6 +450,13 @@ form Main
     Title = 'Open a project or a file'
     Filter = 'M9 projects and files|*.project;*.form;*.m9|All files|*'
     OnAccept = OpeningAccept
+  end
+  (* a project file for what is open: a form's program, or another name *)
+  SaveDialog ProjectSaving
+    Title = 'Save the project as a project file, beside its forms'
+    Filter = 'Project|*.project'
+    DefaultExt = 'project'
+    OnAccept = ProjectSavingAccept
   end
   SaveDialog Making
     Title = 'Save a new module, form or project'

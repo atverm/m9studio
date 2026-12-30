@@ -1,0 +1,19 @@
+DEFINITION MODULE Gone ;
+(* Gone is imported by Two.m9 and not by TwoAlone.m9, so a build of the
+   second after the first must leave Gone's object, and SHA-256's C that
+   Hash brings, out of the program. *)
+
+PROCEDURE Said () : STR RAISES ValueRange ;
+(* the SHA-256 of 'abc', in hex *)
+
+END Gone.
+
+IMPLEMENTATION MODULE Gone ;
+IMPORT Hash ;
+
+PROCEDURE Said () : STR RAISES ValueRange =
+BEGIN
+  RETURN Hash.Hex (Hash.Sha256Of (OCTETS ('abc')))
+END Said ;
+
+END Gone.

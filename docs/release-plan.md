@@ -65,6 +65,13 @@ in; the skills in place after the first question and a user's own left
 alone; a change shown and taken in.  The real runs are written down
 with the release.
 
+Done since (2026-12-30): **Claude's answers are shown as Markdown**, as
+Claude Code shows them in a terminal: the marks taken out, headings,
+bold, italics, code, quotations and links in inks of their own, lists
+with bullets, lines wrapped (src/Markdown.m9; the pane a CodeEdit with
+WordWrap).  Gate: `test/markdown.sh`, 14 samples byte for byte as
+markdown-it-py reads them; the assist gate sees the marks go.
+
 ### 2b. Layouts: docked, or a window each, as Delphi has them
 
 The user chooses, in View, between two layouts, and can change at any
@@ -105,6 +112,25 @@ floating layout, its windows moved and sized, the project saved and
 opened again: each window where it was left, the `.project` holding
 it; then docked again, as before.  A screen gone puts the window on the
 first one.
+
+Done since (2026-12-30):
+- **Every splitter drags**, the inspector's too (beside the editor, and
+  between its parts and its pages), and the line between the inspector's
+  names and values (an undocked Gui splitter, Gui.Dragged).  Save all
+  keeps the panes' sizes; docking again after floating gives each its
+  size and its splitter back (Panes.Order).  Gate: `test/split.sh`.
+- **File, Save project as** (Ctrl+Alt+S) writes a `.project` for what
+  is open, a single form among it, with the layout and the floating
+  windows' places; the IDE goes on with it.  A project may not be named
+  as its form (its program would be the form's).  Gate:
+  `test/saveproject.sh`.
+- **The floating windows come to the front as one** (Gui.Together): one
+  of them made active brings the others in front of another program's
+  window, without the keyboard (gdk_window_raise on GTK, SWP_NOACTIVATE
+  on Windows, orderFront on macOS).  Gate: `test/raise.sh`, on Linux;
+  by hand on win11 and the Mac.
+- **An m9c older than the IDE is named at once** (no PlotSpec in its
+  library), not left to a check's riddle.  Gate: `test/older.sh`.
 
 ### 2c. Git
 
@@ -164,6 +190,17 @@ written, built and run).
 The IDE, the designer and the data controls run on Linux only.  Each on
 win11 and on the Mac, by the gates they have on Linux (windrive on
 win11; the Mac's only with permission, as it takes the screen).
+
+Done so far: a Build on Windows itself keeps its objects, and m9c
+--make compiles only what changed (-O0, m9c's `--dev`).  The IDE
+builds through one shell that stays, `build-console.sh`, fed a line a
+build; the build scripts start no program where the shell can do it
+(each costs 0.1 to 0.15 s in Git Bash on win11).  Notes takes 2.2 s
+after one form changed, and 15 s from nothing; it took 32 to 35 s
+every time.  The gates are `test/winbuild.sh` (win11, m9 0.33.1) and
+`test/console.sh`.  -O2 without LTO is open: flags after m9c's `--`
+replace all of its own, so they would be `-O2 -ffp-contract=off -iquote
+RUNTIME -iquote .`, at the cost of a slower compile of what changed.
 
 ### 5. To hand out
 

@@ -1,0 +1,7 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+builds not in a subshell~console: FAIL: the console~build-console.sh~    ( M9STUDIO_OUT=$out; export M9STUDIO_OUT; set -- "$prog"; . "./$script" ) 2>&1~    M9STUDIO_OUT=$out; export M9STUDIO_OUT; set -- "$prog"; . "./$script" 2>&1
+a build's status not said~the console's builds ended so~build-console.sh~    echo "m9studio: built $?" ;;~    echo "m9studio: built 0" ;;
+a line that is no build taken~the console's builds ended so~build-console.sh~  *) echo "build-console.sh: not a build: $line"; echo "m9studio: built 2" ;;~  *) ;;
+the end of a build not seen by the IDE~it never said: built Ide~ide/Work.m9~  Marker = 'm9studio: built ' ;~  Marker = 'm9studio: done ' ;
+a build's status not taken by the IDE~it never said: not built~ide/Work.m9~      Built (Io.ParseI64 (SLICE (line, Text.BLen (Marker), Text.BLen (line) - Text.BLen (Marker))))~      Built (0)
+a new console for each build~it never said: running Ide~ide/Work.m9~  IF NOT console THEN\n    Gui.SetString (ui.Builder~  IF TRUE THEN\n    Gui.SetString (ui.Builder

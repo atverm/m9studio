@@ -1,0 +1,11 @@
+offset 0 27
+until checked Ide.project
+key ctrl+alt+l
+until panes: floating
+wait 0.5
+shell xmessage -geometry 800x600+0+0 -title cover 'another program' > /dev/null 2>&1 & echo $! > cover.pid; sleep 1.5; sh ../../../test/ide/stack.sh cover 'M9 Studio: editor' || { echo 'raise: the other program is not over the IDE'; exit 1; }
+window M9 Studio: inspector
+wait 1
+shell sh ../../../test/ide/stack.sh 'M9 Studio: inspector' 'M9 Studio: editor' 'M9 Studio: assistant' 'M9 Studio: messages' 'M9 Studio: Ide' cover || { echo 'raise: the IDE did not come to the front as one'; xwininfo -root -children | grep -o '"M9[^"]*"\|"cover"'; kill $(cat cover.pid); exit 1; }; kill $(cat cover.pid)
+key ctrl+alt+k
+until panes: docked

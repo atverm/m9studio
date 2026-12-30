@@ -1,0 +1,8 @@
+MODULE Two ;
+(* test/winbuild.sh builds this, then TwoAlone.m9 in its place *)
+IMPORT Io, Gone ;
+BEGIN
+  Io.WriteLine ('two and gone: ' + Gone.Said ())
+EXCEPT
+| ValueRange : Io.WriteLine ('two: ValueRange')
+END Two.

@@ -31,20 +31,22 @@ BEGIN
   CASE c OF
   | Main : MainForm.MainClose (theMain, c)
   | Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
-    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
-    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
-    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
-    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, AskTimer, Claude :
+    SaveProjectItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
+    RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem, Line4,
+    FindItem, ReplaceItem, NextItem, PreviousItem, LineItem, Line5,
+    ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem, Line6, ClassicItem,
+    Line7, DockItem, FloatItem, AssistItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
+    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
+    ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
+    Question, Talk, Split3, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, PartsSplit, Sides, PropsPage, Props, PropGrip,
+    EventsPage, Events, EventGrip, Split4, Pages, Opening, ProjectSaving,
+    Making, CheckTimer, DiskTimer, Checker, Builder, Runner, AskTimer,
+    Claude :
   END
 END MainOnClosed ;
 
@@ -53,20 +55,22 @@ BEGIN
   CASE c OF
   | Main : MainForm.MainReturn (theMain, c)
   | Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
-    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
-    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
-    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
-    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, AskTimer, Claude :
+    SaveProjectItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
+    RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem, Line4,
+    FindItem, ReplaceItem, NextItem, PreviousItem, LineItem, Line5,
+    ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem, Line6, ClassicItem,
+    Line7, DockItem, FloatItem, AssistItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
+    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
+    ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
+    Question, Talk, Split3, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, PartsSplit, Sides, PropsPage, Props, PropGrip,
+    EventsPage, Events, EventGrip, Split4, Pages, Opening, ProjectSaving,
+    Making, CheckTimer, DiskTimer, Checker, Builder, Runner, AskTimer,
+    Claude :
   END
 END MainOnReturn ;
 
@@ -75,20 +79,22 @@ BEGIN
   CASE c OF
   | Main : MainForm.MainCloseQuery (theMain, c)
   | Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
-    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
-    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
-    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
-    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, AskTimer, Claude :
+    SaveProjectItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
+    RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem, Line4,
+    FindItem, ReplaceItem, NextItem, PreviousItem, LineItem, Line5,
+    ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem, Line6, ClassicItem,
+    Line7, DockItem, FloatItem, AssistItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
+    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
+    ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
+    Question, Talk, Split3, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, PartsSplit, Sides, PropsPage, Props, PropGrip,
+    EventsPage, Events, EventGrip, Split4, Pages, Opening, ProjectSaving,
+    Making, CheckTimer, DiskTimer, Checker, Builder, Runner, AskTimer,
+    Claude :
   END
 END MainOnCloseQuery ;
 
@@ -99,6 +105,7 @@ BEGIN
   | OpenItem : MainForm.OpenClick (theMain, c)
   | SaveItem : MainForm.SaveClick (theMain, c)
   | SaveAllItem : MainForm.SaveAllClick (theMain, c)
+  | SaveProjectItem : MainForm.SaveProjectClick (theMain, c)
   | CloseItem : MainForm.CloseClick (theMain, c)
   | QuitItem : MainForm.QuitClick (theMain, c)
   | UndoItem : MainForm.EditClick (theMain, c)
@@ -149,9 +156,10 @@ BEGIN
     ViewMenu, Line6, Line7, RunMenu, HelpMenu, FilePopup, TabPopup, Tools,
     Gap1, Palette, Status, Files, Split1, Assistant, AccountBar, Account,
     ApproveBar, Asking, AskBar, Question, Talk, Split3, Below, ErrorsPage,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, Builder, Runner, AskTimer, Claude :
+    OutputPage, Output, Split2, Inspector, Parts, PartsSplit, Sides,
+    PropsPage, Props, PropGrip, EventsPage, Events, EventGrip, Split4, Pages,
+    Opening, ProjectSaving, Making, CheckTimer, DiskTimer, Checker, Builder,
+    Runner, AskTimer, Claude :
   END
 END MainOnClick ;
 
@@ -161,20 +169,21 @@ BEGIN
   | Files : MainForm.FilesDblClick (theMain, c)
   | Errors : MainForm.ErrorsDblClick (theMain, c)
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
-    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
-    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
-    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
-    StopTool, Palette, Status, Split1, Assistant, AccountBar, LoginButton,
-    Account, ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
-    Question, Talk, Split3, Below, ErrorsPage, OutputPage, Output, Split2,
-    Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events, Pages,
-    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner,
-    AskTimer, Claude :
+    SaveProjectItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
+    RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem, Line4,
+    FindItem, ReplaceItem, NextItem, PreviousItem, LineItem, Line5,
+    ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem, Line6, ClassicItem,
+    Line7, DockItem, FloatItem, AssistItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
+    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Split1, Assistant, AccountBar, LoginButton, Account, ApproveBar,
+    DenyButton, AllowButton, Asking, AskBar, SendButton, Question, Talk,
+    Split3, Below, ErrorsPage, OutputPage, Output, Split2, Inspector, Parts,
+    PartsSplit, Sides, PropsPage, Props, PropGrip, EventsPage, Events,
+    EventGrip, Split4, Pages, Opening, ProjectSaving, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, AskTimer, Claude :
   END
 END MainOnDblClick ;
 
@@ -184,20 +193,21 @@ BEGIN
   | Files : MainForm.PaneKeyDown (theMain, c)
   | Errors : MainForm.PaneKeyDown (theMain, c)
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
-    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
-    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
-    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
-    StopTool, Palette, Status, Split1, Assistant, AccountBar, LoginButton,
-    Account, ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
-    Question, Talk, Split3, Below, ErrorsPage, OutputPage, Output, Split2,
-    Inspector, Parts, Sides, PropsPage, Props, EventsPage, Events, Pages,
-    Opening, Making, CheckTimer, DiskTimer, Checker, Builder, Runner,
-    AskTimer, Claude :
+    SaveProjectItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
+    RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem, Line4,
+    FindItem, ReplaceItem, NextItem, PreviousItem, LineItem, Line5,
+    ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem, Line6, ClassicItem,
+    Line7, DockItem, FloatItem, AssistItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
+    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Split1, Assistant, AccountBar, LoginButton, Account, ApproveBar,
+    DenyButton, AllowButton, Asking, AskBar, SendButton, Question, Talk,
+    Split3, Below, ErrorsPage, OutputPage, Output, Split2, Inspector, Parts,
+    PartsSplit, Sides, PropsPage, Props, PropGrip, EventsPage, Events,
+    EventGrip, Split4, Pages, Opening, ProjectSaving, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, AskTimer, Claude :
   END
 END MainOnKeyDown ;
 
@@ -206,42 +216,46 @@ BEGIN
   CASE c OF
   | Question : MainForm.QuestionEditingDone (theMain, c)
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
-    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
-    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
-    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
-    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
-    AskBar, SendButton, Talk, Split3, Below, ErrorsPage, Errors, OutputPage,
-    Output, Split2, Inspector, Parts, Sides, PropsPage, Props, EventsPage,
-    Events, Pages, Opening, Making, CheckTimer, DiskTimer, Checker, Builder,
-    Runner, AskTimer, Claude :
+    SaveProjectItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
+    RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem, Line4,
+    FindItem, ReplaceItem, NextItem, PreviousItem, LineItem, Line5,
+    ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem, Line6, ClassicItem,
+    Line7, DockItem, FloatItem, AssistItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
+    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
+    ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton, Talk,
+    Split3, Below, ErrorsPage, Errors, OutputPage, Output, Split2, Inspector,
+    Parts, PartsSplit, Sides, PropsPage, Props, PropGrip, EventsPage, Events,
+    EventGrip, Split4, Pages, Opening, ProjectSaving, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, AskTimer, Claude :
   END
 END MainOnEditingDone ;
 
 PROCEDURE MainOnChange (c: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
+  | PropGrip : MainForm.GripChange (theMain, c)
+  | EventGrip : MainForm.GripChange (theMain, c)
   | Pages : MainForm.PagesChange (theMain, c)
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
-    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
-    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
-    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
-    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Opening, Making, CheckTimer, DiskTimer, Checker,
-    Builder, Runner, AskTimer, Claude :
+    SaveProjectItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
+    RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem, Line4,
+    FindItem, ReplaceItem, NextItem, PreviousItem, LineItem, Line5,
+    ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem, Line6, ClassicItem,
+    Line7, DockItem, FloatItem, AssistItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
+    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
+    ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
+    Question, Talk, Split3, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, PartsSplit, Sides, PropsPage, Props,
+    EventsPage, Events, Split4, Opening, ProjectSaving, Making, CheckTimer,
+    DiskTimer, Checker, Builder, Runner, AskTimer, Claude :
   END
 END MainOnChange ;
 
@@ -249,22 +263,24 @@ PROCEDURE MainOnAccept (c: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
   CASE c OF
   | Opening : MainForm.OpeningAccept (theMain, c)
+  | ProjectSaving : MainForm.ProjectSavingAccept (theMain, c)
   | Making : MainForm.MakingAccept (theMain, c)
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
-    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
-    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
-    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
-    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, CheckTimer, DiskTimer, Checker, Builder,
-    Runner, AskTimer, Claude :
+    SaveProjectItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
+    RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem, Line4,
+    FindItem, ReplaceItem, NextItem, PreviousItem, LineItem, Line5,
+    ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem, Line6, ClassicItem,
+    Line7, DockItem, FloatItem, AssistItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
+    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
+    ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
+    Question, Talk, Split3, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, PartsSplit, Sides, PropsPage, Props, PropGrip,
+    EventsPage, Events, EventGrip, Split4, Pages, CheckTimer, DiskTimer,
+    Checker, Builder, Runner, AskTimer, Claude :
   END
 END MainOnAccept ;
 
@@ -275,20 +291,21 @@ BEGIN
   | DiskTimer : MainForm.DiskTimerTimer (theMain, c)
   | AskTimer : MainForm.AskTimerTimer (theMain, c)
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
-    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
-    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
-    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
-    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, Checker, Builder, Runner,
-    Claude :
+    SaveProjectItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
+    RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem, Line4,
+    FindItem, ReplaceItem, NextItem, PreviousItem, LineItem, Line5,
+    ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem, Line6, ClassicItem,
+    Line7, DockItem, FloatItem, AssistItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
+    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
+    ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
+    Question, Talk, Split3, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, PartsSplit, Sides, PropsPage, Props, PropGrip,
+    EventsPage, Events, EventGrip, Split4, Pages, Opening, ProjectSaving,
+    Making, Checker, Builder, Runner, Claude :
   END
 END MainOnTimer ;
 
@@ -300,20 +317,21 @@ BEGIN
   | Runner : MainForm.RunnerTerminate (theMain, c)
   | Claude : MainForm.ClaudeTerminate (theMain, c)
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
-    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
-    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
-    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
-    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    AskTimer :
+    SaveProjectItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
+    RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem, Line4,
+    FindItem, ReplaceItem, NextItem, PreviousItem, LineItem, Line5,
+    ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem, Line6, ClassicItem,
+    Line7, DockItem, FloatItem, AssistItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
+    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
+    ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
+    Question, Talk, Split3, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, PartsSplit, Sides, PropsPage, Props, PropGrip,
+    EventsPage, Events, EventGrip, Split4, Pages, Opening, ProjectSaving,
+    Making, CheckTimer, DiskTimer, AskTimer :
   END
 END MainOnEnded ;
 
@@ -324,20 +342,21 @@ BEGIN
   | Runner : MainForm.RunnerReadData (theMain, c)
   | Claude : MainForm.ClaudeReadData (theMain, c)
   | Main, Menu, FileMenu, NewItem, OpenItem, Line1, SaveItem, SaveAllItem,
-    CloseItem, Line2, QuitItem, EditMenu, UndoItem, RedoItem, Line3, CutItem,
-    CopyItem, PasteItem, SelectItem, Line4, FindItem, ReplaceItem, NextItem,
-    PreviousItem, LineItem, Line5, ParamsItem, ViewMenu, FlipItem, TextItem,
-    LiveItem, Line6, ClassicItem, Line7, DockItem, FloatItem, AssistItem,
-    RunMenu, RunItem, BuildItem, PageItem, StopItem, HelpMenu, AboutItem,
-    FilePopup, FileOpenItem, FileCloseItem, FileSaveItem, FileRenameItem,
-    TabPopup, TabOpenItem, TabCloseItem, TabSaveItem, TabRenameItem, Tools,
-    OpenTool, SaveTool, SaveAllTool, Gap1, BuildTool, RunTool, PageTool,
-    StopTool, Palette, Status, Files, Split1, Assistant, AccountBar,
-    LoginButton, Account, ApproveBar, DenyButton, AllowButton, Asking,
-    AskBar, SendButton, Question, Talk, Split3, Below, ErrorsPage, Errors,
-    OutputPage, Output, Split2, Inspector, Parts, Sides, PropsPage, Props,
-    EventsPage, Events, Pages, Opening, Making, CheckTimer, DiskTimer,
-    Checker, AskTimer :
+    SaveProjectItem, CloseItem, Line2, QuitItem, EditMenu, UndoItem,
+    RedoItem, Line3, CutItem, CopyItem, PasteItem, SelectItem, Line4,
+    FindItem, ReplaceItem, NextItem, PreviousItem, LineItem, Line5,
+    ParamsItem, ViewMenu, FlipItem, TextItem, LiveItem, Line6, ClassicItem,
+    Line7, DockItem, FloatItem, AssistItem, RunMenu, RunItem, BuildItem,
+    PageItem, StopItem, HelpMenu, AboutItem, FilePopup, FileOpenItem,
+    FileCloseItem, FileSaveItem, FileRenameItem, TabPopup, TabOpenItem,
+    TabCloseItem, TabSaveItem, TabRenameItem, Tools, OpenTool, SaveTool,
+    SaveAllTool, Gap1, BuildTool, RunTool, PageTool, StopTool, Palette,
+    Status, Files, Split1, Assistant, AccountBar, LoginButton, Account,
+    ApproveBar, DenyButton, AllowButton, Asking, AskBar, SendButton,
+    Question, Talk, Split3, Below, ErrorsPage, Errors, OutputPage, Output,
+    Split2, Inspector, Parts, PartsSplit, Sides, PropsPage, Props, PropGrip,
+    EventsPage, Events, EventGrip, Split4, Pages, Opening, ProjectSaving,
+    Making, CheckTimer, DiskTimer, Checker, AskTimer :
   END
 END MainOnOutput ;
 

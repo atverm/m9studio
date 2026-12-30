@@ -32,7 +32,7 @@ Props[107] = 'MouseX' ; Props[108] = 'MouseY' ; Props[109] = 'MouseButton'
 Props[110] = 'Colors' ; Props[111] = 'Marks' ; Props[115] = 'Focus' ; Props[116] = 'Remove'
 Props[117] = 'Key' ; Props[118] = 'Command' ; Props[119] = 'Select'
 Props[120] = 'Grip' ; Props[121] = 'InsideX' ; Props[122] = 'InsideY' ; Props[123] = 'Tab' ; Props[124] = 'Clip' ; Props[125] = 'Fetch' ; Props[126] = 'Answer' ; Props[127] = 'Dark' ; Props[128] = 'Get'
-const Inks = ['', 'kw', 'num', 'str', 'com', 'err']          // Gui.Ink, as cell.js calls them
+const Inks = ['', 'kw', 'num', 'str', 'com', 'err', 'mdh', 'mds', 'mde', 'mdc', 'mdq', 'mdl']   // Gui.Ink, as cell.js calls them; then Markdown's
 const Resized = 100, Moved = 101
 const NoValue = -2147483648
 const Ev = Object.fromEntries (Events.map ((name, k) => [name, k]))

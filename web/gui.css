@@ -107,6 +107,9 @@ dialog.m9-window::backdrop { background: #0003; }
 .m9-client .m9-stack textarea { background: none; color: transparent; caret-color: var(--text); resize: none; outline: none; overflow: auto; }
 .m9-codeedit .kw { color: var(--kw); font-weight: 600; } .m9-codeedit .num { color: var(--num); } .m9-codeedit .str { color: var(--str); }
 .m9-codeedit .com { color: var(--com); font-style: italic; } .m9-codeedit .err { color: var(--err); text-decoration: underline wavy; }
+/* Markdown's inks (Gui.Ink): a heading, strong, emphasis, code, a quotation's bar, a link */
+.m9-codeedit .mdh { color: var(--kw); font-weight: 700; } .m9-codeedit .mds { font-weight: 700; } .m9-codeedit .mde { font-style: italic; }
+.m9-codeedit .mdc { color: var(--str); background: rgba(127, 127, 127, 0.12); } .m9-codeedit .mdq { color: var(--com); } .m9-codeedit .mdl { color: var(--kw); text-decoration: underline; }
 .m9-codeedit .dline { display: inline-block; min-width: 100%; background: var(--row); } .m9-codeedit .dcell { background: var(--cell); border-radius: 2px; }
 /* a Surface: the form that is designed, and over it the glass that has the mouse */
 .m9-surface { overflow: hidden; background: var(--face); }

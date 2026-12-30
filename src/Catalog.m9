@@ -318,7 +318,7 @@ BEGIN
   Enter (Class.ScrollBox, 185, 41, TRUE, Inside, '', Look) ;
   Enter (Class.PageControl, 200, 100, TRUE, 'TabSheet', '', 'ActivePage:Ref(TabSheet)' + Look + ' OnChange:Event=Change') ;
   Enter (Class.TabSheet, 192, 68, TRUE, Inside, 'Caption', 'Caption:Plain>Text') ;
-  Enter (Class.Splitter, 5, 50, TRUE, '', '', '') ;
+  Enter (Class.Splitter, 5, 50, TRUE, '', '', ' OnChange:Event=Change') ;     (* Change: dragged, when not docked (Gui.Dragged) *)
   Enter (Class.StringGrid, 200, 100, TRUE, '', '',
          'ColCount:Number=5 RowCount:Number=5 FixedCols:Number=1 FixedRows:Number=1 DefaultColWidth:Number=64'
          + ' Columns:Lines>Titles ColWidths:Numbers Editing:Truth' + Look
@@ -346,7 +346,7 @@ BEGIN
   Enter (Class.SelectDirectoryDialog, 0, 0, FALSE, '', '',
          'Title:Plain FileName:Plain>Text OnAccept:Event=Accept') ;
   Enter (Class.CodeEdit, 200, 150, TRUE, '', 'Lines',
-         'Lines:Lines>Text ReadOnly:Truth' + Look + ' OnChange:Event=Change OnStatusChange:Event=Selection' + Focus) ;
+         'Lines:Lines>Text ReadOnly:Truth WordWrap:Truth' + Look + ' OnChange:Event=Change OnStatusChange:Event=Selection' + Focus) ;
   Enter (Class.ToolBar, 150, 28, TRUE, 'ToolButton', '', Look) ;
   Enter (Class.ToolButton, 0, 0, FALSE, '', 'Caption',
          'Caption:Plain>Text Down:Truth>Checked Enabled:Truth=TRUE Visible:Truth=TRUE Hint:Plain Action:Ref(Action)'

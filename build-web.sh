@@ -20,11 +20,13 @@
 # --sysroot; WASM_TARGET another target than wasm32-wasi.
 set -e
 [ $# -eq 1 ] || { echo "usage: build-web.sh PROG.m9 | PROG.form | PROG.project"; exit 2; }
-SRC=$(realpath "$1")
-cd "$(dirname "$0")"; HERE=$(pwd)
+# a path that is whole already is taken as it is (build-console.sh reads
+# this in a subshell)
+case $1 in /*|[A-Za-z]:/*) SRC=$1 ;; *) SRC=$(realpath "$1") ;; esac
+case $0 in */*) cd "${0%/*}" ;; esac; HERE=$PWD
 . ./m9env.sh
-case $SRC in *.form|*.project) sh m9form.sh "$SRC"; SRC=${SRC%.*}.m9 ;; esac
-NAME=$(basename "$SRC" .m9)
+case $SRC in *.form|*.project) _sub m9form.sh "$SRC"; SRC=${SRC%.*}.m9 ;; esac
+NAME=${SRC##*/}; NAME=${NAME%.m9}
 [ -f "$M9RUNTIME/m9wasm.h" ] || { echo "build-web.sh: this m9c's runtime has no m9wasm.h: a newer m9c is needed"; exit 1; }
 
 TO=${M9STUDIO_OUT:-$HERE/build}; OUT=$TO/web/$NAME; W=$TO/web.d/$NAME

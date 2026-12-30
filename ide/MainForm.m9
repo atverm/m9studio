@@ -66,6 +66,9 @@ PROCEDURE SendButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiE
 PROCEDURE QuestionEditingDone (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE ClaudeReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE ClaudeTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE GripChange (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE SaveProjectClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ProjectSavingAccept (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 
 END MainForm.
 
@@ -82,13 +85,22 @@ IMPORT FindForm ;
 IMPORT FindUi ;
 IMPORT LineUi ;
 IMPORT RenameUi ;
+IMPORT Design ;
 
 PROCEDURE MainCreate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
   Panes.Begin () ;
+  (* the inspector's splitter is seen with it, once a form is drawn *)
+  Gui.SetOn (f.ui.Split4, Gui.Prop.Visible, FALSE) ;
   Work.Begin () ;
   Assist.Begin ()
 END MainCreate ;
+
+(* the inspector's splitter between names and values, dragged *)
+PROCEDURE GripChange (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Design.Grip (Gui.Dragged ())
+END GripChange ;
 
 PROCEDURE AskTimerTimer (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
@@ -344,6 +356,16 @@ BEGIN
   Work.Open (Gui.GetText (f.ui.Opening))
 END OpeningAccept ;
 
+PROCEDURE SaveProjectClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.Execute (f.ui.ProjectSaving)
+END SaveProjectClick ;
+
+PROCEDURE ProjectSavingAccept (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Work.SaveProjectAs (Gui.GetText (f.ui.ProjectSaving))
+END ProjectSavingAccept ;
+
 PROCEDURE MakingAccept (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
   Work.New (Gui.GetText (f.ui.Making))
@@ -371,7 +393,7 @@ END BuilderReadData ;
 
 PROCEDURE BuilderTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
-  Work.Built ()
+  Work.Ended ()
 END BuilderTerminate ;
 
 PROCEDURE SendButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =

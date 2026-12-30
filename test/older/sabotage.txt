@@ -1,0 +1,4 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+not looked at~did not say it is older~ide/Work.m9~  FindHome () ;\n  Needs () ;~  FindHome () ;
+said every time~with m9c's own library said it is older~ide/Work.m9~    IF Io.Exists (dirs[i] + '/' + Newest + '.m9') THEN RETURN END~    IF FALSE THEN RETURN END
+another module looked for~did not say it is older~ide/Work.m9~  Newest = 'PlotSpec' ;~  Newest = 'Io' ;

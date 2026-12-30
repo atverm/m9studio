@@ -1,0 +1,24 @@
+offset 0 27
+until checked Mean.form
+key ctrl+alt+l
+until panes: floating
+window M9 Studio: inspector
+moveto 300 150
+wait 0.5
+window M9 Studio: editor
+click 400 300
+key ctrl+alt+s
+saveto Mean.project
+until the project may not be named as its form Mean: its program is Mean.m9; name it MeanApp, say
+key ctrl+alt+s
+saveto MeanApp.project
+until the project is MeanApp.project now
+shell [ ! -e Mean.project ] && grep -qx 'project MeanApp' MeanApp.project && grep -qx '  form Mean' MeanApp.project || { echo 'saveproject: no project of the form Mean'; cat MeanApp.project; exit 1; }
+shell grep -qx '  layout Floating' MeanApp.project && grep -q '^  place Inspector 300 150 ' MeanApp.project || { echo 'saveproject: the layout is not in it'; cat MeanApp.project; exit 1; }
+window M9 Studio: inspector
+moveto 320 170
+wait 0.5
+window M9 Studio: editor
+click 400 300
+key ctrl+shift+s
+shell for i in 1 2 3 4 5 6 7 8 9 10; do grep -q '^  place Inspector 320 170 ' MeanApp.project && exit 0; sleep 0.3; done; echo 'saveproject: Save all did not keep the layout in the new project'; cat MeanApp.project; exit 1

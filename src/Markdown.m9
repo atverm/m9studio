@@ -1,0 +1,906 @@
+DEFINITION MODULE Markdown ;
+
+(* Markdown shows CommonMark text as a CodeEdit can show it, the way
+   Claude Code shows it in a terminal: the marks taken out, what they
+   said as inks (Ink) over the characters.  The IDE's assistant shows
+   Claude's answers so.
+
+   The blocks, each one line or more, a blank line between two, none
+   between the items of a tight list or the blocks in one of its items:
+     a paragraph     its lines as they are written, the inline marks
+                     taken out (a hard break is a line end too)
+     a heading       # to ######, or a line of = or - under a paragraph:
+                     its text, in the ink Heading
+     code            fenced by ``` or ~~~, or indented four spaces: its
+                     lines as they are, in the ink Code; the fences go
+     a quotation     each of its lines after a bar and a space, "| ";
+                     the bar in the ink Quote
+     a list          each item after "• ", or after its number and its
+                     dot or bracket, counted from the first; what goes on
+                     in the item is indented as far
+     a rule          sixteen of "─", in the ink Quote
+   Inline: `code` in the ink Code; *emphasis* and _emphasis_ in
+   Emphasis, **strong** and __strong__ in Strong, by CommonMark's rules
+   for delimiter runs (snake_case is no emphasis); [text](url) its text in
+   the ink Link, then " (url)" when the url is not the text; <url> the url
+   in Link; \* a star.  A character has the ink of what it is innermost
+   in.
+   Not: reference links, entities (&amp; stays as it is), raw HTML as
+   such (it is text), lazy lines of a quotation, tabs (as spaces). *)
+
+TYPE
+  Ink = (Plain, Heading, Strong, Emphasis, Code, Quote, Link) ;
+  (* as Ink has them, after code's: the IDE gives them to a CodeEdit *)
+
+  Span = RECORD
+    row, col, len : I64 ;        (* rows from 1, columns in characters from 1 *)
+    ink : Ink ;
+  END ;
+
+  Shown = RECORD
+    lines : SLICE OF STR ;
+    spans : SLICE OF Span ;      (* runs of one ink, in a line *)
+  END ;
+
+PROCEDURE Show (VAR pool: POOL ; RO md: STR) : Shown ;
+  (* Show is md as lines and their inks, in pool. *)
+
+END Markdown.
+
+
+IMPLEMENTATION MODULE Markdown ;
+
+IMPORT Fmt ;
+IMPORT Seq ;
+IMPORT Text ;
+
+CONST
+  Most = 32 ;            (* blocks in blocks, at most *)
+  Bar = 2502C ;          (* │ *)
+  Dot = 2022C ;          (* • *)
+  Rule = 2500C ;         (* ─ *)
+
+TYPE
+  Pre = RECORD
+    first, rest : STR ;  (* before an item's first line, and its others *)
+    ink : Ink ;      (* of what is not a space in it *)
+    fresh : BOOL ;       (* no line of its item has been made yet *)
+  END ;
+
+  Out = RECORD
+    lines : Seq.Strs ;
+    spans : SLICE OF Span ;
+    n : I64 ;
+    pre : ARRAY Most OF Pre ;
+    depth : I64 ;
+    chars : SLICE OF CHAR ;        (* the line being made *)
+    inks : SLICE OF Ink ;      (* the ink of each of its characters *)
+    count : I64 ;
+  END ;
+
+  (* a piece of inline text: plain text, a delimiter run, or text whose
+     ink is settled (code, a link's) *)
+  Node = RECORD
+    text : STR ;
+    ink : Ink ;
+    set : BOOL ;
+    delim : CHAR ;                 (* 0C: no delimiter run *)
+    n, orig : I64 ;                (* its stars or lines left, and at first *)
+    open, close, active : BOOL ;
+  END ;
+
+  Nodes = RECORD
+    at : SLICE OF Node ;
+    n : I64 ;
+  END ;
+
+(* ---- characters ---- *)
+
+PROCEDURE Space (c: CHAR) : BOOL =
+BEGIN
+  CASE c OF
+  | ' ', 09C, 0AC, 0DC, 0CC, 0BC, 0A0C, 3000C : RETURN TRUE
+  ELSE RETURN ORD (c) >= 0x2000 AND ORD (c) <= 0x200A
+  END
+END Space ;
+
+PROCEDURE AsciiPunct (c: CHAR) : BOOL =
+BEGIN
+  CASE c OF
+  | '!' .. '/', ':' .. '@', '[' .. '`', '{' .. '~' : RETURN TRUE
+  ELSE RETURN FALSE
+  END
+END AsciiPunct ;
+
+(* punctuation as CommonMark reads it near a delimiter run: ASCII's, the
+   General Punctuation block and the common others *)
+PROCEDURE Punct (c: CHAR) : BOOL =
+BEGIN
+  IF AsciiPunct (c) THEN RETURN TRUE END ;
+  CASE c OF
+  | 0A1C, 0A7C, 0ABC, 0B6C, 0B7C, 0BBC, 0BFC, 37EC, 387C : RETURN TRUE
+  ELSE RETURN ORD (c) >= 0x2010 AND ORD (c) <= 0x2027 OR ORD (c) >= 0x2030 AND ORD (c) <= 0x205E
+              OR ORD (c) >= 0x3001 AND ORD (c) <= 0x3003 OR ORD (c) >= 0x3008 AND ORD (c) <= 0x3011
+  END
+END Punct ;
+
+PROCEDURE Blank (RO s: STR) : BOOL =
+BEGIN
+  RETURN Text.Eq (Text.Trim (s), '')
+END Blank ;
+
+PROCEDURE Indent (RO s: STR) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  i := 0 ;
+  WHILE i < Text.BLen (s) AND Text.BIs (s, i, ' ') DO i := i + 1 END ;
+  RETURN i
+END Indent ;
+
+(* s from byte k on; '' past its end *)
+PROCEDURE From (RO s: STR ; k: I64) : STR RAISES ValueRange =
+BEGIN
+  IF k >= Text.BLen (s) THEN RETURN '' END ;
+  RETURN SLICE (s, k, Text.BLen (s) - k)
+END From ;
+
+(* ---- the lines made ---- *)
+
+PROCEDURE Ink1 (VAR pool: POOL ; VAR o: Out ; c: CHAR ; ink: Ink) =
+VAR
+  more : SLICE OF Ink ;
+  chars : SLICE OF CHAR ;
+  i : I64 ;
+BEGIN
+  IF o.count = LEN (o.inks) OR o.count = LEN (o.chars) THEN
+    more := NEW (pool, Ink, 2 * o.count + 64) ;
+    chars := NEW (pool, CHAR, 2 * o.count + 64) ;
+    FOR i := 0 TO o.count - 1 DO more[i] := o.inks[i] ; chars[i] := o.chars[i] END ;
+    o.inks := more ;
+    o.chars := chars
+  END ;
+  o.inks[o.count] := ink ;
+  o.chars[o.count] := c ;
+  o.count := o.count + 1
+EXCEPT
+| IndexError : RETURN
+END Ink1 ;
+
+PROCEDURE Put (VAR pool: POOL ; VAR o: Out ; RO s: STR ; ink: Ink) =
+VAR
+  c : CHAR ;
+BEGIN
+  FOR c IN s DO Ink1 (pool, o, c, ink) END
+END Put ;
+
+PROCEDURE AddSpan (VAR pool: POOL ; VAR o: Out ; row, col, len: I64 ; ink: Ink) =
+VAR
+  more : SLICE OF Span ;
+  i : I64 ;
+BEGIN
+  IF o.n = LEN (o.spans) THEN
+    more := NEW (pool, Span, 2 * o.n + 64) ;
+    FOR i := 0 TO o.n - 1 DO more[i] := o.spans[i] END ;
+    o.spans := more
+  END ;
+  o.spans[o.n] := Span (row, col, len, ink) ;
+  o.n := o.n + 1
+END AddSpan ;
+
+(* the line made so far, after what the blocks it is in put before it; a
+   line with nothing of its own has no spaces at its end *)
+PROCEDURE End (VAR pool: POOL ; VAR o: Out) RAISES IndexError, ValueRange =
+VAR
+  chars : SLICE OF CHAR ;
+  inks : SLICE OF Ink ;
+  m, i, row, at : I64 ;
+  p : STR ;
+  c : CHAR ;
+BEGIN
+  m := 0 ;
+  FOR i := 0 TO o.depth - 1 DO m := m + Text.CpCount (o.pre[i].first) + Text.CpCount (o.pre[i].rest) END ;
+  chars := NEW (pool, CHAR, m + o.count + 1) ;
+  inks := NEW (pool, Ink, m + o.count + 1) ;
+  m := 0 ;
+  FOR i := 0 TO o.depth - 1 DO
+    p := o.pre[i].rest ;
+    IF o.pre[i].fresh THEN p := o.pre[i].first END ;
+    FOR c IN p DO
+      chars[m] := c ;
+      IF c = ' ' THEN inks[m] := Ink.Plain ELSE inks[m] := o.pre[i].ink END ;
+      m := m + 1
+    END
+  END ;
+  IF o.count = 0 THEN
+    WHILE m > 0 AND chars[m - 1] = ' ' DO m := m - 1 END
+  END ;
+  FOR i := 0 TO o.count - 1 DO chars[m + i] := o.chars[i] ; inks[m + i] := o.inks[i] END ;
+  m := m + o.count ;
+  row := Seq.LenStrs (o.lines) + 1 ;
+  i := 0 ;
+  WHILE i < m DO
+    IF inks[i] = Ink.Plain THEN i := i + 1
+    ELSE
+      at := i ;
+      WHILE i < m AND inks[i] = inks[at] DO i := i + 1 END ;
+      AddSpan (pool, o, row, at + 1, i - at, inks[at])
+    END
+  END ;
+  Seq.AddStr (pool, o.lines, Chars (chars, 0, m)) ;
+  FOR i := 0 TO o.depth - 1 DO o.pre[i].fresh := FALSE END ;
+  o.count := 0
+END End ;
+
+PROCEDURE Gap (VAR pool: POOL ; VAR o: Out) RAISES IndexError, ValueRange =
+BEGIN
+  End (pool, o)
+END Gap ;
+
+PROCEDURE Push (VAR o: Out ; RO first, rest: STR ; ink: Ink) RAISES IndexError =
+BEGIN
+  o.pre[o.depth] := Pre (first, rest, ink, TRUE) ;
+  o.depth := o.depth + 1
+END Push ;
+
+(* ---- inline ---- *)
+
+PROCEDURE Add (VAR pool: POOL ; VAR ns: Nodes ; RO text: STR ; ink: Ink ; set: BOOL) RAISES IndexError =
+BEGIN
+  IF Text.Eq (text, '') THEN RETURN END ;
+  ns.at[ns.n] := Node (Text.Keep (pool, text), ink, set, 0C, 0, 0, FALSE, FALSE, FALSE) ;
+  ns.n := ns.n + 1
+END Add ;
+
+(* a run of n of c at i in cs, or 0 *)
+PROCEDURE Run (RO cs: SLICE OF CHAR ; i: I64 ; c: CHAR) : I64 RAISES IndexError =
+VAR
+  j : I64 ;
+BEGIN
+  j := i ;
+  WHILE j < LEN (cs) AND cs[j] = c DO j := j + 1 END ;
+  RETURN j - i
+END Run ;
+
+(* where the code span that opens at i with r backticks closes, or -1 *)
+PROCEDURE CodeEnd (RO cs: SLICE OF CHAR ; i, r: I64) : I64 RAISES IndexError =
+VAR
+  j, k : I64 ;
+BEGIN
+  j := i + r ;
+  WHILE j < LEN (cs) DO
+    IF cs[j] = '`' THEN
+      k := Run (cs, j, '`') ;
+      IF k = r THEN RETURN j END ;
+      j := j + k
+    ELSE j := j + 1 END
+  END ;
+  RETURN -1
+END CodeEnd ;
+
+PROCEDURE Chars (RO cs: SLICE OF CHAR ; at, n: I64) : STR RAISES ValueRange =
+BEGIN
+  IF n <= 0 THEN RETURN '' END ;
+  RETURN UTF (SLICE (cs, at, n))
+END Chars ;
+
+(* the code span's text: line ends as spaces, one space taken from each
+   end when both have one and it is not all spaces *)
+PROCEDURE CodeText (RO cs: SLICE OF CHAR ; at, n: I64) : STR RAISES IndexError, ValueRange =
+VAR
+  s : STR ;
+  i : I64 ;
+  c : CHAR ;
+BEGIN
+  s := '' ;
+  FOR i := at TO at + n - 1 DO
+    c := cs[i] ;
+    IF c = 0AC THEN c := ' ' END ;
+    s := s + c
+  END ;
+  IF Text.BLen (s) >= 2 AND Text.BIs (s, 0, ' ') AND Text.BIs (s, Text.BLen (s) - 1, ' ') AND NOT Text.Eq (Text.Trim (s), '') THEN
+    s := SLICE (s, 1, Text.BLen (s) - 2)
+  END ;
+  RETURN s
+END CodeText ;
+
+(* [label](dest "title") at i: where it ends, its label's first and last
+   character, and its dest; -1 when it is none *)
+PROCEDURE Link (RO cs: SLICE OF CHAR ; i: I64 ; VAR la, lb: I64 ; VAR dest: STR) : I64 RAISES IndexError, ValueRange =
+VAR
+  j, depth, r, e, parens : I64 ;
+  q : CHAR ;
+BEGIN
+  j := i + 1 ;
+  depth := 1 ;
+  WHILE j < LEN (cs) AND depth > 0 DO
+    CASE cs[j] OF
+    | '\' : j := j + 2
+    | '`' :
+        r := Run (cs, j, '`') ;
+        e := CodeEnd (cs, j, r) ;
+        IF e < 0 THEN j := j + r ELSE j := e + r END
+    | '[' : depth := depth + 1 ; j := j + 1
+    | ']' : depth := depth - 1 ; IF depth > 0 THEN j := j + 1 END
+    ELSE j := j + 1
+    END
+  END ;
+  IF depth > 0 OR j + 1 >= LEN (cs) OR cs[j + 1] # '(' THEN RETURN -1 END ;
+  la := i + 1 ;
+  lb := j ;
+  j := j + 2 ;
+  WHILE j < LEN (cs) AND Space (cs[j]) DO j := j + 1 END ;
+  dest := '' ;
+  IF j < LEN (cs) AND cs[j] = '<' THEN
+    j := j + 1 ;
+    WHILE j < LEN (cs) AND cs[j] # '>' AND cs[j] # 0AC DO dest := dest + cs[j] ; j := j + 1 END ;
+    IF j >= LEN (cs) OR cs[j] # '>' THEN RETURN -1 END ;
+    j := j + 1
+  ELSE
+    parens := 0 ;
+    WHILE j < LEN (cs) AND NOT Space (cs[j]) AND (cs[j] # ')' OR parens > 0) DO
+      IF cs[j] = '(' THEN parens := parens + 1 ELSIF cs[j] = ')' THEN parens := parens - 1 END ;
+      IF cs[j] = '\' AND j + 1 < LEN (cs) AND AsciiPunct (cs[j + 1]) THEN j := j + 1 END ;
+      dest := dest + cs[j] ;
+      j := j + 1
+    END
+  END ;
+  WHILE j < LEN (cs) AND Space (cs[j]) DO j := j + 1 END ;
+  IF j < LEN (cs) AND (cs[j] = '"' OR cs[j] = "'" OR cs[j] = '(') THEN
+    q := cs[j] ;
+    IF q = '(' THEN q := ')' END ;
+    j := j + 1 ;
+    WHILE j < LEN (cs) AND cs[j] # q DO
+      IF cs[j] = '\' THEN j := j + 1 END ;
+      j := j + 1
+    END ;
+    IF j >= LEN (cs) THEN RETURN -1 END ;
+    j := j + 1 ;
+    WHILE j < LEN (cs) AND Space (cs[j]) DO j := j + 1 END
+  END ;
+  IF j >= LEN (cs) OR cs[j] # ')' THEN RETURN -1 END ;
+  RETURN j + 1
+END Link ;
+
+(* <scheme:...> or <name@host> at i: where it ends, and what it says; -1 *)
+PROCEDURE Auto (RO cs: SLICE OF CHAR ; i: I64 ; VAR uri: STR) : I64 RAISES IndexError =
+VAR
+  j, k, q : I64 ;
+  at : BOOL ;
+BEGIN
+  j := i + 1 ;
+  uri := '' ;
+  (* a scheme of 2 to 32 *)
+  k := j ;
+  WHILE k < LEN (cs) AND (Text.AllIn ('' + cs[k], 'A-Za-z0-9') OR (k > j AND (cs[k] = '+' OR cs[k] = '.' OR cs[k] = '-'))) DO k := k + 1 END ;
+  IF k - j >= 2 AND k - j <= 32 AND k < LEN (cs) AND cs[k] = ':' AND Text.AllIn ('' + cs[j], 'A-Za-z') THEN
+    k := k + 1 ;
+    WHILE k < LEN (cs) AND cs[k] # '>' AND cs[k] # '<' AND NOT Space (cs[k]) DO k := k + 1 END ;
+    IF k < LEN (cs) AND cs[k] = '>' THEN
+      FOR q := j TO k - 1 DO uri := uri + cs[q] END ;
+      RETURN k + 1
+    END ;
+    RETURN -1
+  END ;
+  (* an address *)
+  k := j ;
+  at := FALSE ;
+  WHILE k < LEN (cs) AND cs[k] # '>' AND NOT Space (cs[k]) AND cs[k] # '<' DO
+    IF cs[k] = '@' THEN IF at THEN RETURN -1 END ; at := TRUE END ;
+    k := k + 1
+  END ;
+  IF at AND k < LEN (cs) AND cs[k] = '>' AND k > j + 2 AND cs[j] # '@' AND cs[k - 1] # '@' THEN
+    FOR q := j TO k - 1 DO uri := uri + cs[q] END ;
+    RETURN k + 1
+  END ;
+  RETURN -1
+END Auto ;
+
+(* CommonMark's process emphasis, over the delimiter runs of ns *)
+PROCEDURE Emphasis (VAR ns: Nodes) RAISES IndexError =
+VAR
+  bottom : ARRAY 12 OF I64 ;    (* by star or line, the closer can open, its length mod 3 *)
+  cur, o, k, b, i : I64 ;
+  found : BOOL ;
+  ink : Ink ;
+BEGIN
+  FOR i := 0 TO 11 DO bottom[i] := -1 END ;
+  cur := 0 ;
+  WHILE cur < ns.n DO
+    IF ns.at[cur].delim = 0C OR NOT ns.at[cur].active OR NOT ns.at[cur].close THEN cur := cur + 1
+    ELSE
+      b := ns.at[cur].orig MOD 3 ;
+      IF ns.at[cur].open THEN b := b + 3 END ;
+      IF ns.at[cur].delim = '_' THEN b := b + 6 END ;
+      found := FALSE ;
+      o := cur - 1 ;
+      WHILE NOT found AND o > bottom[b] DO
+        IF ns.at[o].delim = ns.at[cur].delim AND ns.at[o].active AND ns.at[o].open AND
+           NOT ((ns.at[o].close OR ns.at[cur].open) AND (ns.at[o].orig + ns.at[cur].orig) MOD 3 = 0
+                AND NOT (ns.at[o].orig MOD 3 = 0 AND ns.at[cur].orig MOD 3 = 0)) THEN
+          found := TRUE
+        ELSE o := o - 1 END
+      END ;
+      IF found THEN
+        k := 1 ;
+        ink := Ink.Emphasis ;
+        IF ns.at[o].n >= 2 AND ns.at[cur].n >= 2 THEN k := 2 ; ink := Ink.Strong END ;
+        FOR i := o + 1 TO cur - 1 DO
+          IF NOT ns.at[i].set THEN ns.at[i].ink := ink ; ns.at[i].set := TRUE END ;
+          IF ns.at[i].delim # 0C THEN ns.at[i].active := FALSE END
+        END ;
+        ns.at[o].n := ns.at[o].n - k ;
+        ns.at[cur].n := ns.at[cur].n - k ;
+        IF ns.at[o].n = 0 THEN ns.at[o].active := FALSE END ;
+        IF ns.at[cur].n = 0 THEN ns.at[cur].active := FALSE ; cur := cur + 1 END
+      ELSE
+        bottom[b] := cur - 1 ;
+        IF NOT ns.at[cur].open THEN ns.at[cur].active := FALSE END ;
+        cur := cur + 1
+      END
+    END
+  END
+END Emphasis ;
+
+PROCEDURE Delim (VAR ns: Nodes ; RO cs: SLICE OF CHAR ; i, r: I64) RAISES IndexError =
+VAR
+  before, after, c : CHAR ;
+  left, right, open, close : BOOL ;
+BEGIN
+  c := cs[i] ;
+  before := ' ' ;
+  IF i > 0 THEN before := cs[i - 1] END ;
+  after := ' ' ;
+  IF i + r < LEN (cs) THEN after := cs[i + r] END ;
+  left := NOT Space (after) AND (NOT Punct (after) OR Space (before) OR Punct (before)) ;
+  right := NOT Space (before) AND (NOT Punct (before) OR Space (after) OR Punct (after)) ;
+  IF c = '*' THEN open := left ; close := right
+  ELSE
+    open := left AND (NOT right OR Punct (before)) ;
+    close := right AND (NOT left OR Punct (after))
+  END ;
+  ns.at[ns.n] := Node ('', Ink.Plain, FALSE, c, r, r, open, close, TRUE) ;
+  ns.n := ns.n + 1
+END Delim ;
+
+(* the nodes of s: text, delimiter runs, and what is settled *)
+PROCEDURE Scan (VAR pool: POOL ; RO s: STR) : Nodes RAISES IndexError, ValueRange =
+VAR
+  ns, inner : Nodes ;
+  cs : SLICE OF CHAR ;
+  buf, dest, uri, said : STR ;
+  i, r, e, la, lb, j : I64 ;
+  c : CHAR ;
+BEGIN
+  cs := Text.Chars (s) ;
+  ns.at := NEW (pool, Node, 2 * LEN (cs) + 8) ;
+  ns.n := 0 ;
+  buf := '' ;
+  i := 0 ;
+  WHILE i < LEN (cs) DO
+    c := cs[i] ;
+    CASE c OF
+    | '\' :
+        IF i + 1 < LEN (cs) AND AsciiPunct (cs[i + 1]) THEN buf := buf + cs[i + 1] ; i := i + 2
+        ELSIF i + 1 < LEN (cs) AND cs[i + 1] = 0AC THEN buf := buf + 0AC ; i := i + 2
+        ELSE buf := buf + c ; i := i + 1 END
+    | '`' :
+        r := Run (cs, i, '`') ;
+        e := CodeEnd (cs, i, r) ;
+        IF e < 0 THEN buf := buf + Chars (cs, i, r) ; i := i + r
+        ELSE
+          Add (pool, ns, buf, Ink.Plain, FALSE) ; buf := '' ;
+          Add (pool, ns, CodeText (cs, i + r, e - i - r), Ink.Code, TRUE) ;
+          i := e + r
+        END
+    | '*', '_' :
+        r := Run (cs, i, c) ;
+        Add (pool, ns, buf, Ink.Plain, FALSE) ; buf := '' ;
+        Delim (ns, cs, i, r) ;
+        i := i + r
+    | '[', '!' :
+        j := i ;
+        IF c = '!' THEN j := i + 1 END ;
+        e := -1 ;
+        IF j < LEN (cs) AND cs[j] = '[' THEN e := Link (cs, j, la, lb, dest) END ;
+        IF e < 0 THEN buf := buf + c ; i := i + 1
+        ELSE
+          Add (pool, ns, buf, Ink.Plain, FALSE) ; buf := '' ;
+          inner := Inline (pool, Chars (cs, la, lb - la), Ink.Link) ;
+          said := '' ;
+          FOR r := 0 TO inner.n - 1 DO
+            Add (pool, ns, inner.at[r].text, inner.at[r].ink, TRUE) ;
+            said := said + inner.at[r].text
+          END ;
+          IF NOT Text.Eq (dest, said) THEN Add (pool, ns, ' (' + dest + ')', Ink.Plain, TRUE) END ;
+          i := e
+        END
+    | '<' :
+        e := Auto (cs, i, uri) ;
+        IF e < 0 THEN buf := buf + c ; i := i + 1
+        ELSE
+          Add (pool, ns, buf, Ink.Plain, FALSE) ; buf := '' ;
+          Add (pool, ns, uri, Ink.Link, TRUE) ;
+          i := e
+        END
+    ELSE
+      buf := buf + c ;
+      i := i + 1
+    END
+  END ;
+  Add (pool, ns, buf, Ink.Plain, FALSE) ;
+  RETURN ns
+END Scan ;
+
+(* s as pieces, each with its ink: base where nothing else is *)
+PROCEDURE Inline (VAR pool: POOL ; RO s: STR ; base: Ink) : Nodes RAISES IndexError, ValueRange =
+VAR
+  ns, out : Nodes ;
+  i, k : I64 ;
+  t : STR ;
+BEGIN
+  ns := Scan (pool, s) ;
+  Emphasis (ns) ;
+  out.at := NEW (pool, Node, ns.n + 1) ;
+  out.n := 0 ;
+  FOR i := 0 TO ns.n - 1 DO
+    t := ns.at[i].text ;
+    IF ns.at[i].delim # 0C THEN
+      t := '' ;
+      FOR k := 1 TO ns.at[i].n DO t := t + ns.at[i].delim END
+    END ;
+    IF ns.at[i].set THEN Add (pool, out, t, ns.at[i].ink, TRUE) ELSE Add (pool, out, t, base, TRUE) END
+  END ;
+  RETURN out
+END Inline ;
+
+(* pieces into lines, a line end in them ending one *)
+PROCEDURE Lay (VAR pool: POOL ; VAR o: Out ; RO ns: Nodes) RAISES IndexError, ValueRange =
+VAR
+  i : I64 ;
+  c : CHAR ;
+BEGIN
+  FOR i := 0 TO ns.n - 1 DO
+    FOR c IN ns.at[i].text DO
+      IF c = 0AC THEN End (pool, o) ELSE Ink1 (pool, o, c, ns.at[i].ink) END
+    END
+  END ;
+  End (pool, o)
+END Lay ;
+
+(* the lines of a paragraph as one text: each without the spaces at its
+   ends, a backslash at the end a hard break *)
+PROCEDURE Joined (RO ls: SLICE OF STR ; a, b: I64) : STR RAISES IndexError, ValueRange =
+VAR
+  s, l : STR ;
+  i : I64 ;
+BEGIN
+  s := '' ;
+  FOR i := a TO b - 1 DO
+    l := Text.Trim (ls[i]) ;
+    IF i < b - 1 AND Text.EndsWith (l, '\') AND NOT Text.EndsWith (l, '\\') THEN l := SLICE (l, 0, Text.BLen (l) - 1) END ;
+    IF i > a THEN s := s + 0AC END ;
+    s := s + l
+  END ;
+  RETURN s
+END Joined ;
+
+(* ---- blocks ---- *)
+
+(* a fence: its character and length, or FALSE *)
+PROCEDURE Fence (RO l: STR ; VAR c: CHAR ; VAR n: I64) : BOOL RAISES ValueRange =
+VAR
+  i : I64 ;
+  rest : STR ;
+BEGIN
+  i := Indent (l) ;
+  IF i > 3 OR i >= Text.BLen (l) THEN RETURN FALSE END ;
+  IF Text.BIs (l, i, '`') THEN c := '`' ELSIF Text.BIs (l, i, '~') THEN c := '~' ELSE RETURN FALSE END ;
+  n := 0 ;
+  WHILE i + n < Text.BLen (l) AND Text.BIs (l, i + n, c) DO n := n + 1 END ;
+  IF n < 3 THEN RETURN FALSE END ;
+  rest := From (l, i + n) ;
+  IF c = '`' AND Text.Find (rest, '`') >= 0 THEN RETURN FALSE END ;
+  RETURN TRUE
+END Fence ;
+
+PROCEDURE Closes (RO l: STR ; c: CHAR ; n: I64) : BOOL RAISES ValueRange =
+VAR
+  i, k : I64 ;
+BEGIN
+  i := Indent (l) ;
+  IF i > 3 THEN RETURN FALSE END ;
+  k := 0 ;
+  WHILE i + k < Text.BLen (l) AND Text.BIs (l, i + k, c) DO k := k + 1 END ;
+  RETURN k >= n AND Blank (From (l, i + k))
+END Closes ;
+
+(* # to ######: its text, or FALSE *)
+PROCEDURE Atx (RO l: STR ; VAR text: STR) : BOOL RAISES ValueRange =
+VAR
+  i, n : I64 ;
+  t : STR ;
+BEGIN
+  i := Indent (l) ;
+  IF i > 3 THEN RETURN FALSE END ;
+  n := 0 ;
+  WHILE i + n < Text.BLen (l) AND Text.BIs (l, i + n, '#') DO n := n + 1 END ;
+  IF n < 1 OR n > 6 THEN RETURN FALSE END ;
+  IF i + n < Text.BLen (l) AND NOT Text.BIs (l, i + n, ' ') THEN RETURN FALSE END ;
+  t := Text.Trim (From (l, i + n)) ;
+  (* a closing run of #, after a space or alone *)
+  n := Text.BLen (t) ;
+  WHILE n > 0 AND Text.BIs (t, n - 1, '#') DO n := n - 1 END ;
+  IF n = 0 THEN t := ''
+  ELSIF n < Text.BLen (t) AND Text.BIs (t, n - 1, ' ') THEN t := Text.Trim (SLICE (t, 0, n)) END ;
+  text := t ;
+  RETURN TRUE
+END Atx ;
+
+PROCEDURE Thematic (RO l: STR) : BOOL RAISES ValueRange =
+VAR
+  i, n : I64 ;
+  c : CHAR ;
+  t : STR ;
+BEGIN
+  i := Indent (l) ;
+  IF i > 3 THEN RETURN FALSE END ;
+  t := From (l, i) ;
+  IF Text.BLen (t) = 0 THEN RETURN FALSE END ;
+  IF Text.BIs (t, 0, '-') THEN c := '-' ELSIF Text.BIs (t, 0, '*') THEN c := '*' ELSIF Text.BIs (t, 0, '_') THEN c := '_' ELSE RETURN FALSE END ;
+  n := 0 ;
+  FOR i := 0 TO Text.BLen (t) - 1 DO
+    IF Text.BIs (t, i, c) THEN n := n + 1
+    ELSIF NOT Text.BIs (t, i, ' ') THEN RETURN FALSE END
+  END ;
+  RETURN n >= 3
+END Thematic ;
+
+PROCEDURE Setext (RO l: STR) : BOOL RAISES ValueRange =
+VAR
+  t : STR ;
+BEGIN
+  IF Indent (l) > 3 THEN RETURN FALSE END ;
+  t := Text.Trim (l) ;
+  RETURN Text.BLen (t) > 0 AND (Text.AllIn (t, '=') OR Text.AllIn (t, '-'))
+END Setext ;
+
+PROCEDURE IsQuote (RO l: STR) : BOOL RAISES ValueRange =
+VAR
+  i : I64 ;
+BEGIN
+  i := Indent (l) ;
+  RETURN i <= 3 AND i < Text.BLen (l) AND Text.BIs (l, i, '>')
+END IsQuote ;
+
+PROCEDURE Unquoted (RO l: STR) : STR RAISES ValueRange =
+VAR
+  i : I64 ;
+BEGIN
+  i := Indent (l) + 1 ;
+  IF i < Text.BLen (l) AND Text.BIs (l, i, ' ') THEN i := i + 1 END ;
+  RETURN From (l, i)
+END Unquoted ;
+
+(* a list item's marker: its kind (a bullet's character, or . or ) after
+   a number), the number, and where its content begins; FALSE when none *)
+PROCEDURE Item (RO l: STR ; VAR kind: CHAR ; VAR num, width: I64 ; VAR empty: BOOL) : BOOL RAISES ValueRange =
+VAR
+  i, j, sp : I64 ;
+BEGIN
+  i := Indent (l) ;
+  IF i > 3 OR i >= Text.BLen (l) THEN RETURN FALSE END ;
+  j := i ;
+  num := 0 ;
+  IF Text.BIs (l, i, '-') OR Text.BIs (l, i, '+') OR Text.BIs (l, i, '*') THEN
+    kind := Text.Chars (SLICE (l, i, 1))[0] ;
+    j := i + 1
+  ELSE
+    WHILE j < Text.BLen (l) AND j - i < 9 AND Text.AllDigits (SLICE (l, j, 1)) DO j := j + 1 END ;
+    IF j = i OR j >= Text.BLen (l) OR NOT (Text.BIs (l, j, '.') OR Text.BIs (l, j, ')')) THEN RETURN FALSE END ;
+    num := Io64 (SLICE (l, i, j - i)) ;
+    kind := Text.Chars (SLICE (l, j, 1))[0] ;
+    j := j + 1
+  END ;
+  IF j < Text.BLen (l) AND NOT Text.BIs (l, j, ' ') THEN RETURN FALSE END ;
+  empty := Blank (From (l, j)) ;
+  sp := 0 ;
+  WHILE j + sp < Text.BLen (l) AND Text.BIs (l, j + sp, ' ') DO sp := sp + 1 END ;
+  IF empty OR sp > 4 THEN sp := 1 END ;
+  width := j + sp ;
+  RETURN TRUE
+EXCEPT
+| IndexError : RETURN FALSE
+END Item ;
+
+PROCEDURE Io64 (RO digits: STR) : I64 =
+VAR
+  n : I64 ;
+  c : CHAR ;
+BEGIN
+  n := 0 ;
+  FOR c IN digits DO n := 10 * n + ORD (c) - ORD ('0') END ;
+  RETURN n
+END Io64 ;
+
+(* a line that ends a paragraph without a blank line before it *)
+PROCEDURE Interrupts (RO l: STR) : BOOL RAISES ValueRange =
+VAR
+  c : CHAR ;
+  n, num, w : I64 ;
+  t : STR ;
+  empty : BOOL ;
+BEGIN
+  IF Atx (l, t) OR Fence (l, c, n) OR Thematic (l) OR IsQuote (l) THEN RETURN TRUE END ;
+  IF Item (l, c, num, w, empty) AND NOT empty THEN RETURN c = '-' OR c = '+' OR c = '*' OR num = 1 END ;
+  RETURN FALSE
+END Interrupts ;
+
+PROCEDURE Code (VAR pool: POOL ; VAR o: Out ; RO ls: SLICE OF STR ; a, b, cut: I64) RAISES IndexError, ValueRange =
+VAR
+  i, k : I64 ;
+  l : STR ;
+BEGIN
+  FOR i := a TO b - 1 DO
+    l := ls[i] ;
+    k := 0 ;
+    WHILE k < cut AND k < Text.BLen (l) AND Text.BIs (l, k, ' ') DO k := k + 1 END ;
+    l := From (l, k) ;
+    Put (pool, o, l, Ink.Code) ;
+    End (pool, o)
+  END
+END Code ;
+
+PROCEDURE Blocks (VAR pool: POOL ; VAR o: Out ; RO ls: SLICE OF STR ; tight: BOOL) RAISES IndexError, ValueRange =
+VAR
+  i, j, n, k, cut : I64 ;
+  first : BOOL ;
+  t : STR ;
+  c : CHAR ;
+  sub : Seq.Strs ;
+BEGIN
+  i := 0 ;
+  first := TRUE ;
+  WHILE i < LEN (ls) DO
+    IF Blank (ls[i]) THEN i := i + 1
+    ELSE
+      IF NOT first AND NOT tight THEN Gap (pool, o) END ;
+      first := FALSE ;
+      IF Indent (ls[i]) >= 4 THEN
+        j := i ;
+        WHILE j < LEN (ls) AND (Blank (ls[j]) OR Indent (ls[j]) >= 4) DO j := j + 1 END ;
+        k := j ;
+        WHILE k > i AND Blank (ls[k - 1]) DO k := k - 1 END ;
+        Code (pool, o, ls, i, k, 4) ;
+        i := j
+      ELSIF Fence (ls[i], c, n) THEN
+        cut := Indent (ls[i]) ;
+        j := i + 1 ;
+        WHILE j < LEN (ls) AND NOT Closes (ls[j], c, n) DO j := j + 1 END ;
+        Code (pool, o, ls, i + 1, j, cut) ;
+        i := j + 1
+      ELSIF Atx (ls[i], t) THEN
+        Lay (pool, o, Inline (pool, t, Ink.Heading)) ;
+        i := i + 1
+      ELSIF Thematic (ls[i]) THEN
+        FOR k := 1 TO 16 DO Ink1 (pool, o, Rule, Ink.Quote) END ;
+        End (pool, o) ;
+        i := i + 1
+      ELSIF IsQuote (ls[i]) THEN
+        sub := Seq.Strs (0, NEW (pool, STR, 0)) ;
+        j := i ;
+        WHILE j < LEN (ls) AND IsQuote (ls[j]) DO Seq.AddStr (pool, sub, Unquoted (ls[j])) ; j := j + 1 END ;
+        Push (o, '' + Bar + ' ', '' + Bar + ' ', Ink.Quote) ;
+        Blocks (pool, o, Seq.StrsOf (pool, sub), FALSE) ;
+        o.depth := o.depth - 1 ;
+        i := j
+      ELSIF Item (ls[i], c, k, n, first) THEN
+        first := FALSE ;
+        i := List (pool, o, ls, i)
+      ELSE
+        j := i + 1 ;
+        WHILE j < LEN (ls) AND NOT Blank (ls[j]) AND NOT Interrupts (ls[j]) AND NOT Setext (ls[j]) DO j := j + 1 END ;
+        IF j < LEN (ls) AND Setext (ls[j]) AND NOT Blank (ls[j]) THEN
+          Lay (pool, o, Inline (pool, Joined (ls, i, j), Ink.Heading)) ;
+          i := j + 1
+        ELSE
+          Lay (pool, o, Inline (pool, Joined (ls, i, j), Ink.Plain)) ;
+          i := j
+        END
+      END
+    END
+  END
+END Blocks ;
+
+(* the list that begins at line i: where it ends *)
+PROCEDURE List (VAR pool: POOL ; VAR o: Out ; RO ls: SLICE OF STR ; i: I64) : I64 RAISES IndexError, ValueRange =
+CONST
+  Items = 200 ;
+VAR
+  kind, k2 : CHAR ;
+  start, num, w, w2, j, k, n, at, count, q : I64 ;
+  empty, loose, gap, para : BOOL ;
+  firsts, ends : ARRAY Items OF I64 ;      (* each item's lines in all, from and to *)
+  widths : ARRAY Items OF I64 ;
+  blanks : ARRAY Items OF BOOL ;          (* blank lines after it *)
+  sub : Seq.Strs ;
+  l, marker, rest : STR ;
+BEGIN
+  IF NOT Item (ls[i], kind, start, w, empty) THEN RETURN i + 1 END ;
+  count := 0 ;
+  loose := FALSE ;
+  at := i ;
+  LOOP
+    IF count = Items OR NOT Item (ls[at], k2, num, w, empty) OR k2 # kind THEN EXIT END ;
+    firsts[count] := at ;
+    widths[count] := w ;
+    j := at + 1 ;
+    gap := FALSE ;
+    para := NOT empty ;
+    WHILE j < LEN (ls) AND (Blank (ls[j]) OR Indent (ls[j]) >= w OR
+                            (para AND NOT gap AND NOT Interrupts (ls[j]) AND NOT Item (ls[j], k2, num, w2, empty))) DO
+      IF Blank (ls[j]) THEN gap := TRUE
+      ELSE
+        IF gap AND Indent (ls[j]) = w AND NOT Item (From (ls[j], w), k2, num, w2, empty) THEN loose := TRUE END ;
+        gap := FALSE
+      END ;
+      j := j + 1
+    END ;
+    k := j ;
+    WHILE k > at + 1 AND Blank (ls[k - 1]) DO k := k - 1 END ;
+    ends[count] := k ;
+    blanks[count] := k < j ;
+    count := count + 1 ;
+    IF j >= LEN (ls) OR NOT Item (ls[j], k2, num, w2, empty) OR k2 # kind OR Indent (ls[j]) >= w THEN at := j ; EXIT END ;
+    IF k < j THEN loose := TRUE END ;
+    at := j
+  END ;
+  FOR n := 0 TO count - 1 DO
+    IF n > 0 AND loose THEN Gap (pool, o) END ;
+    sub := Seq.Strs (0, NEW (pool, STR, 0)) ;
+    w := widths[n] ;
+    Seq.AddStr (pool, sub, From (ls[firsts[n]], w)) ;
+    FOR q := firsts[n] + 1 TO ends[n] - 1 DO
+      l := ls[q] ;
+      IF Indent (l) >= w THEN l := From (l, w) ELSE l := Text.Trim (l) END ;
+      Seq.AddStr (pool, sub, l)
+    END ;
+    IF kind = '-' OR kind = '+' OR kind = '*' THEN marker := '' + Dot + ' '
+    ELSE marker := Fmt.I64Str (start + n) + kind + ' ' END ;
+    rest := '' ;
+    FOR q := 1 TO Text.CpCount (marker) DO rest := rest + ' ' END ;
+    Push (o, marker, rest, Ink.Plain) ;
+    IF Blank (From (ls[firsts[n]], w)) AND ends[n] = firsts[n] + 1 THEN End (pool, o)
+    ELSE Blocks (pool, o, Seq.StrsOf (pool, sub), NOT loose) END ;
+    o.depth := o.depth - 1
+  END ;
+  RETURN at
+END List ;
+
+PROCEDURE Show (VAR pool: POOL ; RO md: STR) : Shown =
+VAR
+  o : Out ;
+  ls : SLICE OF STR ;
+  i : I64 ;
+  plain : Shown ;
+BEGIN
+  o.lines := Seq.Strs (0, NEW (pool, STR, 0)) ;
+  o.spans := NEW (pool, Span, 64) ;
+  o.n := 0 ;
+  o.depth := 0 ;
+  o.chars := NEW (pool, CHAR, 64) ;
+  o.inks := NEW (pool, Ink, 64) ;
+  o.count := 0 ;
+  ls := Text.Split (Text.Replace (Text.Replace (md, '' + 0DC + 0AC, '' + 0AC), '' + 09C, '    '), 0AC) ;
+  Blocks (pool, o, ls, FALSE) ;
+  RETURN Shown (Seq.StrsOf (pool, o.lines), SLICE (o.spans, 0, o.n))
+EXCEPT
+| IndexError, ValueRange :
+    (* past what this reads: the text as it is *)
+    plain.lines := Text.Split (md, 0AC) ;
+    plain.spans := NEW (pool, Span, 0) ;
+    FOR i := 0 TO LEN (plain.lines) - 1 DO plain.lines[i] := Text.Keep (pool, plain.lines[i]) END ;
+    RETURN plain
+END Show ;
+
+END Markdown.

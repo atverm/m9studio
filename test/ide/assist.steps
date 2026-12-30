@@ -16,6 +16,7 @@ until assist: you: Please mark LineForm.m9 as seen by Claude.
 until assist: Skills for Claude in .claude/skills: m9 oracles-gates m9studio
 until assist: Your own skills, left as they are: m9-lookup
 until assist: claude: I will add a line to LineForm.m9.
+until assist: ink Strong LineForm.m9
 until assist:   [Edit LineForm.m9]
 until assist: Claude asks to Edit LineForm.m9:
 until assist:   + (* Claude was here. *)

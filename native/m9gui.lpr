@@ -25,7 +25,7 @@ uses
   {$ELSEIF DEFINED(LCLgtk3)} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, Gtk3Int, LazGtk3, LazGdk3, LazGLib2, Gtk3Widgets,
   {$ELSE} Interfaces, {$ENDIF}
   {$IFDEF UNIX} BaseUnix, {$ENDIF}
-  {$IFDEF CODEEDIT} SynEdit, SynEditTypes, SynEditHighlighter, SynEditMiscClasses, SynEditKeyCmds, SynGutter, {$ENDIF}
+  {$IFDEF CODEEDIT} SynEdit, SynEditTypes, SynEditHighlighter, SynEditMiscClasses, SynEditKeyCmds, SynGutter, SynEditWrappedView, {$ENDIF}
   Process, LazUTF8,
   InterfaceBase, WSForms, Classes, SysUtils, Math, LCLType, LCLPlatformDef, LCLProc, LazFileUtils, Graphics, Forms, Controls, StdCtrls,
   ExtCtrls, ComCtrls, Spin, EditBtn, Grids, Menus, ActnList, Dialogs, LMessages, LCLIntf, Clipbrd,
@@ -89,6 +89,10 @@ const
   PTab = 123;
   PClip = 124;
   PDark = 127;
+  PTogether = 129;
+  { the inks of a CodeEdit, by Gui.Ink's order: code's, then Markdown's }
+  InkNames: array[0..11] of string = ('Plain', 'Keyword', 'Number', 'String', 'Comment', 'Wrong',
+    'Heading', 'Strong', 'Emphasis', 'Code', 'Quote', 'Link');
   NoValue = Low(LongInt);
   DAsk = 0; DPen = 1; DBrush = 2; DLine = 3; DBox = 4; DEllipse = 5; DText = 6;
   DClear = 7; DShow = 8; DFrame = 9; DMarks = 10; DPolygon = 11; DPolyline = 12; DPixels = 13;
@@ -171,6 +175,8 @@ type
     Strip: TBootTabs;            { of a page control of a Bootstrap window: its drawn tabs }
     BootField: Boolean;          { an Edit or a Memo of a Bootstrap window: .form-control's look; its Tag is this item }
     GtkStyled: Boolean;          { its widget takes the class m9boot of the Studio's GTK style sheet: a field, a page control }
+    Together: Boolean;           { of a window: one of those that come to the front together (Gui.Together) }
+    Wrapper: TComponent;         { of a CodeEdit: SynEdit's line wrapping, when WordWrap }
     procedure Bounded(Sender: TObject);
     procedure NavButton(Sender: TToolButton; State: Integer);
     procedure NavPaint(Sender: TObject);
@@ -199,6 +205,7 @@ type
     procedure Body(Sender: TObject);
     procedure Tick(Sender: TObject);
     procedure Resize(Sender: TObject);
+    procedure Activated(Sender: TObject);
     procedure Close(Sender: TObject; var Action: TCloseAction);
     procedure KeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure TabPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
@@ -230,7 +237,7 @@ type
   public
     Rows: array of array of TSpan;
     Marks: array of TMark;
-    Look: array[0..5, Boolean] of TSynHighlighterAttributes;   { by ink, and with a mark }
+    Look: array[0..High(InkNames), Boolean] of TSynHighlighterAttributes;   { by ink, and with a mark }
     Scheme: string;                    { '' the desktop's colours, or 'Classic' }
     Text: string;
     Here, Past, K, Ink: Integer;       { the token is Text from Here up to Past }
@@ -807,6 +814,54 @@ begin
 end;
 
 { Gui asks for the size when it gets there. }
+{ a window of a group was made the active one: the others of the group
+  come to the front too, without the keyboard, and it stays in front of
+  them.  The IDE's floating layout is one group: Delphi's windows come up
+  together, not one at a time from behind another program's. }
+var
+  Lifting: Boolean = False;
+
+{ to the front, and nothing else: no keyboard.  The LCL's BringToFront
+  presents a window on GTK 3, which gives it the keyboard, and the
+  windows then took it from each other in turn (2026-12-30). }
+procedure Lift(F: TForm);
+{$IFDEF LCLgtk3}
+var
+  G: PGdkWindow;
+{$ENDIF}
+begin
+  if not F.HandleAllocated then Exit;
+  {$IF DEFINED(LCLwin32)}
+  SetWindowPos(F.Handle, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+  {$ELSEIF DEFINED(LCLgtk3)}
+  G := TGtk3Widget(F.Handle).Widget^.get_window;
+  if G <> nil then G^.raise_;
+  {$ELSEIF DEFINED(LCLcocoa)}
+  NSView(F.Handle).window.orderFront(nil);      { as the LCL does: in front, not the key window }
+  {$ELSE}
+  F.BringToFront;
+  {$ENDIF}
+end;
+
+procedure TItem.Activated(Sender: TObject);
+var
+  I: Integer;
+  O: TItem;
+begin
+  if Lifting or not Together then Exit;
+  Lifting := True;
+  try
+    for I := 0 to Items.Count - 1 do
+    begin
+      O := TItem(Items[I]);
+      if (O <> nil) and (O <> Self) and O.Together and (O.C is TForm) and TForm(O.C).Visible then Lift(TForm(O.C));
+    end;
+    Lift(TForm(C));
+  finally
+    Lifting := False;
+  end;
+end;
+
 procedure TItem.Resize(Sender: TObject);
 begin
   if (TForm(C).ClientWidth = Wide) and (TForm(C).ClientHeight = High) then Exit;
@@ -2406,17 +2461,15 @@ end;
 
 {$IFDEF CODEEDIT}
 constructor TInk.Create(AOwner: TComponent);
-const
-  Names: array[0..5] of string = ('Plain', 'Keyword', 'Number', 'String', 'Comment', 'Wrong');
 var
   I: Integer;
   M: Boolean;
 begin
   inherited Create(AOwner);
-  for I := 0 to 5 do
+  for I := 0 to High(InkNames) do
     for M := False to True do
     begin
-      Look[I, M] := TSynHighlighterAttributes.Create(Names[I], Names[I] + BoolToStr(M, '!', ''));
+      Look[I, M] := TSynHighlighterAttributes.Create(InkNames[I], InkNames[I] + BoolToStr(M, '!', ''));
       AddAttribute(Look[I, M]);
       if M or (I = 5) then
       begin
@@ -2433,15 +2486,19 @@ end;
   and in italics, strings aqua. }
 procedure TInk.Colour(E: TSynEdit);
 const
-  Inks: array[Boolean, 1..5] of TColor = (($a03010, $6a5a00, $206020, $808080, $2020c0),
-                                         ($ffa870, $90c8e0, $90d090, $909090, $8080ff));
-  Classic: array[0..5] of TColor = ($00ffff, $ffffff, $00ffff, $ffff00, $c0c0c0, $8080ff);
+  { the inks of code, then those of Markdown (Gui.Ink): a heading, strong,
+    emphasis, code, a quotation's bar, a link }
+  Inks: array[Boolean, 1..11] of TColor = (($a03010, $6a5a00, $206020, $808080, $2020c0, $a03010, clNone, clNone, $206020, $808080, $c06000),
+                                          ($ffa870, $90c8e0, $90d090, $909090, $8080ff, $ffa870, clNone, clNone, $90d090, $909090, $ffc080));
+  Classic: array[0..11] of TColor = ($00ffff, $ffffff, $00ffff, $ffff00, $c0c0c0, $8080ff, $ffffff, $00ffff, $00ffff, $ffff00, $c0c0c0, $ffffff);
+  { code in Markdown on a ground of its own }
+  Grounds: array[Boolean] of TColor = ($f2f0ee, $383430);
 var
   I: Integer;
   M, D: Boolean;
 begin
   D := Dark;
-  for I := 0 to 5 do
+  for I := 0 to High(InkNames) do
     for M := False to True do
     begin
       if Scheme = 'Classic' then Look[I, M].Foreground := Classic[I]
@@ -2454,6 +2511,11 @@ begin
   begin
     Look[1, M].Style := [fsBold];
     Look[4, M].Style := [fsItalic];
+    Look[6, M].Style := [fsBold];
+    Look[7, M].Style := [fsBold];
+    Look[8, M].Style := [fsItalic];
+    if Scheme = 'Classic' then Look[9, M].Background := clNone else Look[9, M].Background := Grounds[D];
+    Look[11, M].Style := [fsUnderline];
   end;
   if E = nil then Exit;
   if Scheme = 'Classic' then
@@ -2511,7 +2573,7 @@ begin
     SetLength(Rows[R - 1], N + 1);
     Rows[R - 1][N].From := NextNumber(S, P);
     Rows[R - 1][N].Len := NextNumber(S, P);
-    Rows[R - 1][N].Ink := Min(NextNumber(S, P), 5);
+    Rows[R - 1][N].Ink := Min(NextNumber(S, P), High(InkNames));
   end;
 end;
 
@@ -4082,6 +4144,13 @@ begin
         if T.Across then T.Control.Cursor := crHSplit else T.Control.Cursor := crVSplit;
         Exit;
       end;
+    PTogether:
+      begin
+        if not (T.C is TForm) then Exit(False);
+        T.Together := V <> 0;
+        TForm(T.C).OnActivate := @T.Activated;
+        Exit;
+      end;
     PStop:
       begin
         if T.Kind <> kProcess then Exit(False);
@@ -4137,6 +4206,18 @@ begin
         TMemo(T.C).WordWrap := V <> 0;
         if V <> 0 then TMemo(T.C).ScrollBars := ssAutoVertical else TMemo(T.C).ScrollBars := ssAutoBoth;
       end
+      {$IFDEF CODEEDIT}
+      else if T.Kind = kCodeEdit then
+      begin
+        { SynEdit's own wrapping (Lazarus 4): long lines go on below, as
+          they do in a memo; the assistant's conversation }
+        if (V <> 0) and (T.Wrapper = nil) then T.Wrapper := TLazSynEditLineWrapPlugin.Create(TSynEdit(T.C))
+        else if (V = 0) and (T.Wrapper <> nil) then FreeAndNil(T.Wrapper);
+        if V <> 0 then TSynEdit(T.C).ScrollBars := ssAutoVertical else TSynEdit(T.C).ScrollBars := ssAutoBoth;
+        { wrapped text is for reading: no line numbers beside it }
+        TSynEdit(T.C).Gutter.Visible := V = 0;
+      end
+      {$ENDIF}
       else Exit(False);
     pAutoSize: if not (T.Kind in [kLabel, kButton, kCheckBox, kRadioButton]) then Exit(False);   { Gui does it }
     pReadOnly:

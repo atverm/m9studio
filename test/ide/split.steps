@@ -1,0 +1,25 @@
+offset 0 27
+until checked Ide.project
+dblclick 60 117
+until checked About.form
+wait 0.5
+drag 313 379 293 379
+drag 211 279 191 279
+drag 577 279 597 279
+drag 100 490 100 470
+drag 450 194 450 214
+wait 0.3
+key ctrl+shift+s
+shell sh ../../../test/ide/sizes.sh Files 190 Assistant 360 Messages 140 Inspector 280 Parts 130
+drag 427 300 447 300
+until inspector: names 132
+key ctrl+alt+l
+until panes: floating
+key ctrl+alt+k
+until panes: docked
+wait 0.5
+drag 597 279 617 279
+drag 332 379 322 379
+wait 0.3
+key ctrl+shift+s
+shell sh ../../../test/ide/sizes.sh Files 190 Assistant 340 Messages 140 Inspector 290 Parts 130

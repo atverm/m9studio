@@ -1,0 +1,7 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+the inspector without its splitter~sizes: wanted Files 190 Assistant 360~ide/Design.m9~  Gui.SetOn (main.Split4, Gui.Prop.Visible, drawing AND Panes.Docked ())~  Gui.SetOn (main.Split4, Gui.Prop.Visible, FALSE)
+the inspector's list without its splitter~sizes: wanted Files 190 Assistant 360~ide/Main.form~    Splitter PartsSplit\n      Top = 110\n      Height = 5\n      Align = Top\n    end\n~
+the splitters not put back when docked~sizes: wanted Files 190 Assistant 340~ide/Panes.m9~  Order () ;\n  (* out of the group first~  (* out of the group first
+the inspector's width not kept~sizes: wanted Files 190 Assistant 360~ide/Panes.m9~    plan.sizes[3].name := 'Inspector' ; plan.sizes[3].w := w ;~    plan.sizes[3].name := 'Inspector' ; plan.sizes[3].w := 0 ;
+the inspector's names not moved~it never said: inspector: names 132~ide/MainForm.m9~  Design.Grip (Gui.Dragged ())~  Design.Grip (0)
+an undocked splitter's drag not told~it never said: inspector: names 132~src/Gui.m9~      dragged := Now (PMoved) ;\n      h (control, Event.Change)~      dragged := Now (PMoved)

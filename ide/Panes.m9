@@ -25,6 +25,8 @@ PROCEDURE Opened (RO project: STR) RAISES Gui.GuiError ;
   (* Opened lays the IDE out as project's layout lines say. *)
 PROCEDURE Kept (RO project: STR) RAISES Gui.GuiError ;
   (* Kept writes the layout into project's layout lines. *)
+PROCEDURE Docked () : BOOL ;
+  (* Docked is TRUE when the parts are in the main window. *)
 
 END Panes.
 
@@ -46,6 +48,7 @@ VAR
   floating, made : BOOL ;
   windows : ARRAY 4 OF I64 ;     (* by Parts, made at the first Float *)
   mainH : I64 ;                  (* the main window's height when docked *)
+  was : ARRAY 4 OF I64 ;         (* Files', Assistant's, Inspector's widths and Below's height, docked *)
   talks : BOOL ;
 
 PROCEDURE Say (RO s: STR) =
@@ -66,6 +69,49 @@ EXCEPT
 END Begin ;
 
 (* the windows of the floating layout, once *)
+PROCEDURE Docked () : BOOL =
+BEGIN
+  RETURN NOT floating
+END Docked ;
+
+(* Wide notes each docked pane's size before it floats: docking again
+   gives it back, not the size of its own window *)
+PROCEDURE Wide () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  x, y, w, h : I64 ;
+BEGIN
+  ui := MainUi.Get () ;
+  Gui.Bounds (ui.Files, x, y, w, h) ; was[0] := w ;
+  Gui.Bounds (ui.Assistant, x, y, w, h) ; was[1] := w ;
+  Gui.Bounds (ui.Inspector, x, y, w, h) ; was[2] := w ;
+  Gui.Bounds (ui.Below, x, y, w, h) ; was[3] := h
+END Wide ;
+
+(* Order puts each docked pane beside its splitter again, at the size it
+   had, in the order of the main window's form: the LCL lays out controls
+   of one alignment by their place, the rightmost first, and a pane docked
+   again has the place it had in its own window. *)
+PROCEDURE Order () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  cw, ch, x, y : I64 ;
+BEGIN
+  ui := MainUi.Get () ;
+  cw := Gui.GetNumber (Gui.Window, Gui.Prop.WindowWidth) ;
+  ch := Gui.GetNumber (Gui.Window, Gui.Prop.WindowHeight) ;
+  x := cw - was[1] ;
+  Gui.Move (ui.Assistant, x, 0, was[1], ch) ;
+  x := x - 5 ; Gui.Move (ui.Split3, x, 0, 5, ch) ;
+  x := x - was[2] ; Gui.Move (ui.Inspector, x, 0, was[2], ch) ;
+  x := x - 5 ; Gui.Move (ui.Split4, x, 0, 5, ch) ;
+  y := ch - was[3] ;
+  Gui.Move (ui.Below, 0, y, cw, was[3]) ;
+  Gui.Move (ui.Split2, 0, y - 5, cw, 5) ;
+  Gui.Move (ui.Files, 0, 0, was[0], ch) ;
+  Gui.Move (ui.Split1, was[0], 0, 5, ch)
+END Order ;
+
 PROCEDURE Make () RAISES Gui.GuiError =
 BEGIN
   IF made THEN RETURN END ;
@@ -84,6 +130,7 @@ BEGIN
   IF floating THEN RETURN END ;
   ui := MainUi.Get () ;
   Make () ;
+  Wide () ;
   mainH := Gui.GetNumber (Gui.Window, Gui.Prop.WindowHeight) ;
   (* the editor keeps the files at its left *)
   Gui.Reparent (ui.Files, windows[0]) ;
@@ -97,9 +144,12 @@ BEGIN
   Gui.Dock (ui.Below, Layout.Align.Client) ;
   Gui.SetOn (ui.Split2, Gui.Prop.Visible, FALSE) ;
   Gui.SetOn (ui.Split3, Gui.Prop.Visible, FALSE) ;
+  Gui.SetOn (ui.Split4, Gui.Prop.Visible, FALSE) ;
   (* the inspector's window is there whether a form is drawn or not *)
   Gui.SetOn (ui.Inspector, Gui.Prop.Visible, TRUE) ;
-  FOR k := 0 TO 3 DO Gui.Show (windows[k]) END ;
+  FOR k := 0 TO 3 DO Gui.Show (windows[k]) ; Gui.Together (windows[k], TRUE) END ;
+  (* the main window and the four come to the front as one *)
+  Gui.Together (Gui.Window, TRUE) ;
   (* the main window: the menu, the tools, the palette and the status *)
   Gui.SetNumber (Gui.Window, Gui.Prop.WindowHeight, 140) ;
   Gui.SetOn (ui.FloatItem, Gui.Prop.Checked, TRUE) ;
@@ -115,6 +165,8 @@ VAR
 BEGIN
   IF NOT floating THEN RETURN END ;
   ui := MainUi.Get () ;
+  (* the main window its height again first: the panes are laid out in it *)
+  IF mainH > 0 THEN Gui.SetNumber (Gui.Window, Gui.Prop.WindowHeight, mainH) END ;
   Gui.Reparent (ui.Files, Gui.Window) ;
   Gui.Reparent (ui.Split1, Gui.Window) ;
   Gui.Reparent (ui.Assistant, Gui.Window) ;
@@ -126,8 +178,13 @@ BEGIN
   Gui.Reparent (ui.Pages, Gui.Window) ;
   Gui.SetOn (ui.Split2, Gui.Prop.Visible, TRUE) ;
   Gui.SetOn (ui.Split3, Gui.Prop.Visible, Gui.GetOn (ui.Assistant, Gui.Prop.Visible)) ;
+  Gui.SetOn (ui.Split4, Gui.Prop.Visible, Gui.GetOn (ui.Inspector, Gui.Prop.Visible)) ;
+  Order () ;
+  (* out of the group first: a window closed while it has the keyboard
+     makes another the active one, which would raise those being closed *)
+  Gui.Together (Gui.Window, FALSE) ;
+  FOR k := 0 TO 3 DO Gui.Together (windows[k], FALSE) END ;
   FOR k := 0 TO 3 DO Gui.Close (windows[k]) END ;
-  IF mainH > 0 THEN Gui.SetNumber (Gui.Window, Gui.Prop.WindowHeight, mainH) END ;
   Gui.SetOn (ui.FloatItem, Gui.Prop.Checked, FALSE) ;
   Gui.SetOn (ui.DockItem, Gui.Prop.Checked, TRUE) ;
   floating := FALSE ;
@@ -201,10 +258,11 @@ BEGIN
   IF Text.Eq (pl.name, 'Files') THEN c := ui.Files
   ELSIF Text.Eq (pl.name, 'Assistant') THEN c := ui.Assistant
   ELSIF Text.Eq (pl.name, 'Inspector') THEN c := ui.Inspector
-  ELSIF Text.Eq (pl.name, 'Messages') THEN c := ui.Below END ;
+  ELSIF Text.Eq (pl.name, 'Messages') THEN c := ui.Below
+  ELSIF Text.Eq (pl.name, 'Parts') THEN c := ui.Parts END ;
   IF c < 0 OR pl.w <= 0 THEN RETURN END ;
   Gui.Bounds (c, x, y, w, h) ;
-  IF c = ui.Below THEN Gui.Move (c, x, y, w, pl.w) ELSE Gui.Move (c, x, y, pl.w, h) END
+  IF c = ui.Below OR c = ui.Parts THEN Gui.Move (c, x, y, w, pl.w) ELSE Gui.Move (c, x, y, pl.w, h) END
 END Sized ;
 
 (* a window's place as the layout lines keep it *)
@@ -244,7 +302,11 @@ BEGIN
     plan.sizes[1].name := 'Assistant' ; plan.sizes[1].w := w ;
     Gui.Bounds (ui.Below, x, y, w, h) ;
     plan.sizes[2].name := 'Messages' ; plan.sizes[2].w := h ;
-    plan.nsizes := 3
+    Gui.Bounds (ui.Inspector, x, y, w, h) ;
+    plan.sizes[3].name := 'Inspector' ; plan.sizes[3].w := w ;
+    Gui.Bounds (ui.Parts, x, y, w, h) ;
+    plan.sizes[4].name := 'Parts' ; plan.sizes[4].w := h ;
+    plan.nsizes := 5
   END ;
   Project.Put (project, Project.Laid (text, plan)) ;
   Say ('kept in ' + project)

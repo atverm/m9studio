@@ -27,6 +27,10 @@ PROCEDURE Begin (RO ui: MainUi.Ui ; h: Gui.Handler ; talks: BOOL) RAISES Gui.Gui
      which hands the event to Hear.  talks: say what happens, for the
      tests. *)
 
+PROCEDURE Grip (by: I64) RAISES Gui.GuiError ;
+  (* Grip moves the inspector's line between names and values by, as
+     its splitter was dragged. *)
+
 PROCEDURE Open (tab, edit: I64 ; RO path, text: STR) RAISES Gui.GuiError ;
   (* Open draws the form of this editor in its tab, over the text. *)
 PROCEDURE Close (edit: I64) RAISES Gui.GuiError ;
@@ -77,6 +81,7 @@ IMPORT MapChart ;            (* a map in the drawing draws itself, as in the pro
 IMPORT MapEditor ;
 IMPORT PlotChart ;           (* and a figure *)
 IMPORT Sketch ;
+IMPORT Panes ;
 IMPORT Text ;
 
 CONST
@@ -88,7 +93,7 @@ CONST
   MostCache = 32 ;
   MostShown = 50 ;                    (* rows a grid shows in the drawing *)
   RowH = 24 ;             (* a line of the inspector *)
-  LabelW = 112 ;
+  LabelW = 112 ;          (* the names' width at first; labelW now *)
   Groups = ['Standard', 'Containers', 'Larger', 'Not visible', 'Data', 'Bootstrap'] ;
   (* each group's classes, by name *)
   Standard = ['Label', 'Edit', 'Button', 'Memo', 'CheckBox', 'RadioButton', 'RadioGroup', 'ComboBox', 'ListBox',
@@ -135,6 +140,7 @@ VAR
   main : MainUi.Ui ;
   heard : OPT Gui.Handler ;
   talking : BOOL ;
+  labelW : I64 ;                    (* the inspector's names' width *)
   sheets : ARRAY 20 OF Sheet ;
   count : I64 ;
   front : I64 ;                       (* the sheet in front, or -1 *)
@@ -222,6 +228,7 @@ BEGIN
   main := ui ;
   heard := SOME (h) ;
   talking := talks ;
+  labelW := LabelW ;
   count := 0 ;
   front := -1 ;
   toolCount := 0 ;
@@ -316,12 +323,12 @@ BEGIN
   h := RowH - 2 ;
   CASE row.kind OF
   | Choice :
-      l.editor := Gui.Add (Gui.Kind.ComboBox, box, '', LabelW, y, 120, h) ;
+      l.editor := Gui.Add (Gui.Kind.ComboBox, box, '', labelW, y, 120, h) ;
       Gui.SetNumber (l.editor, Gui.Prop.ComboStyle, 1)
   | Lines :
-      l.editor := Gui.Add (Gui.Kind.Memo, box, '', LabelW, y, 120, 3 * RowH - 2)
+      l.editor := Gui.Add (Gui.Kind.Memo, box, '', labelW, y, 120, 3 * RowH - 2)
   | Name, Text, Number, Color, Style, Anchors, Event :
-      l.editor := Gui.Add (Gui.Kind.Edit, box, '', LabelW, y, 120, h)
+      l.editor := Gui.Add (Gui.Kind.Edit, box, '', labelW, y, 120, h)
   END ;
   Gui.Anchor (l.editor, TRUE, TRUE, TRUE, FALSE) ;
   Hears (l.editor) ;
@@ -353,7 +360,7 @@ BEGIN
   choices := Joined (row.choices) ;
   IF l.editor > 0 AND (l.kind # row.kind OR NOT Text.Eq (l.choices, choices)) THEN Drop (l) END ;
   IF l.editor = 0 THEN
-    l.caption := Gui.Add (Gui.Kind.Label, box, row.name, 4, y + 3, LabelW - 8, RowH - 6) ;
+    l.caption := Gui.Add (Gui.Kind.Label, box, row.name, 4, y + 3, labelW - 8, RowH - 6) ;
     l.button := 0 ;
     MakeEditor (box, l, row, y) ;
     l.kind := row.kind ;
@@ -468,12 +475,53 @@ BEGIN
   (* a line that moved down, after a list *)
   yp := 0 ;
   FOR i := 0 TO propCount - 1 DO
-    Gui.Move (props[i].caption, 4, yp + 3, LabelW - 8, RowH - 6) ;
+    Gui.Move (props[i].caption, 4, yp + 3, labelW - 8, RowH - 6) ;
     IF props[i].kind = Designer.RowKind.Lines THEN yp := yp + 3 * RowH ELSE yp := yp + RowH END
   END ;
+  Tall (main.PropGrip, yp) ;
+  Tall (main.EventGrip, ye) ;
   shownFor := Text.Keep (pool, f.controls[Place (f, names[0])].name) ;
   shownAll := names
 END Inspect ;
+
+(* Grip moves the line between the names and the values in the
+   inspector by: each name is as much wider, each editor starts as much
+   further and keeps its right edge; both pages, and the splitters *)
+PROCEDURE Grip (by: I64) RAISES Gui.GuiError =
+VAR
+  x, y, w, h, was, i : I64 ;
+BEGIN
+  Gui.Bounds (main.Props, x, y, w, h) ;
+  was := labelW ;
+  labelW := labelW + by ;
+  IF labelW > w - 40 THEN labelW := w - 40 END ;
+  IF labelW < 40 THEN labelW := 40 END ;
+  IF labelW = was THEN RETURN END ;
+  FOR i := 0 TO propCount - 1 DO Shift (props[i], labelW - was) END ;
+  FOR i := 0 TO eventCount - 1 DO Shift (events[i], labelW - was) END ;
+  Gui.Bounds (main.PropGrip, x, y, w, h) ; Gui.Move (main.PropGrip, labelW - 4, y, w, h) ;
+  Gui.Bounds (main.EventGrip, x, y, w, h) ; Gui.Move (main.EventGrip, labelW - 4, y, w, h) ;
+  Say ('inspector: names ' + Fmt.I64Str (labelW))
+END Grip ;
+
+PROCEDURE Shift (VAR l: Line ; d: I64) RAISES Gui.GuiError =
+VAR
+  x, y, w, h : I64 ;
+BEGIN
+  IF l.editor = 0 THEN RETURN END ;
+  Gui.Bounds (l.caption, x, y, w, h) ; Gui.Move (l.caption, x, y, w + d, h) ;
+  Gui.Bounds (l.editor, x, y, w, h) ; Gui.Move (l.editor, x + d, y, w - d, h)
+END Shift ;
+
+(* a splitter as high as the lines it is between, and the box *)
+PROCEDURE Tall (grip, lines: I64) RAISES Gui.GuiError =
+VAR
+  x, y, w, h : I64 ;
+BEGIN
+  Gui.Bounds (grip, x, y, w, h) ;
+  IF lines < RowH THEN lines := RowH END ;
+  Gui.Move (grip, labelW - 4, 0, w, lines)
+END Tall ;
 
 (* ---- the form's data, as the IDE can read it ---- *)
 
@@ -744,7 +792,8 @@ BEGIN
   END ;
   drawing := front >= 0 ;
   IF drawing THEN drawing := NOT sheets[front].asText END ;
-  Gui.SetOn (main.Inspector, Gui.Prop.Visible, drawing)
+  Gui.SetOn (main.Inspector, Gui.Prop.Visible, drawing) ;
+  Gui.SetOn (main.Split4, Gui.Prop.Visible, drawing AND Panes.Docked ())
 END Seen ;
 
 PROCEDURE Open (tab, edit: I64 ; RO path, text: STR) RAISES Gui.GuiError =

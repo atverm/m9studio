@@ -14,7 +14,7 @@ key Down
 key Down
 until design: picked TitleEdit
 until design: fields of NoteQuery: id title body done kind
-click 695 260
+click 695 272
 key Down
 key Return
 until design: SetProp TitleEdit Field body -> TitleEdit
@@ -24,10 +24,10 @@ wait 0.3
 shot
 click 397 366
 until design: picked TagQuery
-click 695 293
+click 695 305
 all
 type SELECT tag FROM tags
-click 695 236
+click 695 248
 until design: TagQuery: no such table: tags
 key Control+Shift+s
 until saved Notes.form

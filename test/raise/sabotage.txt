@@ -1,0 +1,5 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+the windows not together~raise: the IDE did not come to the front as one~ide/Panes.m9~  FOR k := 0 TO 3 DO Gui.Show (windows[k]) ; Gui.Together (windows[k], TRUE) END ;~  FOR k := 0 TO 3 DO Gui.Show (windows[k]) END ;
+the active one not in front~raise: the IDE did not come to the front as one~native/m9gui.lpr~    Lift(TForm(C));\n  finally~  finally
+raised by presenting~raise: the IDE did not come to the front as one|raise: the other program is not over the IDE~native/m9gui.lpr~  G := TGtk3Widget(F.Handle).Widget^.get_window;\n  if G <> nil then G^.raise_;~  F.BringToFront;
+the group kept while closing~closing the window did not end the program~ide/Panes.m9~  Gui.Together (Gui.Window, FALSE) ;\n  FOR k := 0 TO 3 DO Gui.Together (windows[k], FALSE) END ;\n  FOR k := 0 TO 3 DO Gui.Close (windows[k]) END ;~  FOR k := 0 TO 3 DO Gui.Close (windows[k]) END ;\n  Gui.Together (Gui.Window, FALSE) ;

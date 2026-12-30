@@ -8,7 +8,7 @@ until checked About.form
 click 110 68
 click 260 263
 until design: AddNew About   -> Button1
-click 695 260
+click 695 272
 key Control+a
 type Hello
 key Enter
@@ -41,7 +41,7 @@ sclick 290 272
 until design: picked Button1 Lazy
 key Control+ArrowRight
 until design: Bounds 2 together
-click 695 236
+click 695 248
 key Control+a
 type Same
 key Enter

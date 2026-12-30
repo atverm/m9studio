@@ -121,7 +121,9 @@ TYPE
 
   Grips = (None, Some, All) ;
 
-  Ink = (Plain, Keyword, Number, Quoted, Comment, Wrong) ;
+  Ink = (Plain, Keyword, Number, Quoted, Comment, Wrong, Heading, Strong, Emphasis, Code, Quote, Link) ;
+  (* the first six are code's (Code.Paint), the rest Markdown's: a
+     heading, strong, emphasis, code, a quotation's bar, a link's text *)
 
   Span = RECORD
     row, col, len : I64 ;        (* len characters from col on, in one line *)
@@ -379,6 +381,15 @@ PROCEDURE MouseY () : I64 ;
 PROCEDURE MouseButton () : I64 ;
   (* where a mouse event was, in its control; the button is 0 for left, 1
      for right and 2 for the middle one *)
+PROCEDURE Together (window: I64 ; on: BOOL) RAISES GuiError ;
+  (* The windows that are Together come to the front as one: when one is
+     made the active one, the others come in front of what else is on the
+     screen, behind it, and do not take the keyboard. *)
+PROCEDURE Dragged () : I64 ;
+  (* A Splitter that is docked sizes the control beside it by itself.  One
+     that is not has a Change event when it is dragged, and Dragged is
+     then how far, across: the program moves what it divides, and the
+     splitter with it (the IDE's inspector, between names and values). *)
 
 PROCEDURE Pen (box: I64 ; RO color: STR ; width: I64) RAISES GuiError ;
 PROCEDURE Brush (box: I64 ; RO color: STR) RAISES GuiError ;
@@ -527,6 +538,7 @@ CONST
   PGrip = 120 ; PInsideX = 121 ; PInsideY = 122 ; PTab = 123 ;     (* of a Surface *)
   PClip = 124 ;                                                       (* the window's: the clipboard *)
   PFetch = 125 ; PAnswer = 126 ; PDark = 127 ; PGet = 128 ;                                      (* the window's, for a control: Fetch *)
+  PTogether = 129 ;              (* a window's: it comes to the front with the others that are *)
   NoValue = -2147483647 - 1 ;
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
@@ -591,6 +603,7 @@ VAR
   here : I64 ;                   (* the window whose event it is *)
   back : I64 ;                   (* the one that Return is about *)
   stays : BOOL ;                 (* Stay was called *)
+  dragged : I64 ;                (* how far a splitter not docked was dragged *)
 
 PROCEDURE Open (RO title: STR ; width, height: I64) RAISES GuiError =
 VAR
@@ -1443,6 +1456,19 @@ BEGIN
   IF NOT HandNumber (At (control) + 1, PFocus, 1) THEN NoProp (control, 'use for the keyboard') END
 END Focus ;
 
+(* Holds is TRUE when item k has a control in it *)
+PROCEDURE Holds (k: I64) : BOOL =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO count - 1 DO
+    IF items[i].parent = k + 1 THEN RETURN TRUE END
+  END ;
+  RETURN FALSE
+EXCEPT
+| IndexError : RETURN TRUE
+END Holds ;
+
 PROCEDURE Move (control: I64 ; x, y, width, height: I64) RAISES GuiError =
 VAR
   k : I64 ;
@@ -1451,7 +1477,14 @@ BEGIN
   IF NOT Seen (owns[k].kind) THEN NoProp (control, 'place') END ;
   IF I64 (CBounds (C.Int (control), C.Int (x), C.Int (y), C.Int (width), C.Int (height))) < 0 THEN NoProp (control, 'place') END ;
   IF running THEN
-    (* its size as drawn stays: what is anchored in it goes by that *)
+    (* a container's size as drawn stays: what is anchored in it goes by
+       that.  One with nothing in it is drawn as much wider or higher as it
+       is made, so that a size given while running holds when it is
+       anchored to both sides (the inspector's editors, 2026-12-30). *)
+    IF NOT Holds (k) THEN
+      items[k].drawn.w := items[k].drawn.w + width - items[k].at.w ;
+      items[k].drawn.h := items[k].drawn.h + height - items[k].at.h
+    END ;
     items[k].drawn.x := x ;
     items[k].drawn.y := y ;
     items[k].at := Layout.Rect (x, y, width, height)
@@ -1734,6 +1767,17 @@ EXCEPT
 END Now ;
 
 PROCEDURE MouseX () : I64 = BEGIN RETURN Now (PMouseX) END MouseX ;
+PROCEDURE Dragged () : I64 = BEGIN RETURN dragged END Dragged ;
+
+PROCEDURE Together (window: I64 ; on: BOOL) RAISES GuiError =
+VAR
+  v : I64 ;
+BEGIN
+  IF KindOf (window) # Kind.Window THEN RAISE GuiError ('control ' + Fmt.I64Str (window) + ' is no window') END ;
+  v := 0 ;
+  IF on THEN v := 1 END ;
+  Hand (window, PTogether, 0, v)
+END Together ;
 PROCEDURE MouseY () : I64 = BEGIN RETURN Now (PMouseY) END MouseY ;
 PROCEDURE MouseButton () : I64 = BEGIN RETURN Now (PMouseButton) END MouseButton ;
 
@@ -1955,7 +1999,15 @@ VAR
   to, done : I64 ;
 BEGIN
   IF event = Resized THEN Fit (FALSE) ; h (control, Event.Resize) ; RETURN END ;
-  IF event = Moved THEN Pull (control, Now (PMoved)) ; RETURN END ;
+  IF event = Moved THEN
+    IF items[At (control)].align = Layout.Align.None THEN
+      dragged := Now (PMoved) ;
+      h (control, Event.Change)
+    ELSE
+      Pull (control, Now (PMoved))
+    END ;
+    RETURN
+  END ;
   to := control ;
   IF event = ORD (Event.Click) AND control > 0 THEN
     IF owns[control - 1].action > 0 THEN to := owns[control - 1].action END ;

@@ -24,6 +24,11 @@ PROCEDURE New (RO path: STR) RAISES Gui.GuiError ;
      name, and opens it.  A file that is there is only opened. *)
 PROCEDURE Save () RAISES Gui.GuiError ;
 PROCEDURE SaveAll () : BOOL RAISES Gui.GuiError ;
+PROCEDURE SaveProjectAs (RO path: STR) RAISES Gui.GuiError ;
+  (* SaveProjectAs writes a project file, path, for what is open: the
+     forms of the project, or the one form, with the layout of the IDE's
+     windows as Save all keeps it; the project is then that one.  It is
+     beside the forms, as a project is. *)
   (* SaveAll is FALSE when one could not be saved. *)
 PROCEDURE CloseFile () RAISES Gui.GuiError ;
 PROCEDURE Leave () RAISES Gui.GuiError ;
@@ -122,10 +127,11 @@ TYPE
 PROCEDURE Make (what: Goal) RAISES Gui.GuiError ;
 PROCEDURE Stop () RAISES Gui.GuiError ;
 PROCEDURE Heard (process: I64) RAISES Gui.GuiError ;
-PROCEDURE Built () RAISES Gui.GuiError ;
+PROCEDURE Ended () RAISES Gui.GuiError ;
 PROCEDURE Ran () RAISES Gui.GuiError ;
-  (* Make saves everything and builds; Heard, Built and Ran are the events
-     of the two processes. *)
+  (* Make saves everything and builds; Heard, Ended and Ran are the events
+     of the two processes.  The Builder is build-console.sh, which stays
+     for the next build. *)
 
 END Work.
 
@@ -158,6 +164,8 @@ CONST
   Most = 100 ;            (* files open at once *)
   MostErrors = 300 ;
   Week = 604800 ;         (* seconds *)
+  Marker = 'm9studio: built ' ;   (* build-console.sh's last line of a build *)
+  Newest = 'PlotSpec' ;           (* the newest module of m9c's library src/ imports *)
   MostOutput = 200000 ;   (* octets of output that are kept *)
 
 TYPE
@@ -202,6 +210,8 @@ VAR
   leaving : BOOL ;
   checking, building, running, again, rerun : BOOL ;
   stopping : BOOL ;                (* asked to; it may still end as if by itself *)
+  console : BOOL ;                 (* build-console.sh runs in the Builder *)
+  heard : STR ;                    (* the Builder's line that has not ended yet *)
   checked : STR ;                  (* the path being checked *)
   goal : Goal ;
   classic : BOOL ;                 (* Delphi's Classic colours *)
@@ -739,6 +749,58 @@ BEGIN
   IF k < 0 THEN RETURN END ;
   IF SaveOne (k) THEN Look () ; Later () END
 END Save ;
+
+(* a project's program is NAME.m9, and a form's code is FORMUi.m9 and
+   FORM.m9 for one alone: the two names may not be one *)
+PROCEDURE Clashes (RO name: STR) RAISES Gui.GuiError =
+BEGIN
+  Tell ('the project may not be named as its form ' + name + ': its program is ' + name + '.m9; name it ' + name + 'App, say')
+END Clashes ;
+
+PROCEDURE SaveProjectAs (RO path: STR) RAISES Gui.GuiError =
+VAR
+  plan : Project.Plan ;
+  file, name, text : STR ;
+  i : I64 ;
+BEGIN
+  IF Text.Eq (project, '') THEN Tell ('open a project first') ; RETURN END ;
+  file := path ;
+  IF NOT Text.EndsWith (file, '.project') THEN file := file + '.project' END ;
+  IF NOT Text.Eq (Folder (file), Folder (project)) THEN
+    Tell ('a project is beside its forms: save it in ' + Folder (project)) ;
+    RETURN
+  END ;
+  name := Stem (file) ;
+  IF NOT Text.AllAlnum (name) OR NOT Text.AllIn (SLICE (name, 0, 1), 'A-Za-z') THEN
+    Tell ('a project is named as a module is: letters and digits, a letter first, not ' + name) ;
+    RETURN
+  END ;
+  text := 'project ' + name + 0AC ;
+  IF Text.EndsWith (project, '.project') THEN
+    Project.Read (plan, Io.ReadFile (project)) ;
+    FOR i := 0 TO plan.count - 1 DO
+      IF Text.Eq (plan.forms[i], name) THEN Clashes (name) ; RETURN END ;
+      text := text + '  form ' + plan.forms[i] + 0AC
+    END
+  ELSIF Text.EndsWith (project, '.form') THEN
+    IF Text.Eq (Stem (project), name) THEN Clashes (name) ; RETURN END ;
+    text := text + '  form ' + Stem (project) + 0AC
+  ELSE
+    Tell ('a program with no form has no project file') ;
+    RETURN
+  END ;
+  IF NOT SaveAll () THEN RETURN END ;
+  Project.Put (file, text + 'end' + 0AC) ;
+  Panes.Kept (file) ;
+  project := Text.Keep (pool, file) ;
+  Gui.SetText (ui.Main, 'M9 Studio: ' + name) ;
+  Tree () ;
+  Tell ('the project is ' + Name (file) + ' now')
+EXCEPT
+| Project.ProjectError (line, col, why) : Tell ('the project cannot be read: ' + why)
+| Io.IOError (p) : Tell (p + ' cannot be written')
+| ValueRange : Tell ('the project cannot be written: a name is not UTF-8')
+END SaveProjectAs ;
 
 PROCEDURE SaveAll () : BOOL RAISES Gui.GuiError =
 VAR
@@ -1762,9 +1824,33 @@ BEGIN
   Gui.SetNumber (ui.Output, Gui.Prop.Row, Text.CountChar (all, 0AC) + 1)
 END Append ;
 
+(* Heard shows what the Builder wrote.  The console ends each build with
+   a line of its own, "m9studio: built N"; that line is not shown, and the
+   build ends there, with N as its exit status. *)
 PROCEDURE Heard (process: I64) RAISES Gui.GuiError =
+VAR
+  rest, line, shown : STR ;
+  at : I64 ;
 BEGIN
-  Append (Gui.Output (process))
+  rest := heard + Gui.Output (process) ;
+  heard := '' ;
+  shown := '' ;
+  at := Text.FindChar (rest, 0AC) ;
+  WHILE at >= 0 DO
+    line := Text.Trim (SLICE (rest, 0, at)) ;
+    IF console AND Text.StartsWith (line, Marker) THEN
+      Append (shown) ; shown := '' ;
+      Built (Io.ParseI64 (SLICE (line, Text.BLen (Marker), Text.BLen (line) - Text.BLen (Marker))))
+    ELSE
+      shown := shown + SLICE (rest, 0, at + 1)
+    END ;
+    rest := SLICE (rest, at + 1, Text.BLen (rest) - at - 1) ;
+    at := Text.FindChar (rest, 0AC)
+  END ;
+  Append (shown) ;
+  IF Text.BLen (rest) > 0 THEN heard := Text.Keep (pool, rest) END
+EXCEPT
+| ValueRange : Append (rest)
 END Heard ;
 
 (* where what is built goes: beside the project *)
@@ -1787,22 +1873,35 @@ BEGIN
   ShowErrors () ;
   Gui.SetText (ui.Output, '') ;
   Gui.SetNumber (ui.Below, Gui.Prop.ActivePage, ui.OutputPage) ;
-  Gui.SetString (ui.Builder, Gui.Prop.Executable, Shell ()) ;
-  Gui.SetString (ui.Builder, Gui.Prop.Parameters, home + script + 0AC + project) ;
-  Gui.SetString (ui.Builder, Gui.Prop.Environment, 'M9STUDIO_OUT=' + Bare (Place ())) ;
-  Gui.Start (ui.Builder) ;
+  (* One shell, build-console.sh, stays for the builds that follow: on
+     Windows a shell and what it loads first cost seconds. *)
+  IF NOT console THEN
+    Gui.SetString (ui.Builder, Gui.Prop.Executable, Shell ()) ;
+    Gui.SetString (ui.Builder, Gui.Prop.Parameters, home + 'build-console.sh') ;
+    Gui.Start (ui.Builder) ;
+    console := TRUE ;
+    heard := ''
+  END ;
+  Gui.Feed (ui.Builder, script + 09C + Bare (Place ()) + 09C + project + 0AC) ;
   building := TRUE ;
   Tell ('building ' + Stem (project))
 EXCEPT
 | Gui.GuiError (why) : Tell ('no build: ' + why)
 END Make ;
 
-PROCEDURE Built () RAISES Gui.GuiError =
-VAR
-  code : I64 ;
+(* Ended is the Builder's end: the console ended, by Stop or by itself *)
+PROCEDURE Ended () RAISES Gui.GuiError =
+BEGIN
+  console := FALSE ;
+  IF NOT building THEN RETURN END ;
+  Append (heard) ; heard := '' ;
+  IF NOT stopping THEN Append ('the builder ended' + 0AC) END ;
+  Built (-1)
+END Ended ;
+
+PROCEDURE Built (code: I64) RAISES Gui.GuiError =
 BEGIN
   building := FALSE ;
-  code := Gui.GetNumber (ui.Builder, Gui.Prop.ExitCode) ;
   IF code < 0 OR stopping THEN stopping := FALSE ; Tell ('stopped') ; RETURN END ;
   IF code # 0 THEN
     checked := project ;
@@ -2017,6 +2116,34 @@ EXCEPT
 | ValueRange : classic := FALSE
 END Colours ;
 
+(* Needs says at once when m9c's library is older than this IDE: the
+   charts of src/ import PlotSpec, which came with m9 0.34.  Else every
+   check and build fails with m9c's "cannot find module PlotSpec", and
+   says nothing of why (an m9c of Homebrew's 0.33.1 first on PATH). *)
+PROCEDURE Needs () RAISES Gui.GuiError =
+VAR
+  p : POOL ;
+  lib, why : STR ;
+  dirs : SLICE OF STR ;
+  sep : CHAR ;
+  i : I64 ;
+BEGIN
+  lib := Io.Env (p, 'M9LIBRARY') ;
+  IF Text.Eq (lib, '') THEN lib := Library (p) END ;
+  IF Text.Eq (lib, '') THEN RETURN END ;       (* none at all: m9c says so itself *)
+  sep := ':' ;
+  IF Text.Contains (lib, ';') THEN sep := ';' END ;
+  dirs := Text.Split (lib, sep) ;
+  FOR i := 0 TO LEN (dirs) - 1 DO
+    IF Io.Exists (dirs[i] + '/' + Newest + '.m9') THEN RETURN END
+  END ;
+  why := $'${compiler} is older than this M9 Studio: its library (${lib}) has no ${Newest}, which came with m9 0.34.  Set M9C to an m9c that has it.' ;
+  Append (why + 0AC) ;
+  Tell (why)
+EXCEPT
+| ValueRange : RETURN
+END Needs ;
+
 PROCEDURE Begin () RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
@@ -2028,11 +2155,13 @@ BEGIN
   project := '' ; note := '' ; checked := '' ; shadow := '' ; home := '' ;
   asked := Question.Nothing ; askedFile := -1 ; leaving := FALSE ;
   checking := FALSE ; building := FALSE ; running := FALSE ; again := FALSE ; rerun := FALSE ; stopping := FALSE ;
+  console := FALSE ; heard := '' ;
   goal := Goal.Build ;
   talks := NOT Text.Eq (Io.Env (scratch, 'M9IDE_TALK'), '') ;
   compiler := Text.Keep (pool, Io.Env (scratch, 'M9C')) ;
   IF Text.Eq (compiler, '') THEN compiler := 'm9c' END ;
   FindHome () ;
+  Needs () ;
   FindShadow () ;
   Insight.Begin (ui.Main, compiler, shadow + 'doc/', talks) ;
   Colours (Io.Env (scratch, 'M9IDE_SCHEME')) ;

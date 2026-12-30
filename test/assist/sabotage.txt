@@ -16,3 +16,4 @@ the edit not put in the form's editor~never said: saved Line.form~ide/Work.m9~  
 the form's model not given~never said: assist: claude: M9 Studio, form: 5 controls in Line.form, OkButton says Go.~ide/Work.m9~  RETURN Designer.Model (f)~  RETURN '[]'
 the form edit not shown when asked~never said: assist:   SetProp OkButton Caption~ide/Assist.m9~  IF Text.Eq (tool, 'change the form') THEN\n    Show~  IF FALSE THEN\n    Show
 the configuration given inline~MCP config file not found~ide/Assist.m9~'--mcp-config' + 0AC + Work.Channel () + 'mcp.json'~'--mcp-config' + 0AC + '{}'
+Claude's Markdown shown as written~never said: assist: claude: I will add a line to LineForm.m9.~ide/Assist.m9~        IF Text.Eq (s, 'text') THEN Wrote (Json.PathStr (b, '$.text', ''))~        IF Text.Eq (s, 'text') THEN Show ('claude: ' + Json.PathStr (b, '$.text', ''))

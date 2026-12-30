@@ -1,0 +1,9 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+a line opens emphasis inside a word~02-emphasis.md is not shown~src/Markdown.m9~    open := left AND (NOT right OR Punct (before)) ;~    open := left ;
+the rule of three not kept~02-emphasis.md is not shown~src/Markdown.m9~           NOT ((ns.at[o].close OR ns.at[cur].open) AND (ns.at[o].orig + ns.at[cur].orig) MOD 3 = 0\n                AND NOT (ns.at[o].orig MOD 3 = 0 AND ns.at[cur].orig MOD 3 = 0)) THEN~           TRUE THEN
+the outer ink over the inner~02-emphasis.md is not shown~src/Markdown.m9~          IF NOT ns.at[i].set THEN ns.at[i].ink := ink ; ns.at[i].set := TRUE END ;~          ns.at[i].ink := ink ; ns.at[i].set := TRUE ;
+a code span's spaces kept~03-code.md is not shown~src/Markdown.m9~    s := SLICE (s, 1, Text.BLen (s) - 2)~    s := s
+a link's url shown when it is its text~04-links.md is not shown~src/Markdown.m9~          IF NOT Text.Eq (dest, said) THEN Add (pool, ns, ' (' + dest + ')', Ink.Plain, TRUE) END ;~          Add (pool, ns, ' (' + dest + ')', Ink.Plain, TRUE) ;
+the items of a list numbered as written~05-lists.md is not shown~src/Markdown.m9~    ELSE marker := Fmt.I64Str (start + n) + kind + ' ' END ;~    ELSE marker := Fmt.I64Str (start) + kind + ' ' END ;
+no blank line between loose items~07-loose.md is not shown~src/Markdown.m9~    IF n > 0 AND loose THEN Gap (pool, o) END ;~
+a heading's underline as text~01-headings.md is not shown~src/Markdown.m9~ AND NOT Interrupts (ls[j]) AND NOT Setext (ls[j]) DO j := j + 1 END ;~ AND NOT Interrupts (ls[j]) DO j := j + 1 END ;

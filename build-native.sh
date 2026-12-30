@@ -17,18 +17,21 @@
 # .github/workflows/macos.yml makes both, on Apple silicon.
 set -e
 [ $# -eq 1 ] || { echo "usage: build-native.sh PROG.m9 | PROG.form | PROG.project"; exit 2; }
-SRC=$(realpath "$1")
-cd "$(dirname "$0")"; HERE=$(pwd)
+# a path that is whole already is taken as it is: no program started for
+# it (on Windows each costs much; build-console.sh reads this in a subshell)
+case $1 in /*|[A-Za-z]:/*) SRC=$1 ;; *) SRC=$(realpath "$1") ;; esac
+case $0 in */*) cd "${0%/*}" ;; esac; HERE=$PWD
 . ./m9env.sh
-case $SRC in *.form|*.project) sh m9form.sh "$SRC"; SRC=${SRC%.*}.m9 ;; esac
-NAME=$(basename "$SRC" .m9)
+case $SRC in *.form|*.project) _sub m9form.sh "$SRC"; SRC=${SRC%.*}.m9 ;; esac
+NAME=${SRC##*/}; NAME=${NAME%.m9}
 
 # on Windows (Git Bash) a native program is what build-windows.sh makes:
-# it goes to build/native, as here, with its library beside it
-case $(platform) in windows-*)
-  sh build-windows.sh "$SRC"
-  TO=${M9STUDIO_OUT:-$HERE/build}; mkdir -p "$TO/native"
-  cp "$TO/windows/$NAME/"* "$TO/native/"
+# it goes to build/native, as here, with its library beside it (copied
+# when it is newer than the one there)
+case $M9STUDIO_PLATFORM in windows-*)
+  _sub build-windows.sh "$SRC"
+  TO=${M9STUDIO_OUT:-$HERE/build}; [ -d "$TO/native" ] || mkdir -p "$TO/native"
+  cp -u "$TO/windows/$NAME/"* "$TO/native/"
   echo "build-native.sh: built $TO/native/$NAME.exe"
   exit 0 ;;
 esac
@@ -48,7 +51,7 @@ links "$SRC"
 cd "$HERE"
 
 # the library: the one a release brought, or built when it is older than its source
-PRE=$HERE/lib/$(platform)/lib$GUI.$SO
+PRE=$HERE/lib/$M9STUDIO_PLATFORM/lib$GUI.$SO
 if [ -z "${M9STUDIO_FROM_SOURCE:-}" ] && [ -f "$PRE" ]; then
   mkdir -p "$LIB"; cmp -s "$PRE" "$LIB/lib$GUI.$SO" || cp "$PRE" "$LIB/lib$GUI.$SO"
 elif [ ! -f "$LIB/lib$GUI.$SO" ] || [ native/m9gui.lpr -nt "$LIB/lib$GUI.$SO" ]; then

@@ -63,6 +63,7 @@ IMPORT Designer ;
 IMPORT Fmt ;
 IMPORT Io ;
 IMPORT Json ;
+IMPORT Markdown ;
 IMPORT System ;
 IMPORT Text ;
 IMPORT MainUi ;
@@ -87,6 +88,74 @@ VAR
   running, told, heard, talks : BOOL ;
   partial : STR ;                (* a line not yet ended *)
   session : STR ;                (* claude's, to go on with it *)
+  rows : I64 ;                   (* the conversation's lines so far *)
+  inks : SLICE OF Gui.Span ;     (* its Markdown, as the CodeEdit colours it *)
+  inked : I64 ;
+
+PROCEDURE Named (k: Markdown.Ink) : STR =
+BEGIN
+  CASE k OF
+  | Plain : RETURN 'Plain'
+  | Heading : RETURN 'Heading'
+  | Strong : RETURN 'Strong'
+  | Emphasis : RETURN 'Emphasis'
+  | Code : RETURN 'Code'
+  | Quote : RETURN 'Quote'
+  | Link : RETURN 'Link'
+  END
+END Named ;
+
+(* Gui's ink for Markdown's: after code's own *)
+PROCEDURE InkOf (k: Markdown.Ink) : Gui.Ink =
+BEGIN
+  CASE k OF
+  | Plain : RETURN Gui.Ink.Plain
+  | Heading : RETURN Gui.Ink.Heading
+  | Strong : RETURN Gui.Ink.Strong
+  | Emphasis : RETURN Gui.Ink.Emphasis
+  | Code : RETURN Gui.Ink.Code
+  | Quote : RETURN Gui.Ink.Quote
+  | Link : RETURN Gui.Ink.Link
+  END
+END InkOf ;
+
+(* Wrote shows what Claude wrote, Markdown as Claude Code shows it: the
+   marks taken out, bold, italics, code and the rest in their inks;
+   "claude: " before its first line *)
+PROCEDURE Wrote (RO text: STR) RAISES Gui.GuiError =
+CONST
+  Head = 'claude: ' ;
+VAR
+  scratch : POOL ;
+  m : Markdown.Shown ;
+  more : SLICE OF Gui.Span ;
+  all : STR ;
+  i, col : I64 ;
+BEGIN
+  m := Markdown.Show (scratch, text) ;
+  IF LEN (m.lines) = 0 THEN Show (Head) ; RETURN END ;
+  IF inked + LEN (m.spans) > LEN (inks) THEN
+    more := NEW (pool, Gui.Span, 2 * (inked + LEN (m.spans)) + 64) ;
+    FOR i := 0 TO inked - 1 DO more[i] := inks[i] END ;
+    inks := more
+  END ;
+  FOR i := 0 TO LEN (m.spans) - 1 DO
+    col := m.spans[i].col ;
+    IF m.spans[i].row = 1 THEN col := col + Text.CpCount (Head) END ;
+    inks[inked] := Gui.Span (rows + m.spans[i].row, col, m.spans[i].len, InkOf (m.spans[i].ink)) ;
+    inked := inked + 1
+  END ;
+  all := Head + m.lines[0] ;
+  FOR i := 1 TO LEN (m.lines) - 1 DO all := all + 0AC + m.lines[i] END ;
+  Show (all) ;
+  (* for the tests: each piece in an ink, and the ink *)
+  FOR i := 0 TO LEN (m.spans) - 1 DO
+    Said ('ink ' + Named (m.spans[i].ink) + ' ' + UTF (SLICE (Text.Chars (m.lines[m.spans[i].row - 1]), m.spans[i].col - 1, m.spans[i].len)))
+  END
+EXCEPT
+| IndexError : Show (Head + text)
+| ValueRange : Show (Head + text)
+END Wrote ;
 
 PROCEDURE Show (RO text: STR) RAISES Gui.GuiError =
 VAR
@@ -96,6 +165,10 @@ VAR
 BEGIN
   ui := MainUi.Get () ;
   Gui.SetText (ui.Talk, Gui.GetText (ui.Talk) + text + 0AC) ;
+  rows := rows + Text.CountChar (text, 0AC) + 1 ;
+  Gui.SetColors (ui.Talk, SLICE (inks, 0, inked)) ;
+  (* the last line in sight, as a memo had it *)
+  Gui.Select (ui.Talk, rows + 1, 1, rows + 1, 1) ;
   IF talks THEN
     lines := Text.Split (text, 0AC) ;
     FOR i := 0 TO LEN (lines) - 1 DO Io.WriteLine ('assist: ' + lines[i]) END ;
@@ -201,7 +274,7 @@ BEGIN
       FOR i := 0 TO Json.Count (blocks) - 1 DO
         b := Json.Item (blocks, i) ;
         s := Json.PathStr (b, '$.type', '') ;
-        IF Text.Eq (s, 'text') THEN Show ('claude: ' + Json.PathStr (b, '$.text', ''))
+        IF Text.Eq (s, 'text') THEN Wrote (Json.PathStr (b, '$.text', ''))
         ELSIF Text.Eq (s, 'tool_use') THEN Show ('  [' + Json.PathStr (b, '$.name', '') + ' ' + About (b) + ']') END
       END
     END
@@ -270,6 +343,9 @@ PROCEDURE Begin () RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
 BEGIN
+  rows := 0 ;
+  inked := 0 ;
+  inks := NEW (pool, Gui.Span, 64) ;
   talks := NOT Text.Eq (Io.Env (scratch, 'M9IDE_TALK'), '') ;
   Check ()
 EXCEPT

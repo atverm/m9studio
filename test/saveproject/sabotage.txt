@@ -1,0 +1,5 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+the form not named~saveproject: no project of the form Mean~ide/Work.m9~    text := text + '  form ' + Stem (project) + 0AC~    text := text
+the layout not written~saveproject: the layout is not in it~ide/Work.m9~  Project.Put (file, text + 'end' + 0AC) ;\n  Panes.Kept (file) ;~  Project.Put (file, text + 'end' + 0AC) ;
+the project not taken~Save all did not keep the layout in the new project~ide/Work.m9~  Panes.Kept (file) ;\n  project := Text.Keep (pool, file) ;~  Panes.Kept (file) ;
+the form's own name taken~the project may not be named as its form Mean~ide/Work.m9~    IF Text.Eq (Stem (project), name) THEN Clashes (name) ; RETURN END ;\n~

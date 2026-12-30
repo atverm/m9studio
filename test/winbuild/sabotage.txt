@@ -1,0 +1,8 @@
+# what~a text the failed run must show~text in build-windows.sh (once)~its replacement
+objects not kept~nothing changed, and compiled more than Notes.o~  cd "$W"\n  _was=~  rm -rf "$W"; mkdir -p "$W"; cd "$W"\n  _was=
+another m9c not noticed~another m9c, and only~  if [ "$_was" != "$M9C" ] || [ "$M9C" -nt m9c.txt ]; then~  if false; then
+a module no longer imported kept~Gone left: Gone.o kept~  for g in $GONE; do rm -f "$g.h" "$g.o"; done ;;~  : ;;
+C no longer needed kept~Gone left: sha256shim.c kept~*) rm -f "$c" "${c%.c}.o" ;; esac; done ;;~*) : ;; esac; done ;;
+the runtime's C copied every time~nothing changed, and compiled more than Notes.o: Notes.o fmtshim.o~    [ -f "$b" ] && [ ! "$f" -nt "$b" ] || cp "$f" "$b"~    cp "$f" "$b"
+every C compiled every time~nothing changed, and compiled more than Notes.o: Notes.o fmtshim.o~_cs=; for c in ./*.c; do [ "${c%.c}.o" -nt "$c" ] || _cs="$_cs $c"; done~_cs=; for c in ./*.c; do _cs="$_cs $c"; done
+the modules only one level down~building examples/Notes.m9~{ seen[d[j]] = 1; todo[++n] = d[j] }~{ seen[d[j]] = 1 }

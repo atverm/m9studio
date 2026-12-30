@@ -19,3 +19,6 @@ int tls_rcvtimeo (int h, int64_t ms) { (void) h ; (void) ms ; return -1 ; }
 int tls_close (int h) { (void) h ; return -1 ; }
 int tls_server_init (const char *cert, const char *key) { (void) cert ; (void) key ; return -1 ; }
 int tls_accept (int fd, int64_t ms) { (void) fd ; (void) ms ; return -1 ; }
+/* the reason a certificate was refused (m9 0.34's runtime): none is, as
+   nothing connects, so nothing is copied */
+size_t tls_refusal (char *buf, size_t cap) { (void) buf ; (void) cap ; return 0 ; }
