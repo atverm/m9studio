@@ -193,8 +193,10 @@ every property: brought over, or saying nothing here, or lost, with its
 value and the reason. A control M9 has none for becomes the nearest one,
 or a panel in the same place, and is listed.
 
-Of the 131,978 properties in the 885 forms that come with Lazarus 3.0,
-71% are brought over, 12% say nothing here and 17% are lost and listed.
+Of the 142,470 properties in the 929 forms that come with Lazarus 4.8,
+70% are brought over, 13% say nothing here and 17% are lost and listed
+(`test/import.sh` counts them). Every one of those forms imports and
+compiles.
 Code is not translated: only the form is.
 
 ## Build and run

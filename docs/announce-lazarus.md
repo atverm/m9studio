@@ -261,6 +261,62 @@ To try it first, take the files for your system from the release page
 - `m9studio-ide-...` is the IDE ready to run: unpack it and start
   `ide.sh`, or `m9ide.cmd` on Windows. It needs m9c to build programs.
 
+## FAQ
+
+**How do I start a new project?**
+
+In the IDE, choose File, New (Ctrl+N) and save a file whose name ends in
+`.project`, say `Hello.project`, in a new folder. The IDE writes the
+project, which names one form:
+
+```
+project Hello
+  form Main
+end
+```
+
+It also writes `Main.form`, an empty window, and the three modules made
+from them: `MainUi.m9` (the controls, written anew each time),
+`MainForm.m9` (your event handlers, never written over) and `Hello.m9`
+(the program, like a `.lpr`). Draw the form, double-click a control to
+get its handler, save, and run with F9. For a second window, make
+`Find.form` with Ctrl+N, then add a line `form Find` to the project.
+The same can be done without the IDE, with `m9form.sh` and
+`build-native.sh`; the README's FAQ shows how.
+
+**Can I open my Lazarus project?**
+
+Not as a whole yet. Import its forms one at a time
+(`sh m9import.sh unit1.lfm newfolder`), then name them in a project.
+The event handlers' Pascal comes along as comments, where the M9 is to
+go. Code is not translated; only the form is.
+
+**Do I need Free Pascal or Lazarus installed?**
+
+No. Each release has the LCL ready built for every system, and the
+install scripts take it from there. You need them only to build the
+library yourself (`install.sh --from-source`).
+
+**Is M9 a serious language, or an experiment?**
+
+M9 already does real work. At the ICOS Carbon Portal (ICOS CP) it runs:
+
+- the ICOS zarr proxy;
+- the ICOS MCP server, through which AI assistants reach ICOS data;
+- several atmospheric transport models, FLEXPART among them;
+- data processing routines;
+- the real-time service.
+
+M9 Studio is younger than the language, and the Status section above
+says what it still lacks.
+
+**Can my program run in a web browser?**
+
+Yes. The same forms and code build to WebAssembly (Shift+F9 in the
+IDE). Two things differ in a page. `ShowModal` does not wait, because
+a browser cannot, so what follows it in Lazarus goes in the calling
+form's `OnReturn`. `THREAD` and `TASK` are not available.
+
 ## More information
 
 - **M9 Studio:** source, documentation and releases at
