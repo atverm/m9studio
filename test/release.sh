@@ -164,4 +164,46 @@ linux-*)
   [ "$ask" = 403 ] || fail "CurveServer answered a request without its token ($ask)"
   said="$said; CurveServer served Curve's page and refused a request without its token" ;;
 esac
+# ---- the installer (examples/Setup) ----
+case $P in
+macos-*)
+  K=$R/m9studio-setup-$P-$VERSION.dmg
+  [ -f "$K" ] || fail "no installer for $P"
+  mkdir "$W/dmg"; hdiutil attach -quiet -nobrowse -readonly -mountpoint "$W/dmg" "$K" || fail "the installer's disk image does not open"
+  S="$W/dmg/M9 Studio Setup.app/Contents/MacOS"; ok=yes
+  for f in Setup SetupCmd UninstallCmd uninstall/Uninstall; do [ -x "$S/$f" ] || ok="no $f"; done
+  plutil -lint "$W/dmg/M9 Studio Setup.app/Contents/Info.plist" > "$W/f" 2>&1 || ok="its Info.plist"
+  [ "$ok" != yes ] || found "$S/Setup" "$S/uninstall/Uninstall" > "$W/f" 2>&1 || ok="a library"
+  hdiutil detach -quiet "$W/dmg" || :
+  [ "$ok" = yes ] || fail "the installer's M9 Studio Setup.app: $ok" "$W/f" ;;
+*)
+  K=$R/m9studio-setup-$P-$VERSION.tar.gz
+  [ -f "$K" ] || fail "no installer for $P"
+  mkdir "$W/setup"; tar -C "$W/setup" -xzf "$K"; S=$W/setup/m9studio-setup-$VERSION
+  for f in Setup SetupCmd UninstallCmd uninstall/Uninstall; do [ -x "$S/$f" ] || fail "the installer for $P has no $f"; done
+  found "$S/Setup" "$S/uninstall/Uninstall" > "$W/f" 2>&1 || fail "a library of the installer is missing" "$W/f" ;;
+esac
+said="$said; the installer: Setup, SetupCmd, UninstallCmd and the uninstaller's window, their libraries found"
+X=$R/m9studio-setup-windows-x86_64-$VERSION.exe
+if [ -f "$X" ]; then
+  # the starter, then the installer's folder as a tar.gz, then M9SETUP1
+  # and its length (examples/Setup/Unwrap.m9), read here as python reads it
+  python3 -I - "$X" "$VERSION" << 'PY' > "$W/x" 2>&1 || fail "the installer for Windows is not as Unwrap reads it" "$W/x"
+import io, sys, tarfile
+b = open(sys.argv[1], "rb").read(); v = sys.argv[2]
+assert b[:2] == b"MZ", "the starter is no Windows program"
+# it opens no console: its PE header says the windows subsystem (2), not
+# the console's (3) (build-windows.sh, M9WIN_WINDOWED=yes)
+pe = int.from_bytes(b[0x3C:0x40], "little")
+assert b[pe:pe + 4] == b"PE\0\0", "no PE header"
+sub = int.from_bytes(b[pe + 24 + 68:pe + 24 + 70], "little")
+assert sub == 2, "the starter opens a console (subsystem %d)" % sub
+assert b[-24:-16] == b"M9SETUP1", "no trailer"
+n = int(b[-16:]); assert 0 < n < len(b) - 24, "its length is wrong"
+names = set(tarfile.open(fileobj=io.BytesIO(b[-24 - n:-24])).getnames())
+for f in ["Setup.exe", "SetupCmd.exe", "UninstallCmd.exe", "uninstall/Uninstall.exe"]:
+    assert "m9studio-setup-%s/%s" % (v, f) in names, "no " + f
+PY
+  said="$said; the installer for Windows, one file: the starter (no console), the folder with the four programs, its trailer"
+fi
 echo "release $VERSION: $said"

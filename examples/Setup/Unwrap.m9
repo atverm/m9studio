@@ -1,0 +1,80 @@
+(* Unwrap is the starter of the installer for Windows, M9StudioSetup.exe
+   (docs/installer-plan.md, stage 4): one file to download, which holds
+   the installer's folder (Setup, SetupCmd, UninstallCmd, uninstall/) as a
+   tar.gz appended to this program, and after it a trailer of 24 bytes,
+   M9SETUP1 and the tar.gz's length in 16 decimal digits.
+   tools/release.sh, the part winsetup, makes it.
+
+     M9StudioSetup.exe [--extract DIR] [SETUP'S ARGUMENTS]
+
+   It unpacks the folder into a new one in the temporary folder, starts
+   Setup there with the arguments it was given, waits for it, and exits
+   as it did.  --extract DIR only unpacks, into DIR, and says so.  It is
+   linked to show no console (build-windows.sh, M9WIN_WINDOWED=yes), so
+   what it says is for the tests; a failure exits 1. *)
+
+MODULE Unwrap ;
+
+IMPORT Io ;
+IMPORT Seq ;
+IMPORT System ;
+IMPORT Text ;
+IMPORT Unpack ;
+IMPORT Zip ;
+
+CONST
+  Mark = 'M9SETUP1' ;
+  Trailer = 24 ;
+
+VAR
+  pool : POOL ;
+  exe, into, payload, setup : STR ;
+  tail, gz : SLICE OF BYTE ;
+  size, len, i, n : I64 ;
+  extract : BOOL ;
+  folders, files, programs : Seq.Strs ;
+  args : SLICE OF STR ;
+  r : System.Result ;
+
+BEGIN
+  exe := Text.Replace (System.Executable (pool), '\', '/') ;
+  extract := FALSE ; into := '' ;
+  n := 0 ;
+  args := NEW (pool, STR, Io.ArgCount ()) ;
+  i := 1 ;
+  WHILE i < Io.ArgCount () DO
+    IF Text.Eq (Io.Arg (pool, i), '--extract') AND (i + 1 < Io.ArgCount ()) THEN
+      extract := TRUE ; into := Text.Replace (Io.Arg (pool, i + 1), '\', '/') ; i := i + 1
+    ELSE args[n] := Io.Arg (pool, i) ; n := n + 1
+    END ;
+    i := i + 1
+  END ;
+  size := Io.FileSize (exe) ;
+  IF size < Trailer THEN Io.ErrLine ('unwrap: this program holds no installer') ; Io.Halt (1) END ;
+  tail := Io.ReadFileAt (pool, exe, size - Trailer, Trailer) ;
+  IF NOT Text.Eq (UTF (pool, SLICE (tail, 0, 8)), Mark) THEN Io.ErrLine ('unwrap: this program holds no installer') ; Io.Halt (1) END ;
+  len := Io.ParseI64 (UTF (pool, SLICE (tail, 8, 16))) ;
+  IF (len <= 0) OR (len > size - Trailer) THEN Io.ErrLine ('unwrap: the installer in this program is cut short') ; Io.Halt (1) END ;
+  gz := Io.ReadFileAt (pool, exe, size - Trailer - len, len) ;
+  IF NOT extract THEN
+    into := Text.Replace (Io.Env (pool, 'TEMP'), '\', '/') + $'/m9studio-setup-${System.ProcessId ()}'
+  END ;
+  Io.MkDirs (into) ;
+  payload := into + '/setup.tar.gz' ;
+  Io.WriteFileBytes (payload, gz) ;
+  Unpack.TarGz (pool, payload, into, folders, files, programs) ;
+  IF NOT Io.Remove (payload) THEN Io.ErrLine ('unwrap: cannot remove ' + payload) END ;
+  Io.WriteLine ($'unwrap: ${files.n} files in ${into}') ;
+  IF extract THEN Io.Halt (0) END ;
+  setup := into + '/Setup.exe' ;
+  IF NOT Io.Exists (setup) THEN Io.ErrLine ('unwrap: there is no Setup.exe in the installer') ; Io.Halt (1) END ;
+  r := System.Exec (pool, setup, SLICE (args, 0, n), '', NEW (pool, STR, 0)) ;
+  Io.Write (r.out) ;
+  Io.Halt (r.status)
+EXCEPT
+| Io.IOError (p) : Io.ErrLine ('unwrap: ' + p + ' cannot be read or written') ; Io.Halt (1)
+| Unpack.Bad (why) : Io.ErrLine ('unwrap: ' + why) ; Io.Halt (1)
+| Zip.Error (msg) : Io.ErrLine ('unwrap: ' + msg) ; Io.Halt (1)
+| ValueRange : Io.ErrLine ('unwrap: a name or a number is not as it should be') ; Io.Halt (1)
+| IndexError : Io.ErrLine ('unwrap: the installer in this program is not as it should be') ; Io.Halt (1)
+END Unwrap.

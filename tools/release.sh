@@ -19,6 +19,14 @@
 #   winapps   m9studio-apps-windows-x86_64-VERSION.zip, as apps, for Windows
 #   web       m9studio-web-VERSION.tar.gz, the examples ($PAGES) as web
 #             pages, a folder each, for any web server
+#   setup     the installer of this system (examples/Setup): Setup with its
+#             library, SetupCmd and UninstallCmd beside it, the
+#             uninstaller's window in uninstall/; on Linux
+#             m9studio-setup-PLATFORM-VERSION.tar.gz, on macOS
+#             m9studio-setup-PLATFORM-VERSION.dmg with M9 Studio Setup.app
+#   winsetup  m9studio-setup-windows-x86_64-VERSION.exe, one file: the
+#             starter (examples/Setup/Unwrap.m9), the installer's folder as
+#             a tar.gz after it, and a trailer, M9SETUP1 and its length
 #   sums      SHA256SUMS of all the files there
 # A tree with lib/PLATFORM/ in it builds programs without Free Pascal
 # (build-native.sh, build-windows.sh); install.sh puts it there.
@@ -181,9 +189,51 @@ for what in "$@"; do
     pack "$R/m9studio-web-$VERSION.tar.gz" "$T" "m9studio-web-$VERSION"
     say "m9studio-web: $(ls "$A" | tr '\n' ' ')"
     rm -rf "$T" ;;
+  setup)
+    P=$(platform); T=$(mktemp -d)
+    for p in Setup Uninstall; do
+      M9STUDIO_OUT=$T/out sh build-native.sh examples/Setup/$p.project > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+    done
+    case $P in
+    macos-*) A="$T/dmg/M9 Studio Setup.app"; D=$A/Contents/MacOS ;;
+    *) D=$T/m9studio-setup-$VERSION ;;
+    esac
+    mkdir -p "$D/uninstall" "$T/cmd"
+    cp "$T/out/native/Setup" "$T/out/native"/libm9gui.* "$D/"
+    cp "$T/out/native/Uninstall" "$T/out/native"/libm9gui.* "$D/uninstall/"
+    for p in SetupCmd UninstallCmd; do
+      ( cd "$T/cmd" && "${M9C:-m9c}" --make -I "$HERE/examples/Setup" -o $p "$HERE/examples/Setup/$p.m9" ) > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+      cp "$T/cmd/$p" "$D/"
+    done
+    case $P in
+    macos-*)
+      mkdir -p "$A/Contents/Resources"; cp ide/icon/m9studio.icns "$A/Contents/Resources/"
+      printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n  <key>CFBundleName</key><string>M9 Studio Setup</string>\n  <key>CFBundleIdentifier</key><string>io.github.atverm.m9studio.setup</string>\n  <key>CFBundleExecutable</key><string>Setup</string>\n  <key>CFBundleIconFile</key><string>m9studio</string>\n  <key>CFBundlePackageType</key><string>APPL</string>\n  <key>CFBundleShortVersionString</key><string>%s</string>\n  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n</dict>\n</plist>\n' "$VERSION" > "$A/Contents/Info.plist"
+      rm -f "$R/m9studio-setup-$P-$VERSION.dmg"
+      COPYFILE_DISABLE=1 hdiutil create -quiet -volname "M9 Studio $VERSION" -srcfolder "$T/dmg" -format UDZO "$R/m9studio-setup-$P-$VERSION.dmg"
+      say "m9studio-setup-$P-$VERSION.dmg: M9 Studio Setup.app" ;;
+    *)
+      pack "$R/m9studio-setup-$P-$VERSION.tar.gz" "$T" "m9studio-setup-$VERSION"
+      say "m9studio-setup-$P: $(ls "$D" | tr '\n' ' ')" ;;
+    esac
+    rm -rf "$T" ;;
+  winsetup)
+    T=$(mktemp -d); D=$T/m9studio-setup-$VERSION; mkdir -p "$D/uninstall"
+    for p in Setup.project SetupCmd.m9 UninstallCmd.m9 Uninstall.project; do
+      M9STUDIO_OUT=$T/out sh build-windows.sh examples/Setup/$p > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+    done
+    cp -R "$T/out/windows/Setup/." "$T/out/windows/SetupCmd/." "$T/out/windows/UninstallCmd/." "$D/"
+    cp -R "$T/out/windows/Uninstall/." "$D/uninstall/"
+    # the starter, which opens no console
+    M9STUDIO_OUT=$T/out M9WIN_WINDOWED=yes sh build-windows.sh examples/Setup/Unwrap.m9 > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+    pack "$T/payload.tar.gz" "$T" "m9studio-setup-$VERSION"
+    n=$(wc -c < "$T/payload.tar.gz" | tr -d ' ')
+    { cat "$T/out/windows/Unwrap/Unwrap.exe" "$T/payload.tar.gz"; printf 'M9SETUP1%016d' "$n"; } > "$R/m9studio-setup-windows-x86_64-$VERSION.exe"
+    say "m9studio-setup-windows-x86_64-$VERSION.exe: the starter and $(ls "$D" | tr '\n' ' ')"
+    rm -rf "$T" ;;
   sums)
     cd "$R"
-    F=$(ls m9studio-*.tar.gz m9studio-*.zip 2> /dev/null)
+    F=$(ls m9studio-*.tar.gz m9studio-*.zip m9studio-*.exe m9studio-*.dmg 2> /dev/null)
     if command -v sha256sum > /dev/null; then sha256sum $F > SHA256SUMS
     else shasum -a 256 $F > SHA256SUMS; fi
     say "SHA256SUMS of $(wc -l < SHA256SUMS | tr -d ' ') files" ;;

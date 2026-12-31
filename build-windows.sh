@@ -169,7 +169,10 @@ _cs=; for c in ./*.c; do [ "${c%.c}.o" -nt "$c" ] || _cs="$_cs $c"; done
   xargs -P "$J" -I{} sh -c '$CC64 -std=gnu11 -O2 -w $CDEF -iquote "$M9RUNTIME" -iquote . -c "$1"' sh {}
 if [ -n "$CONSOLE" ]; then
   rm -f manifest.o
-  $CC64 ./*.o $EXTRA $STATIC $LIBS -s -o "$OUT/$NAME.exe"
+  # M9WIN_WINDOWED=yes: a program with no window of its own that is started
+  # from the desktop, which is not to open a console (the installer's
+  # starter, examples/Setup/Unwrap.m9)
+  $CC64 ./*.o $EXTRA $STATIC $LIBS -s ${M9WIN_WINDOWED:+$WINDOWS} -o "$OUT/$NAME.exe"
 else
   if command -v $RC64 > /dev/null; then
     echo "1 24 \"$HERE/native/m9gui.manifest\"" > manifest.rc

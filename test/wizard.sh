@@ -28,16 +28,23 @@ fail () { echo "wizard: FAIL: $1"; [ ! -f "${2:-}" ] || grep -v 'GLib\|Gtk-CRITI
 case $P in linux-*) ;; *) echo "wizard: skipped: the windows are driven on Linux"; exit 77 ;; esac
 ls "$R"/m9studio-ide-$P-*.tar.gz > /dev/null 2>&1 || fail "no ready-built Studio for $P in $R"
 
-# ---- built, and laid out as the release gives them
-L=$W/setup; mkdir -p "$L/uninstall"
-for p in Setup Uninstall; do
-  sh build-native.sh examples/Setup/$p.project > "$W/$p.make" 2>&1 || fail "building $p" "$W/$p.make"
-done
-cp build/native/Setup build/native/libm9gui.so "$L/"
-cp build/native/Uninstall build/native/libm9gui.so "$L/uninstall/"
-for p in SetupCmd UninstallCmd; do
-  ( cd "$L" && "$M9C" --make -I "$HERE/examples/Setup" -o $p "$HERE/examples/Setup/$p.m9" ) > "$W/$p.make" 2>&1 || fail "building $p" "$W/$p.make"
-done
+# ---- the release's installer (tools/release.sh setup), else built here
+# and laid out as the release gives them
+L=$W/setup
+if [ -f "$R/m9studio-setup-$P-$VERSION.tar.gz" ]; then
+  tar -C "$W" -xzf "$R/m9studio-setup-$P-$VERSION.tar.gz"; mv "$W/m9studio-setup-$VERSION" "$L"; from="the release's installer"
+else
+  mkdir -p "$L/uninstall"
+  for p in Setup Uninstall; do
+    sh build-native.sh examples/Setup/$p.project > "$W/$p.make" 2>&1 || fail "building $p" "$W/$p.make"
+  done
+  cp build/native/Setup build/native/libm9gui.so "$L/"
+  cp build/native/Uninstall build/native/libm9gui.so "$L/uninstall/"
+  for p in SetupCmd UninstallCmd; do
+    ( cd "$L" && "$M9C" --make -I "$HERE/examples/Setup" -o $p "$HERE/examples/Setup/$p.m9" ) > "$W/$p.make" 2>&1 || fail "building $p" "$W/$p.make"
+  done
+  from="built here"
+fi
 
 snap () { ( cd "$1" && find . -print | sort | while IFS= read -r f; do
   if [ -L "$f" ]; then printf '%s\t-> %s\n' "$f" "$(readlink "$f")"; elif [ -f "$f" ]; then printf '%s\t%s\n' "$f" "$(cksum < "$f")"; else printf '%s/\n' "$f"; fi
@@ -116,4 +123,4 @@ snap "$H" "$W/after3"
 desk () { grep -v -e '^\./\.config/ibus' -e '^\./\.local/share/gvfs-metadata' -e '^\./\.cache' "$1"; }    # the desktop's own, masked
 desk "$W/before3" > "$W/b3"; desk "$W/after3" > "$W/a3"
 diff "$W/b3" "$W/a3" > "$W/d3" || fail "Cancel wrote something" "$W/d3"
-echo "wizard: $said; Cancel on the first page wrote nothing (masked: ~/.config/ibus, ~/.local/share/gvfs-metadata, ~/.cache, the desktop's own)"
+echo "wizard: the programs $from; $said; Cancel on the first page wrote nothing (masked: ~/.config/ibus, ~/.local/share/gvfs-metadata, ~/.cache, the desktop's own)"

@@ -1,9 +1,11 @@
 # An installer and an uninstaller for M9 Studio
 
-A plan. Stages 1 to 3 are built (2026-12-31): the IDE reads the folders,
-and the installer and uninstaller work, with and without a window, on
-Linux, macOS and Windows. Stage 4, the packaging, is next. The decisions
-at the end were taken as recommended.
+A plan. Stages 1 to 4 are built (2026-12-31): the IDE reads the folders,
+the installer and uninstaller work, with and without a window, on Linux,
+macOS and Windows, and each release carries them packaged
+(m9studio-setup-PLATFORM-VERSION: a tarball for Linux, a disk image for
+macOS, one .exe for Windows). Stage 5, the small install scripts, is
+next. The decisions at the end were taken as recommended.
 
 ## The aim
 

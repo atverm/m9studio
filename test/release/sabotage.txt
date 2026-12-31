@@ -1,4 +1,4 @@
-# what~a text the failed run must show~file~text in it (once)~its replacement~the parts made again~the gate (release, install, winready or installwin)
+# what~a text the failed run must show~file~text in it (once)~its replacement~the parts made again~the gate (release, install, winready, installwin or wizardwin)
 the examples' library left out~a library of the examples is missing~tools/release.sh~        for l in "$T/out/native"/libm9gui.* "$T/out/native/map"; do~        for l in "$T/out/native/map"; do~apps~release
 CurveServer not among the examples~have no CurveServer/CurveServer~tools/release.sh~    for p in $APPS examples/Curve/CurveServer.m9; do~    for p in $APPS; do~apps~release
 the example Mean otherwise than its source~the example Mean: not what~examples/MeanForm.m9~    Say ('cleared')~    Say ('emptied')~apps~release
@@ -17,3 +17,7 @@ the menu entry with no PNG icon~is no PNG~install.sh~Icon=%s/current/ide/icon/m9
 the menu entry not starting launch.sh~does not start launch.sh~install.sh~Exec="%s"~Exec=%s~source~install
 the Windows program's map folder not copied~Curve in the installed Studio~build-native.sh~  cp -R -u "$TO/windows/$NAME/"* "$TO/native/"~  cp -u "$TO/windows/$NAME/"* "$TO/native/" || :~source~installwin
 the desktop's shortcut without the icon~the desktop's shortcut~install.ps1~  $s.IconLocation = "$D\ide\icon\m9studio.ico,0"~  $s.IconLocation = "$D\build\native\Ide.exe,0"~source~installwin
+the installer without the uninstaller's window~the installer for linux-arm64 has no uninstall/Uninstall~tools/release.sh~    cp "$T/out/native/Uninstall" "$T/out/native"/libm9gui.* "$D/uninstall/"~    :~setup~release
+the Windows starter opening a console~the starter opens a console~tools/release.sh~    M9STUDIO_OUT=$T/out M9WIN_WINDOWED=yes sh build-windows.sh examples/Setup/Unwrap.m9~    M9STUDIO_OUT=$T/out sh build-windows.sh examples/Setup/Unwrap.m9~winsetup~release
+the Windows installer's trailer wrong~is not as Unwrap reads it~tools/release.sh~printf 'M9SETUP1%016d' "$n"~printf 'M9SETUP1%016d' "$((n + 1))"~winsetup~release
+the starter not starting Setup~wizardwin: FAIL: M9StudioSetup.exe~examples/Setup/Unwrap.m9~  setup := into + '/Setup.exe' ;~  setup := into + '/Setp.exe' ;~winsetup~wizardwin

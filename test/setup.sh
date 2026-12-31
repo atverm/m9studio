@@ -35,12 +35,21 @@ A=$(ls "$R"/m9studio-ide-$P-*.tar.gz 2> /dev/null | head -1)
 [ -n "$A" ] || fail "no ready-built Studio for $P in $R"
 command -v python3 > /dev/null || { echo "setup: skipped, no python3"; exit 77; }
 
-# ---- the two programs
+# ---- the two programs: from the release's installer, as a user has them
+# (tools/release.sh setup), else built here
 mkdir "$W/bin"
-for p in SetupCmd UninstallCmd; do
-  ( cd "$W/bin" && "$M9C" --make -I "$HERE/examples/Setup" -o $p "$HERE/examples/Setup/$p.m9" ) > "$W/$p.make" 2>&1 ||
-    fail "building $p" "$W/$p.make"
-done
+if [ -f "$R/m9studio-setup-$P-$VERSION.tar.gz" ]; then
+  tar -C "$W" -xzf "$R/m9studio-setup-$P-$VERSION.tar.gz"; cp -R "$W/m9studio-setup-$VERSION/." "$W/bin/"; from="the release's installer"
+elif [ -f "$R/m9studio-setup-$P-$VERSION.dmg" ]; then
+  mkdir "$W/dmg"; hdiutil attach -quiet -nobrowse -readonly -mountpoint "$W/dmg" "$R/m9studio-setup-$P-$VERSION.dmg" || fail "the installer's disk image does not open"
+  cp -R "$W/dmg/M9 Studio Setup.app/Contents/MacOS/." "$W/bin/"; hdiutil detach -quiet "$W/dmg" || :; from="the release's installer"
+else
+  for p in SetupCmd UninstallCmd; do
+    ( cd "$W/bin" && "$M9C" --make -I "$HERE/examples/Setup" -o $p "$HERE/examples/Setup/$p.m9" ) > "$W/$p.make" 2>&1 ||
+      fail "building $p" "$W/$p.make"
+  done
+  from="built here"
+fi
 
 # ---- the release, and a copy with one octet changed in the ready Studio
 mkdir "$W/good" "$W/bad"
@@ -161,4 +170,4 @@ if ( export HOME=$H PATH=$W/nobin; unset M9C; "$W/bin/SetupCmd" --from "$W/good"
 grep -q "there is no m9c" "$W/log4" || fail "with no m9c it did not say so" "$W/log4"
 snap "$H" "$W/after4"; diff "$W/before4" "$W/after4" > "$W/d4" || fail "with no m9c something was written" "$W/d4"
 
-echo "setup: $said; a changed Studio refused and with no m9c refused, nothing written (masked: ~/.config/ibus, ~/.local/share/gvfs-metadata, ~/.cache, the desktop's own)"
+echo "setup: SetupCmd and UninstallCmd $from; $said; a changed Studio refused and with no m9c refused, nothing written (masked: ~/.config/ibus, ~/.local/share/gvfs-metadata, ~/.cache, the desktop's own)"

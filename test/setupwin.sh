@@ -32,10 +32,31 @@ Z=$(ls "$R"/m9studio-ide-windows-x86_64-*.zip 2> /dev/null | head -1)
 ID=$$-$(date +%s); C=C:/m9try/setupwin-$ID; X=$C/x; W=$(mktemp -d)
 KEY="HKCU\\Software\\M9SetupTest\\$ID"
 on "New-Item -ItemType Directory -Force '$C/src','$C/rel','$C/bad','$X/desk','$X/appdata' | Out-Null" > /dev/null
-for p in SetupCmd UninstallCmd; do
-  sh build-windows.sh examples/Setup/$p.m9 > "$W/$p.make" 2>&1 || fail "building $p for Windows" "$W/$p.make"
-  scp -q -o BatchMode=yes build/windows/$p/* "$HOST:$C/src/" || fail "copying $p to $HOST"
-done
+# the release's installer for Windows, one file: its folder unpacked here
+# as Unwrap does (the trailer M9SETUP1 and the tar.gz's length)
+unwrap () {      # unwrap EXE DIR
+  python3 -I - "$1" "$2" << 'PY'
+import io, sys, tarfile
+b = open(sys.argv[1], "rb").read(); n = int(b[-16:])
+assert b[-24:-16] == b"M9SETUP1"
+t = tarfile.open(fileobj=io.BytesIO(b[-24 - n:-24]))
+for m in t.getmembers():
+    assert not m.name.startswith("/") and ".." not in m.name.split("/")
+t.extractall(sys.argv[2])
+PY
+}
+E=$(ls "$R"/m9studio-setup-windows-x86_64-*.exe 2> /dev/null | head -1)
+if [ -n "$E" ]; then
+  unwrap "$E" "$W/pkg" > "$W/unwrap" 2>&1 || fail "the installer for Windows does not unpack" "$W/unwrap"
+  scp -q -o BatchMode=yes -r "$W"/pkg/m9studio-setup-*/. "$HOST:$C/src/" || fail "copying the installer to $HOST"
+  from="from the release's M9StudioSetup"
+else
+  for p in SetupCmd UninstallCmd; do
+    sh build-windows.sh examples/Setup/$p.m9 > "$W/$p.make" 2>&1 || fail "building $p for Windows" "$W/$p.make"
+    scp -q -o BatchMode=yes build/windows/$p/* "$HOST:$C/src/" || fail "copying $p to $HOST"
+  done
+  from="built here for Windows"
+fi
 scp -q -o BatchMode=yes "$R/SHA256SUMS" "$Z" "$HOST:$C/rel/" || fail "copying the release to $HOST"
 on "Copy-Item '$C/rel/*' '$C/bad/'; \$f = (Get-ChildItem '$C/bad/*.zip').FullName; \$b = [IO.File]::ReadAllBytes(\$f); \$b[100] = \$b[100] -bxor 1; [IO.File]::WriteAllBytes(\$f, \$b)" > /dev/null
 
@@ -70,9 +91,12 @@ for lnk in "$X/desk/M9 Studio.lnk" "$X/appdata/Microsoft/Windows/Start Menu/Prog
             (Resolve-Path \$s.WorkingDirectory).Path -eq (Resolve-Path '$X/proj').Path")
   [ "$(echo $got)" = "True True True True" ] || fail "$lnk: its target, icon and folder: $(echo $got)" "$W/install"
 done
-got=$(on "(reg query '$KEY' /v UninstallString | Select-String 'UninstallCmd.exe') -ne \$null")
-[ "$got" = True ] || fail "the key $KEY does not name the uninstaller: $got" "$W/install"
-said="on $HOST, built here for Windows: $n entries in installed.txt, each there; m9studio.conf names the folders; the examples copied; the desktop's and Start menu's shortcuts start launch.cmd with the icon, in the projects folder; the key names the uninstaller"
+# Uninstall runs the uninstaller's window when it came with the installer,
+# else UninstallCmd; its quiet form always UninstallCmd
+want=UninstallCmd.exe; [ -z "$E" ] || want='uninstall\\Uninstall.exe'
+got=$(on "(reg query '$KEY' /v UninstallString | Select-String '$want') -ne \$null; (reg query '$KEY' /v QuietUninstallString | Select-String 'UninstallCmd.exe') -ne \$null")
+[ "$(echo $got)" = "True True" ] || fail "the key does not name the uninstallers: $(echo $got)" "$W/install"
+said="on $HOST, $from: $n entries in installed.txt, each there; m9studio.conf names the folders; the examples copied; the desktop's and Start menu's shortcuts start launch.cmd with the icon, in the projects folder; the key names the uninstallers"
 
 # ---- removed, from the installation folder
 on "Set-Content -Path '$X/inst/mine.txt' -Value mine" > /dev/null

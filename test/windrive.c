@@ -17,6 +17,7 @@
    Without one the program starts as it always did. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <tlhelp32.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,11 +69,25 @@ static void fail (const char *what, const char *arg)
   print (out); exit (1);
 }
 
+/* the program's, or of a program it started: a starter that unpacks the
+   real one and starts it (examples/Setup/Unwrap.m9) */
+static int ours (DWORD pid)
+{
+  HANDLE snap; PROCESSENTRY32 e; DWORD parent = 0;
+  if (pid == child.dwProcessId) return 1;
+  snap = CreateToolhelp32Snapshot (TH32CS_SNAPPROCESS, 0);
+  if (snap == INVALID_HANDLE_VALUE) return 0;
+  e.dwSize = sizeof e;
+  if (Process32First (snap, &e)) do { if (e.th32ProcessID == pid) { parent = e.th32ParentProcessID; break; } } while (Process32Next (snap, &e));
+  CloseHandle (snap);
+  return parent == child.dwProcessId;
+}
+
 static BOOL CALLBACK look (HWND h, LPARAM dialog)
 {
   DWORD pid; char s[32];
   GetWindowThreadProcessId (h, &pid);
-  if (pid != child.dwProcessId || !IsWindowVisible (h)) return TRUE;
+  if (!IsWindowVisible (h) || !ours (pid)) return TRUE;
   if (dialog) { GetClassNameA (h, s, sizeof s); if (strcmp (s, "#32770")) return TRUE; }
   else if (titled) { char t[256]; GetWindowTextA (h, t, sizeof t); if (strcmp (t, titled)) return TRUE; }
   else { GetWindowTextA (h, s, sizeof s); if (strncmp (s, "M9", 2)) return TRUE; }

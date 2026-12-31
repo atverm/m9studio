@@ -28,19 +28,49 @@ command -v x86_64-w64-mingw32-gcc > /dev/null || { echo "wizardwin: skipped: no 
 W=$(mktemp -d); ID=$$-$(date +%s); NAME=wizwin-$ID; C=C:/m9try/$NAME; HOMEW=$C/home
 KEY="HKCU\\Software\\M9SetupTest\\$ID"
 
-# ---- built here, laid out as the release gives them
+# the release's installer for Windows, one file: its folder unpacked here
+# as Unwrap does (the trailer M9SETUP1 and the tar.gz's length)
+unwrap () {      # unwrap EXE DIR
+  python3 -I - "$1" "$2" << 'PY'
+import io, sys, tarfile
+b = open(sys.argv[1], "rb").read(); n = int(b[-16:])
+assert b[-24:-16] == b"M9SETUP1"
+t = tarfile.open(fileobj=io.BytesIO(b[-24 - n:-24]))
+for m in t.getmembers():
+    assert not m.name.startswith("/") and ".." not in m.name.split("/")
+t.extractall(sys.argv[2])
+PY
+}
+# ---- the release's installer, else built here and laid out as it gives them
 L=$W/$NAME; mkdir -p "$L/uninstall" "$L/rel" "$L/home/Desktop" "$L/home/Documents" "$L/home/AppData/Local" "$L/home/AppData/Roaming"
-for p in Setup.project SetupCmd.m9 UninstallCmd.m9 Uninstall.project; do
-  sh build-windows.sh examples/Setup/$p > "$W/$p.make" 2>&1 || fail "building $p for Windows" "$W/$p.make"
-done
-cp build/windows/Setup/* build/windows/SetupCmd/* build/windows/UninstallCmd/* "$L/"
-cp build/windows/Uninstall/* "$L/uninstall/"
+E=$(ls "$R"/m9studio-setup-windows-x86_64-*.exe 2> /dev/null | head -1)
+if [ -n "$E" ]; then
+  unwrap "$E" "$W/pkg" > "$W/unwrap" 2>&1 || fail "the installer for Windows does not unpack" "$W/unwrap"
+  cp -R "$W"/pkg/m9studio-setup-*/. "$L/"; cp "$E" "$L/M9StudioSetup.exe"; from="the release's M9StudioSetup"
+else
+  for p in Setup.project SetupCmd.m9 UninstallCmd.m9 Uninstall.project; do
+    sh build-windows.sh examples/Setup/$p > "$W/$p.make" 2>&1 || fail "building $p for Windows" "$W/$p.make"
+  done
+  cp build/windows/Setup/* build/windows/SetupCmd/* build/windows/UninstallCmd/* "$L/"
+  cp build/windows/Uninstall/* "$L/uninstall/"; from="built here"
+fi
 cp "$R/SHA256SUMS" "$Z" "$L/rel/"
 x86_64-w64-mingw32-gcc -O1 -w test/windrive.c -lgdi32 -o "$L/windrive.exe" 2> "$W/windrive.make" || fail "building windrive" "$W/windrive.make"
 printf '%s\n' "USERPROFILE=$HOMEW" "LOCALAPPDATA=$HOMEW/AppData/Local" "APPDATA=$HOMEW/AppData/Roaming" \
   "M9SETUP_KEY=$KEY" "M9SETUP_FROM=$C/rel" "M9C=$WM9C" | tr / '\\' > "$L/env.txt"
 
 snap () { on "Get-ChildItem -Recurse -Force '$HOMEW' | ForEach-Object { \$_.FullName.Substring((Resolve-Path '$HOMEW').Path.Length).Replace('\\', '/') + \$(if (\$_.PSIsContainer) { '/' } else { ' ' + \$_.Length }) } | Sort-Object" > "$1"; }
+
+# ---- the one file, as a double-click starts it: it unpacks the folder into
+# the temporary folder and starts Setup there, whose window is seen (a
+# window of the starter's child), and Cancel ends both; what Setup said
+# comes back through the starter
+if [ -f "$L/M9StudioSetup.exe" ]; then
+  printf 'click 541 383\n' > "$W/start.steps"
+  sh test/winvm.sh "$L" M9StudioSetup.exe "$W/start.steps" > "$W/start.out" 2> "$W/start.err" || fail "M9StudioSetup.exe on $HOST" "$W/start.err"
+  grep -qx 'wizard: cancelled, nothing changed' "$W/start.out" || fail "M9StudioSetup.exe did not start Setup, or Cancel was not heard" "$W/start.out"
+  said0="M9StudioSetup.exe unpacked the installer and started Setup, whose window took Cancel; "
+fi
 
 # ---- wizard
 cat > "$W/wizard.steps" << 'EOF'
@@ -67,7 +97,7 @@ got=$(on "\$bad = 0; foreach (\$l in Get-Content '$DATA/installed.txt') { \$k, \
           Test-Path '$HOMEW/Desktop/M9 Studio.lnk'; Test-Path '$HOMEW/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/M9 Studio.lnk';
           (reg query '$KEY' /v UninstallString | Select-String 'uninstall\\\\Uninstall.exe') -ne \$null")
 [ "$(echo $got)" = "missing=0 True True True" ] || fail "after the wizard: the list's entries, the two shortcuts, the key: $(echo $got)" "$W/wizard.out"
-said="on $HOST: the wizard, Next through its pages, installed into the run's home: every entry of installed.txt there, the desktop's and Start menu's shortcuts, the key naming the uninstaller's window; no IDE started"
+said="on $HOST, $from: ${said0:-}the wizard, Next through its pages, installed into the run's home: every entry of installed.txt there, the desktop's and Start menu's shortcuts, the key naming the uninstaller's window; no IDE started"
 
 # ---- remover, where it is installed
 snap "$W/before"

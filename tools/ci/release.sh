@@ -3,8 +3,8 @@
 # releases are made (docs/install-plan.md, step 1), not on GitHub's:
 #
 #   the Mac      the source tarball of HEAD, and the macOS libraries,
-#                ready-built Studio and examples (tools/release.sh source
-#                lib ide apps), with the m9c M9C names
+#                ready-built Studio, examples and installer (tools/release.sh
+#                source lib ide apps setup), with the m9c M9C names
 #   arm64vm      the same for Linux arm64 and, cross, for Windows, and the
 #                pages (web), built from the same commit (git archive),
 #                with its m9c (M9_CI_VM_M9C, else the m9c installed there)
@@ -29,6 +29,8 @@ VM=${M9_CI_VM:-arm64vm}
 X86=${M9_CI_X86:-zoefii_home}
 VMC=${M9_CI_VM_M9C:-m9c}; XC=${M9_CI_X86_M9C:-m9c}
 WIN=${M9_CI_WIN:-alex@192.168.64.6}
+# the gates' scratch on arm64vm: on disk, as its /tmp is small and in memory
+VMTMP=${M9_CI_VM_TMP:-\$HOME/w/tmp-ci}
 V=$(cat VERSION); C=$(git rev-parse --short HEAD)
 R=$HERE/build/release/$V
 say () { echo "ci: $*"; }
@@ -41,7 +43,7 @@ if [ -e "$R" ]; then n=1; while [ -e "$R.old$n" ]; do n=$((n+1)); done; mv "$R" 
 
 # ---- the Mac
 say "the Mac: the source tarball of $C, and the macOS libraries, Studio and examples"
-sh tools/release.sh source lib ide apps > "$L/mac" 2>&1 || fail "the Mac's part" "$L/mac"
+sh tools/release.sh source lib ide apps setup > "$L/mac" 2>&1 || fail "the Mac's part" "$L/mac"
 
 # ---- arm64vm: the same commit, its own folder
 say "$VM: the Linux arm64 and Windows libraries, Studios and examples of $C, and the pages"
@@ -49,21 +51,22 @@ ssh "$VM" "sudo -n date -u -s '$(date -u '+%Y-%m-%d %H:%M:%S')'" > /dev/null 2>&
 D=w/ci/m9studio-$C
 git archive --format=tar HEAD | ssh "$VM" "mkdir -p $D && tar -C $D -xf -" || fail "copying $C to $VM"
 COPYFILE_DISABLE=1 tar --no-xattrs -C build -cf - mapdata | ssh "$VM" "mkdir -p $D/build && tar -C $D/build -xf -" || fail "copying the map files to $VM"
-ssh "$VM" "cd $D && M9C=$VMC LAZARUS=\$HOME/w/m9studio/build/lazarus sh tools/release.sh lib windows ide apps winide winapps web" > "$L/vm" 2>&1 ||
+ssh "$VM" "cd $D && M9C=$VMC LAZARUS=\$HOME/w/m9studio/build/lazarus sh tools/release.sh lib windows ide apps winide winapps web setup winsetup" > "$L/vm" 2>&1 ||
   fail "$VM's part" "$L/vm"
-for f in lib-linux-arm64 lib-windows-x86_64 ide-linux-arm64 apps-linux-arm64 web; do
+for f in lib-linux-arm64 lib-windows-x86_64 ide-linux-arm64 apps-linux-arm64 web setup-linux-arm64; do
   scp -q "$VM:$D/build/release/$V/m9studio-$f-$V.tar.gz" "$R/" || fail "bringing m9studio-$f from $VM"
 done
 for f in ide-windows-x86_64 apps-windows-x86_64; do
   scp -q "$VM:$D/build/release/$V/m9studio-$f-$V.zip" "$R/" || fail "bringing m9studio-$f from $VM"
 done
+scp -q "$VM:$D/build/release/$V/m9studio-setup-windows-x86_64-$V.exe" "$R/" || fail "bringing m9studio-setup-windows-x86_64 from $VM"
 say "$X86: the Linux x86_64 libraries, Studio and examples of $C"
 X=w/m9ci/m9studio-$C
 git archive --format=tar HEAD | ssh "$X86" "mkdir -p $X && tar -C $X -xf -" || fail "copying $C to $X86"
 COPYFILE_DISABLE=1 tar --no-xattrs -C build -cf - mapdata | ssh "$X86" "mkdir -p $X/build && tar -C $X/build -xf -" || fail "copying the map files to $X86"
-ssh "$X86" "cd $X && M9C=$XC LAZARUS=\$HOME/w/m9ci/m9studio/build/lazarus sh tools/release.sh lib ide apps" > "$L/x86" 2>&1 ||
+ssh "$X86" "cd $X && M9C=$XC LAZARUS=\$HOME/w/m9ci/m9studio/build/lazarus sh tools/release.sh lib ide apps setup" > "$L/x86" 2>&1 ||
   fail "$X86's part" "$L/x86"
-for f in lib ide apps; do
+for f in lib ide apps setup; do
   scp -q "$X86:$X/build/release/$V/m9studio-$f-linux-x86_64-$V.tar.gz" "$R/" || fail "bringing m9studio-$f-linux-x86_64 from $X86"
 done
 sh tools/release.sh sums > "$L/sums" 2>&1 || fail "the sums" "$L/sums"
@@ -74,7 +77,7 @@ say "the gates: test/release.sh and test/install.sh, here and on $VM"
 sh test/release.sh "$R" > "$L/rel" 2>&1 || fail "test/release.sh on the Mac" "$L/rel"
 sh test/install.sh "$R" > "$L/inst" 2>&1 || fail "test/install.sh on the Mac" "$L/inst"
 ssh "$VM" "mkdir -p $D/build/release/$V" && scp -q "$R"/* "$VM:$D/build/release/$V/" || fail "the files to $VM"
-ssh "$VM" "cd $D && export M9C=$VMC LAZARUS=\$HOME/w/m9studio/build/lazarus PLAYWRIGHT=\${PLAYWRIGHT:-/opt/pw/node_modules/playwright} && sh test/release.sh build/release/$V && sh test/install.sh build/release/$V" > "$L/vmgates" 2>&1 ||
+ssh "$VM" "mkdir -p $VMTMP && cd $D && export TMPDIR=$VMTMP M9C=$VMC LAZARUS=\$HOME/w/m9studio/build/lazarus PLAYWRIGHT=\${PLAYWRIGHT:-/opt/pw/node_modules/playwright} && sh test/release.sh build/release/$V && sh test/install.sh build/release/$V" > "$L/vmgates" 2>&1 ||
   fail "the gates on $VM" "$L/vmgates"
 ssh "$X86" "mkdir -p $X/build/release/$V" && scp -q "$R"/* "$X86:$X/build/release/$V/" || fail "the files to $X86"
 # Windows is tried on win11 (test/winrun.sh), never under the Wine a host may have
@@ -82,7 +85,7 @@ ssh "$X86" "cd $X && export M9C=$XC LAZARUS=\$HOME/w/m9ci/m9studio/build/lazarus
   fail "the gates on $X86" "$L/x86gates"
 if [ "$WIN" = no ]; then say "win11 not tried (M9_CI_WIN=no)"; echo "winready: not run" > "$L/win"
 else
-  ssh "$VM" "cd $D && export M9C=$VMC LAZARUS=\$HOME/w/m9studio/build/lazarus M9_WINVM=$WIN && sh test/winready.sh build/release/$V" > "$L/win" 2>&1 ||
+  ssh "$VM" "mkdir -p $VMTMP && cd $D && export TMPDIR=$VMTMP M9C=$VMC LAZARUS=\$HOME/w/m9studio/build/lazarus M9_WINVM=$WIN && sh test/winready.sh build/release/$V" > "$L/win" 2>&1 ||
     fail "the ready-built files on $WIN" "$L/win"
 fi
 grep -h "^release\|^install:" "$L/rel" "$L/inst" | sed 's/^/ci:   mac /'
