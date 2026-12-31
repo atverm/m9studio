@@ -12,6 +12,14 @@
 #   ide        the native IDE is built, the command m9ide is there, and on
 #              Linux it starts the IDE, whose window is seen (the
 #              installer itself is run with --no-start)
+#   examples   the examples are copied to ~/Documents/M9Studio/examples,
+#              the same as the installed ones, and Mean builds from there;
+#              a copy that is there already is kept as it is
+#   desktop    launch.sh starts in the examples; on Linux the menu entry
+#              and its copy on the desktop pass desktop-file-validate, name
+#              launch.sh and a PNG icon, and launch.sh shows the IDE's
+#              window; on a Mac M9 Studio.app has a valid Info.plist, its
+#              program and its icon, and the Desktop links to it
 #   refused    a release whose library tarball has one octet changed
 #              is refused, and nothing is installed (the control)
 #   no m9c     with no m9c it says how to install one, and installs nothing
@@ -39,7 +47,8 @@ done
 U=http://127.0.0.1:$PORT
 
 # ---- installed
-H=$W/home; mkdir "$H"
+H=$W/home; mkdir "$H" "$H/Desktop"
+unset XDG_CONFIG_HOME XDG_DATA_HOME M9STUDIO_EXAMPLES M9STUDIO_DESKTOP
 ( HOME=$H M9STUDIO_FROM=$U/good sh install.sh --yes --no-start ) > "$W/log" 2>&1 || fail "install.sh" "$W/log"
 D=$H/.m9studio/$VERSION
 [ "$(readlink "$H/.m9studio/current")" = "$VERSION" ] || fail "~/.m9studio/current does not point to $VERSION" "$W/log"
@@ -71,6 +80,52 @@ linux-*)
   said="$said; m9ide started the IDE and its window was seen" ;;
 *) said="$said; Draw built there without Free Pascal" ;;
 esac
+
+# ---- the map files, which Curve's builds copy beside it
+cmp -s "$D/build/mapdata/mapdata.pin" tools/mapdata.pin || fail "the installed Studio has not the map files of tools/mapdata.pin" "$W/log"
+
+# ---- examples
+X=$H/Documents/M9Studio/examples
+[ -d "$X" ] || fail "no examples in $X" "$W/log"
+diff -r "$D/examples" "$X" > "$W/xd" || fail "the examples in $X are not the installed ones" "$W/xd"
+( cd "$D" && FPC=false sh build-native.sh "$X/Mean.form" ) > "$W/xb" 2>&1 || fail "Mean does not build from $X" "$W/xb"
+said="$said; the examples copied to ~/Documents/M9Studio/examples, and Mean built from there"
+
+# ---- desktop
+L=$H/.m9studio/launch.sh
+[ -x "$L" ] || fail "no launch.sh" "$W/log"
+grep -q "^cd '$X'" "$L" || fail "launch.sh does not start in the examples" "$L"
+case $P in
+linux-*)
+  for f in "$H/.local/share/applications/m9studio.desktop" "$H/Desktop/m9studio.desktop"; do
+    [ -f "$f" ] || fail "no $f" "$W/log"
+    if command -v desktop-file-validate > /dev/null; then desktop-file-validate "$f" > "$W/dv" 2>&1 || fail "$f is not valid" "$W/dv"; fi
+    grep -qx "Exec=\"$L\"" "$f" || fail "$f does not start launch.sh" "$f"
+    icon=$(sed -n 's/^Icon=//p' "$f")
+    file "$icon" | grep -q 'PNG image' || fail "$f: its icon $icon is no PNG" "$f"
+  done
+  [ -x "$H/Desktop/m9studio.desktop" ] || fail "the desktop's launcher may not be run"
+  printf 'wait 1\n' > "$W/ide.steps"
+  ( HOME=$H; unset M9C M9LIBRARY M9RUNTIME; sh test/native.sh "$L" "$W/ide.steps" ) > "$W/l.out" 2> "$W/l.err" ||
+    fail "launch.sh shows no window of the IDE" "$W/l.err"
+  said="$said; the menu entry and the desktop's launcher are valid, with the icon, and launch.sh started the IDE" ;;
+macos-*)
+  A="$H/Applications/M9 Studio.app"
+  plutil -lint "$A/Contents/Info.plist" > "$W/pl" 2>&1 || fail "the Info.plist of M9 Studio.app" "$W/pl"
+  [ -x "$A/Contents/MacOS/m9studio" ] && grep -q "$L" "$A/Contents/MacOS/m9studio" || fail "M9 Studio.app does not start launch.sh"
+  file "$A/Contents/Resources/m9studio.icns" | grep -q 'icon' || fail "M9 Studio.app has no icon"
+  [ "$(readlink "$H/Desktop/M9 Studio")" = "$A" ] || fail "the Desktop has no link to M9 Studio.app"
+  said="$said; M9 Studio.app with its icon, linked from the Desktop (not started: it would take the screen)" ;;
+esac
+
+# ---- examples kept
+H4=$W/home4; mkdir -p "$H4/Documents/M9Studio/examples"
+echo mine > "$H4/Documents/M9Studio/examples/Mine.m9"
+( HOME=$H4 M9STUDIO_FROM=$U/good sh install.sh --yes --no-start --no-desktop ) > "$W/log4" 2>&1 || fail "install.sh with examples there" "$W/log4"
+[ "$(ls "$H4/Documents/M9Studio/examples")" = Mine.m9 ] || fail "the examples that were there were changed" "$W/log4"
+grep -q "is there already, and is kept as it is" "$W/log4" || fail "it did not say the examples were kept" "$W/log4"
+[ ! -e "$H4/.m9studio/launch.sh" ] || fail "--no-desktop wrote launch.sh" "$W/log4"
+said="$said; examples that were there kept as they were"
 
 # ---- refused
 H2=$W/home2; mkdir "$H2"

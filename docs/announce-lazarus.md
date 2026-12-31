@@ -211,7 +211,11 @@ curl -fsSL https://raw.githubusercontent.com/atverm/m9studio/main/install.sh | s
 
 It puts the Studio in `~/.m9studio`, and two commands in `~/.local/bin`
 (after asking): `m9ide` for the native IDE, and `m9studio NAME.form` for
-the form designer in a browser.
+the form designer in a browser. It also asks to put M9 Studio on the
+desktop, with its icon: in the applications menu on Linux, as
+`~/Applications/M9 Studio.app` on macOS. The examples are copied to
+`~/Documents/M9Studio/examples`, where the IDE starts; a copy that is
+there already is kept as it is.
 
 What the system needs first:
 
@@ -244,7 +248,11 @@ It asks before each step that changes your system:
    own gcc.
 3. **M9 Studio** in `%LOCALAPPDATA%\M9Studio`, the IDE built there.
 4. **The command `m9ide`** in `%LOCALAPPDATA%\M9Studio\bin`, that folder
-   on your user PATH, and M9 Studio in the Start menu.
+   on your user PATH, and M9 Studio in the Start menu and on the desktop,
+   with its icon.
+
+It copies the examples to `Documents\M9Studio\examples`, where the IDE
+starts; a copy that is there already is kept as it is.
 
 Then it starts the IDE. To install without the questions, or somewhere
 else, save the script and run it with options, for example

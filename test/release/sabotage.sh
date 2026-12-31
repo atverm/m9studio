@@ -2,7 +2,9 @@
 # sabotage.sh RELEASE breaks a copy of the tree once for each line of
 # test/release/sabotage.txt, makes the parts the line names again in the
 # copy (tools/release.sh), beside RELEASE's other files, and requires the
-# gate it names red: test/release.sh, or test/winready.sh (M9_WINVM).
+# gate it names red: test/release.sh, test/install.sh, test/winready.sh
+# (M9_WINVM), or test/installwin.sh (M9_WINVM, and M9_WIN_ZIP naming m9's
+# Windows zip with its .receipt beside it).
 # The text the line names must be in what the failed run shows.  RELEASE
 # is a folder tools/release.sh made from this commit.  A second argument
 # runs only the lines whose name holds it.  Run on Linux (arm64vm).
@@ -32,6 +34,8 @@ PY
   fi
   case $gate in
   winready) G="sh $C/test/winready.sh $C/build/release/$V" ;;
+  install) G="sh $C/test/install.sh $C/build/release/$V" ;;
+  installwin) G="sh $C/test/installwin.sh $C/build/release/$V ${M9_WIN_ZIP:?names the m9 Windows zip}" ;;
   *) G="sh $C/test/release.sh $C/build/release/$V" ;;
   esac
   # from /dev/null: an ssh in the gate would read the lines of the list

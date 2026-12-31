@@ -23,6 +23,12 @@ package too when they are not there, asking first:
 
     irm https://raw.githubusercontent.com/atverm/m9studio/main/install.ps1 | iex
 
+Both put M9 Studio on the desktop with its icon, after asking: in the
+applications menu on Linux, in `~/Applications` on macOS, and in the
+Start menu on Windows. They copy the examples to
+`Documents/M9Studio/examples`, where the IDE starts. A copy that is
+there already is kept as it is.
+
 [docs/announce-lazarus.md](docs/announce-lazarus.md), "Installing", says
 what each script does and what a system needs first.
 

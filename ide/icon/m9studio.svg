@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- M9 Studio's icon: M9 in the IDE's Classic colours (yellow on dark
+     blue) over the dots of a form designer's grid.  Shapes only, no text,
+     so it renders the same everywhere.  tools/icon.sh makes the PNG, ICO
+     and ICNS files beside it from this. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1.6" fill="#3a4fb8"/>
+    </pattern>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="#000080"/>
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="url(#grid)"/>
+  <g fill="none" stroke="#ffff00" stroke-width="24" stroke-linejoin="round" stroke-linecap="round">
+    <polyline points="42,186 42,74 84,136 126,74 126,186"/>
+    <circle cx="186" cy="108" r="32"/>
+    <path d="M218,108 V150 Q218,186 178,186 H162"/>
+  </g>
+</svg>

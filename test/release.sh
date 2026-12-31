@@ -50,9 +50,13 @@ P=$(platform)
 [ -f "$R/m9studio-lib-$P-$VERSION.tar.gz" ] || fail "no libraries for $P"
 tar -C "$W" -xzf "$R/m9studio-$VERSION.tar.gz"
 T=$W/m9studio-$VERSION
+# the map files are in it, as tools/mapdata.pin names them, and no ._ files
+cmp -s "$T/build/mapdata/mapdata.pin" tools/mapdata.pin || fail "the source tarball has not the map files of tools/mapdata.pin"
+for m in bluemarble.png lines.txt lines10.csv.gz mid.jpg; do [ -s "$T/build/mapdata/$m" ] || fail "the source tarball has no build/mapdata/$m"; done
+! tar -tzf "$R/m9studio-$VERSION.tar.gz" | grep -q '/\._' || fail "the source tarball has ._ files"
 tar -C "$T" -xzf "$R/m9studio-lib-$P-$VERSION.tar.gz"
 ( cd "$T" && FPC=false sh build-native.sh test/Draw.m9 ) > "$W/b" 2>&1 || fail "Draw does not build from the release" "$W/b"
-said="$n files as SHA256SUMS says, a changed one found; Draw built for $P without Free Pascal"
+said="$n files as SHA256SUMS says, a changed one found; the map files in the source; Draw built for $P without Free Pascal"
 case $P in
 linux-*)
   ( cd "$T" && sh test/native.sh build/native/Draw test/Draw.steps ) > "$W/out" 2> "$W/err" || fail "Draw" "$W/err"

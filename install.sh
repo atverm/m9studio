@@ -20,17 +20,29 @@
 #   5. the commands m9ide (the IDE) and m9studio (the designer in a
 #      browser) in BIN, each with the m9c it was installed with (asked
 #      first; --yes says yes).
-#   6. the IDE, started where there is a desktop: on a Mac, and on Linux
+#   6. the examples, copied where you see them: Documents/M9Studio/examples
+#      (M9STUDIO_EXAMPLES names another folder; --no-examples none).  A
+#      copy that is there already is kept as it is: it may hold your changes.
+#   7. M9 Studio on the desktop, with its icon (asked first; --yes says
+#      yes, --no-desktop no): PREFIX/launch.sh starts the IDE with the m9c
+#      and the PATH of the install.  On Linux an entry in the applications
+#      menu (~/.local/share/applications/m9studio.desktop) and a copy on
+#      the desktop, when there is a desktop folder; on a Mac the program
+#      ~/Applications/M9 Studio.app and a link to it on the Desktop.
+#      M9STUDIO_DESKTOP names another desktop folder.  The IDE starts in
+#      the examples' folder.
+#   8. the IDE, started where there is a desktop: on a Mac, and on Linux
 #      when DISPLAY or WAYLAND_DISPLAY says there is one.
 #
 # Options: --from-source, --prefix DIR (~/.m9studio), --bin DIR
 # (~/.local/bin), --yes, --force (a version that is there already is
-# moved aside, never deleted), --no-start (the IDE is built, not started).  M9STUDIO_FROM names where the release's
+# moved aside, never deleted), --no-examples, --no-desktop, --no-start (the IDE is built,
+# not started).  M9STUDIO_FROM names where the release's
 # files are, an address or a folder; else the latest release on GitHub.
 set -e
 M9C_NEEDS=0.34.0
 FROM=${M9STUDIO_FROM:-https://github.com/atverm/m9studio/releases/latest/download}
-PREFIX=$HOME/.m9studio; BIN=$HOME/.local/bin; SOURCE=; YES=; FORCE=; START=yes
+PREFIX=$HOME/.m9studio; BIN=$HOME/.local/bin; SOURCE=; YES=; FORCE=; START=yes; DESKTOP=yes; EXAMPLES=yes
 while [ $# -gt 0 ]; do
   case $1 in
   --from-source) SOURCE=yes ;;
@@ -39,7 +51,9 @@ while [ $# -gt 0 ]; do
   --yes) YES=yes ;;
   --force) FORCE=yes ;;
   --no-start) START= ;;
-  *) echo "usage: install.sh [--from-source] [--prefix DIR] [--bin DIR] [--yes] [--force] [--no-start]"; exit 2 ;;
+  --no-desktop) DESKTOP= ;;
+  --no-examples) EXAMPLES= ;;
+  *) echo "usage: install.sh [--from-source] [--prefix DIR] [--bin DIR] [--yes] [--force] [--no-examples] [--no-desktop] [--no-start]"; exit 2 ;;
   esac
   shift
 done
@@ -180,8 +194,87 @@ else
   IDE="$PREFIX/current/ide.sh"
 fi
 
-# ---- 6. the IDE
-step "6. the IDE"
+# ---- 6. the examples
+step "6. the examples"
+X=
+if [ -z "$EXAMPLES" ]; then
+  say "not copied (--no-examples): they are in $D/examples"
+else
+  if [ -n "${M9STUDIO_EXAMPLES:-}" ]; then X=$M9STUDIO_EXAMPLES
+  else
+    docs=$HOME/Documents
+    if [ "$OS" = linux ]; then
+      docs=$(xdg-user-dir DOCUMENTS 2> /dev/null || :)
+      [ -n "$docs" ] && [ "$docs" != "$HOME" ] || docs=$HOME/Documents
+    fi
+    X=$docs/M9Studio/examples
+  fi
+  if [ -e "$X" ]; then
+    say "$X is there already, and is kept as it is; this version's are in $D/examples"
+  else
+    mkdir -p "$(dirname "$X")"
+    cp -R "$D/examples" "$X"
+    say "$X: the examples, yours to change and build"
+  fi
+fi
+
+# ---- 7. the desktop
+step "7. M9 Studio on the desktop"
+if [ -n "$DESKTOP" ] && [ -z "$YES" ]; then
+  a=
+  if [ -r /dev/tty ] && printf 'install: put M9 Studio on the desktop, with its icon? [y/N] ' > /dev/tty && read -r a < /dev/tty; then :; fi
+  case $a in y|Y|yes) ;; *) DESKTOP= ;; esac
+fi
+if [ -z "$DESKTOP" ]; then
+  say "not put on the desktop"
+else
+  # a program started from the desktop does not have the terminal's PATH
+  L=$PREFIX/launch.sh
+  # the IDE starts among the examples, where its Open and New begin
+  go='cd "$HOME"'
+  [ -z "$X" ] || [ ! -d "$X" ] || go="cd '$X' 2> /dev/null || cd \"\$HOME\""
+  printf '#!/bin/sh\n# M9 Studio from the desktop, as install.sh put it here: the m9c and the PATH of the install\nM9C=${M9C:-%s}; export M9C\nPATH='"'"'%s'"'"'; export PATH\n%s\nexec sh "%s/current/ide.sh" "$@"\n' \
+    "$M9C" "$PATH" "$go" "$PREFIX" > "$L"
+  chmod +x "$L"
+  say "$L starts the IDE"
+  if [ "$OS" = linux ]; then
+    desk=${M9STUDIO_DESKTOP:-$(xdg-user-dir DESKTOP 2> /dev/null || echo "$HOME/Desktop")}
+    apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+    mkdir -p "$apps"
+    printf '[Desktop Entry]\nType=Application\nName=M9 Studio\nComment=Forms and an IDE for M9\nExec="%s"\nIcon=%s/current/ide/icon/m9studio.png\nTerminal=false\nCategories=Development;IDE;\n' \
+      "$L" "$PREFIX" > "$apps/m9studio.desktop"
+    say "$apps/m9studio.desktop, in the applications menu"
+    if [ "$desk" != "$HOME" ] && [ -d "$desk" ]; then
+      cp "$apps/m9studio.desktop" "$desk/m9studio.desktop"
+      chmod +x "$desk/m9studio.desktop"
+      # GNOME starts a launcher on the desktop only when it is trusted
+      gio set "$desk/m9studio.desktop" metadata::trusted true 2> /dev/null || :
+      say "$desk/m9studio.desktop"
+    else
+      say "no desktop folder ($desk): in the applications menu only"
+    fi
+  else
+    desk=${M9STUDIO_DESKTOP:-$HOME/Desktop}
+    A="$HOME/Applications/M9 Studio.app"
+    mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$L" > "$A/Contents/MacOS/m9studio"
+    chmod +x "$A/Contents/MacOS/m9studio"
+    cp "$D/ide/icon/m9studio.icns" "$A/Contents/Resources/m9studio.icns"
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n  <key>CFBundleName</key><string>M9 Studio</string>\n  <key>CFBundleDisplayName</key><string>M9 Studio</string>\n  <key>CFBundleIdentifier</key><string>io.github.atverm.m9studio</string>\n  <key>CFBundleExecutable</key><string>m9studio</string>\n  <key>CFBundleIconFile</key><string>m9studio</string>\n  <key>CFBundlePackageType</key><string>APPL</string>\n  <key>CFBundleShortVersionString</key><string>%s</string>\n  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n</dict>\n</plist>\n' \
+      "$VERSION" > "$A/Contents/Info.plist"
+    touch "$A"
+    say "$A"
+    if [ -d "$desk" ]; then
+      ln -sfn "$A" "$desk/M9 Studio"
+      say "$desk/M9 Studio, a link to it"
+    else
+      say "no desktop folder ($desk): in $HOME/Applications only"
+    fi
+  fi
+fi
+
+# ---- 8. the IDE
+step "8. the IDE"
 desk=
 [ "$OS" = macos ] && desk=yes
 [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || desk=yes

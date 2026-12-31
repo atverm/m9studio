@@ -31,7 +31,8 @@ NAME=${SRC##*/}; NAME=${NAME%.m9}
 case $M9STUDIO_PLATFORM in windows-*)
   _sub build-windows.sh "$SRC"
   TO=${M9STUDIO_OUT:-$HERE/build}; [ -d "$TO/native" ] || mkdir -p "$TO/native"
-  cp -u "$TO/windows/$NAME/"* "$TO/native/"
+  # -R: a program with a map has its map/ folder there too (Curve)
+  cp -R -u "$TO/windows/$NAME/"* "$TO/native/"
   echo "build-native.sh: built $TO/native/$NAME.exe"
   exit 0 ;;
 esac

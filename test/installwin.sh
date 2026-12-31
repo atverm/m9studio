@@ -5,13 +5,16 @@
 # and the Windows libraries; M9ZIP is m9's Windows zip, its .receipt beside it.
 #   named      -M9C names m9c: the release's files are kept, the IDE is
 #              built, m9ide.cmd names that m9c
+#              and Curve builds there as the IDE builds it, its map/
+#              beside it
 #   zip        no m9c to be found and -M9Zip: m9 is held to its receipt,
 #              installed from the zip, and the Studio with it
 #   tarball    a source tarball changed by one byte is refused, and nothing
 #              is installed
 #   receipt    an m9 zip changed by one byte is refused against its receipt
-# Every install has -NoPath -NoMenu -NoStart: nothing outside the run's
-# folder changes.  It deletes nothing there: each run has its own id.
+# Every install has -NoPath -NoMenu -NoStart, and -NoExamples -NoDesktop or
+# folders of the run's own for them: nothing outside the run's folder
+# changes.  It deletes nothing there: each run has its own id.
 set -e
 cd "$(dirname "$0")/.."
 HOST=${M9_WINVM:?names the Windows machine, an ssh host}
@@ -39,26 +42,39 @@ ps () {          # ps NAME ARGS: install.ps1 there, its output in W/NAME, its ex
 }
 V=$(sed -n 's/.* \**m9studio-\([0-9][0-9.]*\)\.tar\.gz$/\1/p' "$R/SHA256SUMS" | head -1)
 
-rc=$(ps named "-From $C/rel -Prefix $C/p1 -M9C $WM9C")
+rc=$(ps named "-From $C/rel -Prefix $C/p1 -M9C $WM9C -NoExamples -NoDesktop")
 [ "$rc" = rc=0 ] || fail "install.ps1 with -M9C" "$W/named"
 grep -q "the IDE builds: .*Ide.exe" "$W/named" || fail "the IDE was not said to build" "$W/named"
 got=$(on "Test-Path '$C/p1/$V/build/native/Ide.exe'; Test-Path '$C/p1/$V/release/SHA256SUMS'; Get-Content '$C/p1/current.txt'; Select-String -Path '$C/p1/bin/m9ide.cmd' -SimpleMatch '$WM9C' -Quiet")
 [ "$(echo $got)" = "True True $V True" ] || fail "after the install with -M9C: Ide.exe, the receipt, current.txt, m9ide.cmd's m9c: $(echo $got)"
 said="with -M9C: the IDE built, the release kept, m9ide.cmd names $WM9C"
+# Curve, as the installed IDE builds it: its map files from build/mapdata,
+# and its folder, map/ in it, into build/native
+got=$(on "\$env:M9C = '$WM9C'; & 'C:\Program Files\Git\bin\sh.exe' -c 'cd $C/p1/$V && FPC=false sh build-native.sh examples/Curve/Curve.form > curve.log 2>&1; echo rc=\$?'; Test-Path '$C/p1/$V/build/native/Curve.exe'; Test-Path '$C/p1/$V/build/native/map/lines10.csv.gz'; Select-String -Path '$C/p1/$V/curve.log' -SimpleMatch 'is not in build/mapdata' -Quiet")
+scp -q -o BatchMode=yes "$HOST:$C/p1/$V/curve.log" "$W/curve" 2> /dev/null || : > "$W/curve"
+[ "$(echo $got)" = "rc=0 True True False" ] || fail "Curve in the installed Studio: the build, Curve.exe, its map/, no map file missing: $(echo $got)" "$W/curve"
+said="$said; Curve built there with its map files"
 
-rc=$(ps zip "-From $C/rel -Prefix $C/p2 -M9Zip $C/zip/$ZN -Yes")
+on "New-Item -ItemType Directory -Force '$C/desk' | Out-Null" > /dev/null
+rc=$(ps zip "-From $C/rel -Prefix $C/p2 -M9Zip $C/zip/$ZN -Yes -Desktop $C/desk -Examples $C/ex")
 [ "$rc" = rc=0 ] || fail "install.ps1 with -M9Zip" "$W/zip"
 grep -q "$ZN: SHA-256 as its receipt states" "$W/zip" || fail "the zip was not held to its receipt" "$W/zip"
 got=$(on "Test-Path '$C/p2/$V/build/native/Ide.exe'; Select-String -Path '$C/p2/bin/m9ide.cmd' -SimpleMatch 'p2/m9/' -Quiet")
 [ "$(echo $got)" = "True True" ] || fail "after the install from m9's zip: Ide.exe, m9ide.cmd's m9c: $(echo $got)" "$W/zip"
 said="$said; from m9's zip, held to its receipt: m9 and the IDE"
+# the examples copied, and the desktop's shortcut: m9ide.cmd, the icon, the examples' folder
+got=$(on "Test-Path '$C/ex/Mean.form'; \$s = (New-Object -ComObject WScript.Shell).CreateShortcut((Resolve-Path '$C/desk/M9 Studio.lnk').Path);
+          \$s.TargetPath -like '*\\bin\\m9ide.cmd'; \$s.IconLocation -like '*\\ide\\icon\\m9studio.ico,0'; Test-Path (\$s.IconLocation -replace ',0\$', '');
+          (Resolve-Path \$s.WorkingDirectory).Path -eq (Resolve-Path '$C/ex').Path")
+[ "$(echo $got)" = "True True True True True" ] || fail "the examples, the desktop's shortcut, its target, icon and folder: $(echo $got)" "$W/zip"
+said="$said; the examples copied, the desktop's shortcut with the icon, starting among them"
 
-rc=$(ps tarball "-From $C/bad -Prefix $C/p3 -M9C $WM9C")
+rc=$(ps tarball "-From $C/bad -Prefix $C/p3 -M9C $WM9C -NoExamples -NoDesktop")
 [ "$rc" != rc=0 ] && grep -q "is not what SHA256SUMS states: refused" "$W/tarball" || fail "a changed tarball was not refused" "$W/tarball"
 [ "$(on "Test-Path '$C/p3/$V'")" = False ] || fail "a changed tarball left $C/p3/$V"
 said="$said; a changed tarball refused"
 
-rc=$(ps receipt "-From $C/rel -Prefix $C/p4 -M9Zip $C/badzip/$ZN -Yes")
+rc=$(ps receipt "-From $C/rel -Prefix $C/p4 -M9Zip $C/badzip/$ZN -Yes -NoExamples -NoDesktop")
 [ "$rc" != rc=0 ] && grep -q "is not what its receipt states: refused" "$W/receipt" || fail "a changed zip was not refused" "$W/receipt"
 said="$said; a changed zip refused"
 echo "installwin: on $HOST, $said"

@@ -26,21 +26,28 @@
 #      the files as fetched.  It deletes nothing.
 #   5. the IDE, built there in Git's sh with m9's gcc.
 #   6. the command m9ide.cmd in PREFIX\bin, with the m9c it was installed
-#      with; PREFIX\bin on your user PATH, and M9 Studio in the Start menu
-#      (each asked first; -Yes says yes, -NoPath and -NoMenu say no).
+#      with; PREFIX\bin on your user PATH, M9 Studio in the Start menu and
+#      on the desktop, with its icon (each asked first; -Yes says yes,
+#      -NoPath, -NoMenu and -NoDesktop say no).  The examples are copied
+#      to Documents\M9Studio\examples (-Examples DIR elsewhere, -NoExamples
+#      not), where the shortcuts start the IDE; a copy that is there
+#      already is kept as it is, for it may hold your changes.
 #   7. the IDE, started (-NoStart: built, not started).
 #
 # Options: -From DIR-OR-ADDRESS (the release's files; else the latest
 # release on GitHub; $env:M9STUDIO_FROM too), -Prefix DIR
 # ($env:LOCALAPPDATA\M9Studio), -M9C PATH, -M9Zip FILE-OR-ADDRESS, -Yes,
 # -Force (a version that is there already is moved aside, never deleted),
-# -NoPath, -NoMenu, -NoStart.
+# -NoPath, -NoMenu, -NoDesktop, -NoExamples, -NoStart, -Desktop DIR (where
+# the desktop's shortcut goes; else your desktop), -Examples DIR.
 param(
   [string]$From = $(if ($env:M9STUDIO_FROM) { $env:M9STUDIO_FROM } else { 'https://github.com/atverm/m9studio/releases/latest/download' }),
   [string]$Prefix = (Join-Path $env:LOCALAPPDATA 'M9Studio'),
   [string]$M9C = $env:M9C,
   [string]$M9Zip = '',
-  [switch]$Yes, [switch]$Force, [switch]$NoPath, [switch]$NoMenu, [switch]$NoStart
+  [string]$Desktop = [Environment]::GetFolderPath('Desktop'),
+  [string]$Examples = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'M9Studio\examples'),
+  [switch]$Yes, [switch]$Force, [switch]$NoPath, [switch]$NoMenu, [switch]$NoDesktop, [switch]$NoExamples, [switch]$NoStart
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'          # Invoke-WebRequest is slow with its bar
@@ -234,7 +241,7 @@ $sh = "cd '$(Unix $D)' && M9C='$(Unix $M9C)' FPC=false sh build-native.sh ide/Id
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$D\build\native\Ide.exe")) { Die "the IDE did not build: $D\build-ide.log" }
 Say "the IDE builds: $D\build\native\Ide.exe"
 
-# ---- 6. the command, PATH and the Start menu
+# ---- 6. the command, PATH, the Start menu and the desktop
 $Bin = Join-Path $Prefix 'bin'
 Step "6. the command m9ide in $Bin"
 New-Item -ItemType Directory -Force $Bin | Out-Null
@@ -252,17 +259,31 @@ if (-not $NoPath) {
     Say "$Bin is on your user PATH (in new windows)"
   } else { Say "PATH unchanged: $Bin\m9ide.cmd starts the IDE" }
 }
-if (-not $NoMenu) {
-  if (Asked 'put M9 Studio in the Start menu?') {
-    $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'M9 Studio.lnk'
-    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-    $s.TargetPath = "$Bin\m9ide.cmd"
-    $s.WorkingDirectory = $env:USERPROFILE
-    $s.IconLocation = "$D\build\native\Ide.exe,0"
-    $s.WindowStyle = 7                       # the cmd window minimised
-    $s.Save()
-    Say $lnk
-  }
+$Here = $env:USERPROFILE           # where the shortcuts start the IDE
+if ($NoExamples) { Say "the examples are not copied (-NoExamples): they are in $D\examples" }
+elseif (Test-Path $Examples) { Say "$Examples is there already, and is kept as it is; this version's are in $D\examples"; $Here = $Examples }
+else {
+  New-Item -ItemType Directory -Force (Split-Path $Examples) | Out-Null
+  Copy-Item -Recurse "$D\examples" $Examples
+  Say "$Examples`: the examples, yours to change and build"
+  $Here = $Examples
+}
+function Shortcut($lnk) {          # M9 Studio's shortcut, with its icon
+  $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+  $s.TargetPath = "$Bin\m9ide.cmd"
+  $s.WorkingDirectory = $Here
+  $s.IconLocation = "$D\ide\icon\m9studio.ico,0"
+  $s.Description = 'M9 Studio, the IDE'
+  $s.WindowStyle = 7                       # the cmd window minimised
+  $s.Save()
+  Say $lnk
+}
+if (-not $NoMenu -and (Asked 'put M9 Studio in the Start menu?')) {
+  Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'M9 Studio.lnk')
+}
+if (-not $NoDesktop -and (Asked 'put M9 Studio on the desktop?')) {
+  if ($Desktop -and (Test-Path $Desktop -PathType Container)) { Shortcut (Join-Path $Desktop 'M9 Studio.lnk') }
+  else { Say "no desktop folder ($Desktop): the shortcut is not made" }
 }
 
 # ---- 7. the IDE

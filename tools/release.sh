@@ -2,6 +2,7 @@
 # release.sh WHAT... makes the files of a release of M9 Studio in
 # build/release/VERSION/, VERSION being the file VERSION's:
 #   source    m9studio-VERSION.tar.gz, the sources of HEAD (git archive)
+#             and build/mapdata, the map files
 #   lib       m9studio-lib-PLATFORM-VERSION.tar.gz, the desktop libraries
 #             of this system built with Free Pascal: lib/PLATFORM/libm9gui
 #             and, where SynEdit is, libm9code
@@ -100,8 +101,12 @@ for what in "$@"; do
   case $what in
   source)
     [ -z "$(git status --porcelain -- . ':!build' 2> /dev/null)" ] || say "the tree has changes that are not committed: the tarball is HEAD's"
-    git archive --format=tar --prefix="m9studio-$VERSION/" HEAD | gzip -n > "$R/m9studio-$VERSION.tar.gz"
-    say "m9studio-$VERSION.tar.gz of $(git rev-parse --short HEAD)" ;;
+    # HEAD's files and the map files, which the installed Studio's builds
+    # copy beside a program with a map (Curve); no repository has them
+    tree
+    ( cd "$T" && COPYFILE_DISABLE=1 tar -cf - "m9studio-$VERSION" ) | gzip -n > "$R/m9studio-$VERSION.tar.gz"
+    rm -rf "$T"
+    say "m9studio-$VERSION.tar.gz of $(git rev-parse --short HEAD), with build/mapdata" ;;
   lib)
     P=$(platform)
     case $P in macos-*) SO=dylib ;; *) SO=so ;; esac

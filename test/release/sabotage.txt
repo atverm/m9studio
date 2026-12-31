@@ -1,4 +1,4 @@
-# what~a text the failed run must show~file~text in it (once)~its replacement~the parts made again~the gate (release or winready)
+# what~a text the failed run must show~file~text in it (once)~its replacement~the parts made again~the gate (release, install, winready or installwin)
 the examples' library left out~a library of the examples is missing~tools/release.sh~        for l in "$T/out/native"/libm9gui.* "$T/out/native/map"; do~        for l in "$T/out/native/map"; do~apps~release
 CurveServer not among the examples~have no CurveServer/CurveServer~tools/release.sh~    for p in $APPS examples/Curve/CurveServer.m9; do~    for p in $APPS; do~apps~release
 the example Mean otherwise than its source~the example Mean: not what~examples/MeanForm.m9~    Say ('cleared')~    Say ('emptied')~apps~release
@@ -9,3 +9,11 @@ m9form trimmed away with the objects~the ready-built Studio has no build/tools/m
 the ready Studio unable to build~the ready-built IDE on Mean.form~tools/release.sh~    trim "$S/build"\n    pack "$R/m9studio-ide-$P-$VERSION.tar.gz"~    trim "$S/build" ; mv "$S/build-native.sh" "$T/"\n    pack "$R/m9studio-ide-$P-$VERSION.tar.gz"~ide~release
 the Windows examples without their DLLs~the example Mean on~tools/release.sh~        cp -R "$T/out/windows/$n/." "$A/$n/"~        cp "$T/out/windows/$n/$n.exe" "$A/$n/"~winapps~winready
 the ready Windows IDE without its DLLs~the ready-built IDE~tools/release.sh~    cp -R "$S/build/windows/Ide/." "$S/build/native/"~    cp "$S/build/windows/Ide/Ide.exe" "$S/build/native/"~winide~winready
+the source without the map files~the source tarball has not the map files~tools/release.sh~    tree\n    ( cd "$T"~    tree ; rm -rf "$S/build/mapdata"\n    ( cd "$T"~source~release
+the examples not copied~are not the installed ones~install.sh~    cp -R "$D/examples" "$X"~    mkdir -p "$X"~source~install
+examples that are there written over~the examples that were there were changed~install.sh~  if [ -e "$X" ]; then~  if false; then~source~install
+the IDE from the desktop not among the examples~launch.sh does not start in the examples~install.sh~go="cd '$X' 2>~go="cd '$HOME' 2>~source~install
+the menu entry with no PNG icon~is no PNG~install.sh~Icon=%s/current/ide/icon/m9studio.png~Icon=%s/current/ide/icon/m9studio.svg~source~install
+the menu entry not starting launch.sh~does not start launch.sh~install.sh~Exec="%s"~Exec=%s~source~install
+the Windows program's map folder not copied~Curve in the installed Studio~build-native.sh~  cp -R -u "$TO/windows/$NAME/"* "$TO/native/"~  cp -u "$TO/windows/$NAME/"* "$TO/native/" || :~source~installwin
+the desktop's shortcut without the icon~the desktop's shortcut~install.ps1~  $s.IconLocation = "$D\ide\icon\m9studio.ico,0"~  $s.IconLocation = "$D\build\native\Ide.exe,0"~source~installwin
