@@ -1,0 +1,32 @@
+# The system the Linux release is built on: Rocky Linux 9, glibc 2.34.
+# A program linked here asks for no symbol newer than its glibc, so the
+# release runs on every Linux with glibc 2.34 or later: RHEL 9 and its
+# rebuilds, Debian 12, Ubuntu 22.04, Fedora 35 and later.  Built on a
+# newer system, M9's programs ask for glibc 2.43 (libm's new versions,
+# C23's __isoc23_strtol).  tools/linux/release.sh builds this image and
+# runs tools/release.sh in it; test/release.sh holds the ceiling.
+FROM rockylinux:9
+# gcc for m9c and its programs; Free Pascal (EPEL) and GTK 3's headers for
+# the LCL and the desktop library; OpenSSL, libpq and SQLite, which the
+# IDE links; git for Lazarus
+RUN dnf -y install epel-release dnf-plugins-core \
+ && dnf config-manager --set-enabled crb \
+ && dnf -y install gcc make git tar gzip zip findutils which diffutils file \
+      fpc gtk3-devel openssl-devel libpq-devel sqlite-devel \
+ && dnf clean all
+# m9 from its release's source tarball (m9 has no arm64 package for
+# Rocky 9), its sum the one m9's release notes give
+ARG M9_VERSION=0.34.0
+ARG M9_SHA256=c44e8c8af66d7189973313af9fafcc2dfd93bfd8d5b9b3e39adaf10e0500ff9a
+RUN curl -fsSL -o /tmp/m9.tar.gz "https://github.com/atverm/m9c/releases/download/v$M9_VERSION/m9-$M9_VERSION.tar.gz" \
+ && echo "$M9_SHA256  /tmp/m9.tar.gz" | sha256sum -c - \
+ && tar -C /opt -xzf /tmp/m9.tar.gz && rm /tmp/m9.tar.gz \
+ && cd "/opt/m9-$M9_VERSION" && CC=gcc ./build.sh > /tmp/m9-build.log 2>&1 \
+ && ln -s "/opt/m9-$M9_VERSION/out/m9c" /usr/local/bin/m9c && m9c --version
+# Lazarus 4.8's LCL for GTK 3 with our changes, as tools/lcl.sh makes it
+COPY lcl.sh /opt/lcl/tools/lcl.sh
+COPY gtk3.diff /opt/lcl/native/lcl/gtk3.diff
+RUN sh /opt/lcl/tools/lcl.sh gtk3 && chmod -R a+rX /opt
+ENV LAZARUS=/opt/lcl/build/lazarus
+# blosc (EPEL) and zstd, which Grid's zarr reading links
+RUN dnf -y install blosc-devel libzstd-devel && dnf clean all

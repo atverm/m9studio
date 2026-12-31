@@ -38,8 +38,12 @@ Linux with MinGW (`winide winapps`), the pages once on Linux (`web`).
 macOS can be built only on a Mac: the LCL for Cocoa and Apple's SDK are
 there only.
 
-The Linux programs are built on Ubuntu 26.04 and need its glibc (2.43)
-or a newer one, GTK 3 (libgtk-3-0t64), and for Curve and Grid libblosc1, libsnappy1v5,
+The Linux programs of 0.2.0 are built on Ubuntu 26.04 and need its
+glibc (2.43) or a newer one.  From the next release on they are built
+in Rocky Linux 9 (tools/linux/release.sh) and need glibc 2.34 or newer:
+Debian 12, Ubuntu 22.04, RHEL 9 and later (test/oldlinux.sh runs the
+gates there).  They need GTK 3 (libgtk-3-0t64; on Debian 12 and Ubuntu
+22.04 libgtk-3-0 and libharfbuzz-gobject0), and for Curve and Grid libblosc1, libsnappy1v5,
 libxxhash0 and libssl3t64 (Ubuntu's names).  The Mac's need Homebrew's openssl@3, the IDE libpq,
 and Curve, Grid and CurveServer c-blosc.  Neither is signed
 or notarized: macOS asks before it opens a downloaded program.

@@ -152,6 +152,18 @@ BEGIN
   RETURN r.status = 0
 END Run ;
 
+(* GNOME starts a launcher on the desktop only when it is trusted, and gio
+   marks it so.  A system without gio (no GNOME: Debian without a desktop,
+   KDE, Xfce) does not ask for the mark, so its absence ends nothing. *)
+PROCEDURE Trust (RO file: STR) RAISES ValueRange =
+VAR
+  done : BOOL ;
+BEGIN
+  done := Run ('gio', ['set', file, 'metadata::trusted', 'true'])
+EXCEPT
+| Io.IOError : Say ('no gio here: the launcher is not marked trusted, which only GNOME asks for')
+END Trust ;
+
 PROCEDURE Executable (RO paths: SLICE OF STR ; n: I64) RAISES ValueRange, Io.IOError, IndexError =
 VAR
   scratch : POOL ;
@@ -378,7 +390,6 @@ END Launcher ;
 PROCEDURE Linux (RO p: Plan ; RO launch: STR ; RO version: STR ; RO remover: STR) RAISES ValueRange, Io.IOError =
 VAR
   share, entry, apps : STR ;
-  trusted : BOOL ;
 BEGIN
   entry := '[Desktop Entry]' + 0AC + 'Type=Application' + 0AC + 'Name=M9 Studio' + 0AC +
            'Comment=Forms and an IDE for M9' + 0AC + 'Exec="' + launch + '"' + 0AC +
@@ -401,8 +412,7 @@ BEGIN
   IF NOT Text.Eq (p.desktop, '') THEN
     Write (p.desktop + '/m9studio.desktop', entry) ;
     Executable ([p.desktop + '/m9studio.desktop'], 1) ;
-    (* GNOME starts a launcher on the desktop only when it is trusted *)
-    trusted := Run ('gio', ['set', p.desktop + '/m9studio.desktop', 'metadata::trusted', 'true']) ;
+    Trust (p.desktop + '/m9studio.desktop') ;
     Say ($'on the desktop: ${p.desktop}/m9studio.desktop')
   END
 EXCEPT

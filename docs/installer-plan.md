@@ -4,8 +4,10 @@ A plan. Stages 1 to 4 are built (2026-12-31): the IDE reads the folders,
 the installer and uninstaller work, with and without a window, on Linux,
 macOS and Windows, and each release carries them packaged
 (m9studio-setup-PLATFORM-VERSION: a tarball for Linux, a disk image for
-macOS, one .exe for Windows). Stage 5, the small install scripts, is
-next. The decisions at the end were taken as recommended.
+macOS, one .exe for Windows). Stage 4b builds the Linux release on
+Rocky Linux 9 (glibc 2.34), so that it and its installer run on Debian
+12, Ubuntu 22.04, RHEL 9 and later. Stage 5, the small install scripts,
+is next. The decisions at the end were taken as recommended.
 
 ## The aim
 
@@ -159,6 +161,25 @@ kept, not deleted.
    tarball with the installer, or an AppImage (a decision below). Made
    by tools/release.sh as new parts, listed in SHA256SUMS. *Gate:* the
    release gates install from the package on each system.
+4b. **Older Linux.** Built on Ubuntu 26.04, every M9 program asks for
+   glibc 2.43 (libm's new symbol versions, C23's `__isoc23_strtol`), the
+   installer's own included; the Free Pascal libraries ask for 2.34.
+   So the Linux parts (`lib ide apps setup`) are built in a Rocky Linux
+   9 container (tools/linux/Containerfile, tools/linux/release.sh) on
+   both Linux hosts, with m9 0.34.0 from its source tarball and the LCL
+   as tools/lcl.sh makes it. *Gates:* test/release.sh refuses any ELF
+   file of a Linux archive asking for a glibc newer than 2.34 (a planted
+   one is its control); test/oldlinux.sh runs test/release.sh and
+   test/setup.sh unchanged in Rocky Linux 9, Debian 12 and Ubuntu 22.04,
+   with only what a user there installs. Sabotages: the Linux parts
+   built on the host; the installer ended by a system without gio.
+   What it found: Debian's and Ubuntu's libgtk-3-0 does not bring
+   libharfbuzz-gobject0, which the desktop library names (a user
+   without a full desktop installs it), and the installer stopped where
+   gio, which marks the desktop's launcher trusted for GNOME, is not
+   there; now it says so and goes on. A user of an older Linux needs m9c
+   0.34.0 too: m9 has a package for Rocky 9 on x86_64, elsewhere it is
+   built from m9's source tarball.
 5. **The scripts become small**, as above. *Gate:* test/install.sh and
    test/installwin.sh unchanged, green against the small scripts.
 

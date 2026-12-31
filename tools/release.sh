@@ -233,7 +233,8 @@ for what in "$@"; do
     rm -rf "$T" ;;
   sums)
     cd "$R"
-    F=$(ls m9studio-*.tar.gz m9studio-*.zip m9studio-*.exe m9studio-*.dmg 2> /dev/null)
+    # the kinds there are: a host makes only some (ls fails on the others)
+    F=$(ls m9studio-*.tar.gz m9studio-*.zip m9studio-*.exe m9studio-*.dmg 2> /dev/null || :)
     if command -v sha256sum > /dev/null; then sha256sum $F > SHA256SUMS
     else shasum -a 256 $F > SHA256SUMS; fi
     say "SHA256SUMS of $(wc -l < SHA256SUMS | tr -d ' ') files" ;;

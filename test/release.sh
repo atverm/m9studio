@@ -3,6 +3,8 @@
 # build/release/VERSION:
 #   sums       every file is what SHA256SUMS says, and one octet changed
 #              in a copy is found (the control)
+#   glibc      no ELF file of a Linux archive asks for a glibc newer than
+#              2.34, and a planted one asking for 2.43 is refused (the control)
 #   built      the source tarball and this system's libraries, unpacked
 #              alone, build the Draw test with no Free Pascal at all (FPC
 #              names `false'), and it prints test/Draw.expect -- on Linux
@@ -44,6 +46,47 @@ f=$(awk 'NR == 1 { print $2 }' "$R/SHA256SUMS")
 printf 'x' | dd of="$W/bad/$f" bs=1 seek=100 conv=notrunc 2> /dev/null
 ! ( cd "$W/bad" && sums ) > /dev/null 2>&1 || fail "one octet changed in $f is not found"
 
+# ---- glibc ----
+# no program or library of a Linux archive asks for a glibc newer than
+# 2.34 (Rocky Linux 9's, which tools/linux/release.sh builds on): the
+# release runs on Debian 12, Ubuntu 22.04, RHEL 9 and later.  The names
+# are read from the ELF files' strings, GLIBC_2.N each ended by a zero
+# octet.  The control: a planted ELF file asking for 2.43 is refused.
+GLIBC_MAX=2.34
+glibc () {       # glibc ARCHIVE...: each ELF file's highest, the files over the ceiling
+  python3 -I - "$GLIBC_MAX" "$@" << 'PY'
+import re, sys, tarfile
+top = tuple(int(x) for x in sys.argv[1].split("."))
+bad = 0
+for a in sys.argv[2:]:
+    elves = 0; most = (0, 0)
+    t = tarfile.open(a)
+    for m in t.getmembers():
+        if not m.isfile(): continue
+        b = t.extractfile(m).read()
+        if b[:4] != b"\x7fELF": continue
+        elves += 1
+        vs = [tuple(int(x) for x in v.split(b".")) for v in re.findall(rb"GLIBC_(2\.[0-9]+(?:\.[0-9]+)?)\x00", b)]
+        if not vs: continue
+        v = max(vs); most = max(most, v)
+        if v > top: print("%s: %s asks for glibc %s" % (a.rsplit("/", 1)[-1], m.name, ".".join(map(str, v)))); bad += 1
+    if elves == 0: print("%s: no ELF file in it" % a.rsplit("/", 1)[-1]); bad += 1
+    print("%s: %d ELF files, glibc %s at most" % (a.rsplit("/", 1)[-1], elves, ".".join(map(str, most))))
+sys.exit(1 if bad else 0)
+PY
+}
+mkdir "$W/elf"; printf '\177ELF....GLIBC_2.17\000GLIBC_2.43\000' > "$W/elf/planted"
+tar -C "$W/elf" -czf "$W/elf.tar.gz" planted
+! glibc "$W/elf.tar.gz" > "$W/g" 2>&1 || fail "the glibc check passed a file asking for 2.43" "$W/g"
+grep -q 'planted asks for glibc 2.43' "$W/g" || fail "the glibc check did not name the planted file" "$W/g"
+set -- "$R"/m9studio-lib-linux-*.tar.gz "$R"/m9studio-ide-linux-*.tar.gz "$R"/m9studio-apps-linux-*.tar.gz "$R"/m9studio-setup-linux-*.tar.gz
+L=; for a in "$@"; do [ ! -f "$a" ] || L="$L $a"; done
+if [ -n "$L" ]; then
+  # shellcheck disable=SC2086 (release file names have no blanks)
+  glibc $L > "$W/g" 2>&1 || fail "a Linux file asks for a glibc newer than $GLIBC_MAX" "$W/g"
+  glibcsaid="; no Linux file asks for glibc over $GLIBC_MAX ($(echo $L | wc -w | tr -d ' ') archives, $(awk '/ELF files/ { s += $2 } END { print s }' "$W/g") ELF files)"
+fi
+
 # ---- built from the release alone ----
 P=$(platform)
 [ -f "$R/m9studio-$VERSION.tar.gz" ] || fail "no source tarball"
@@ -65,7 +108,7 @@ for f in sys.argv[1:]:
 ' "$R"/*.tar.gz > "$W/meta" 2>&1 || fail "an archive has macOS metadata" "$W/meta"
 tar -C "$T" -xzf "$R/m9studio-lib-$P-$VERSION.tar.gz"
 ( cd "$T" && FPC=false sh build-native.sh test/Draw.m9 ) > "$W/b" 2>&1 || fail "Draw does not build from the release" "$W/b"
-said="$n files as SHA256SUMS says, a changed one found; the map files in the source; Draw built for $P without Free Pascal"
+said="$n files as SHA256SUMS says, a changed one found${glibcsaid:-}; the map files in the source; Draw built for $P without Free Pascal"
 case $P in
 linux-*)
   ( cd "$T" && sh test/native.sh build/native/Draw test/Draw.steps ) > "$W/out" 2> "$W/err" || fail "Draw" "$W/err"

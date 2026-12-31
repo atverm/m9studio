@@ -1,4 +1,4 @@
-# what~a text the failed run must show~file~text in it (once)~its replacement~the parts made again~the gate (release, install, winready, installwin or wizardwin)
+# what~a text the failed run must show~file~text in it (once)~its replacement~the parts made again~the gate (release, install, winready, installwin, wizardwin or oldlinux)
 the examples' library left out~a library of the examples is missing~tools/release.sh~        for l in "$T/out/native"/libm9gui.* "$T/out/native/map"; do~        for l in "$T/out/native/map"; do~apps~release
 CurveServer not among the examples~have no CurveServer/CurveServer~tools/release.sh~    for p in $APPS examples/Curve/CurveServer.m9; do~    for p in $APPS; do~apps~release
 the example Mean otherwise than its source~the example Mean: not what~examples/MeanForm.m9~    Say ('cleared')~    Say ('emptied')~apps~release
@@ -9,7 +9,7 @@ m9form trimmed away with the objects~the ready-built Studio has no build/tools/m
 the ready Studio unable to build~the ready-built IDE on Mean.form~tools/release.sh~    trim "$S/build"\n    pack "$R/m9studio-ide-$P-$VERSION.tar.gz"~    trim "$S/build" ; mv "$S/build-native.sh" "$T/"\n    pack "$R/m9studio-ide-$P-$VERSION.tar.gz"~ide~release
 the Windows examples without their DLLs~the example Mean on~tools/release.sh~        cp -R "$T/out/windows/$n/." "$A/$n/"~        cp "$T/out/windows/$n/$n.exe" "$A/$n/"~winapps~winready
 the ready Windows IDE without its DLLs~the ready-built IDE~tools/release.sh~    cp -R "$S/build/windows/Ide/." "$S/build/native/"~    cp "$S/build/windows/Ide/Ide.exe" "$S/build/native/"~winide~winready
-the source without the map files~the source tarball has not the map files~tools/release.sh~    tree\n    ( cd "$T"~    tree ; rm -rf "$S/build/mapdata"\n    ( cd "$T"~source~release
+the source without the map files~the source tarball has not the map files~tools/release.sh~    tree\n    if tar --version~    tree ; rm -rf "$S/build/mapdata"\n    if tar --version~source~release
 the examples not copied~are not the installed ones~install.sh~    cp -R "$D/examples" "$X"~    mkdir -p "$X"~source~install
 examples that are there written over~the examples that were there were changed~install.sh~  if [ -e "$X" ]; then~  if false; then~source~install
 the IDE from the desktop not among the examples~launch.sh does not start in the examples~install.sh~go="cd '$X' 2>~go="cd '$HOME' 2>~source~install
@@ -21,3 +21,5 @@ the installer without the uninstaller's window~the installer for linux-arm64 has
 the Windows starter opening a console~the starter opens a console~tools/release.sh~    M9STUDIO_OUT=$T/out M9WIN_WINDOWED=yes sh build-windows.sh examples/Setup/Unwrap.m9~    M9STUDIO_OUT=$T/out sh build-windows.sh examples/Setup/Unwrap.m9~winsetup~release
 the Windows installer's trailer wrong~is not as Unwrap reads it~tools/release.sh~printf 'M9SETUP1%016d' "$n"~printf 'M9SETUP1%016d' "$((n + 1))"~winsetup~release
 the starter not starting Setup~wizardwin: FAIL: M9StudioSetup.exe~examples/Setup/Unwrap.m9~  setup := into + '/Setup.exe' ;~  setup := into + '/Setp.exe' ;~winsetup~wizardwin
+the Linux parts built on the host, not in Rocky Linux 9~asks for a glibc newer than 2.34~tools/linux/release.sh~say "tools/release.sh $* in $M9STUDIO_IMAGE"~exec sh tools/release.sh "$@"~setup~release
+the installer ended by a system without gio~gio cannot be read or written~examples/Setup/Steps.m9~    Trust (p.desktop + '/m9studio.desktop') ;~    IF Run ('gio', ['set', p.desktop + '/m9studio.desktop', 'metadata::trusted', 'true']) THEN END ;~setup~oldlinux

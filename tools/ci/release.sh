@@ -5,13 +5,14 @@
 #   the Mac      the source tarball of HEAD, and the macOS libraries,
 #                ready-built Studio, examples and installer (tools/release.sh
 #                source lib ide apps setup), with the m9c M9C names
-#   arm64vm      the same for Linux arm64 and, cross, for Windows, and the
-#                pages (web), built from the same commit (git archive),
-#                with its m9c (M9_CI_VM_M9C, else the m9c installed there)
-#   zoefii_home  the same for Linux x86_64 (lib ide apps) (M9_CI_X86
-#                names another x86_64 host; its m9c is M9_CI_X86_M9C,
-#                else the one installed there, and its LCL the one in
-#                ~/w/m9ci, which tools/lcl.sh made)
+#   arm64vm      the same for Linux arm64, built in Rocky Linux 9 for
+#                glibc 2.34 (tools/linux/release.sh, Docker); cross, for
+#                Windows, and the pages (web), with its own m9c
+#                (M9_CI_VM_M9C, else the m9c installed there); all from
+#                the same commit (git archive)
+#   zoefii_home  the same for Linux x86_64 (lib ide apps setup), in Rocky
+#                Linux 9 too (M9_CI_X86 names another x86_64 host with
+#                Docker; M9_CI_X86_M9C its m9c for the gates)
 #   the sums     SHA256SUMS of them all, in build/release/VERSION
 #   the gates    test/release.sh and test/install.sh on the Mac, on
 #                arm64vm and on the x86_64 host, against the files made here,
@@ -51,7 +52,9 @@ ssh "$VM" "sudo -n date -u -s '$(date -u '+%Y-%m-%d %H:%M:%S')'" > /dev/null 2>&
 D=w/ci/m9studio-$C
 git archive --format=tar HEAD | ssh "$VM" "mkdir -p $D && tar -C $D -xf -" || fail "copying $C to $VM"
 COPYFILE_DISABLE=1 tar --no-xattrs -C build -cf - mapdata | ssh "$VM" "mkdir -p $D/build && tar -C $D/build -xf -" || fail "copying the map files to $VM"
-ssh "$VM" "cd $D && M9C=$VMC LAZARUS=\$HOME/w/m9studio/build/lazarus sh tools/release.sh lib windows ide apps winide winapps web setup winsetup" > "$L/vm" 2>&1 ||
+# the Linux parts in Rocky Linux 9 (tools/linux/release.sh), for glibc 2.34;
+# Windows' and the pages on the host, where MinGW and emscripten are
+ssh "$VM" "cd $D && mkdir -p $VMTMP && TMPDIR=$VMTMP sh tools/linux/release.sh lib ide apps setup && M9C=$VMC LAZARUS=\$HOME/w/m9studio/build/lazarus sh tools/release.sh windows winide winapps web winsetup" > "$L/vm" 2>&1 ||
   fail "$VM's part" "$L/vm"
 for f in lib-linux-arm64 lib-windows-x86_64 ide-linux-arm64 apps-linux-arm64 web setup-linux-arm64; do
   scp -q "$VM:$D/build/release/$V/m9studio-$f-$V.tar.gz" "$R/" || fail "bringing m9studio-$f from $VM"
@@ -64,7 +67,7 @@ say "$X86: the Linux x86_64 libraries, Studio and examples of $C"
 X=w/m9ci/m9studio-$C
 git archive --format=tar HEAD | ssh "$X86" "mkdir -p $X && tar -C $X -xf -" || fail "copying $C to $X86"
 COPYFILE_DISABLE=1 tar --no-xattrs -C build -cf - mapdata | ssh "$X86" "mkdir -p $X/build && tar -C $X/build -xf -" || fail "copying the map files to $X86"
-ssh "$X86" "cd $X && M9C=$XC LAZARUS=\$HOME/w/m9ci/m9studio/build/lazarus sh tools/release.sh lib ide apps setup" > "$L/x86" 2>&1 ||
+ssh "$X86" "cd $X && sh tools/linux/release.sh lib ide apps setup" > "$L/x86" 2>&1 ||
   fail "$X86's part" "$L/x86"
 for f in lib ide apps setup; do
   scp -q "$X86:$X/build/release/$V/m9studio-$f-linux-x86_64-$V.tar.gz" "$R/" || fail "bringing m9studio-$f-linux-x86_64 from $X86"
