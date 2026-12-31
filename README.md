@@ -147,9 +147,9 @@ below, until the IDE can do that too.
 | Ctrl+F, F3, Ctrl+G | find and replace, find next, go to a line |
 | F9, Ctrl+F9, Shift+F9, Ctrl+F2 | run, build, run in your browser, stop |
 
-What it builds goes in `build/` beside the project. It has been run on
-Linux only. Building from it needs a Unix shell, so on Windows it could
-edit and check, but not build.
+What it builds goes in `build/` beside the project. It runs on Linux,
+macOS and Windows. Building from it needs a Unix shell, which on Windows
+is Git for Windows' own.
 
 ## The designer
 
@@ -287,6 +287,82 @@ is for the IDE, which it has change, check and rebuild a copy of itself.
   not run there, as they would take the screen. A program is a file
   with its library beside it, not yet an `.app`, and nothing is signed.
 - `THREAD` and `TASK` in a page: they raise `OutOfMemory` and say why.
+
+## FAQ
+
+### How do I start a new project?
+
+In the IDE (`sh ide.sh`, or `m9ide.cmd` on Windows):
+
+1. **File, New** (Ctrl+N). In a new folder, save a file whose name ends in
+   `.project`, say `Hello.project`. The IDE writes a project with one
+   form, `Main`:
+
+   ```
+   project Hello
+     form Main
+   end
+   ```
+
+   It also writes `Main.form`, an empty window of 320 by 240 pixels, and
+   the modules made from the two: `MainUi.m9` (the controls, written anew
+   each time), `MainForm.m9` (your code, never written over) and
+   `Hello.m9` (the program).
+2. **Draw the form**: choose a control in the palette and drag out its
+   place. A double-click on a control goes to its handler in
+   `MainForm.m9`, and makes the handler when there is none.
+3. **Save all** (Shift+Ctrl+S) writes the modules again, so your code
+   is checked against the form.
+4. **Run** (F9). What it builds goes in `build/` beside the project.
+
+For a second window, make `Find.form` with Ctrl+N, then add a line
+`form Find` to the project and save it. A name is letters and digits,
+and begins with a letter. Ctrl+N also makes a plain module, `NAME.m9`,
+for the code that is not about windows.
+
+Without the IDE, write the same two files with any editor, then run
+these in the Studio's folder:
+
+    sh m9form.sh ~/hello/Hello.project       # writes the three modules
+    sh build-native.sh ~/hello/Hello.project && build/native/Hello
+    sh build-web.sh ~/hello/Hello.project    # the same program as a page
+
+`examples/Notes.project` is a program of four forms to start from.
+To bring in a form from Lazarus, run `sh m9import.sh unit1.lfm newfolder`
+([From Lazarus](#from-lazarus)).
+
+### Is M9 a serious language, or an experiment?
+
+M9 already does real work. At the ICOS Carbon Portal (ICOS CP) it runs:
+
+- the ICOS zarr proxy;
+- the ICOS MCP server, through which AI assistants reach ICOS data;
+- several atmospheric transport models, FLEXPART among them;
+- data processing routines;
+- the real-time service.
+
+The compiler, its library and its tests are at
+[atverm/m9c](https://github.com/atverm/m9c). The tutorial is at
+[tutorial.modula9.net](https://tutorial.modula9.net). M9 Studio is
+newer, and the list under [Not yet](#not-yet) is honest about what it
+lacks.
+
+### Do I need Lazarus or Free Pascal?
+
+No. The desktop controls are Lazarus' LCL, but each release has them
+ready built for every system, and the install script takes them from
+there. You need m9c, and on Windows the script installs that too. Free
+Pascal and Lazarus are needed only to build the libraries yourself
+(`install.sh --from-source`). The ready-built programs of a
+[release](https://github.com/atverm/m9studio/releases) need no compiler
+at all.
+
+### Can my program run in a web browser?
+
+Yes. `sh build-web.sh` builds the same forms and code as WebAssembly,
+and in the IDE that is Shift+F9. Two things differ in a page:
+`ShowModal` does not wait ([Several forms](#several-forms)), and
+`THREAD` and `TASK` raise `OutOfMemory`.
 
 ## License
 
