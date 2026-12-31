@@ -42,11 +42,12 @@ The Linux programs need Ubuntu 26.04's glibc or newer; the Mac's need
 Homebrew's openssl@3, the IDE libpq, and Curve and Grid c-blosc
 (`brew install openssl@3 libpq c-blosc`). [docs/release-plan.md](docs/release-plan.md) has the rest.
 
-This is stages 0 to 3 of the
-[plan](https://github.com/atverm/m9c/blob/claude/practical-brown-lypjgl/docs/gui-plan.md):
-the designer with 38 kinds of control, menus and dialogs, and the import of
-Lazarus forms. Programs of several forms came after them, and then the
-first stage of an [IDE for M9, made with this](docs/ide-plan.md).
+The Studio's first plan had four stages, all done: the designer with 38
+kinds of control, menus and dialogs, and the import of Lazarus forms.
+Programs of several forms came after them, and then an
+[IDE for M9, made with this](docs/ide-plan.md).
+[docs/release-plan.md](docs/release-plan.md) says what each release
+brought and what is still to do.
 
 A form (`examples/Mean.form`), with Lazarus' names for things:
 
@@ -215,8 +216,9 @@ The LCL comes from Lazarus' own source, 4.8 so far, compiled for Cocoa:
 `.github/workflows/macos.yml` has the commands. `LAZARUS` then names that
 folder, and `CC` Homebrew's gcc.
 
-The page needs an m9c whose runtime has `m9wasm.h`. At the time of
-writing that is the branch `claude/practical-brown-lypjgl` of `m9c`.
+The page needs an m9c whose runtime has `m9wasm.h`: every
+[release](https://github.com/atverm/m9c/releases) since 0.33.0 has it,
+and the Studio as a whole needs 0.34.0.
 
 On Ubuntu 24.04 the rest is:
 

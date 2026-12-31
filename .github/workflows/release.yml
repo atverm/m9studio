@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 env:
-  M9C_REF: claude/practical-brown-lypjgl
+  M9C_REF: v0.34.0
 jobs:
   linux:
     strategy:
