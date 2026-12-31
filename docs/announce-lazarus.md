@@ -307,8 +307,22 @@ M9 already does real work. At the ICOS Carbon Portal (ICOS CP) it runs:
 - data processing routines;
 - the real-time service.
 
+M9 is also in agentlanguages.dev, a catalogue of programming languages
+designed for AI agents to write. It is listed as Modula-9, in the
+catalogue's Verification camp: https://agentlanguages.dev/languages/m9/
+
 M9 Studio is younger than the language, and the Status section above
 says what it still lacks.
+
+**Where do I learn M9?**
+
+In the tutorial, live at https://tutorial.modula9.net. Its 18 chapters
+go from installing m9c and a first program through types, modules,
+memory, reading data, statistics, time series, Zarr, plots and threads,
+to a program on real data. Every example on its pages can be edited and
+run, on the server, and the service is itself written in M9. The same
+chapters and examples are at https://github.com/atverm/M9Tutorial,
+checked by the same tests.
 
 **Can my program run in a web browser?**
 

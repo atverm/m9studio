@@ -343,11 +343,28 @@ M9 already does real work. At the ICOS Carbon Portal (ICOS CP) it runs:
 - data processing routines;
 - the real-time service.
 
+M9 is also in [agentlanguages.dev](https://agentlanguages.dev/), a
+catalogue of programming languages designed for AI agents to write. It
+is listed as Modula-9, in the catalogue's Verification camp
+([its page](https://agentlanguages.dev/languages/m9/)).
+
 The compiler, its library and its tests are at
-[atverm/m9c](https://github.com/atverm/m9c). The tutorial is at
-[tutorial.modula9.net](https://tutorial.modula9.net). M9 Studio is
-newer, and the list under [Not yet](#not-yet) is honest about what it
-lacks.
+[atverm/m9c](https://github.com/atverm/m9c). M9 Studio is newer, and
+the list under [Not yet](#not-yet) is honest about what it lacks.
+
+### Where do I learn M9?
+
+In the tutorial, live at
+[tutorial.modula9.net](https://tutorial.modula9.net). Its 18 chapters
+go from installing m9c and a first program through types, modules,
+memory, reading data, statistics, time series, Zarr, plots and
+threads, to a program on real data. Every example on its pages can be
+edited and run, on the server. The service is itself written in M9.
+
+The same chapters and examples are at
+[atverm/M9Tutorial](https://github.com/atverm/M9Tutorial), checked by
+the same tests. Beside it, `m9c --guide` shows the working loop, and
+`m9c --explain` the cause and the fix of any refusal.
 
 ### Do I need Lazarus or Free Pascal?
 
