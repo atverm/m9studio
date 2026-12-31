@@ -1,0 +1,90 @@
+(* The uninstaller's window (docs/installer-plan.md, stage 3): what will be
+   taken away, from the installer's list, and whether the data folder goes
+   too.  The work is UninstallCmd's, run as a process, its lines shown as
+   they come.  The projects folder is never taken away. *)
+form Remover
+  Caption = 'M9 Studio uninstall'
+  ClientWidth = 600
+  ClientHeight = 420
+  OnCreate = RemoverCreate
+
+  Label Heading
+    Align = Top
+    Height = 28
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 12
+    BorderSpacing.Right = 16
+    Font.Height = 18
+    Font.Style = [Bold]
+    Caption = 'Uninstall M9 Studio'
+  end
+  Panel Bar
+    Align = Bottom
+    Height = 52
+    BevelOuter = None
+    Label Note
+      Left = 16
+      Top = 18
+      Width = 360
+      Height = 20
+    end
+    Button UninstallButton
+      Left = 396
+      Top = 12
+      Width = 90
+      Height = 30
+      Anchors = [Top, Right]
+      Caption = 'Uninstall'
+      OnClick = UninstallClick
+    end
+    Button CloseButton
+      Left = 496
+      Top = 12
+      Width = 90
+      Height = 30
+      Anchors = [Top, Right]
+      Caption = 'Cancel'
+      OnClick = CloseClick
+    end
+  end
+  Panel Choices
+    Align = Top
+    Height = 90
+    BevelOuter = None
+    BorderSpacing.Left = 16
+    BorderSpacing.Right = 16
+    CheckBox DataBox
+      Left = 0
+      Top = 4
+      Width = 568
+      Height = 24
+      Anchors = [Top, Left, Right]
+      Caption = 'Also remove the data folder, with your settings'
+    end
+    Label DataPath
+      Left = 24
+      Top = 28
+      Width = 544
+      Height = 20
+      Anchors = [Top, Left, Right]
+    end
+    Label ProjectsNote
+      Left = 0
+      Top = 56
+      Width = 568
+      Height = 30
+      Anchors = [Top, Left, Right]
+      WordWrap = TRUE
+    end
+  end
+  Memo What
+    Align = Client
+    BorderSpacing.Around = 16
+    ReadOnly = TRUE
+    WordWrap = FALSE
+  end
+  Process Worker
+    OnReadData = WorkerReadData
+    OnTerminate = WorkerTerminate
+  end
+end

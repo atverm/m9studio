@@ -1,0 +1,215 @@
+STATEFUL DEFINITION MODULE RemoverForm ;
+
+(* RemoverForm is what the uninstaller's window does (docs/installer-plan.md,
+   stage 3).  The installer puts this program in INSTALL/uninstall/, so the
+   installation folder is the one above it (--install DIR names another).
+   There m9studio.conf names the data folder, which holds the installer's
+   list (Record): the window shows what the list will take away, grouped,
+   and runs UninstallCmd, beside the list's folder, with the choice.
+
+   Windows cannot remove a program that is running, but it lets one be
+   moved on the same drive.  So there it first moves its own files out of
+   uninstall/ into the temporary folder, where they are left, and goes
+   on: UninstallCmd does the same with its own. *)
+
+IMPORT Gui ;
+IMPORT RemoverUi ;
+
+TYPE
+  Form = RECORD
+    ui : RemoverUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+    pool : POOL ;
+    install : STR ;
+    data : STR ;
+    projects : STR ;
+    running : BOOL ;
+  END ;
+
+PROCEDURE RemoverCreate (VAR f: Form ; sender: RemoverUi.Control) RAISES Gui.GuiError ;
+PROCEDURE UninstallClick (VAR f: Form ; sender: RemoverUi.Control) RAISES Gui.GuiError ;
+PROCEDURE CloseClick (VAR f: Form ; sender: RemoverUi.Control) RAISES Gui.GuiError ;
+PROCEDURE WorkerReadData (VAR f: Form ; sender: RemoverUi.Control) RAISES Gui.GuiError ;
+PROCEDURE WorkerTerminate (VAR f: Form ; sender: RemoverUi.Control) RAISES Gui.GuiError ;
+
+END RemoverForm.
+
+
+IMPLEMENTATION MODULE RemoverForm ;
+
+IMPORT Io ;
+IMPORT Record ;
+IMPORT System ;
+IMPORT Text ;
+
+PROCEDURE Windows () : BOOL =
+BEGIN
+  RETURN Text.Eq (System.Os (), 'windows')
+END Windows ;
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine ('remover: ' + line) ; Io.Flush ()
+END Say ;
+
+PROCEDURE Within (RO path: STR ; RO folder: STR) : BOOL RAISES ValueRange =
+BEGIN
+  RETURN (Text.BLen (folder) > 0) AND (Text.Eq (path, folder) OR Text.StartsWith (path, folder + '/'))
+END Within ;
+
+(* the conf's value for key, '' none *)
+PROCEDURE Conf (VAR pool: POOL ; RO text: STR ; RO key: STR) : STR RAISES ValueRange, IndexError =
+VAR
+  lines : SLICE OF STR ;
+  i, eq : I64 ;
+BEGIN
+  lines := Text.Split (text, 0AC) ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    eq := Text.FindChar (lines[i], '=') ;
+    IF (eq > 0) AND Text.Eq (Text.Trim (SLICE (lines[i], 0, eq)), key) THEN
+      RETURN Text.Keep (pool, Text.Trim (SLICE (lines[i], eq + 1, Text.BLen (lines[i]) - eq - 1)))
+    END
+  END ;
+  RETURN ''
+END Conf ;
+
+(* on Windows: this program's files moved out of uninstall/, so that the
+   uninstaller can remove that folder; a file that cannot be moved is
+   kept there, and named by the uninstaller *)
+PROCEDURE MoveAside (RO here: STR) RAISES ValueRange, Io.IOError, IndexError =
+VAR
+  scratch : POOL ;
+  aside : STR ;
+  names : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  aside := Text.Replace (Io.Env (scratch, 'TEMP'), '\', '/') + $'/m9studio-uninstall-${System.ProcessId ()}' ;
+  Io.MkDirs (aside) ;
+  names := Io.ListDir (scratch, here) ;
+  FOR i := 0 TO LEN (names) - 1 DO
+    IF NOT Io.IsDir (here + names[i]) THEN Moved (here + names[i], aside + '/' + names[i]) END
+  END ;
+  Say ('moved aside, to ' + aside)
+END MoveAside ;
+
+PROCEDURE Moved (RO from: STR ; RO to: STR) RAISES ValueRange =
+BEGIN
+  Io.Rename (from, to)
+EXCEPT
+| Io.IOError (p) : Say ('cannot be moved aside: ' + p)
+END Moved ;
+
+PROCEDURE RemoverCreate (VAR f: Form ; sender: RemoverUi.Control) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  exe, here, arg, text, list, others : STR ;
+  entries : SLICE OF Record.Entry ;
+  i, inStudio, inData : I64 ;
+BEGIN
+  f.install := '' ; f.data := '' ; f.projects := '' ; f.running := FALSE ;
+  i := 1 ;
+  WHILE i < Io.ArgCount () DO
+    arg := Io.Arg (scratch, i) ;
+    IF Text.Eq (arg, '--install') AND (i + 1 < Io.ArgCount ()) THEN
+      f.install := Text.Keep (f.pool, Text.Replace (Io.Arg (scratch, i + 1), '\', '/')) ; i := i + 1
+    END ;
+    i := i + 1
+  END ;
+  exe := Text.Replace (System.Executable (scratch), '\', '/') ;
+  here := SLICE (exe, 0, Text.LastChar (exe, '/') + 1) ;
+  IF Text.Eq (f.install, '') AND Text.EndsWith (here, '/uninstall/') THEN
+    f.install := Text.Keep (f.pool, SLICE (here, 0, Text.BLen (here) - 11))
+  END ;
+  IF Windows () AND Text.Eq (here, f.install + '/uninstall/') THEN MoveAside (here) END ;
+  Gui.SetOn (f.ui.UninstallButton, Gui.Prop.Enabled, FALSE) ;
+  IF NOT Io.Exists (f.install + '/m9studio.conf') THEN
+    Gui.SetText (f.ui.Note, 'There is no installation of M9 Studio here.') ; Say ('no installation: ' + f.install) ; RETURN
+  END ;
+  text := Io.ReadFile (f.install + '/m9studio.conf') ;
+  f.data := Conf (f.pool, text, 'data') ;
+  f.projects := Conf (f.pool, text, 'projects') ;
+  list := f.data + '/installed.txt' ;
+  IF NOT Io.Exists (list) THEN
+    Gui.SetText (f.ui.Note, 'The list of what was installed is not there: ' + list) ; Say ('no list: ' + list) ; RETURN
+  END ;
+  entries := Record.Read (scratch, list) ;
+  inStudio := 0 ; inData := 0 ; others := '' ;
+  FOR i := 0 TO LEN (entries) - 1 DO
+    IF Text.Eq (entries[i].kind, 'projects') THEN
+    ELSIF Within (entries[i].path, f.install) THEN inStudio := inStudio + 1
+    ELSIF Within (entries[i].path, f.data) THEN inData := inData + 1
+    ELSIF Text.Eq (entries[i].kind, 'registry') THEN others := others + '  the entry in the list of programs (' + entries[i].path + ')' + 0AC
+    ELSE others := others + '  ' + entries[i].path + 0AC
+    END
+  END ;
+  Gui.SetText (f.ui.What,
+    $'In the installation folder ${f.install}: ${inStudio} files and folders.' + 0AC + 0AC +
+    'Elsewhere:' + 0AC + others + 0AC +
+    $'In the data folder, only when that is chosen above: ${inData} files and folders.' + 0AC + 0AC +
+    'A file the installer did not put there is kept, and named.') ;
+  Gui.SetText (f.ui.DataPath, f.data) ;
+  Gui.SetText (f.ui.ProjectsNote, 'Your projects stay in ' + f.projects + ': they are never taken away.') ;
+  Gui.SetOn (f.ui.UninstallButton, Gui.Prop.Enabled, TRUE) ;
+  Say ($'${inStudio} in the installation folder, ${inData} in the data folder') ;
+  Say ('ready')
+EXCEPT
+| ValueRange : Gui.SetText (f.ui.Note, 'A name here is not UTF-8.')
+| IndexError : Gui.SetText (f.ui.Note, 'The installation is not as it should be.')
+| Io.IOError (p) : Gui.SetText (f.ui.Note, p + ' cannot be read.')
+END RemoverCreate ;
+
+PROCEDURE UninstallClick (VAR f: Form ; sender: RemoverUi.Control) RAISES Gui.GuiError =
+VAR
+  args : STR ;
+BEGIN
+  IF f.running THEN RETURN END ;
+  f.running := TRUE ;
+  Gui.SetOn (f.ui.UninstallButton, Gui.Prop.Enabled, FALSE) ;
+  Gui.SetOn (f.ui.CloseButton, Gui.Prop.Enabled, FALSE) ;
+  Gui.SetOn (f.ui.DataBox, Gui.Prop.Enabled, FALSE) ;
+  Gui.SetText (f.ui.What, '') ;
+  args := '--install' + 0AC + f.install ;
+  IF Gui.GetOn (f.ui.DataBox, Gui.Prop.Checked) THEN args := args + 0AC + '--remove-data' END ;
+  IF Windows () THEN Gui.SetString (f.ui.Worker, Gui.Prop.Executable, f.install + '/UninstallCmd.exe')
+  ELSE Gui.SetString (f.ui.Worker, Gui.Prop.Executable, f.install + '/UninstallCmd')
+  END ;
+  Gui.SetString (f.ui.Worker, Gui.Prop.Parameters, args) ;
+  Gui.SetText (f.ui.Note, 'Uninstalling...') ;
+  Gui.Start (f.ui.Worker)
+END UninstallClick ;
+
+PROCEDURE CloseClick (VAR f: Form ; sender: RemoverUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF NOT f.running THEN Say ('closed') ; Gui.Close (f.ui.Remover) END
+END CloseClick ;
+
+PROCEDURE WorkerReadData (VAR f: Form ; sender: RemoverUi.Control) RAISES Gui.GuiError =
+VAR
+  out : STR ;
+BEGIN
+  out := Gui.Output (f.ui.Worker) ;
+  Gui.SetText (f.ui.What, Gui.GetText (f.ui.What) + out) ;
+  Io.Write (out) ; Io.Flush ()
+END WorkerReadData ;
+
+PROCEDURE WorkerTerminate (VAR f: Form ; sender: RemoverUi.Control) RAISES Gui.GuiError =
+VAR
+  code : I64 ;
+  out : STR ;
+BEGIN
+  out := Gui.Output (f.ui.Worker) ;
+  IF Text.BLen (out) > 0 THEN Gui.SetText (f.ui.What, Gui.GetText (f.ui.What) + out) ; Io.Write (out) END ;
+  code := Gui.GetNumber (f.ui.Worker, Gui.Prop.ExitCode) ;
+  Say ($'UninstallCmd ended with ${code}') ;
+  CASE code OF
+  | 0 : Gui.SetText (f.ui.Note, 'M9 Studio is uninstalled.')
+  | 3 : Gui.SetText (f.ui.Note, 'Uninstalled; some things were kept: see above.')
+  ELSE Gui.SetText (f.ui.Note, 'The uninstall stopped: the reason is above.')
+  END ;
+  f.running := FALSE ;
+  Gui.SetText (f.ui.CloseButton, 'Close') ;
+  Gui.SetOn (f.ui.CloseButton, Gui.Prop.Enabled, TRUE)
+EXCEPT
+| ValueRange : Gui.SetText (f.ui.Note, 'The uninstall ended.')
+END WorkerTerminate ;
+
+END RemoverForm.

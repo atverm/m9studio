@@ -1,0 +1,75 @@
+(* SetupCmd installs M9 Studio without a window, as Setup does with one
+   (docs/installer-plan.md, stage 2):
+
+     SetupCmd [--from ADDRESS-OR-FOLDER] [--install DIR] [--data DIR]
+              [--projects DIR] [--desktop DIR | --no-desktop] [--no-menu]
+              [--m9c PATH] [--yes]
+
+   --from is where the release's files are: the latest release on GitHub
+   when it is not given.  A folder not given is its default for this
+   system (Steps.Defaults).  The uninstaller, UninstallCmd beside this
+   program, is copied into the installation folder, and the folder
+   uninstall/ beside it (the uninstaller's window, Uninstall, with its
+   libraries) into the installation folder's uninstall/.  --yes is taken and
+   changes nothing: this program asks no questions.  It exits 1 when the
+   install is refused or fails, and says why. *)
+
+MODULE SetupCmd ;
+
+IMPORT Io ;
+IMPORT Steps ;
+IMPORT System ;
+IMPORT Text ;
+
+CONST
+  Latest = 'https://github.com/atverm/m9studio/releases/latest/download' ;
+  Usage = 'usage: SetupCmd [--from ADDRESS-OR-FOLDER] [--install DIR] [--data DIR] [--projects DIR] [--desktop DIR | --no-desktop] [--no-menu] [--m9c PATH] [--yes]' ;
+
+VAR
+  pool : POOL ;
+  p : Steps.Plan ;
+  i : I64 ;
+  arg, value, exe, here, beside : STR ;
+  noDesktop : BOOL ;
+
+(* the option's value, the next argument *)
+PROCEDURE Value (i: I64) : STR RAISES ValueRange, IndexError =
+BEGIN
+  IF i + 1 >= Io.ArgCount () THEN Io.ErrLine (Usage) ; Io.Halt (2) END ;
+  RETURN Text.Replace (Io.Arg (pool, i + 1), '\', '/')
+END Value ;
+
+BEGIN
+  p.from := Latest ; p.install := '' ; p.data := '' ; p.projects := '' ;
+  p.desktop := '' ; p.menu := TRUE ; p.m9c := '' ; p.uninstaller := '' ; p.remover := '' ;
+  noDesktop := FALSE ;
+  i := 1 ;
+  WHILE i < Io.ArgCount () DO
+    arg := Io.Arg (pool, i) ;
+    IF Text.Eq (arg, '--from') THEN p.from := Value (i) ; i := i + 1
+    ELSIF Text.Eq (arg, '--install') THEN p.install := Value (i) ; i := i + 1
+    ELSIF Text.Eq (arg, '--data') THEN p.data := Value (i) ; i := i + 1
+    ELSIF Text.Eq (arg, '--projects') THEN p.projects := Value (i) ; i := i + 1
+    ELSIF Text.Eq (arg, '--desktop') THEN p.desktop := Value (i) ; i := i + 1
+    ELSIF Text.Eq (arg, '--m9c') THEN p.m9c := Value (i) ; i := i + 1
+    ELSIF Text.Eq (arg, '--no-desktop') THEN noDesktop := TRUE
+    ELSIF Text.Eq (arg, '--no-menu') THEN p.menu := FALSE
+    ELSIF Text.Eq (arg, '--yes') THEN
+    ELSE Io.ErrLine (Usage) ; Io.Halt (2)
+    END ;
+    i := i + 1
+  END ;
+  Steps.Defaults (pool, p) ;
+  IF noDesktop THEN p.desktop := '' END ;
+  exe := Text.Replace (System.Executable (pool), '\', '/') ;
+  here := SLICE (exe, 0, Text.LastChar (exe, '/') + 1) ;
+  beside := here + 'UninstallCmd' ;
+  IF Text.Eq (System.Os (), 'windows') THEN beside := beside + '.exe' END ;
+  IF Io.Exists (beside) THEN p.uninstaller := beside END ;
+  IF Io.IsDir (here + 'uninstall') THEN p.remover := here + 'uninstall' END ;
+  Steps.Install (p)
+EXCEPT
+| Steps.Failed (why) : Io.ErrLine ('setup: ' + why) ; Io.Halt (1)
+| ValueRange : Io.ErrLine ('setup: an argument is not UTF-8') ; Io.Halt (1)
+| IndexError : Io.ErrLine (Usage) ; Io.Halt (2)
+END SetupCmd.

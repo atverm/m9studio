@@ -15,7 +15,9 @@ NAME=$(basename "$DIR"); ID=$$-$(date +%s)
 R='C:\m9try\'$NAME
 cd "$(dirname "$0")/.."
 fail () { echo "winvm: FAIL: $1" >&2; exit 1; }
-[ -f "$DIR/$PROG" ] || fail "no $DIR/$PROG"
+# PROG is in DIR, or a program there already, named whole (C:/...): one that
+# must run where it is installed
+case $PROG in [A-Za-z]:*) ;; *) [ -f "$DIR/$PROG" ] || fail "no $DIR/$PROG" ;; esac
 [ -f "$DIR/windrive.exe" ] || fail "no windrive.exe in $DIR (x86_64-w64-mingw32-gcc test/windrive.c -lgdi32)"
 on () { ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
 

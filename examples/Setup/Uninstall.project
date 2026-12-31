@@ -1,0 +1,5 @@
+(* The uninstaller, which runs UninstallCmd: the installer puts it in the
+   installation folder, in uninstall/. *)
+project Uninstall
+  form Remover
+end

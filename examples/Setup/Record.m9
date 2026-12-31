@@ -1,0 +1,68 @@
+DEFINITION MODULE Record ;
+
+(* Record keeps installed.txt, the list of what the installer changed: one
+   line for each change, written as it is made, so that an install that
+   stops half way still leaves a list of what it did.  The uninstaller
+   (Undo) takes back exactly what the list names, and nothing else.
+
+   A line is a kind, a tab and what it is about:
+     folder    a folder the installer made (taken away only when empty)
+     file      a file or a link it wrote
+     registry  a key it wrote in the Windows registry
+     projects  the projects folder: named, never taken away *)
+
+IMPORT Io ;
+
+TYPE
+  Entry = RECORD
+    kind : STR ;
+    path : STR
+  END ;
+
+PROCEDURE Note (RO list: STR ; RO kind: STR ; RO path: STR) RAISES ValueRange, Io.IOError ;
+  (* Note adds a line to the list, a file it makes when it is not there. *)
+
+PROCEDURE Read (VAR pool: POOL ; RO list: STR) : SLICE OF Entry RAISES ValueRange, Io.IOError ;
+  (* Read answers the list's lines in the order they were written.  A line
+     with no tab is left out. *)
+
+END Record.
+
+
+IMPLEMENTATION MODULE Record ;
+
+IMPORT Io ;
+IMPORT Text ;
+
+PROCEDURE Note (RO list: STR ; RO kind: STR ; RO path: STR) RAISES ValueRange, Io.IOError =
+BEGIN
+  Io.AppendFile (list, kind + 11C + path + 0AC)
+END Note ;
+
+PROCEDURE Read (VAR pool: POOL ; RO list: STR) : SLICE OF Entry RAISES ValueRange, Io.IOError =
+VAR
+  lines : SLICE OF STR ;
+  got : SLICE OF Entry ;
+  i, n, tab : I64 ;
+  line : STR ;
+BEGIN
+  lines := Text.Split (Io.ReadFile (list), 0AC) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    IF Text.FindChar (lines[i], 11C) > 0 THEN n := n + 1 END
+  END ;
+  got := NEW (pool, Entry, n) ;
+  n := 0 ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    line := Text.TrimRight (lines[i]) ;
+    tab := Text.FindChar (line, 11C) ;
+    IF tab > 0 THEN
+      got[n].kind := Text.Keep (pool, SLICE (line, 0, tab)) ;
+      got[n].path := Text.Keep (pool, SLICE (line, tab + 1, Text.BLen (line) - tab - 1)) ;
+      n := n + 1
+    END
+  END ;
+  RETURN got
+END Read ;
+
+END Record.

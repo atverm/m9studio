@@ -1,0 +1,164 @@
+#!/bin/sh
+# setup.sh [DIR] holds examples/Setup without its window (SetupCmd and
+# UninstallCmd, docs/installer-plan.md, stage 2) to a release that
+# tools/release.sh made, in DIR or build/release/VERSION, each install in a
+# home of its own whose every file and folder is listed, with its sum,
+# before:
+#   installed  from a web server, the folders their defaults: every entry
+#              of installed.txt is there, m9studio.conf names the data and
+#              projects folders, the examples are the Studio's; on Linux
+#              the menu entry and the desktop's launcher are valid and
+#              start the IDE, which says it read those folders; on a Mac
+#              M9 Studio.app is valid and the Desktop links to it
+#   again      a second install over the first is refused, nothing changed
+#   removed    a file put in the installation folder: the uninstaller keeps
+#              it and names it, exits 3, and the home is as it was but for
+#              the projects folder, the data folder and that file
+#   all        the folders given, from a folder, no icons, and
+#              --remove-data: the home is as it was but for the projects
+#              (the data folder was there before: it stays, emptied)
+#   refused    a ready-built Studio with one octet changed: refused, and
+#              nothing at all is written (the control)
+#   no m9c     refused, and nothing is written
+# It needs python3 for the web server and the comparison.
+set -e
+cd "$(dirname "$0")/.."; HERE=$(pwd)
+. ./m9env.sh
+M9C=$(realpath "$M9C"); export M9C
+VERSION=$(cat VERSION)
+R=$(realpath "${1:-build/release/$VERSION}")
+P=$(platform)
+W=$(mktemp -d)
+fail () { echo "setup: FAIL: $1"; [ ! -f "${2:-}" ] || tail -20 "$2"; exit 1; }
+case $P in windows-*) echo "setup: skipped: on Windows, test/setupwin.sh"; exit 77 ;; esac
+A=$(ls "$R"/m9studio-ide-$P-*.tar.gz 2> /dev/null | head -1)
+[ -n "$A" ] || fail "no ready-built Studio for $P in $R"
+command -v python3 > /dev/null || { echo "setup: skipped, no python3"; exit 77; }
+
+# ---- the two programs
+mkdir "$W/bin"
+for p in SetupCmd UninstallCmd; do
+  ( cd "$W/bin" && "$M9C" --make -I "$HERE/examples/Setup" -o $p "$HERE/examples/Setup/$p.m9" ) > "$W/$p.make" 2>&1 ||
+    fail "building $p" "$W/$p.make"
+done
+
+# ---- the release, and a copy with one octet changed in the ready Studio
+mkdir "$W/good" "$W/bad"
+cp "$R"/* "$W/good/"; cp "$R"/* "$W/bad/"
+printf 'x' | dd of="$W/bad/$(basename "$A")" bs=1 seek=100 conv=notrunc 2> /dev/null
+python3 -I -u -m http.server 0 --bind 127.0.0.1 --directory "$W" > "$W/server" 2>&1 & SP=$!
+trap 'kill $SP 2> /dev/null || :' EXIT          # W stays, in mktemp's folder
+i=0; until PORT=$(sed -n 's/.*port \([0-9]*\).*/\1/p' "$W/server" | head -1) && [ -n "$PORT" ]; do
+  i=$((i+1)); [ $i -lt 100 ] || fail "the web server did not start" "$W/server"; sleep 0.1
+done
+U=http://127.0.0.1:$PORT
+
+# every file, folder and link under a home, a file with its sum after a tab
+snap () { ( cd "$1" && find . -print | sort | while IFS= read -r f; do
+  if [ -L "$f" ]; then printf '%s\t-> %s\n' "$f" "$(readlink "$f")"; elif [ -f "$f" ]; then printf '%s\t%s\n' "$f" "$(cksum < "$f")"; else printf '%s/\n' "$f"; fi
+done ) > "$2"; }
+# the home after is the home before, but for what lies under the folders
+# named, and the folders above them
+same () {        # same BEFORE AFTER HOME FOLDER...
+  python3 -I - "$@" << 'PY'
+import sys
+before, after, home, keep = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+keep = ["." + k[len(home):] for k in keep]
+def path(line): return line.split("\t")[0].rstrip("/")     # a name may hold blanks
+# the desktop's own, never the installer's: GTK's input method, GNOME's
+# file attributes (gio sets the launcher's trust), caches
+masked = ["./.config/ibus", "./.local/share/gvfs-metadata", "./.cache"]
+def allowed(p): return any(p == k or p.startswith(k + "/") or k.startswith(p + "/") for k in keep + masked)
+b = set(open(before).read().splitlines()); a = set(open(after).read().splitlines())
+gone = sorted(b - a); new = sorted(l for l in a - b if not allowed(path(l)))
+if gone or new:
+    for l in gone[:10]: print("gone or changed:", l)
+    for l in new[:10]: print("left:", l)
+    sys.exit(1)
+PY
+}
+plain () { (export HOME=$1; shift; unset XDG_DATA_HOME XDG_CONFIG_HOME; "$@"); }
+
+# ---- installed: the defaults, from the web server
+H=$W/home1; mkdir -p "$H/Desktop" "$H/Documents"; snap "$H" "$W/before1"
+plain "$H" "$W/bin/SetupCmd" --from "$U/good" > "$W/log1" 2>&1 || fail "SetupCmd" "$W/log1"
+case $P in
+macos-*) I=$H/Library/M9Studio; DATA="$H/Library/Application Support/M9Studio" ;;
+*) I=$H/.local/share/m9studio; DATA=$H/.config/m9studio ;;
+esac
+PROJ=$H/Documents/M9Studio; LIST=$DATA/installed.txt
+[ -f "$LIST" ] || fail "no $LIST" "$W/log1"
+n=0; while IFS="$(printf '\t')" read -r kind path; do
+  case $kind in file) [ -f "$path" ] || [ -L "$path" ] || fail "installed.txt names $path, which is not there" ;;
+  folder) [ -d "$path" ] || fail "installed.txt names the folder $path, which is not there" ;; esac
+  n=$((n+1))
+done < "$LIST"
+grep -qx "data=$DATA" "$I/m9studio.conf" && grep -qx "projects=$PROJ" "$I/m9studio.conf" || fail "m9studio.conf does not name the folders" "$I/m9studio.conf"
+diff -r "$I/$VERSION/examples" "$PROJ/examples" > "$W/xd" || fail "the examples in $PROJ are not the Studio's" "$W/xd"
+said="from a web server, with the defaults: $n entries in installed.txt, each there; m9studio.conf names the data and projects folders; the examples copied"
+case $P in
+linux-*)
+  for f in "$H/.local/share/applications/m9studio.desktop" "$H/Desktop/m9studio.desktop"; do
+    [ -f "$f" ] || fail "no $f" "$W/log1"
+    if command -v desktop-file-validate > /dev/null; then desktop-file-validate "$f" > "$W/dv" 2>&1 || fail "$f is not valid" "$W/dv"; fi
+    grep -qx "Exec=\"$I/launch.sh\"" "$f" || fail "$f does not start launch.sh" "$f"
+    file "$(sed -n 's/^Icon=//p' "$f")" | grep -q 'PNG image' || fail "$f: its icon is no PNG" "$f"
+  done
+  printf 'until folders: data %s, projects %s\n' "$DATA" "$PROJ" > "$W/ide.steps"
+  ( export HOME=$H M9IDE_TALK=1; unset M9C M9LIBRARY M9RUNTIME M9STUDIO_CONF; sh test/native.sh "$I/launch.sh" "$W/ide.steps" ) > "$W/ide.out" 2> "$W/ide.err" ||
+    fail "the IDE, started from the desktop's launcher, did not say it read m9studio.conf" "$W/ide.err"
+  said="$said; the menu entry and the desktop's launcher valid, and the IDE they start read m9studio.conf" ;;
+macos-*)
+  APP="$H/Applications/M9 Studio.app"
+  plutil -lint "$APP/Contents/Info.plist" > "$W/pl" 2>&1 || fail "the Info.plist of M9 Studio.app" "$W/pl"
+  grep -q "$I/launch.sh" "$APP/Contents/MacOS/m9studio" || fail "M9 Studio.app does not start launch.sh"
+  file "$APP/Contents/Resources/m9studio.icns" | grep -q icon || fail "M9 Studio.app has no icon"
+  [ "$(readlink "$H/Desktop/M9 Studio")" = "$APP" ] || fail "the Desktop has no link to M9 Studio.app"
+  said="$said; M9 Studio.app valid, with its icon, the Desktop linked to it (not started: it would take the screen)" ;;
+esac
+
+# ---- again
+snap "$H" "$W/mid1"
+if plain "$H" "$W/bin/SetupCmd" --from "$U/good" > "$W/log1b" 2>&1; then fail "a second install over the first was not refused" "$W/log1b"; fi
+grep -q "an installation is there already" "$W/log1b" || fail "the second install did not say why it was refused" "$W/log1b"
+snap "$H" "$W/mid1b"; diff "$W/mid1" "$W/mid1b" > "$W/d1b" || fail "the refused second install changed the home" "$W/d1b"
+said="$said; a second install refused, nothing changed"
+
+# ---- removed, the data folder kept
+echo mine > "$I/mine.txt"
+set +e; plain "$H" "$I/UninstallCmd" > "$W/un1" 2>&1; rc=$?; set -e
+[ $rc = 3 ] || fail "the uninstaller, with a file of the user's in the installation folder, exited $rc, not 3" "$W/un1"
+grep -q "kept $I: the installer did not put there mine.txt" "$W/un1" || fail "the uninstaller did not name the file it kept" "$W/un1"
+[ -f "$LIST" ] && [ -f "$DATA/release/$VERSION/SHA256SUMS" ] || fail "the uninstaller removed the data folder, which it was not asked to" "$W/un1"
+[ -f "$PROJ/examples/Mean.form" ] || fail "the uninstaller removed the projects folder" "$W/un1"
+snap "$H" "$W/after1"
+same "$W/before1" "$W/after1" "$H" "$PROJ" "$DATA" "$I/mine.txt" > "$W/s1" || fail "after the uninstall the home is not as it was" "$W/s1"
+said="$said; the uninstaller kept and named a file of the user's, and left the home as it was but for the projects, the data folder and that file"
+
+# ---- all: the folders given, from a folder, no icons, the data removed;
+# the data folder there before, so the list is all that says to remove it
+H=$W/home2; mkdir -p "$H/Desktop" "$H/Documents" "$H/b/data"; snap "$H" "$W/before2"
+plain "$H" "$W/bin/SetupCmd" --from "$W/good" --install "$H/a/inst" --data "$H/b/data" --projects "$H/c/proj" --no-desktop --no-menu > "$W/log2" 2>&1 ||
+  fail "SetupCmd with the folders given" "$W/log2"
+[ -z "$(ls "$H/Desktop")" ] || fail "--no-desktop put something on the desktop" "$W/log2"
+plain "$H" "$H/a/inst/UninstallCmd" --remove-data > "$W/un2" 2>&1 || fail "the uninstaller with --remove-data" "$W/un2"
+[ -f "$H/c/proj/examples/Mean.form" ] || fail "the uninstaller with --remove-data removed the projects folder" "$W/un2"
+[ -d "$H/b/data" ] || fail "--remove-data removed a data folder that was there before" "$W/un2"
+[ -z "$(ls "$H/b/data")" ] || fail "--remove-data left the data folder's files" "$W/un2"
+snap "$H" "$W/after2"
+same "$W/before2" "$W/after2" "$H" "$H/c/proj" > "$W/s2" || fail "after the uninstall with --remove-data the home is not as it was" "$W/s2"
+said="$said; with the folders given, from a folder: --remove-data left the home as it was but for the projects"
+
+# ---- refused
+H=$W/home3; mkdir -p "$H/Desktop" "$H/Documents"; snap "$H" "$W/before3"
+if plain "$H" "$W/bin/SetupCmd" --from "$U/bad" > "$W/log3" 2>&1; then fail "a changed ready-built Studio was installed" "$W/log3"; fi
+grep -q "is not what SHA256SUMS states: refused" "$W/log3" || fail "the changed Studio was not refused for its SHA-256" "$W/log3"
+snap "$H" "$W/after3"; diff "$W/before3" "$W/after3" > "$W/d3" || fail "a refused install wrote something" "$W/d3"
+
+# ---- no m9c
+H=$W/home4; mkdir -p "$H/Desktop" "$H/Documents" "$W/nobin"; snap "$H" "$W/before4"
+if ( export HOME=$H PATH=$W/nobin; unset M9C; "$W/bin/SetupCmd" --from "$W/good" ) > "$W/log4" 2>&1; then fail "it installed with no m9c" "$W/log4"; fi
+grep -q "there is no m9c" "$W/log4" || fail "with no m9c it did not say so" "$W/log4"
+snap "$H" "$W/after4"; diff "$W/before4" "$W/after4" > "$W/d4" || fail "with no m9c something was written" "$W/d4"
+
+echo "setup: $said; a changed Studio refused and with no m9c refused, nothing written (masked: ~/.config/ibus, ~/.local/share/gvfs-metadata, ~/.cache, the desktop's own)"

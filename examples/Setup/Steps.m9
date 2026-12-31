@@ -1,0 +1,646 @@
+STATEFUL DEFINITION MODULE Steps ;
+
+(* Steps installs M9 Studio from a release (docs/installer-plan.md): the
+   ready-built Studio for this system, held to the release's SHA-256 sums
+   before anything is changed, into an installation folder; a data folder
+   with the list of what was done (Record, installed.txt) and the release's
+   sums; the examples copied into a projects folder; a launcher; and the
+   icon on the desktop and in the system's menu.  m9studio.conf in the
+   installation folder names the data and projects folders for the IDE.
+
+   Each step says what it did, a line beginning "setup: ".  The wizard
+   (Setup) and the program without a window (SetupCmd) both call this. *)
+
+TYPE
+  Plan = RECORD
+    from : STR ;          (* where the release's files are: an http(s) address or a folder *)
+    install : STR ;       (* the installation folder *)
+    data : STR ;          (* the data folder *)
+    projects : STR ;      (* the projects folder *)
+    desktop : STR ;       (* the desktop folder for the icon, '' none *)
+    menu : BOOL ;         (* the applications menu, ~/Applications or the Start menu *)
+    m9c : STR ;           (* the m9c the IDE builds with, '' one is looked for *)
+    uninstaller : STR ;   (* the uninstaller's program, copied into the installation folder; '' none *)
+    remover : STR         (* the folder of the uninstaller's window and its libraries, copied
+                             into INSTALL/uninstall/; '' none *)
+  END ;
+
+EXCEPTION Failed (why: STR) ;
+
+PROCEDURE Platform () : STR ;
+  (* Platform answers this system as the release names it: linux-x86_64,
+     linux-arm64, macos-arm64, windows-x86_64. *)
+
+PROCEDURE Defaults (VAR pool: POOL ; VAR p: Plan) RAISES ValueRange ;
+  (* Defaults gives every folder of p that is '' its default for this
+     system, in pool: the table of docs/installer-plan.md.  The desktop
+     is the home's Desktop when there is one. *)
+
+PROCEDURE FindM9c (RO named: STR) : STR RAISES ValueRange ;
+  (* FindM9c answers the m9c named, else the one M9C names, else the first
+     on PATH; '' when there is none. *)
+
+PROCEDURE M9cVersion (RO m9c: STR) : STR RAISES ValueRange ;
+  (* M9cVersion answers the version m9c says it is, '' when it says none. *)
+
+PROCEDURE Enough (RO version: STR) : BOOL ;
+  (* Enough says that version is the one M9 Studio needs, or later. *)
+
+PROCEDURE Install (RO p: Plan) RAISES Failed ;
+  (* Install installs as p says.  It refuses before changing anything
+     when a file differs from the release's sums, when there is no m9c
+     0.34.0 or later, or when the data folder holds a list already (an
+     installation is there: uninstall it first). *)
+
+END Steps.
+
+
+IMPLEMENTATION MODULE Steps ;
+
+IMPORT Hash ;
+IMPORT Http ;
+IMPORT Io ;
+IMPORT Record ;
+IMPORT Seq ;
+IMPORT System ;
+IMPORT Text ;
+IMPORT Unpack ;
+IMPORT Zip ;
+
+CONST
+  Needs = '0.34.0' ;
+  UninstallKey = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\M9Studio' ;
+
+VAR
+  list : STR ;            (* the data folder's installed.txt *)
+  doing : STR ;           (* the step under way, for a failure's message *)
+  mpool : POOL ;
+
+(* ---- small things ---- *)
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine ('setup: ' + line) ; Io.Flush ()
+END Say ;
+
+PROCEDURE Doing (RO what: STR) =
+BEGIN
+  doing := Text.Keep (mpool, what)
+EXCEPT
+| ValueRange : doing := ''
+END Doing ;
+
+PROCEDURE Windows () : BOOL =
+BEGIN
+  RETURN Text.Eq (System.Os (), 'windows')
+END Windows ;
+
+PROCEDURE Slashed (RO s: STR) : STR RAISES ValueRange =
+BEGIN
+  RETURN Text.Replace (s, '\', '/')
+END Slashed ;
+
+PROCEDURE Back (RO s: STR) : STR RAISES ValueRange =
+BEGIN
+  RETURN Text.Replace (s, '/', '\')
+END Back ;
+
+PROCEDURE Above (RO path: STR) : STR RAISES ValueRange =
+VAR
+  slash : I64 ;
+BEGIN
+  slash := Text.LastChar (path, '/') ;
+  IF slash <= 0 THEN RETURN '' END ;
+  RETURN SLICE (path, 0, slash)
+END Above ;
+
+PROCEDURE Env (RO name: STR) : STR RAISES ValueRange =
+VAR
+  scratch : POOL ;
+BEGIN
+  RETURN Text.Keep (mpool, Slashed (Io.Env (scratch, name)))
+END Env ;
+
+PROCEDURE Home () : STR RAISES ValueRange =
+BEGIN
+  IF Windows () THEN RETURN Env ('USERPROFILE') END ;
+  RETURN Env ('HOME')
+END Home ;
+
+(* a folder made with those above it that are not there, each noted *)
+PROCEDURE MakeFolder (RO path: STR) RAISES ValueRange, Io.IOError =
+BEGIN
+  IF (Text.BLen (path) = 0) OR Io.IsDir (path) THEN RETURN END ;
+  MakeFolder (Above (path)) ;
+  Io.MkDir (path) ;
+  Record.Note (list, 'folder', path)
+END MakeFolder ;
+
+PROCEDURE Write (RO path: STR ; RO text: STR) RAISES ValueRange, Io.IOError =
+BEGIN
+  Io.WriteFile (path, text) ;
+  Record.Note (list, 'file', path)
+END Write ;
+
+PROCEDURE Run (RO prog: STR ; RO args: SLICE OF STR) : BOOL RAISES ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  r : System.Result ;
+BEGIN
+  r := System.Exec (scratch, prog, args, '', NEW (scratch, STR, 0)) ;
+  IF r.status # 0 THEN Say ($'${prog} answered ${r.status}: ${Text.Trim (r.err)}') END ;
+  RETURN r.status = 0
+END Run ;
+
+PROCEDURE Executable (RO paths: SLICE OF STR ; n: I64) RAISES ValueRange, Io.IOError, IndexError =
+VAR
+  scratch : POOL ;
+  args : SLICE OF STR ;
+  i, j, m : I64 ;
+BEGIN
+  i := 0 ;
+  WHILE i < n DO
+    m := n - i ; IF m > 100 THEN m := 100 END ;
+    args := NEW (scratch, STR, m + 1) ;
+    args[0] := '+x' ;
+    FOR j := 0 TO m - 1 DO args[j + 1] := paths[i + j] END ;
+    IF NOT Run ('chmod', args) THEN RAISE Io.IOError (paths[i]) END ;
+    i := i + m
+  END
+END Executable ;
+
+PROCEDURE CopyFile (RO from: STR ; RO to: STR) RAISES ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+BEGIN
+  Io.WriteFileBytes (to, Io.ReadFileBytes (scratch, from))
+END CopyFile ;
+
+(* the examples: every file and folder under from, into to, which is made *)
+PROCEDURE CopyTree (RO from: STR ; RO to: STR) RAISES ValueRange, Io.IOError, IndexError =
+VAR
+  scratch : POOL ;
+  names : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  Io.MkDirs (to) ;
+  names := Io.ListDir (scratch, from) ;
+  FOR i := 0 TO LEN (names) - 1 DO
+    IF Io.IsDir (from + '/' + names[i]) THEN CopyTree (from + '/' + names[i], to + '/' + names[i])
+    ELSE CopyFile (from + '/' + names[i], to + '/' + names[i])
+    END
+  END
+END CopyTree ;
+
+(* "0.34.0" as one number to compare, 0 when it is not one *)
+PROCEDURE Rank (RO v: STR) : I64 =
+VAR
+  parts : SLICE OF STR ;
+  r, i, d : I64 ;
+BEGIN
+  parts := Text.Split (v, '.') ;
+  r := 0 ;
+  FOR i := 0 TO 2 DO
+    d := 0 ;
+    IF (i < LEN (parts)) AND Text.AllDigits (parts[i]) AND (Text.BLen (parts[i]) > 0) THEN d := Io.ParseI64 (parts[i]) END ;
+    r := r * 1000 + d
+  END ;
+  RETURN r
+EXCEPT
+| ValueRange, IndexError : RETURN 0
+END Rank ;
+
+PROCEDURE Enough (RO version: STR) : BOOL =
+BEGIN
+  RETURN Rank (version) >= Rank (Needs)
+END Enough ;
+
+(* ---- the steps ---- *)
+
+PROCEDURE Platform () : STR =
+VAR
+  arch : STR ;
+BEGIN
+  arch := System.Machine () ;
+  IF Text.Eq (arch, 'x86-64') THEN arch := 'x86_64' END ;
+  RETURN System.Os () + '-' + arch
+END Platform ;
+
+PROCEDURE Defaults (VAR pool: POOL ; VAR p: Plan) RAISES ValueRange =
+VAR
+  home, local, share, conf : STR ;
+BEGIN
+  home := Home () ;
+  IF Windows () THEN
+    local := Env ('LOCALAPPDATA') ;
+    IF Text.Eq (p.install, '') THEN p.install := Text.Keep (pool, local + '/Programs/M9Studio') END ;
+    IF Text.Eq (p.data, '') THEN p.data := Text.Keep (pool, local + '/M9Studio') END
+  ELSIF Text.Eq (System.Os (), 'macos') THEN
+    IF Text.Eq (p.install, '') THEN p.install := Text.Keep (pool, home + '/Library/M9Studio') END ;
+    IF Text.Eq (p.data, '') THEN p.data := Text.Keep (pool, home + '/Library/Application Support/M9Studio') END
+  ELSE
+    share := Env ('XDG_DATA_HOME') ; IF Text.Eq (share, '') THEN share := home + '/.local/share' END ;
+    conf := Env ('XDG_CONFIG_HOME') ; IF Text.Eq (conf, '') THEN conf := home + '/.config' END ;
+    IF Text.Eq (p.install, '') THEN p.install := Text.Keep (pool, share + '/m9studio') END ;
+    IF Text.Eq (p.data, '') THEN p.data := Text.Keep (pool, conf + '/m9studio') END
+  END ;
+  IF Text.Eq (p.projects, '') THEN p.projects := Text.Keep (pool, home + '/Documents/M9Studio') END ;
+  IF Text.Eq (p.desktop, '') AND Io.IsDir (home + '/Desktop') THEN p.desktop := Text.Keep (pool, home + '/Desktop') END
+END Defaults ;
+
+(* the m9c named, else M9C, else the first on PATH; '' none *)
+PROCEDURE FindM9c (RO named: STR) : STR RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  dirs : SLICE OF STR ;
+  sep : CHAR ;
+  exe, at : STR ;
+  i : I64 ;
+BEGIN
+  IF NOT Text.Eq (named, '') THEN RETURN named END ;
+  at := Env ('M9C') ;
+  IF NOT Text.Eq (at, '') THEN RETURN at END ;
+  sep := ':' ; exe := 'm9c' ;
+  IF Windows () THEN sep := ';' ; exe := 'm9c.exe' END ;
+  dirs := Text.Split (Io.Env (scratch, 'PATH'), sep) ;
+  FOR i := 0 TO LEN (dirs) - 1 DO
+    at := Slashed (dirs[i]) + '/' + exe ;
+    IF (Text.BLen (dirs[i]) > 0) AND Io.Exists (at) AND NOT Io.IsDir (at) THEN RETURN Text.Keep (mpool, at) END
+  END ;
+  RETURN ''
+EXCEPT
+| IndexError : RETURN ''
+END FindM9c ;
+
+(* the version m9c says it is, '' none *)
+PROCEDURE M9cVersion (RO m9c: STR) : STR RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  r : System.Result ;
+  words : SLICE OF STR ;
+BEGIN
+  r := System.Exec (scratch, m9c, ['--version'], '', NEW (scratch, STR, 0)) ;
+  IF r.status # 0 THEN RETURN '' END ;
+  words := Text.Fields (Text.Trim (r.out), ' ') ;
+  IF LEN (words) < 2 THEN RETURN '' END ;
+  RETURN Text.Keep (mpool, words[1])
+EXCEPT
+| Io.IOError, IndexError : RETURN ''
+END M9cVersion ;
+
+(* a file of the release, where it can be read: fetched into work when the
+   release is an address, else in the release's folder *)
+PROCEDURE Fetch (RO from: STR ; RO name: STR ; RO work: STR) : STR RAISES Failed, ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  status, bytes : I64 ;
+BEGIN
+  IF Text.StartsWith (from, 'http://') OR Text.StartsWith (from, 'https://') THEN
+    status := Http.GetToFile (scratch, from + '/' + name, '', '', work + '/' + name, bytes) ;
+    IF status # 200 THEN RAISE Failed ($'${from}/${name}: the server answered ${status}') END ;
+    Say ($'fetched ${name}, ${bytes} bytes') ;
+    RETURN Text.Keep (mpool, work + '/' + name)
+  END ;
+  IF NOT Io.Exists (from + '/' + name) THEN RAISE Failed ($'there is no ${name} in ${from}') END ;
+  RETURN Text.Keep (mpool, from + '/' + name)
+EXCEPT
+| Http.TransportError (msg) : RAISE Failed ($'${from}/${name}: ${msg}')
+END Fetch ;
+
+(* the name of this system's ready-built Studio in the sums, '' none, and
+   the sum stated for it *)
+PROCEDURE Wanted (RO sums: STR ; RO platform: STR ; VAR sum: STR) : STR RAISES ValueRange =
+VAR
+  lines, words : SLICE OF STR ;
+  name, start : STR ;
+  i : I64 ;
+BEGIN
+  start := 'm9studio-ide-' + platform + '-' ;
+  lines := Text.Split (sums, 0AC) ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    words := Text.Fields (Text.Trim (lines[i]), ' ') ;
+    IF LEN (words) = 2 THEN
+      name := words[1] ;
+      IF Text.StartsWith (name, '*') THEN name := SLICE (name, 1, Text.BLen (name) - 1) END ;
+      IF Text.StartsWith (name, start) AND (Text.EndsWith (name, '.tar.gz') OR Text.EndsWith (name, '.zip')) THEN
+        sum := Text.Keep (mpool, words[0]) ;
+        RETURN Text.Keep (mpool, name)
+      END
+    END
+  END ;
+  RETURN ''
+EXCEPT
+| IndexError : RETURN ''
+END Wanted ;
+
+(* 0.2.0 of m9studio-ide-macos-arm64-0.2.0.tar.gz *)
+PROCEDURE VersionOf (RO name: STR ; RO platform: STR) : STR RAISES ValueRange =
+VAR
+  v : STR ;
+  skip : I64 ;
+BEGIN
+  skip := Text.BLen ('m9studio-ide-' + platform + '-') ;
+  v := SLICE (name, skip, Text.BLen (name) - skip) ;
+  IF Text.EndsWith (v, '.tar.gz') THEN RETURN SLICE (v, 0, Text.BLen (v) - 7) END ;
+  RETURN SLICE (v, 0, Text.BLen (v) - 4)
+END VersionOf ;
+
+PROCEDURE Launcher (RO p: Plan ; RO m9c: STR ; RO version: STR) : STR RAISES ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  at, path : STR ;
+BEGIN
+  IF Windows () THEN
+    at := p.install + '/launch.cmd' ;
+    Write (at, '@echo off' + 0DC + 0AC +
+               'rem M9 Studio, as the installer put it here, with the m9c it was installed with' + 0DC + 0AC +
+               $'if not defined M9C set "M9C=${m9c}"' + 0DC + 0AC +
+               $'set /p M9STUDIO_VERSION=<"${Back (p.install)}\current.txt"' + 0DC + 0AC +
+               $'cd /d "${Back (p.projects)}" 2>nul' + 0DC + 0AC +
+               $'start "" "${Back (p.install)}\%M9STUDIO_VERSION%\build\native\Ide.exe" %*' + 0DC + 0AC)
+  ELSE
+    (* a program started from the desktop does not have the terminal's PATH *)
+    path := Io.Env (scratch, 'PATH') ;
+    at := p.install + '/launch.sh' ;
+    Write (at, '#!/bin/sh' + 0AC +
+               '# M9 Studio, as the installer put it here: the m9c and the PATH of the install' + 0AC +
+               "M9C=${M9C:-'" + m9c + "'}; export M9C" + 0AC +
+               "PATH='" + path + "'; export PATH" + 0AC +
+               "cd '" + p.projects + "' 2> /dev/null || cd " + '"$HOME"' + 0AC +
+               "exec '" + p.install + "/current/build/native/Ide" + "' " + '"$@"' + 0AC) ;
+    Executable ([at], 1)
+  END ;
+  RETURN Text.Keep (mpool, at)
+EXCEPT
+| IndexError : RAISE Io.IOError (at)
+END Launcher ;
+
+PROCEDURE Linux (RO p: Plan ; RO launch: STR ; RO version: STR ; RO remover: STR) RAISES ValueRange, Io.IOError =
+VAR
+  share, entry, apps : STR ;
+  trusted : BOOL ;
+BEGIN
+  entry := '[Desktop Entry]' + 0AC + 'Type=Application' + 0AC + 'Name=M9 Studio' + 0AC +
+           'Comment=Forms and an IDE for M9' + 0AC + 'Exec="' + launch + '"' + 0AC +
+           'Icon=' + p.install + '/current/ide/icon/m9studio.png' + 0AC +
+           'Terminal=false' + 0AC + 'Categories=Development;IDE;' + 0AC ;
+  IF p.menu THEN
+    share := Env ('XDG_DATA_HOME') ; IF Text.Eq (share, '') THEN share := Home () + '/.local/share' END ;
+    apps := share + '/applications' ;
+    MakeFolder (apps) ;
+    Write (apps + '/m9studio.desktop', entry) ;
+    Say ($'in the applications menu: ${apps}/m9studio.desktop') ;
+    IF NOT Text.Eq (remover, '') THEN
+      Write (apps + '/m9studio-uninstall.desktop',
+             '[Desktop Entry]' + 0AC + 'Type=Application' + 0AC + 'Name=Uninstall M9 Studio' + 0AC +
+             'Exec="' + remover + '"' + 0AC + 'Icon=' + p.install + '/current/ide/icon/m9studio.png' + 0AC +
+             'Terminal=false' + 0AC + 'Categories=Development;' + 0AC) ;
+      Say ($'the uninstaller in the applications menu: ${apps}/m9studio-uninstall.desktop')
+    END
+  END ;
+  IF NOT Text.Eq (p.desktop, '') THEN
+    Write (p.desktop + '/m9studio.desktop', entry) ;
+    Executable ([p.desktop + '/m9studio.desktop'], 1) ;
+    (* GNOME starts a launcher on the desktop only when it is trusted *)
+    trusted := Run ('gio', ['set', p.desktop + '/m9studio.desktop', 'metadata::trusted', 'true']) ;
+    Say ($'on the desktop: ${p.desktop}/m9studio.desktop')
+  END
+EXCEPT
+| IndexError : RAISE Io.IOError (p.desktop)
+END Linux ;
+
+PROCEDURE Mac (RO p: Plan ; RO launch: STR ; RO version: STR ; RO remover: STR) RAISES ValueRange, Io.IOError =
+VAR
+  app, un : STR ;
+BEGIN
+  IF NOT p.menu AND Text.Eq (p.desktop, '') THEN RETURN END ;
+  app := Home () + '/Applications/M9 Studio.app' ;
+  MakeFolder (app + '/Contents/MacOS') ;
+  MakeFolder (app + '/Contents/Resources') ;
+  Write (app + '/Contents/MacOS/m9studio', '#!/bin/sh' + 0AC + "exec '" + launch + "' " + '"$@"' + 0AC) ;
+  Executable ([app + '/Contents/MacOS/m9studio'], 1) ;
+  CopyFile (p.install + '/' + version + '/ide/icon/m9studio.icns', app + '/Contents/Resources/m9studio.icns') ;
+  Record.Note (list, 'file', app + '/Contents/Resources/m9studio.icns') ;
+  Write (app + '/Contents/Info.plist',
+    '<?xml version="1.0" encoding="UTF-8"?>' + 0AC +
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' + 0AC +
+    '<plist version="1.0">' + 0AC + '<dict>' + 0AC +
+    '  <key>CFBundleName</key><string>M9 Studio</string>' + 0AC +
+    '  <key>CFBundleDisplayName</key><string>M9 Studio</string>' + 0AC +
+    '  <key>CFBundleIdentifier</key><string>io.github.atverm.m9studio</string>' + 0AC +
+    '  <key>CFBundleExecutable</key><string>m9studio</string>' + 0AC +
+    '  <key>CFBundleIconFile</key><string>m9studio</string>' + 0AC +
+    '  <key>CFBundlePackageType</key><string>APPL</string>' + 0AC +
+    '  <key>CFBundleShortVersionString</key><string>' + version + '</string>' + 0AC +
+    '  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>' + 0AC +
+    '</dict>' + 0AC + '</plist>' + 0AC) ;
+  Say ($'the program: ${app}') ;
+  IF NOT Text.Eq (remover, '') THEN
+    (* the uninstaller beside it, as a Mac's programs have one *)
+    un := Home () + '/Applications/Uninstall M9 Studio.app' ;
+    MakeFolder (un + '/Contents/MacOS') ;
+    MakeFolder (un + '/Contents/Resources') ;
+    Write (un + '/Contents/MacOS/uninstall', '#!/bin/sh' + 0AC + "exec '" + remover + "' " + '"$@"' + 0AC) ;
+    Executable ([un + '/Contents/MacOS/uninstall'], 1) ;
+    CopyFile (p.install + '/' + version + '/ide/icon/m9studio.icns', un + '/Contents/Resources/m9studio.icns') ;
+    Record.Note (list, 'file', un + '/Contents/Resources/m9studio.icns') ;
+    Write (un + '/Contents/Info.plist',
+      '<?xml version="1.0" encoding="UTF-8"?>' + 0AC +
+      '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' + 0AC +
+      '<plist version="1.0">' + 0AC + '<dict>' + 0AC +
+      '  <key>CFBundleName</key><string>Uninstall M9 Studio</string>' + 0AC +
+      '  <key>CFBundleIdentifier</key><string>io.github.atverm.m9studio.uninstall</string>' + 0AC +
+      '  <key>CFBundleExecutable</key><string>uninstall</string>' + 0AC +
+      '  <key>CFBundleIconFile</key><string>m9studio</string>' + 0AC +
+      '  <key>CFBundlePackageType</key><string>APPL</string>' + 0AC +
+      '  <key>CFBundleShortVersionString</key><string>' + version + '</string>' + 0AC +
+      '  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>' + 0AC +
+      '</dict>' + 0AC + '</plist>' + 0AC) ;
+    Say ($'the uninstaller: ${un}')
+  END ;
+  IF NOT Text.Eq (p.desktop, '') THEN
+    Io.Symlink (app, p.desktop + '/M9 Studio') ;
+    Record.Note (list, 'file', p.desktop + '/M9 Studio') ;
+    Say ($'on the desktop: ${p.desktop}/M9 Studio, a link to it')
+  END
+EXCEPT
+| IndexError : RAISE Io.IOError (app)
+END Mac ;
+
+(* a shortcut, made by PowerShell, as Windows has no other way to *)
+PROCEDURE Shortcut (RO lnk: STR ; RO launch: STR ; RO icon: STR ; RO start: STR) RAISES ValueRange, Io.IOError =
+VAR
+  script : STR ;
+BEGIN
+  script := "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('" + Back (lnk) + "'); " +
+            "$s.TargetPath = '" + Back (launch) + "'; $s.WorkingDirectory = '" + Back (start) + "'; " +
+            "$s.IconLocation = '" + Back (icon) + ",0'; $s.Description = 'M9 Studio, the IDE'; " +
+            '$s.WindowStyle = 7; $s.Save()' ;
+  IF NOT Run ('powershell', ['-NoProfile', '-NonInteractive', '-Command', script]) THEN RAISE Io.IOError (lnk) END ;
+  Record.Note (list, 'file', lnk) ;
+  Say ($'a shortcut: ${lnk}')
+END Shortcut ;
+
+PROCEDURE Win (RO p: Plan ; RO launch: STR ; RO version: STR ; RO uninstaller: STR ; RO remover: STR) RAISES ValueRange, Io.IOError =
+VAR
+  icon, menu, key, gui : STR ;
+BEGIN
+  (* M9SETUP_KEY names another key, for the tests: they never write over
+     the one of a real installation *)
+  key := Text.Replace (Env ('M9SETUP_KEY'), '/', '\') ;
+  IF Text.Eq (key, '') THEN key := UninstallKey END ;
+  icon := p.install + '/' + version + '/ide/icon/m9studio.ico' ;
+  IF p.menu THEN
+    menu := Env ('APPDATA') + '/Microsoft/Windows/Start Menu/Programs' ;
+    MakeFolder (menu) ;
+    Shortcut (menu + '/M9 Studio.lnk', launch, icon, p.projects)
+  END ;
+  IF NOT Text.Eq (p.desktop, '') THEN Shortcut (p.desktop + '/M9 Studio.lnk', launch, icon, p.projects) END ;
+  IF NOT Text.Eq (uninstaller, '') THEN
+    (* Settings, Apps lists it, and its Uninstall runs the uninstaller's
+       window when there is one, else the one without *)
+    gui := uninstaller ;
+    IF NOT Text.Eq (remover, '') THEN gui := remover END ;
+    IF Run ('reg', ['add', key, '/v', 'DisplayName', '/d', 'M9 Studio', '/f'])
+       AND Run ('reg', ['add', key, '/v', 'DisplayVersion', '/d', version, '/f'])
+       AND Run ('reg', ['add', key, '/v', 'DisplayIcon', '/d', Back (icon), '/f'])
+       AND Run ('reg', ['add', key, '/v', 'InstallLocation', '/d', Back (p.install), '/f'])
+       AND Run ('reg', ['add', key, '/v', 'UninstallString', '/d', '"' + Back (gui) + '"', '/f'])
+       AND Run ('reg', ['add', key, '/v', 'QuietUninstallString', '/d', '"' + Back (uninstaller) + '"', '/f'])
+       AND Run ('reg', ['add', key, '/v', 'NoModify', '/t', 'REG_DWORD', '/d', '1', '/f']) THEN
+      Record.Note (list, 'registry', key) ;
+      Say ('in Settings, Apps: M9 Studio, whose Uninstall takes it away')
+    ELSE
+      Record.Note (list, 'registry', key) ;
+      RAISE Io.IOError (key)
+    END
+  END
+END Win ;
+
+PROCEDURE Install (RO p: Plan) RAISES Failed =
+VAR
+  scratch : POOL ;
+  platform, m9c, have, work, sumsAt, sums, name, sum, got, archive, version, at, launch, uninstaller, remover : STR ;
+  names : SLICE OF STR ;
+  folders, files, programs, made : Seq.Strs ;
+  i : I64 ;
+BEGIN
+  Doing ('looking at this system') ;
+  platform := Platform () ;
+  Say ($'M9 Studio for ${platform}, from ${p.from}') ;
+
+  (* ---- before anything is changed *)
+  m9c := FindM9c (p.m9c) ;
+  IF Text.Eq (m9c, '') THEN
+    RAISE Failed ('there is no m9c: install m9 0.34.0 or later (https://github.com/atverm/m9c/releases), or name it with --m9c')
+  END ;
+  have := M9cVersion (m9c) ;
+  IF NOT Enough (have) THEN RAISE Failed ($'${m9c} is "${have}", and M9 Studio needs m9c ${Needs} or later') END ;
+  Say ($'m9c ${have}: ${m9c}') ;
+  list := Text.Keep (mpool, p.data + '/installed.txt') ;
+  IF Io.Exists (list) THEN RAISE Failed ($'an installation is there already, listed in ${list}: uninstall it first') END ;
+  work := Env ('TMPDIR') ;
+  IF Text.Eq (work, '') THEN work := Env ('TEMP') END ;
+  IF Text.Eq (work, '') THEN work := '/tmp' END ;
+  work := work + '/m9setup-' + $'${System.ProcessId ()}' ;
+  Io.MkDirs (work) ;
+  Doing ('fetching the release') ;
+  sumsAt := Fetch (p.from, 'SHA256SUMS', work) ;
+  sums := Io.ReadFile (sumsAt) ;
+  name := Wanted (sums, platform, sum) ;
+  IF Text.Eq (name, '') THEN RAISE Failed ($'the release has no ready-built Studio for ${platform}') END ;
+  version := VersionOf (name, platform) ;
+  archive := Fetch (p.from, name, work) ;
+  got := Hash.Hex (Hash.Sha256Of (Io.ReadFileBytes (scratch, archive))) ;
+  IF NOT Text.Eq (got, sum) THEN RAISE Failed ($'${name} is not what SHA256SUMS states: refused, nothing is installed') END ;
+  Say ($'${name}: SHA-256 as stated') ;
+  IF Io.Exists (p.install + '/' + version) THEN
+    RAISE Failed ($'${p.install}/${version} is there already: nothing is written over')
+  END ;
+
+  (* ---- the changes, each noted as it is made *)
+  Doing ('making the data folder') ;
+  (* the list is in the data folder: the folders made for it are noted
+     once it is there, the highest first *)
+  at := p.data ;
+  WHILE (Text.BLen (at) > 0) AND NOT Io.IsDir (at) DO Seq.AddStr (scratch, made, at) ; at := Above (at) END ;
+  Io.MkDirs (p.data) ;
+  FOR i := made.n - 1 TO 0 BY -1 DO Record.Note (list, 'folder', made.at[i]) END ;
+  Say ($'the data folder: ${p.data}') ;
+  MakeFolder (p.data + '/release/' + version) ;
+  CopyFile (sumsAt, p.data + '/release/' + version + '/SHA256SUMS') ;
+  Record.Note (list, 'file', p.data + '/release/' + version + '/SHA256SUMS') ;
+
+  Doing ('making the installation folder') ;
+  MakeFolder (p.install + '/' + version) ;
+  (* the conf and the uninstaller first: an install that stops after them
+     can be taken back by the uninstaller *)
+  Write (p.install + '/m9studio.conf',
+         "# M9 Studio's folders, as the installer put them (docs/installer-plan.md)" + 0AC +
+         'data=' + p.data + 0AC + 'projects=' + p.projects + 0AC) ;
+  Say ($'${p.install}/m9studio.conf names the data and projects folders') ;
+
+  uninstaller := '' ;
+  IF NOT Text.Eq (p.uninstaller, '') THEN
+    uninstaller := p.install + '/UninstallCmd' ;
+    IF Windows () THEN uninstaller := uninstaller + '.exe' END ;
+    CopyFile (p.uninstaller, uninstaller) ;
+    Record.Note (list, 'file', uninstaller) ;
+    IF NOT Windows () THEN Executable ([uninstaller], 1) END ;
+    Say ($'the uninstaller: ${uninstaller}')
+  END ;
+  remover := '' ;
+  IF NOT Text.Eq (p.remover, '') THEN
+    (* the uninstaller's window, with its libraries *)
+    MakeFolder (p.install + '/uninstall') ;
+    names := Io.ListDir (scratch, p.remover) ;
+    FOR i := 0 TO LEN (names) - 1 DO
+      IF NOT Io.IsDir (p.remover + '/' + names[i]) THEN
+        CopyFile (p.remover + '/' + names[i], p.install + '/uninstall/' + names[i]) ;
+        Record.Note (list, 'file', p.install + '/uninstall/' + names[i])
+      END
+    END ;
+    remover := p.install + '/uninstall/Uninstall' ;
+    IF Windows () THEN remover := remover + '.exe' ELSE Executable ([remover], 1) END ;
+    Say ($'the uninstaller, with a window: ${remover}')
+  END ;
+
+  Doing ($'unpacking ${name}') ;
+  IF Windows () THEN Unpack.Zipped (scratch, archive, p.install + '/' + version, folders, files)
+  ELSE Unpack.TarGz (scratch, archive, p.install + '/' + version, folders, files, programs)
+  END ;
+  FOR i := 0 TO folders.n - 1 DO Record.Note (list, 'folder', folders.at[i]) END ;
+  FOR i := 0 TO files.n - 1 DO Record.Note (list, 'file', files.at[i]) END ;
+  IF NOT Windows () THEN Executable (programs.at, programs.n) END ;
+  Say ($'the Studio: ${p.install}/${version}, ${files.n} files') ;
+  IF Windows () THEN Write (p.install + '/current.txt', version + 0DC + 0AC)
+  ELSE
+    Io.Symlink (version, p.install + '/current') ;
+    Record.Note (list, 'file', p.install + '/current')
+  END ;
+
+  Doing ('copying the examples') ;
+  IF Io.Exists (p.projects + '/examples') THEN
+    Say ($'${p.projects}/examples is there already, and is kept as it is')
+  ELSE
+    CopyTree (p.install + '/' + version + '/examples', p.projects + '/examples') ;
+    Say ($'the examples: ${p.projects}/examples, yours to change and build')
+  END ;
+  Record.Note (list, 'projects', p.projects) ;
+
+  Doing ('putting M9 Studio on the desktop') ;
+  launch := Launcher (p, m9c, version) ;
+  IF Windows () THEN Win (p, launch, version, uninstaller, remover)
+  ELSIF Text.Eq (System.Os (), 'macos') THEN Mac (p, launch, version, remover)
+  ELSE Linux (p, launch, version, remover)
+  END ;
+  Say ($'M9 Studio ${version} is installed; ${list} lists what was done')
+EXCEPT
+| Io.IOError (path) : RAISE Failed ($'${doing}: ${path} cannot be read or written')
+| ValueRange : RAISE Failed ($'${doing}: a name or a number is not as it should be')
+| IndexError : RAISE Failed ($'${doing}: a file is shorter than it says')
+| Zip.Error (msg) : RAISE Failed ($'${doing}: ${msg}')
+| Unpack.Bad (why) : RAISE Failed ($'${doing}: ${why}')
+END Install ;
+
+END Steps.

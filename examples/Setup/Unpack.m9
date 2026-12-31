@@ -1,0 +1,250 @@
+DEFINITION MODULE Unpack ;
+
+(* Unpack writes an archive's files into a folder: a tar.gz (the Studio for
+   Linux and macOS) or a zip (for Windows).  The first part of every name,
+   the archive's own folder (m9studio-0.2.0/), is left out, so the files
+   land in the folder named.  A name that is absolute or holds .. is
+   refused: an archive may not write outside that folder.
+
+   What was made is added to the caller's lists, in pool: folders in the
+   order they were made, files, and the files whose mode lets them run
+   (tar only), which the caller marks executable. *)
+
+IMPORT Io ;
+IMPORT Seq ;
+IMPORT Zip ;
+
+EXCEPTION Bad (why: STR) ;
+
+PROCEDURE TarGz (VAR pool: POOL ; RO archive: STR ; RO into: STR ;
+                 VAR folders, files, programs: Seq.Strs)
+  RAISES Bad, Zip.Error, Io.IOError, ValueRange, IndexError ;
+
+PROCEDURE Zipped (VAR pool: POOL ; RO archive: STR ; RO into: STR ;
+                  VAR folders, files: Seq.Strs)
+  RAISES Bad, Zip.Error, Io.IOError, ValueRange, IndexError ;
+
+END Unpack.
+
+
+IMPLEMENTATION MODULE Unpack ;
+
+IMPORT Bits ;
+IMPORT Io ;
+IMPORT Seq ;
+IMPORT Text ;
+IMPORT Zip ;
+
+CONST
+  Block = 512 ;
+
+(* the name without its first part; '' for the archive's folder itself.
+   Bad for a name that would leave the folder. *)
+PROCEDURE Inside (RO name: STR) : STR RAISES Bad, ValueRange =
+VAR
+  slash : I64 ;
+  rest : STR ;
+  parts : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  IF Text.BLen (name) = 0 THEN RETURN '' END ;
+  IF Text.BIs (name, 0, '/') OR Text.BIs (name, 0, '\') OR (Text.FindChar (name, ':') >= 0) THEN
+    RAISE Bad ($'an absolute name in the archive: ${name}')
+  END ;
+  slash := Text.FindChar (name, '/') ;
+  IF slash < 0 THEN RETURN '' END ;
+  rest := SLICE (name, slash + 1, Text.BLen (name) - slash - 1) ;
+  parts := Text.Split (rest, '/') ;
+  FOR i := 0 TO LEN (parts) - 1 DO
+    IF Text.Eq (parts[i], '..') THEN RAISE Bad ($'a name in the archive leaves its folder: ${name}') END
+  END ;
+  WHILE (Text.BLen (rest) > 0) AND Text.BIs (rest, Text.BLen (rest) - 1, '/') DO
+    rest := SLICE (rest, 0, Text.BLen (rest) - 1)
+  END ;
+  RETURN rest
+END Inside ;
+
+(* a folder and those above it within into, each added to folders when it
+   is made here *)
+PROCEDURE Folder (VAR pool: POOL ; RO into: STR ; RO rel: STR ; VAR folders: Seq.Strs)
+  RAISES Io.IOError, ValueRange, IndexError =
+VAR
+  parts : SLICE OF STR ;
+  at : STR ;
+  i : I64 ;
+BEGIN
+  IF Text.BLen (rel) = 0 THEN RETURN END ;
+  parts := Text.Split (rel, '/') ;
+  at := into ;
+  FOR i := 0 TO LEN (parts) - 1 DO
+    at := at + '/' + parts[i] ;
+    IF NOT Io.IsDir (at) THEN
+      Io.MkDir (at) ;
+      Seq.AddStr (pool, folders, at)
+    END
+  END
+END Folder ;
+
+(* a ._ file: what the Mac's tar adds for a file's attributes (0.2.0's
+   archives made on the Mac have them) *)
+PROCEDURE AppleDouble (RO name: STR) : BOOL RAISES ValueRange =
+VAR
+  slash : I64 ;
+BEGIN
+  slash := Text.LastChar (name, '/') ;
+  RETURN Text.StartsWith (SLICE (name, slash + 1, Text.BLen (name) - slash - 1), '._')
+END AppleDouble ;
+
+PROCEDURE Above (RO rel: STR) : STR RAISES ValueRange =
+VAR
+  slash : I64 ;
+BEGIN
+  slash := Text.LastChar (rel, '/') ;
+  IF slash < 0 THEN RETURN '' END ;
+  RETURN SLICE (rel, 0, slash)
+END Above ;
+
+(* the text of a header field: its bytes up to the first 0 *)
+PROCEDURE Field (VAR pool: POOL ; RO b: SLICE OF BYTE ; at, len: I64) : STR RAISES ValueRange, IndexError =
+VAR
+  n : I64 ;
+BEGIN
+  n := 0 ;
+  WHILE (n < len) AND (b[at + n] # 0) DO n := n + 1 END ;
+  RETURN UTF (pool, SLICE (b, at, n))
+END Field ;
+
+(* an octal number of a header field, its blanks and 0s around it skipped *)
+PROCEDURE Octal (RO b: SLICE OF BYTE ; at, len: I64) : I64 RAISES IndexError, ValueRange =
+VAR
+  v, i : I64 ;
+BEGIN
+  v := 0 ;
+  FOR i := at TO at + len - 1 DO
+    IF ('0' <= b[i]) AND (b[i] <= '7') THEN v := v * 8 + I64 (b[i]) - 48 END
+  END ;
+  RETURN v
+END Octal ;
+
+PROCEDURE Zero (RO b: SLICE OF BYTE ; at: I64) : BOOL RAISES IndexError =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := at TO at + Block - 1 DO
+    IF b[i] # 0 THEN RETURN FALSE END
+  END ;
+  RETURN TRUE
+END Zero ;
+
+(* the path a pax header gives, '' none.  Its records are "LEN KEY=VALUE\n",
+   LEN counting the whole record; a value may be any bytes (the Mac puts
+   a file's attributes there), so only the path's is read as text. *)
+PROCEDURE PaxPath (VAR pool: POOL ; RO b: SLICE OF BYTE ; at, size: I64) : STR RAISES ValueRange, IndexError =
+VAR
+  off, len, k, eq : I64 ;
+BEGIN
+  off := at ;
+  WHILE off < at + size DO
+    len := 0 ; k := off ;
+    WHILE ('0' <= b[k]) AND (b[k] <= '9') DO len := len * 10 + I64 (b[k]) - 48 ; k := k + 1 END ;
+    IF (len = 0) OR (b[k] # ' ') THEN RETURN '' END ;
+    k := k + 1 ;
+    eq := k ;
+    WHILE (eq < off + len) AND (b[eq] # '=') DO eq := eq + 1 END ;
+    IF (eq = k + 4) AND (b[k] = 'p') AND (b[k + 1] = 'a') AND (b[k + 2] = 't') AND (b[k + 3] = 'h') THEN
+      RETURN UTF (pool, SLICE (b, eq + 1, off + len - eq - 2))
+    END ;
+    off := off + len
+  END ;
+  RETURN ''
+END PaxPath ;
+
+PROCEDURE TarGz (VAR pool: POOL ; RO archive: STR ; RO into: STR ;
+                 VAR folders, files, programs: Seq.Strs)
+  RAISES Bad, Zip.Error, Io.IOError, ValueRange, IndexError =
+VAR
+  scratch : POOL ;
+  b : SLICE OF BYTE ;
+  off, size, mode : I64 ;
+  kind : BYTE ;
+  name, long, rel, path : STR ;
+BEGIN
+  b := Zip.Gunzip (scratch, archive) ;
+  off := 0 ; long := '' ;
+  WHILE off + Block <= LEN (b) DO
+    IF Zero (b, off) THEN RETURN END ;
+    size := Octal (b, off + 124, 12) ;
+    mode := Octal (b, off + 100, 8) ;
+    kind := b[off + 156] ;
+    IF off + Block + size > LEN (b) THEN RAISE Bad ($'the archive ends inside a file: ${archive}') END ;
+    IF kind = 'L' THEN                       (* GNU: the next one's long name *)
+      long := Field (scratch, b, off + Block, size)
+    ELSIF kind = 'x' THEN                    (* pax: the next one's attributes *)
+      long := PaxPath (scratch, b, off + Block, size)
+    ELSIF kind = 'g' THEN                    (* pax for them all: nothing here needs it *)
+    ELSE
+      IF Text.BLen (long) > 0 THEN name := long ; long := ''
+      ELSE
+        name := Field (scratch, b, off, 100) ;
+        IF Text.Eq (Field (scratch, b, off + 257, 5), 'ustar') AND (b[off + 345] # 0) THEN
+          name := Field (scratch, b, off + 345, 155) + '/' + name
+        END
+      END ;
+      rel := Inside (name) ;
+      IF AppleDouble (name) THEN             (* macOS metadata, no file of the Studio's *)
+      ELSIF (kind = '5') THEN Folder (pool, into, rel, folders)
+      ELSIF (kind = '0') OR (kind = 0) THEN
+        IF Text.BLen (rel) = 0 THEN RAISE Bad ($'a file with no name in the archive: ${name}') END ;
+        Folder (pool, into, Above (rel), folders) ;
+        path := into + '/' + rel ;
+        Io.WriteFileBytes (path, SLICE (b, off + Block, size)) ;
+        Seq.AddStr (pool, files, path) ;
+        IF Bits.And (mode, 73) # 0 THEN Seq.AddStr (pool, programs, path) END    (* 73 = 0o111, any x *)
+      ELSE
+        RAISE Bad ($'a kind of entry this installer does not make (${CHR (I64 (kind))}): ${name}')
+      END
+    END ;
+    off := off + Block + (size + Block - 1) DIV Block * Block
+  END ;
+  RAISE Bad ($'the archive has no end: ${archive}')
+END TarGz ;
+
+PROCEDURE Zipped (VAR pool: POOL ; RO archive: STR ; RO into: STR ;
+                  VAR folders, files: Seq.Strs)
+  RAISES Bad, Zip.Error, Io.IOError, ValueRange, IndexError =
+VAR
+  scratch : POOL ;
+  a : PTR Zip.Archive IN scratch ;
+  m : PTR Zip.Member IN scratch ;
+  data : SLICE OF BYTE ;
+  i, got, n : I64 ;
+  name, rel, path : STR ;
+BEGIN
+  a := Zip.Open (scratch, archive) ;
+  data := NEW (scratch, BYTE, 65536) ;
+  FOR i := 0 TO Zip.Count (a) - 1 DO
+    name := Zip.NameAt (a, i) ;
+    rel := Inside (name) ;
+    IF AppleDouble (name) THEN
+    ELSIF Text.EndsWith (name, '/') THEN Folder (pool, into, rel, folders)
+    ELSIF Text.BLen (rel) > 0 THEN
+      Folder (pool, into, Above (rel), folders) ;
+      path := into + '/' + rel ;
+      Io.WriteFileBytes (path, SLICE (data, 0, 0)) ;
+      m := Zip.OpenMember (scratch, a, i, Zip.DefaultBlock) ;
+      (* a short answer is not the end: only 0 is *)
+      got := 0 ;
+      n := Zip.Read (m, data) ;
+      WHILE n > 0 DO
+        Io.AppendFileBytes (path, SLICE (data, 0, n)) ;
+        got := got + n ;
+        n := Zip.Read (m, data)
+      END ;
+      Zip.Close (m) ;
+      IF got # Zip.SizeAt (a, i) THEN RAISE Bad ($'a member is not as long as the archive says: ${name}') END ;
+      Seq.AddStr (pool, files, path)
+    END
+  END
+END Zipped ;
+
+END Unpack.

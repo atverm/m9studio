@@ -1,0 +1,320 @@
+STATEFUL DEFINITION MODULE WizardForm ;
+
+(* WizardForm is what the installer's window does (docs/installer-plan.md,
+   stage 3): five pages, shown one after another by Back and Next.
+
+     0 Welcome     what will be done, and the licence
+     1 Folders     the installation, data and projects folders, each with
+                   its default for this system (Steps.Defaults)
+     2 What else   the icon on the desktop, the menu, and the m9c, checked
+                   as it is typed
+     3 Installing  SetupCmd, beside this program, run as a process with the
+                   choices; its lines are shown as they come, and printed
+     4 Done        open M9 Studio now, or not
+
+   Nothing is changed before Install, on page 2.  The program takes
+   --from ADDRESS-OR-FOLDER, where the release's files are, which it gives
+   SetupCmd; else M9SETUP_FROM names it, else SetupCmd's own, the latest
+   release. *)
+
+IMPORT Gui ;
+IMPORT WizardUi ;
+
+TYPE
+  Form = RECORD
+    ui : WizardUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+    pool : POOL ;
+    page : I64 ;
+    from : STR ;             (* --from, '' none *)
+    choosing : WizardUi.Control ;   (* the edit the folder dialog fills *)
+    m9cOk : BOOL ;
+    ended : BOOL ;           (* the install ended, and well *)
+  END ;
+
+PROCEDURE WizardCreate (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError ;
+PROCEDURE BackClick (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError ;
+PROCEDURE NextClick (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError ;
+PROCEDURE CancelClick (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError ;
+PROCEDURE BrowseClick (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError ;
+PROCEDURE M9cChange (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError ;
+PROCEDURE M9cBrowseClick (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ChoosingAccept (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError ;
+PROCEDURE M9cOpeningAccept (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError ;
+PROCEDURE InstallerReadData (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError ;
+PROCEDURE InstallerTerminate (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError ;
+
+END WizardForm.
+
+
+IMPLEMENTATION MODULE WizardForm ;
+
+IMPORT Io ;
+IMPORT Steps ;
+IMPORT System ;
+IMPORT Text ;
+
+CONST
+  Headings = ['Welcome', 'Folders', 'What else', 'Installing', 'Done'] ;
+  Licence = "M9 Studio is free software: you may run it, study it, share it and change it, under the GNU General Public License, version 3 (the file LICENSE in the installation folder, and https://www.gnu.org/licenses/gpl-3.0.html)." + 0AC + 0AC +
+            "The parts of it that end up in the programs you build carry an exception, as m9c's runtime does: your programs may carry any licence you choose." + 0AC + 0AC +
+            "On the desktop it uses Lazarus' LCL, under its modified LGPL." + 0AC + 0AC +
+            "It comes with no warranty." ;
+
+PROCEDURE Windows () : BOOL =
+BEGIN
+  RETURN Text.Eq (System.Os (), 'windows')
+END Windows ;
+
+(* the folder this program is in, with a / at its end *)
+PROCEDURE Here () : STR RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  exe : STR ;
+BEGIN
+  exe := Text.Replace (System.Executable (scratch), '\', '/') ;
+  RETURN SLICE (exe, 0, Text.LastChar (exe, '/') + 1)
+END Here ;
+
+PROCEDURE Show (VAR f: Form) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetOn (f.ui.WelcomePage, Gui.Prop.Visible, f.page = 0) ;
+  Gui.SetOn (f.ui.FoldersPage, Gui.Prop.Visible, f.page = 1) ;
+  Gui.SetOn (f.ui.OptionsPage, Gui.Prop.Visible, f.page = 2) ;
+  Gui.SetOn (f.ui.InstallPage, Gui.Prop.Visible, f.page = 3) ;
+  Gui.SetOn (f.ui.DonePage, Gui.Prop.Visible, f.page = 4) ;
+  Gui.SetText (f.ui.Heading, Headings[f.page]) ;
+  Gui.SetOn (f.ui.BackButton, Gui.Prop.Enabled, (f.page = 1) OR (f.page = 2)) ;
+  Gui.SetOn (f.ui.NextButton, Gui.Prop.Enabled, (f.page # 3) OR f.ended) ;
+  Gui.SetOn (f.ui.CancelButton, Gui.Prop.Enabled, f.page < 3) ;
+  CASE f.page OF
+  | 2 : Gui.SetText (f.ui.NextButton, 'Install')
+  | 4 : Gui.SetText (f.ui.NextButton, 'Finish')
+  ELSE Gui.SetText (f.ui.NextButton, 'Next')
+  END ;
+  Io.WriteLine ('wizard: page ' + Headings[f.page]) ; Io.Flush ()
+EXCEPT
+| IndexError : Gui.SetText (f.ui.Heading, '')
+END Show ;
+
+(* a folder as typed: trimmed, / for \, no / at its end *)
+PROCEDURE Folder (RO s: STR) : STR RAISES ValueRange =
+VAR
+  t : STR ;
+BEGIN
+  t := Text.Replace (Text.Trim (s), '\', '/') ;
+  WHILE (Text.BLen (t) > 1) AND Text.BIs (t, Text.BLen (t) - 1, '/') DO t := SLICE (t, 0, Text.BLen (t) - 1) END ;
+  RETURN t
+END Folder ;
+
+(* a folder written whole: /... or C:/... *)
+PROCEDURE Whole (RO s: STR) : BOOL RAISES ValueRange =
+BEGIN
+  RETURN Text.StartsWith (s, '/') OR (Text.BLen (s) > 2) AND Text.BIs (s, 1, ':') AND Text.BIs (s, 2, '/')
+END Whole ;
+
+PROCEDURE Begin (VAR f: Form) RAISES Gui.GuiError, ValueRange =
+VAR
+  args : SLICE OF STR ;
+  m9c : STR ;
+BEGIN
+  IF Text.Eq (Folder (Gui.GetText (f.ui.InstallEdit)), Folder (Gui.GetText (f.ui.DataEdit))) THEN
+    Gui.SetText (f.ui.Note, 'The installation and data folders must differ.') ; RETURN
+  END ;
+  f.page := 3 ; f.ended := FALSE ;
+  Show (f) ;
+  Gui.SetText (f.ui.Log, '') ;
+  m9c := Text.Trim (Gui.GetText (f.ui.M9cEdit)) ;
+  args := NEW (f.pool, STR, 14) ;
+  args[0] := '--install' ; args[1] := Text.Keep (f.pool, Folder (Gui.GetText (f.ui.InstallEdit))) ;
+  args[2] := '--data' ; args[3] := Text.Keep (f.pool, Folder (Gui.GetText (f.ui.DataEdit))) ;
+  args[4] := '--projects' ; args[5] := Text.Keep (f.pool, Folder (Gui.GetText (f.ui.ProjectsEdit))) ;
+  args[6] := '--m9c' ; args[7] := Text.Keep (f.pool, m9c) ;
+  args[8] := '--yes' ; args[9] := '--yes' ;
+  IF NOT Gui.GetOn (f.ui.DesktopBox, Gui.Prop.Checked) THEN args[8] := '--no-desktop' END ;
+  IF NOT Gui.GetOn (f.ui.MenuBox, Gui.Prop.Checked) THEN args[9] := '--no-menu' END ;
+  args[10] := '--yes' ; args[11] := '--yes' ; args[12] := '--yes' ; args[13] := '--yes' ;
+  IF NOT Text.Eq (f.from, '') THEN args[10] := '--from' ; args[11] := f.from END ;
+  Gui.SetString (f.ui.Installer, Gui.Prop.Executable, Here () + 'SetupCmd' + Exe ()) ;
+  Gui.SetString (f.ui.Installer, Gui.Prop.Parameters, Text.Join (args, '' + 0AC)) ;
+  Gui.SetText (f.ui.Note, 'Installing...') ;
+  Gui.Start (f.ui.Installer)
+EXCEPT
+| IndexError : Gui.SetText (f.ui.Note, 'The choices cannot be given to SetupCmd.')
+END Begin ;
+
+PROCEDURE Exe () : STR =
+BEGIN
+  IF Windows () THEN RETURN '.exe' END ;
+  RETURN ''
+END Exe ;
+
+PROCEDURE CheckM9c (VAR f: Form) RAISES Gui.GuiError =
+VAR
+  m9c, v : STR ;
+BEGIN
+  m9c := Text.Trim (Gui.GetText (f.ui.M9cEdit)) ;
+  f.m9cOk := FALSE ;
+  IF Text.Eq (m9c, '') THEN
+    Gui.SetText (f.ui.M9cSays, 'There is no m9c here.  Install m9 0.34.0 or later from https://github.com/atverm/m9c/releases, then name its m9c above.')
+  ELSIF NOT Io.Exists (m9c) THEN
+    Gui.SetText (f.ui.M9cSays, 'There is no such file.')
+  ELSE
+    v := Steps.M9cVersion (m9c) ;
+    IF Text.Eq (v, '') THEN Gui.SetText (f.ui.M9cSays, 'That program does not say which m9c it is.')
+    ELSIF NOT Steps.Enough (v) THEN Gui.SetText (f.ui.M9cSays, 'This is m9c ' + v + ': M9 Studio needs 0.34.0 or later.')
+    ELSE Gui.SetText (f.ui.M9cSays, 'm9c ' + v + ': good.') ; f.m9cOk := TRUE
+    END
+  END
+EXCEPT
+| ValueRange : Gui.SetText (f.ui.M9cSays, 'That name cannot be used.')
+END CheckM9c ;
+
+PROCEDURE WizardCreate (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
+VAR
+  p : Steps.Plan ;
+  i : I64 ;
+BEGIN
+  f.page := 0 ; f.from := '' ; f.m9cOk := FALSE ; f.ended := FALSE ;
+  f.choosing := WizardUi.Control.InstallEdit ;
+  i := 1 ;
+  WHILE i < Io.ArgCount () - 1 DO
+    IF Text.Eq (Io.Arg (f.pool, i), '--from') THEN f.from := Text.Replace (Io.Arg (f.pool, i + 1), '\', '/') END ;
+    i := i + 1
+  END ;
+  IF Text.Eq (f.from, '') THEN f.from := Text.Keep (f.pool, Text.Replace (Io.Env (f.pool, 'M9SETUP_FROM'), '\', '/')) END ;
+  p.from := '' ; p.install := '' ; p.data := '' ; p.projects := '' ; p.desktop := '' ;
+  p.menu := TRUE ; p.m9c := '' ; p.uninstaller := '' ; p.remover := '' ;
+  Steps.Defaults (f.pool, p) ;
+  Gui.SetText (f.ui.InstallEdit, p.install) ;
+  Gui.SetText (f.ui.DataEdit, p.data) ;
+  Gui.SetText (f.ui.ProjectsEdit, p.projects) ;
+  Gui.SetText (f.ui.M9cEdit, Steps.FindM9c ('')) ;
+  Gui.SetText (f.ui.Licence, Licence) ;
+  Gui.SetText (f.ui.Note, '') ;
+  CheckM9c (f) ;
+  Show (f)
+EXCEPT
+| ValueRange : Gui.SetText (f.ui.Note, 'A folder of this system has a name that is not UTF-8.')
+| IndexError : Gui.SetText (f.ui.Note, 'The command line cannot be read.')
+END WizardCreate ;
+
+PROCEDURE BackClick (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF (f.page = 1) OR (f.page = 2) THEN f.page := f.page - 1 ; Gui.SetText (f.ui.Note, '') ; Show (f) END
+END BackClick ;
+
+PROCEDURE NextClick (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  launch : STR ;
+BEGIN
+  Gui.SetText (f.ui.Note, '') ;
+  CASE f.page OF
+  | 0 : f.page := 1 ; Show (f)
+  | 1 :
+    IF Whole (Folder (Gui.GetText (f.ui.InstallEdit))) AND Whole (Folder (Gui.GetText (f.ui.DataEdit)))
+       AND Whole (Folder (Gui.GetText (f.ui.ProjectsEdit))) THEN
+      f.page := 2 ; Show (f)
+    ELSE Gui.SetText (f.ui.Note, 'Each folder is written whole.')
+    END
+  | 2 :
+    CheckM9c (f) ;
+    IF f.m9cOk THEN Begin (f) ELSE Gui.SetText (f.ui.Note, 'M9 Studio needs an m9c.') END
+  | 3 : IF f.ended THEN f.page := 4 ; Show (f) END
+  | 4 :
+    IF Gui.GetOn (f.ui.StartBox, Gui.Prop.Checked) THEN
+      launch := Folder (Gui.GetText (f.ui.InstallEdit)) ;
+      (* the IDE is started apart, so that it stays when this window goes *)
+      IF Windows () THEN
+        Gui.SetString (f.ui.Starter, Gui.Prop.Executable, 'cmd.exe') ;
+        Gui.SetString (f.ui.Starter, Gui.Prop.Parameters, '/c' + 0AC + Text.Replace (launch, '/', '\') + '\launch.cmd')
+      ELSE
+        Gui.SetString (f.ui.Starter, Gui.Prop.Executable, '/bin/sh') ;
+        Gui.SetString (f.ui.Starter, Gui.Prop.Parameters, '-c' + 0AC + 'nohup "$0" > /dev/null 2>&1 &' + 0AC + launch + '/launch.sh')
+      END ;
+      Gui.Start (f.ui.Starter) ;
+      Io.WriteLine ('wizard: M9 Studio started') ; Io.Flush ()
+    END ;
+    Gui.Close (f.ui.Wizard)
+  ELSE
+  END
+EXCEPT
+| ValueRange : Gui.SetText (f.ui.Note, 'A folder has a name that cannot be used.')
+END NextClick ;
+
+PROCEDURE CancelClick (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
+BEGIN
+  (* the button is enabled only before the install, and after one that stopped *)
+  IF f.page < 3 THEN Io.WriteLine ('wizard: cancelled, nothing changed') ELSE Io.WriteLine ('wizard: closed after the install stopped') END ;
+  Io.Flush () ;
+  Gui.Close (f.ui.Wizard)
+END CancelClick ;
+
+PROCEDURE BrowseClick (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE sender OF
+  | WizardUi.Control.DataBrowse : f.choosing := WizardUi.Control.DataEdit
+  | WizardUi.Control.ProjectsBrowse : f.choosing := WizardUi.Control.ProjectsEdit
+  ELSE f.choosing := WizardUi.Control.InstallEdit
+  END ;
+  Gui.Execute (f.ui.Choosing)
+END BrowseClick ;
+
+PROCEDURE M9cChange (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CheckM9c (f)
+END M9cChange ;
+
+PROCEDURE M9cBrowseClick (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.Execute (f.ui.M9cOpening)
+END M9cBrowseClick ;
+
+PROCEDURE ChoosingAccept (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
+BEGIN
+  CASE f.choosing OF
+  | WizardUi.Control.DataEdit : Gui.SetText (f.ui.DataEdit, Gui.GetText (f.ui.Choosing))
+  | WizardUi.Control.ProjectsEdit : Gui.SetText (f.ui.ProjectsEdit, Gui.GetText (f.ui.Choosing))
+  ELSE Gui.SetText (f.ui.InstallEdit, Gui.GetText (f.ui.Choosing))
+  END
+END ChoosingAccept ;
+
+PROCEDURE M9cOpeningAccept (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetText (f.ui.M9cEdit, Gui.GetText (f.ui.M9cOpening)) ;
+  CheckM9c (f)
+END M9cOpeningAccept ;
+
+PROCEDURE InstallerReadData (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
+VAR
+  out : STR ;
+BEGIN
+  out := Gui.Output (f.ui.Installer) ;
+  Gui.SetText (f.ui.Log, Gui.GetText (f.ui.Log) + out) ;
+  Io.Write (out) ; Io.Flush ()
+END InstallerReadData ;
+
+PROCEDURE InstallerTerminate (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
+VAR
+  code : I64 ;
+  out : STR ;
+BEGIN
+  out := Gui.Output (f.ui.Installer) ;
+  IF Text.BLen (out) > 0 THEN Gui.SetText (f.ui.Log, Gui.GetText (f.ui.Log) + out) ; Io.Write (out) END ;
+  code := Gui.GetNumber (f.ui.Installer, Gui.Prop.ExitCode) ;
+  Io.WriteLine ($'wizard: SetupCmd ended with ${code}') ; Io.Flush () ;
+  IF code = 0 THEN
+    f.ended := TRUE ;
+    Gui.SetText (f.ui.DoneText, 'M9 Studio is installed.  The examples are in ' + Folder (Gui.GetText (f.ui.ProjectsEdit)) +
+                                "/examples.  The uninstaller is in the installation folder, and in the system's list of programs.") ;
+    Gui.SetText (f.ui.Note, 'Installed.') ;
+    Show (f)
+  ELSE
+    Gui.SetText (f.ui.Note, 'The install stopped: the reason is above.') ;
+    Gui.SetOn (f.ui.CancelButton, Gui.Prop.Enabled, TRUE)
+  END
+EXCEPT
+| ValueRange : Gui.SetText (f.ui.Note, 'The install ended.')
+END InstallerTerminate ;
+
+END WizardForm.

@@ -1,6 +1,9 @@
 # An installer and an uninstaller for M9 Studio
 
-A plan. Nothing of it is built yet. The decisions at the end are open.
+A plan. Stages 1 to 3 are built (2026-12-31): the IDE reads the folders,
+and the installer and uninstaller work, with and without a window, on
+Linux, macOS and Windows. Stage 4, the packaging, is next. The decisions
+at the end were taken as recommended.
 
 ## The aim
 
@@ -30,8 +33,8 @@ a good install:
 
 | | Windows | macOS | Linux |
 |---|---|---|---|
-| installation | `%LOCALAPPDATA%\Programs\M9Studio` | `~/Applications/M9 Studio.app` | `~/.local/share/m9studio` |
-| data | `%LOCALAPPDATA%\M9Studio` | `~/Library/Application Support/M9Studio` | `~/.config/m9studio` (settings) and `~/.local/state/m9studio` (the rest) |
+| installation | `%LOCALAPPDATA%\Programs\M9Studio` | `~/Library/M9Studio`, with `~/Applications/M9 Studio.app` to start it | `~/.local/share/m9studio` |
+| data | `%LOCALAPPDATA%\M9Studio` | `~/Library/Application Support/M9Studio` | `~/.config/m9studio` |
 | projects | `Documents\M9Studio` | `~/Documents/M9Studio` | `~/Documents/M9Studio`, or the desktop's own Documents folder |
 
 All three are the person's own: the default install needs no
@@ -93,10 +96,12 @@ and the data and projects folders are kept as they are. Examples are
 copied only into a projects folder that has none: copies there may hold
 changes.
 
-**Without a window.** The same program with `--yes` and the folders as
-options installs with no questions, for scripts and for the tests. The
-install scripts can then become small: fetch the installer, check its
-sum, run it with `--yes`. Until then they stay as they are.
+**Without a window.** The wizard does no install of its own: it runs
+`SetupCmd`, beside it, with the choices, and shows its lines as they
+come. `SetupCmd` with the folders as options is the same install with no
+questions, for scripts and for the tests. The install scripts can then
+become small: fetch it, check its sum, run it. Until then they stay as
+they are.
 
 ## The uninstaller
 
@@ -107,20 +112,22 @@ registry key. The uninstaller removes what that list names and nothing
 else, so a file the person put in the installation folder is named and
 kept, not deleted.
 
-- **Where it is.** Windows: in Settings, Apps (the registry key under
-  `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`), and in
-  the Start menu. macOS: `Uninstall M9 Studio.app` beside the Studio.
-  Linux: the command `m9studio-uninstall` and an entry in the
-  applications menu.
+- **Where it is.** Its window, `Uninstall`, is in the installation
+  folder's `uninstall/`, and `UninstallCmd`, without a window, beside
+  it. Windows: in Settings, Apps (the registry key under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`; its
+  quiet form runs `UninstallCmd`). macOS: `Uninstall M9 Studio.app`
+  beside the Studio's. Linux: an entry in the applications menu.
 - **What it asks.** It lists what it will remove first. The data folder
   is removed only when asked (the settings may be wanted again). The
   projects folder is never removed: it holds the person's work. The
   uninstaller says where it is.
 - **m9 and Git** are not removed: other programs may use them. The
   uninstaller says where they are and how to remove them.
-- **Running itself away.** On Windows a running program cannot delete
-  its own file. So the uninstaller copies itself to the temporary
-  folder and runs from there.
+- **Running itself away.** On Windows a running program cannot be
+  deleted, but it can be moved on the same drive (seen on Windows 11).
+  So the uninstaller, and its window, first move their own files into
+  the temporary folder, where they are left, and go on.
 
 ## Stages, each with its gate
 

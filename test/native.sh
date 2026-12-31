@@ -190,7 +190,9 @@ while read -r step arg; do
   until) i=0
          while at=$(tail -n +$((SEEN+1)) "$W/out" | grep -nxF -- "$arg" | head -1 | cut -d: -f1); [ -z "$at" ]; do
            i=$((i+1)); [ $i -lt "${PATIENCE:-900}" ] || fail "it never said: $arg"; sleep 0.1
-           kill -0 $PP 2>/dev/null || fail "it ended before it said: $arg"
+           # a program that says it and ends at once (a window's Cancel) is
+           # read once more before it is held to have ended without it
+           kill -0 $PP 2>/dev/null || tail -n +$((SEEN+1)) "$W/out" | grep -qxF -- "$arg" || fail "it ended before it said: $arg"
          done
          SEEN=$((SEEN+at)) ;;
   shell) (cd "$(dirname "$STEPS")" && sh -c "$arg") || fail "$arg" ;;

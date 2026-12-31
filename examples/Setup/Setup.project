@@ -1,0 +1,4 @@
+(* The installer, a wizard (Wizard), which runs SetupCmd beside it. *)
+project Setup
+  form Wizard
+end

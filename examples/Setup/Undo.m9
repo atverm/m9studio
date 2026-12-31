@@ -1,0 +1,126 @@
+DEFINITION MODULE Undo ;
+
+(* Undo takes back what the installer did, as its list (Record,
+   installed.txt) names it, the last first, and nothing else:
+     a file      removed, when it is there
+     a folder    removed when it is empty; else kept, and what is in it
+                 named: a file the person put there stays
+     a registry key  deleted
+     the projects folder  named, and never removed: it holds the
+                 person's work
+   What is in the data folder stays, unless all is asked: then the list
+   itself goes too, and the data folder when it is then empty.
+
+   Each step says what it did, a line beginning "uninstall: ". *)
+
+EXCEPTION Failed (why: STR) ;
+
+PROCEDURE Remove (RO data: STR ; all: BOOL) : I64 RAISES Failed ;
+  (* Remove undoes the installation whose data folder is data, and answers
+     how many things it kept that it was not asked to keep (folders that
+     were not empty, files it could not remove). *)
+
+END Undo.
+
+
+IMPLEMENTATION MODULE Undo ;
+
+IMPORT Io ;
+IMPORT Record ;
+IMPORT System ;
+IMPORT Text ;
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine ('uninstall: ' + line) ; Io.Flush ()
+END Say ;
+
+(* path is data, or inside it *)
+PROCEDURE Within (RO path: STR ; RO data: STR) : BOOL RAISES ValueRange =
+BEGIN
+  RETURN Text.Eq (path, data) OR Text.StartsWith (path, data + '/')
+END Within ;
+
+(* what is left in a folder is only what stays on purpose: the folders
+   that lead to the data folder (when it stays) or to the projects folder *)
+PROCEDURE Expected (RO folder: STR ; RO names: SLICE OF STR ; RO data: STR ; all: BOOL ; RO projects: STR) : BOOL
+  RAISES ValueRange, IndexError =
+VAR
+  i : I64 ;
+  child : STR ;
+BEGIN
+  FOR i := 0 TO LEN (names) - 1 DO
+    child := folder + '/' + names[i] ;
+    IF NOT ((NOT all AND Within (data, child)) OR ((Text.BLen (projects) > 0) AND Within (projects, child))) THEN
+      RETURN FALSE
+    END
+  END ;
+  RETURN TRUE
+END Expected ;
+
+PROCEDURE Remove (RO data: STR ; all: BOOL) : I64 RAISES Failed =
+VAR
+  scratch : POOL ;
+  list, path, kind, projects : STR ;
+  entries : SLICE OF Record.Entry ;
+  names : SLICE OF STR ;
+  r : System.Result ;
+  i, kept, removed : I64 ;
+BEGIN
+  list := data + '/installed.txt' ;
+  IF NOT Io.Exists (list) THEN RAISE Failed ($'there is no installation here: no ${list}') END ;
+  entries := Record.Read (scratch, list) ;
+  projects := '' ;
+  FOR i := 0 TO LEN (entries) - 1 DO
+    IF Text.Eq (entries[i].kind, 'projects') THEN projects := entries[i].path END
+  END ;
+  Say ($'${LEN (entries)} things to take back, as ${list} lists them') ;
+  kept := 0 ; removed := 0 ;
+  FOR i := LEN (entries) - 1 TO 0 BY -1 DO
+    kind := entries[i].kind ; path := entries[i].path ;
+    IF Text.Eq (kind, 'projects') THEN
+      Say ($'your projects stay in ${path}')
+    ELSIF Within (path, data) AND NOT all THEN
+      (* kept, as asked: said once below *)
+    ELSIF Text.Eq (kind, 'file') THEN
+      IF Io.IsLink (path) OR Io.Exists (path) THEN
+        IF Io.Remove (path) THEN removed := removed + 1
+        ELSE Say ($'kept ${path}: it cannot be removed') ; kept := kept + 1
+        END
+      END
+    ELSIF Text.Eq (kind, 'folder') THEN
+      (* the list itself is in the data folder: once the data folder's
+         own folders come, it is no longer needed.  There is always one:
+         the installer keeps the release's sums in data/release/VERSION *)
+      IF all AND Within (path, data) AND Io.Exists (list) AND NOT Io.Remove (list) THEN
+        Say ($'kept ${list}: it cannot be removed') ; kept := kept + 1
+      END ;
+      IF Io.IsDir (path) THEN
+        names := Io.ListDir (scratch, path) ;
+        IF LEN (names) = 0 THEN Io.RemoveDir (path) ; removed := removed + 1
+        ELSIF Expected (path, names, data, all, projects) THEN
+          (* it holds the data or the projects folder, which stay *)
+        ELSE
+          Say ('kept ' + path + ': the installer did not put there ' + Text.Join (names, ', ')) ;
+          kept := kept + 1
+        END
+      END
+    ELSIF Text.Eq (kind, 'registry') THEN
+      r := System.Exec (scratch, 'reg', ['delete', path, '/f'], '', NEW (scratch, STR, 0)) ;
+      IF r.status = 0 THEN removed := removed + 1 ; Say ($'deleted the key ${path}')
+      ELSE Say ($'kept the key ${path}: ${Text.Trim (r.err)}') ; kept := kept + 1
+      END
+    ELSE
+      Say ($'a line of a kind this uninstaller does not know, left as it is: ${kind} ${path}')
+    END
+  END ;
+  IF NOT all THEN Say ($'the data folder stays, with your settings: ${data}') END ;
+  Say ($'${removed} taken back, ${kept} kept') ;
+  RETURN kept
+EXCEPT
+| Io.IOError (p) : RAISE Failed ($'${p} cannot be read or removed')
+| ValueRange : RAISE Failed ('a name in the list is not as it should be')
+| IndexError : RAISE Failed ('the list is not as it should be')
+END Remove ;
+
+END Undo.

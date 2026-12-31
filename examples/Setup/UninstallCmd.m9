@@ -1,0 +1,84 @@
+(* UninstallCmd takes M9 Studio away again, without a window
+   (docs/installer-plan.md, stage 2):
+
+     UninstallCmd [--install DIR] [--remove-data]
+
+   The installer copies it into the installation folder, where
+   m9studio.conf names the data folder and with it the list of what was
+   installed (Undo).  --install names another installation folder.  The
+   data folder, with the settings, stays unless --remove-data; the
+   projects folder always stays.  It exits 1 when there is nothing to
+   take away or it fails, 3 when it kept something it was not asked to
+   keep (a folder that was not empty: what is in it is named).
+
+   Windows cannot remove a program that is running, but it lets one be
+   moved on the same drive (seen on Windows 11).  So there, started from
+   the installation folder, it first moves its own program into the
+   temporary folder, where it is left, and goes on.  When the move is
+   refused it goes on all the same, and its program is named as kept. *)
+
+MODULE UninstallCmd ;
+
+IMPORT Io ;
+IMPORT System ;
+IMPORT Text ;
+IMPORT Undo ;
+
+CONST
+  Usage = 'usage: UninstallCmd [--install DIR] [--remove-data]' ;
+
+VAR
+  pool : POOL ;
+  temp, aside : STR ;
+  i, kept, eq : I64 ;
+  arg, install, exe, conf, data : STR ;
+  lines : SLICE OF STR ;
+  all : BOOL ;
+
+(* a refused move is no failure: the program is then kept, and named *)
+PROCEDURE MoveAside (RO exe: STR ; RO aside: STR) RAISES ValueRange =
+BEGIN
+  Io.Rename (exe, aside) ;
+  Io.WriteLine ('uninstall: this program is moved aside, to ' + aside)
+EXCEPT
+| Io.IOError (p) : Io.WriteLine ('uninstall: this program cannot be moved aside: ' + p)
+END MoveAside ;
+
+BEGIN
+  install := '' ; all := FALSE ;
+  i := 1 ;
+  WHILE i < Io.ArgCount () DO
+    arg := Io.Arg (pool, i) ;
+    IF Text.Eq (arg, '--install') AND (i + 1 < Io.ArgCount ()) THEN
+      install := Text.Replace (Io.Arg (pool, i + 1), '\', '/') ; i := i + 1
+    ELSIF Text.Eq (arg, '--remove-data') THEN all := TRUE
+    ELSE Io.ErrLine (Usage) ; Io.Halt (2)
+    END ;
+    i := i + 1
+  END ;
+  exe := Text.Replace (System.Executable (pool), '\', '/') ;
+  IF Text.Eq (install, '') THEN install := SLICE (exe, 0, Text.LastChar (exe, '/')) END ;
+  IF Text.Eq (System.Os (), 'windows') AND Text.StartsWith (exe, install + '/') THEN
+    temp := Text.Replace (Io.Env (pool, 'TEMP'), '\', '/') ;
+    aside := $'${temp}/m9studio-uninstall-${System.ProcessId ()}.exe' ;
+    MoveAside (exe, aside)
+  END ;
+  conf := install + '/m9studio.conf' ;
+  IF NOT Io.Exists (conf) THEN Io.ErrLine ($'uninstall: no ${conf}: this is no installation of M9 Studio') ; Io.Halt (1) END ;
+  data := '' ;
+  lines := Text.Split (Io.ReadFile (conf), 0AC) ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    eq := Text.FindChar (lines[i], '=') ;
+    IF (eq > 0) AND Text.Eq (Text.Trim (SLICE (lines[i], 0, eq)), 'data') THEN
+      data := Text.Keep (pool, Text.Trim (SLICE (lines[i], eq + 1, Text.BLen (lines[i]) - eq - 1)))
+    END
+  END ;
+  IF Text.Eq (data, '') THEN Io.ErrLine ($'uninstall: ${conf} names no data folder') ; Io.Halt (1) END ;
+  kept := Undo.Remove (data, all) ;
+  IF kept > 0 THEN Io.Halt (3) END
+EXCEPT
+| Undo.Failed (why) : Io.ErrLine ('uninstall: ' + why) ; Io.Halt (1)
+| Io.IOError (p) : Io.ErrLine ($'uninstall: ${p} cannot be read') ; Io.Halt (1)
+| ValueRange : Io.ErrLine ('uninstall: a name is not UTF-8') ; Io.Halt (1)
+| IndexError : Io.ErrLine (Usage) ; Io.Halt (2)
+END UninstallCmd.
