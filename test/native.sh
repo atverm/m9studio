@@ -13,6 +13,8 @@
 #   save FILE    in the one for saving: in a folder of this run's own,
 #                and what it holds is printed at the end
 #   saveto FILE  in the one for saving: beside STEPS, in the copy
+#   savehere NAME in the one for saving: only a name, so the file goes in
+#                the folder the dialog opened in
 #   resize W H   make the window's inside this large
 #   moveto X Y   put the window at X Y on the screen
 #   lines N      wait until the program has printed N lines
@@ -172,6 +174,7 @@ while read -r step arg; do
   choose) dialog 'Open|Select Folder' "$(dirname "$STEPS")/$arg" ;;
   save)  mkdir -p "$W/save"; dialog 'Save' "$W/save/$arg" all ;;
   saveto) dialog 'Save' "$(dirname "$STEPS")/$arg" all ;;     # beside the steps, in the copy
+  savehere) dialog 'Save' "$arg" all ;;                        # where the dialog opened
   type)  xdotool type --delay 40 -- "$arg" ;;
   key)   # an F key by fkey: xdotool can hold Alt for one
          f=$arg; m=; case $f in Control+*) m=ctrl; f=${f#Control+} ;; esac; case $f in Shift+*) m="$m shift"; f=${f#Shift+} ;; esac

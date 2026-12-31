@@ -52,7 +52,7 @@ type
     pProjection, pWest, pEast, pSouth, pNorth, pGraticule, pBackdrop, pDetail, pBorders, pLakes, pZoom,
     pStyle, pVariant, pOutline, pDismissible, pSize, pTip, pScheme, pUserEdit,
     pParent, pWindowLeft, pWindowTop, pWindowWidth, pWindowHeight,
-    pScreenCount, pScreenLeft, pScreenTop, pScreenWidth, pScreenHeight);
+    pScreenCount, pScreenLeft, pScreenTop, pScreenWidth, pScreenHeight, pInitialDir);
   { UserEdit is Gui's alone, of a MapChart; Parent moves a control to another
     window (docking); then a window's place, and the screens }
 
@@ -3945,6 +3945,8 @@ begin
       if T.C is TOpenDialog then TOpenDialog(T.C).Filter := S else Exit(False);
     pDefaultExt:
       if T.C is TOpenDialog then TOpenDialog(T.C).DefaultExt := S else Exit(False);
+    pInitialDir:  { the folder a file or folder dialog opens in }
+      if T.C is TOpenDialog then TOpenDialog(T.C).InitialDir := SetDirSeparators(S) else Exit(False);
   else
     Exit(False);
   end;

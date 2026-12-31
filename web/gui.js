@@ -22,7 +22,7 @@ const Props = ('Text Color FontColor FontHeight FontStyle Enabled Visible Hint P
   'ModalResult Modified SelText Executable Parameters CurrentDirectory Environment ExitCode ' +
   'Projection West East South North Graticule Backdrop Detail Borders Lakes Zoom ' +
   'Style Variant Outline Dismissible Size Tip Scheme UserEdit ' +
-  'Parent WindowLeft WindowTop WindowWidth WindowHeight ScreenCount ScreenLeft ScreenTop ScreenWidth ScreenHeight').split (' ')   // UserEdit is Gui's alone, of a MapChart; a page has one window and no screens to place it on
+  'Parent WindowLeft WindowTop WindowWidth WindowHeight ScreenCount ScreenLeft ScreenTop ScreenWidth ScreenHeight InitialDir').split (' ')   // UserEdit is Gui's alone, of a MapChart; a page has one window and no screens to place it on
 const Events = ('Click DblClick Change EditingDone Selection Enter Exit MouseDown MouseMove ' +
   'MouseUp Paint Timer Accept Resize Closed Show Return CloseQuery KeyDown Output Ended Scroll Posted Failed Answer Wheel Hover').split (' ')   // Scroll to Answer are Data's
 // Gui's own
@@ -924,6 +924,8 @@ export async function start (url, root) {
       wind ()
     }
     if (c.kind === 'SelectDirectoryDialog') c.prop.Title = [() => {}]        // it has no Run: a page has no folders
+    // nor a folder to open in
+    if (/Dialog$/.test (c.kind)) c.prop.InitialDir = [() => {}]
     // nor can it start a program: it takes what the form gives a Process, and has no Run
     if (c.kind === 'Process') for (const p of ['Executable', 'Parameters', 'CurrentDirectory', 'Environment']) c.prop[p] = [() => {}]
     if (c.kind === 'OpenDialog' || c.kind === 'SaveDialog') {

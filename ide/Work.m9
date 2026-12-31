@@ -216,6 +216,8 @@ VAR
   goal : Goal ;
   classic : BOOL ;                 (* Delphi's Classic colours *)
   conf : STR ;                     (* where the IDE keeps its choices *)
+  data : STR ;                     (* the data folder m9studio.conf names, '' none *)
+  projects : STR ;                 (* the projects folder it names, '' none *)
 
 (* ---- small things ---- *)
 
@@ -2074,6 +2076,76 @@ END FindHome ;
 
 (* a folder in the user's own, for this run, which Check makes.  One that a
    run left behind, for it was killed, goes after a week. *)
+(* The installer writes m9studio.conf in the installation folder, naming
+   the data folder and the projects folder (docs/installer-plan.md, stage
+   1): a line data=FOLDER and a line projects=FOLDER.  M9STUDIO_CONF names
+   another file.  Else it is looked for four folders above the IDE's
+   program, INSTALL/VERSION/build/native/Ide, but only where that folder
+   is an installation, with its current (or current.txt): a Studio from
+   git is no installation.  Without the file both are '' and the IDE does
+   as before. *)
+PROCEDURE ReadConf () RAISES ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  at, top, line, key : STR ;
+  lines : SLICE OF STR ;
+  i, eq : I64 ;
+BEGIN
+  data := '' ; projects := '' ;
+  at := Io.Env (scratch, 'M9STUDIO_CONF') ;
+  IF Text.Eq (at, '') THEN
+    top := Text.Replace (System.Executable (scratch), '\', '/') ;
+    FOR i := 1 TO 4 DO top := Bare (Folder (top)) END ;
+    IF Io.Exists (top + '/current') OR Io.Exists (top + '/current.txt') THEN at := top + '/m9studio.conf' END
+  END ;
+  IF Text.Eq (at, '') OR NOT Io.Exists (at) THEN RETURN END ;
+  lines := Text.Split (Io.ReadFile (at), 0AC) ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    line := Text.Trim (lines[i]) ;
+    eq := Text.FindChar (line, '=') ;
+    IF eq > 0 THEN
+      key := Text.Trim (SLICE (line, 0, eq)) ;
+      IF Text.Eq (key, 'data') THEN data := Text.Keep (pool, Folderless (SLICE (line, eq + 1, Text.BLen (line) - eq - 1)))
+      ELSIF Text.Eq (key, 'projects') THEN projects := Text.Keep (pool, Folderless (SLICE (line, eq + 1, Text.BLen (line) - eq - 1)))
+      END
+    END
+  END ;
+  Say ('folders: data ' + data + ', projects ' + projects)
+END ReadConf ;
+
+(* a folder from m9studio.conf: trimmed, with / for \ and no / at its end *)
+PROCEDURE Folderless (RO s: STR) : STR =
+VAR
+  f : STR ;
+BEGIN
+  f := Text.Replace (Text.Trim (s), '\', '/') ;
+  WHILE (Text.BLen (f) > 1) AND Text.BIs (f, Text.BLen (f) - 1, '/') DO f := SLICE (f, 0, Text.BLen (f) - 1) END ;
+  RETURN f
+END Folderless ;
+
+(* where the IDE keeps its choices and its session folders, with a / at its
+   end: the data folder, else m9studio/ in the cache folder *)
+PROCEDURE Keeps () : STR RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  at : STR ;
+BEGIN
+  IF NOT Text.Eq (data, '') THEN RETURN data + '/' END ;
+  at := Io.Env (scratch, 'XDG_CACHE_HOME') ;
+  IF Text.Eq (at, '') THEN at := Text.Replace (Io.Env (scratch, 'LOCALAPPDATA'), '\', '/') END ;
+  IF Text.Eq (at, '') THEN at := Io.Env (scratch, 'HOME') + '/.cache' END ;
+  RETURN at + '/m9studio/'
+END Keeps ;
+
+(* New, Open and Save project as begin in the projects folder *)
+PROCEDURE StartIn () RAISES Gui.GuiError =
+BEGIN
+  IF Text.Eq (projects, '') THEN RETURN END ;
+  Gui.SetString (ui.Making, Gui.Prop.InitialDir, projects) ;
+  Gui.SetString (ui.Opening, Gui.Prop.InitialDir, projects) ;
+  Gui.SetString (ui.ProjectSaving, Gui.Prop.InitialDir, projects)
+END StartIn ;
+
 PROCEDURE FindShadow () RAISES ValueRange, Io.IOError =
 VAR
   scratch : POOL ;
@@ -2081,10 +2153,7 @@ VAR
   old : SLICE OF STR ;
   i : I64 ;
 BEGIN
-  at := Io.Env (scratch, 'XDG_CACHE_HOME') ;
-  IF Text.Eq (at, '') THEN at := Text.Replace (Io.Env (scratch, 'LOCALAPPDATA'), '\', '/') END ;
-  IF Text.Eq (at, '') THEN at := Io.Env (scratch, 'HOME') + '/.cache' END ;
-  at := at + '/m9studio/' ;
+  at := Keeps () ;
   shadow := Text.Keep (pool, at + 'ide-' + Fmt.I64Str (System.ProcessId ()) + '/') ;
   Io.MkDirs (Bare (at)) ;
   Io.WriteFile (at + 'now', '') ;         (* a file of this moment, to compare with *)
@@ -2102,10 +2171,8 @@ VAR
   scratch : POOL ;
   at, kept : STR ;
 BEGIN
-  at := Io.Env (scratch, 'XDG_CACHE_HOME') ;
-  IF Text.Eq (at, '') THEN at := Text.Replace (Io.Env (scratch, 'LOCALAPPDATA'), '\', '/') END ;
-  IF Text.Eq (at, '') THEN at := Io.Env (scratch, 'HOME') + '/.cache' END ;
-  conf := Text.Keep (pool, at + '/m9studio/ide.conf') ;
+  at := Keeps () ;
+  conf := Text.Keep (pool, at + 'ide.conf') ;
   kept := '' ;
   IF Io.Exists (conf) THEN kept := Text.Trim (Io.ReadFile (conf)) END ;
   classic := Text.Eq (env, 'Classic') OR Text.Eq (env, '') AND Text.Eq (kept, 'scheme=Classic') ;
@@ -2162,9 +2229,11 @@ BEGIN
   IF Text.Eq (compiler, '') THEN compiler := 'm9c' END ;
   FindHome () ;
   Needs () ;
+  ReadConf () ;
   FindShadow () ;
   Insight.Begin (ui.Main, compiler, shadow + 'doc/', talks) ;
   Colours (Io.Env (scratch, 'M9IDE_SCHEME')) ;
+  StartIn () ;
   Design.Begin (ui, Designing, talks) ;
   args := System.Positional (scratch) ;
   FOR i := 0 TO LEN (args) - 1 DO Open (Given (args[i])) END ;
