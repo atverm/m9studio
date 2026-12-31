@@ -133,6 +133,17 @@ VAR
                                     of an ARRAY OF an enumeration before the enumeration *)
   earth, fineEarth : MapDraw.Picture ;
   fine, finest : MapDraw.Lines ;
+  talks : BOOL ;                 (* M9MAP_TALK: say which picture is warped, for the tests *)
+
+(* M9MAP_TALK is set: the tests' lines are wanted *)
+PROCEDURE Talks () : BOOL =
+VAR
+  scratch : POOL ;
+BEGIN
+  RETURN NOT Text.Eq (Io.Env (scratch, 'M9MAP_TALK'), '')
+EXCEPT
+| ValueRange : RETURN FALSE
+END Talks ;
 
 (* control's place, made when it is first asked for *)
 PROCEDURE Of (control: I64) : I64 =
@@ -298,13 +309,17 @@ BEGIN
   places[p].h := h ;
   Needs (p) ;
   v := Drawable (p, lines) ;
-  key := $'${ORD (states[FineEarth])} ${ORD (v.proj)} ${v.west} ${v.east} ${v.south} ${v.north} ${v.zoom} ${v.panX} ${v.panY} ${w} ${h}' ;
+  (* the backdrop chosen is in the key: the finer picture, once read, is
+     not the one to draw when the coarse is asked for *)
+  key := $'${places[p].backdrop} ${ORD (states[FineEarth])} ${ORD (v.proj)} ${v.west} ${v.east} ${v.south} ${v.north} ${v.zoom} ${v.panX} ${v.panY} ${w} ${h}' ;
   IF v.dark THEN
     IF NOT Text.Eq (key, places[p].key) THEN
       IF places[p].backdrop = 2 AND states[FineEarth] = State.Have THEN
-        places[p].warped := MapDraw.Backdrop (pool, v, fineEarth, w, h)
+        places[p].warped := MapDraw.Backdrop (pool, v, fineEarth, w, h) ;
+        IF talks THEN Io.WriteLine ('map: backdrop fine') ; Io.Flush () END
       ELSE
-        places[p].warped := MapDraw.Backdrop (pool, v, earth, w, h)
+        places[p].warped := MapDraw.Backdrop (pool, v, earth, w, h) ;
+        IF talks THEN Io.WriteLine ('map: backdrop coarse') ; Io.Flush () END
       END ;
       places[p].key := Text.Keep (pool, key)
     END
@@ -602,6 +617,7 @@ BEGIN
   fineEarth.rgb := NEW (pool, BYTE, 0) ;
   fine := MapDraw.NoLines (pool) ;
   finest := MapDraw.NoLines (pool) ;
+  talks := Talks () ;
   Gui.Adopt (Gui.Kind.MapChart, Paint, Hear, Set, Get) ;
   MapEditor.Scales (Scale, SetScale)
 

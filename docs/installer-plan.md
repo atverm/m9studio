@@ -6,8 +6,12 @@ macOS and Windows, and each release carries them packaged
 (m9studio-setup-PLATFORM-VERSION: a tarball for Linux, a disk image for
 macOS, one .exe for Windows). Stage 4b builds the Linux release on
 Rocky Linux 9 (glibc 2.34), so that it and its installer run on Debian
-12, Ubuntu 22.04, RHEL 9 and later. Stage 5, the small install scripts,
-is next. The decisions at the end were taken as recommended.
+12, Ubuntu 22.04, RHEL 9 and later. Stage 5 has begun with what a first
+install on a Mac found: m9c is looked for where Homebrew puts it, the
+uninstaller takes back its list so that it can be installed again, a
+release without an icon installs, and an empty Edit shows a frame on a
+Mac (it was not seen at all, test/macedit.sh). The small install scripts
+are next. The decisions at the end were taken as recommended.
 
 ## The aim
 

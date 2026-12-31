@@ -1,0 +1,17 @@
+STATEFUL DEFINITION MODULE MacEditForm ;
+
+IMPORT Gui ;
+IMPORT MacEditUi ;
+
+TYPE
+  Form = RECORD
+    ui : MacEditUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+
+END MacEditForm.
+
+
+IMPLEMENTATION MODULE MacEditForm ;
+
+END MacEditForm.

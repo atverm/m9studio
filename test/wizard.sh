@@ -96,7 +96,8 @@ click 541 383
 EOF
 drive "$H" "$W/remover.steps" "$I/uninstall/Uninstall" > "$W/remover.out" 2> "$W/remover.err" || fail "the uninstaller's window" "$W/remover.err"
 [ -f "$PROJ/examples/Mean.form" ] || fail "the uninstaller removed the projects" "$W/remover.out"
-[ -f "$DATA/installed.txt" ] || fail "the uninstaller's window removed the data folder, which it was not asked to" "$W/remover.out"
+[ -d "$DATA" ] || fail "the uninstaller's window removed the data folder, which it was not asked to" "$W/remover.out"
+[ ! -e "$DATA/installed.txt" ] || fail "the uninstaller's window left the installer's list: installing again is refused" "$W/remover.out"
 snap "$H" "$W/after1"
 python3 -I - "$W/before1" "$W/after1" "$H" "$PROJ" "$DATA" << 'PY' > "$W/same" || fail "after the uninstaller's window the home is not as it was" "$W/same"
 import sys

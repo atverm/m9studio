@@ -20,7 +20,7 @@ library {$IFDEF CODEEDIT} m9code {$ELSE} m9gui {$ENDIF};
 {$WARN 5024 OFF} { events have parameters that not each handler needs }
 
 uses
-  {$IFDEF LCLcocoa} CocoaAll, {$ENDIF}
+  {$IFDEF LCLcocoa} CocoaAll, MacOSAll, {$ENDIF}
   {$IF DEFINED(LCLgtk2)} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, gtk2, Gtk2Int,
   {$ELSEIF DEFINED(LCLgtk3)} {$IFDEF CODEEDIT} m9first, {$ENDIF} xlib, Gtk3Int, LazGtk3, LazGdk3, LazGLib2, Gtk3Widgets,
   {$ELSE} Interfaces, {$ENDIF}
@@ -929,10 +929,13 @@ end;
 function setenv(Name, Value: PChar; Overwrite: LongInt): LongInt; cdecl; external 'c';
 {$ENDIF}
 
-procedure Theme;
+procedure Theme(Early: Boolean);
 var
   Said, D: Boolean;
 begin
+  { GTK's before the widget set starts; Cocoa's once the LCL has made NSApp,
+    which is nil before (M9_THEME was not heard on a Mac until 2026-12-31) }
+  {$IFDEF LCLcocoa} if Early then Exit; {$ELSE} if not Early then Exit; {$ENDIF}
   D := DarkWanted(Said);
   if not Said then Exit;
   {$IFDEF LCLgtk3}
@@ -1620,6 +1623,47 @@ begin
 end;
 {$ENDIF}
 
+{$IFDEF LCLcocoa}
+{ an Edit on a Mac, once it stands in its window, and again when the desktop
+  turns light or dark: a frame of its own, drawn by Core Animation on the
+  field's layer.  Lazarus 4.8's NSTextField shows neither border nor
+  background on macOS 26, so an empty Edit was not seen at all, in the dark
+  nor in the light (the installer's m9c field, 2026-12-31; test/macedit.sh).
+  The grey is one of each look, as Free Pascal 3.2.2 has no separatorColor }
+procedure MacField(T: TItem);
+var
+  V: NSView;
+  C: CGColorRef;
+begin
+  TWinControl(T.Control).HandleNeeded;
+  V := NSView(TWinControl(T.Control).Handle);
+  V.setWantsLayer(True);
+  if Dark then C := CGColorCreateGenericGray(0.45, 1) else C := CGColorCreateGenericGray(0.72, 1);
+  V.layer.setBorderColor(C);
+  CGColorRelease(C);
+  V.layer.setBorderWidth(1);
+  V.layer.setCornerRadius(4);
+end;
+
+{ the frame on every Edit that has lost it, or on all of them (All): the LCL
+  makes a field's layer anew as its window is shown, and the frame put on
+  before is gone }
+procedure MacFields(All: Boolean);
+var
+  I: Integer;
+  T: TItem;
+  V: NSView;
+begin
+  for I := 0 to Items.Count - 1 do
+  begin
+    T := TItem(Items[I]);
+    if (T = nil) or (T.Kind <> kEdit) or T.BootField or (T.Control = nil) or not TWinControl(T.Control).HandleAllocated then Continue;
+    V := NSView(TWinControl(T.Control).Handle);
+    if All or (V.layer = nil) or (V.layer.borderWidth < 1) then MacField(T);
+  end;
+end;
+{$ENDIF}
+
 { a field of a Bootstrap window, once it stands in its window }
 procedure StyleField(T: TItem);
 begin
@@ -1879,6 +1923,7 @@ var
   T: TItem;
 begin
   D := Dark;
+  {$IFDEF LCLcocoa} MacFields(False); {$ENDIF}
   for I := 0 to Items.Count - 1 do
   begin
     T := TItem(Items[I]);
@@ -1895,6 +1940,7 @@ begin
     {$IFDEF LCLgtk3} if (T <> nil) and T.GtkStyled and (BootCss <> nil) and (BootCssDark <> D) then LoadBootCss; {$ENDIF}
     if (T <> nil) and (T.Kind = kWindow) and T.Boot then TForm(T.C).Color := BootBody;
   end;
+  {$IFDEF LCLcocoa} MacFields(True); {$ENDIF}
   if Form <> nil then Form.Invalidate;
 end;
 
@@ -3348,12 +3394,13 @@ begin
     FreeAndNil(WidgetSet);        { m9first's }
     CreateWidgetset(TGtk2WidgetSet);
     {$ENDIF}
-    Theme;                        { before the widget set: GTK reads it as it starts }
+    Theme(True);                  { before the widget set: GTK reads it as it starts }
     {$IFDEF LCLgtk3}
     FreeAndNil(WidgetSet);        { m9first's }
     CreateWidgetset(TGtk3WidgetSet);
     {$ENDIF}
     Application.Initialize;
+    Theme(False);                 { Cocoa's: NSApp is there now }
     NumbersInC;                   { GTK set the locale from the desktop's as it started }
     { a date reads as Gui writes it, whatever the country }
     DefaultFormatSettings.DateSeparator := '-';
@@ -3743,6 +3790,7 @@ begin
           T.Control.Parent := TWinControl(P.C);
           Put(T, X, Y, W, H);
           if T.GtkStyled then StyleField(T);
+          {$IFDEF LCLcocoa} if (T.Kind = kEdit) and not T.BootField then MacField(T); {$ENDIF}
           if T.Kind = kSurface then T.Control.Visible := True;    { a form is not, at first }
         end;
       if HasText(T.Kind) then PutText(T, TextOf(Text, N));
@@ -4916,6 +4964,7 @@ begin
       T.Modal := True;
     end;
     F.Show;
+    {$IFDEF LCLcocoa} MacFields(False); {$ENDIF}
     RepageLater(F);
     if What = WModal then
     begin
@@ -4957,6 +5006,7 @@ begin
         Form.Height + ItemAt(0).High - Inside.Bottom);
     {$ENDIF}
     Form.Show;
+    {$IFDEF LCLcocoa} MacFields(False); {$ENDIF}
     RepageLater(Form);
     { a colour given before there was a widget is not drawn by GTK 3: the
       Bootstrap body is given again to the window that is seen }

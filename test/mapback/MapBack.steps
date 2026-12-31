@@ -1,0 +1,5 @@
+until map: backdrop fine
+click 465 22
+until map: backdrop coarse
+click 465 58
+until map: backdrop fine

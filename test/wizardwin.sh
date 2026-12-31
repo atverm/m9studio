@@ -113,18 +113,21 @@ grep -q 'remover: moved aside' "$W/remover.out" || fail "the uninstaller's windo
 snap "$W/after"
 python3 -I - "$W/before" "$W/after" << 'PY' > "$W/same" || fail "after the uninstaller's window the home is not as it was" "$W/same"
 import sys
-# what the wizard installed goes, the projects and the data folder stay
+# what the wizard installed goes, the projects and the data folder stay,
+# but for the installer's list and sums in it
 keep = ["/Documents/M9Studio", "/AppData/Local/M9Studio"]
 def path(l): return l.rstrip("/") if l.endswith("/") else l.rsplit(" ", 1)[0]
 def ours(p): return p.startswith("/AppData/Local/Programs") or p.endswith("M9 Studio.lnk")
 def kept(p): return any(p == k or p.startswith(k + "/") for k in keep)
+# the installer's own in the data folder, its list and the release's sums, go
+def installers(p): return p == "/AppData/Local/M9Studio/installed.txt" or p.startswith("/AppData/Local/M9Studio/release")
 b = open(sys.argv[1]).read().splitlines(); a = set(open(sys.argv[2]).read().splitlines())
-left = sorted(l for l in a if ours(path(l)))
-lost = sorted(l for l in b if kept(path(l)) and l not in a)
+left = sorted(l for l in a if ours(path(l)) or installers(path(l)))
+lost = sorted(l for l in b if kept(path(l)) and not installers(path(l)) and l not in a)
 for l in left[:10]: print("left:", l)
 for l in lost[:10]: print("lost:", l)
 sys.exit(1 if left or lost else 0)
 PY
 got=$(on "reg query '$KEY' 2>\$null; \"rc=\$LASTEXITCODE\"" | tail -1)
 [ "$got" = rc=1 ] || fail "the key $KEY is still there after the uninstall" "$W/remover.out"
-echo "wizardwin: $said; the uninstaller's window, where it is installed, moved its files aside, took away the Studio and its shortcuts, kept the projects and the data folder, deleted the key"
+echo "wizardwin: $said; the uninstaller's window, where it is installed, moved its files aside, took away the Studio, its shortcuts and its list, kept the projects and the data folder, deleted the key"

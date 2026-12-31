@@ -54,6 +54,9 @@ cat "$W/mapedit"
 rc=0; sh test/mapfiles.sh > "$W/mapfiles" 2>&1 || rc=$?
 [ $rc -eq 0 ] || [ $rc -eq 77 ] || fail "the map kit's files a program takes" "$W/mapfiles"
 cat "$W/mapfiles"
+rc=0; sh test/mapback.sh > "$W/mapback" 2>&1 || rc=$?
+[ $rc -eq 0 ] || [ $rc -eq 77 ] || fail "the picture a map draws under it" "$W/mapback"
+cat "$W/mapback"
 sh test/chartedit.sh > "$W/chartedit" 2>&1 || fail "a chart's settings window" "$W/chartedit"
 cat "$W/chartedit"
 sh test/dock.sh > "$W/dock" 2>&1 || fail "a control moved to another window, and a window's place" "$W/dock"

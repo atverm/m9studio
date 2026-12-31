@@ -12,14 +12,20 @@
 #              M9 Studio.app is valid and the Desktop links to it
 #   again      a second install over the first is refused, nothing changed
 #   removed    a file put in the installation folder: the uninstaller keeps
-#              it and names it, exits 3, and the home is as it was but for
-#              the projects folder, the data folder and that file
+#              it and names it, exits 3, takes back the installer's list
+#              and receipts, and the home is as it was but for the projects
+#              folder, the data folder and that file
+#   reinstall  installed again after that, with m9c off PATH in a folder a
+#              package puts it in (M9SETUP_SEARCH): found, and in the
+#              launcher's PATH
 #   all        the folders given, from a folder, no icons, and
 #              --remove-data: the home is as it was but for the projects
 #              (the data folder was there before: it stays, emptied)
 #   refused    a ready-built Studio with one octet changed: refused, and
 #              nothing at all is written (the control)
 #   no m9c     refused, and nothing is written
+#   no icon    on a Mac, a release whose Studio has no icon installs, and
+#              says so
 # It needs python3 for the web server and the comparison.
 set -e
 cd "$(dirname "$0")/.."; HERE=$(pwd)
@@ -138,11 +144,26 @@ echo mine > "$I/mine.txt"
 set +e; plain "$H" "$I/UninstallCmd" > "$W/un1" 2>&1; rc=$?; set -e
 [ $rc = 3 ] || fail "the uninstaller, with a file of the user's in the installation folder, exited $rc, not 3" "$W/un1"
 grep -q "kept $I: the installer did not put there mine.txt" "$W/un1" || fail "the uninstaller did not name the file it kept" "$W/un1"
-[ -f "$LIST" ] && [ -f "$DATA/release/$VERSION/SHA256SUMS" ] || fail "the uninstaller removed the data folder, which it was not asked to" "$W/un1"
+[ -d "$DATA" ] || fail "the uninstaller removed the data folder, which it was not asked to" "$W/un1"
+[ ! -e "$LIST" ] && [ ! -e "$DATA/release" ] || fail "the uninstaller left the installer's list or receipts in the data folder: installing again is refused" "$W/un1"
 [ -f "$PROJ/examples/Mean.form" ] || fail "the uninstaller removed the projects folder" "$W/un1"
 snap "$H" "$W/after1"
 same "$W/before1" "$W/after1" "$H" "$PROJ" "$DATA" "$I/mine.txt" > "$W/s1" || fail "after the uninstall the home is not as it was" "$W/s1"
-said="$said; the uninstaller kept and named a file of the user's, and left the home as it was but for the projects, the data folder and that file"
+said="$said; the uninstaller kept and named a file of the user's, took back the installer's list and receipts, and left the home as it was but for the projects, the data folder and that file"
+
+# ---- again, after the uninstall, with m9c off PATH: found in a folder a
+# package puts it in (M9SETUP_SEARCH stands for Homebrew's, /usr/bin and
+# the others), as a program started from the desktop finds it; the
+# launcher's PATH holds that folder.  PATH has only the tools SetupCmd runs.
+mkdir -p "$W/m9bin" "$W/tools"; ln -s "$M9C" "$W/m9bin/m9c"
+for t in chmod gio; do c=$(command -v $t) && ln -s "$c" "$W/tools/$t" || :; done
+( export HOME=$H PATH=$W/tools M9SETUP_SEARCH=$W/m9bin; unset M9C XDG_DATA_HOME XDG_CONFIG_HOME; "$W/bin/SetupCmd" --from "$U/good" ) > "$W/log1c" 2>&1 ||
+  fail "installing again after the uninstall, m9c off PATH" "$W/log1c"
+grep -q "m9c [0-9.]*: $W/m9bin/m9c" "$W/log1c" || fail "SetupCmd did not find m9c in the folder a package puts it in" "$W/log1c"
+grep -q "^PATH='.*$W/m9bin" "$I/launch.sh" || fail "the launcher's PATH has not m9c's folder" "$I/launch.sh"
+set +e; plain "$H" "$I/UninstallCmd" > "$W/un1c" 2>&1; rc=$?; set -e
+[ $rc = 0 ] || [ $rc = 3 ] || fail "the second uninstall exited $rc" "$W/un1c"
+said="$said; installed again after it, m9c found off PATH in a package's folder and put in the launcher's PATH"
 
 # ---- all: the folders given, from a folder, no icons, the data removed;
 # the data folder there before, so the list is all that says to remove it
@@ -158,6 +179,28 @@ snap "$H" "$W/after2"
 same "$W/before2" "$W/after2" "$H" "$H/c/proj" > "$W/s2" || fail "after the uninstall with --remove-data the home is not as it was" "$W/s2"
 said="$said; with the folders given, from a folder: --remove-data left the home as it was but for the projects"
 
+# ---- no icon (macOS, where the installer copies it into M9 Studio.app):
+# a release whose Studio has no ide/icon/m9studio.icns installs all the
+# same, and says so
+case $P in
+macos-*)
+  mkdir "$W/noicon"
+  python3 -I - "$A" "$W/noicon/$(basename "$A")" << 'PY' || fail "a copy of the Studio without its icon"
+import sys, tarfile
+with tarfile.open(sys.argv[1]) as a, tarfile.open(sys.argv[2], "w:gz") as b:
+    for m in a.getmembers():
+        if m.name.endswith("/ide/icon/m9studio.icns"): continue
+        b.addfile(m, a.extractfile(m) if m.isfile() else None)
+PY
+  ( cd "$W/noicon" && shasum -a 256 m9studio-* > SHA256SUMS )
+  H=$W/home5; mkdir -p "$H/Desktop" "$H/Documents"
+  plain "$H" "$W/bin/SetupCmd" --from "$W/noicon" > "$W/log5" 2>&1 || fail "a release without the icon was not installed" "$W/log5"
+  grep -q "this release has no icon" "$W/log5" || fail "the install without the icon did not say so" "$W/log5"
+  [ -f "$H/Applications/M9 Studio.app/Contents/MacOS/m9studio" ] || fail "without the icon there is no M9 Studio.app" "$W/log5"
+  plain "$H" "$H/Library/M9Studio/UninstallCmd" > "$W/un5" 2>&1 || fail "the uninstall of the install without the icon" "$W/un5"
+  said="$said; a release without the icon installed, M9 Studio.app without it" ;;
+esac
+
 # ---- refused
 H=$W/home3; mkdir -p "$H/Desktop" "$H/Documents"; snap "$H" "$W/before3"
 if plain "$H" "$W/bin/SetupCmd" --from "$U/bad" > "$W/log3" 2>&1; then fail "a changed ready-built Studio was installed" "$W/log3"; fi
@@ -166,8 +209,9 @@ snap "$H" "$W/after3"; diff "$W/before3" "$W/after3" > "$W/d3" || fail "a refuse
 
 # ---- no m9c
 H=$W/home4; mkdir -p "$H/Desktop" "$H/Documents" "$W/nobin"; snap "$H" "$W/before4"
-if ( export HOME=$H PATH=$W/nobin; unset M9C; "$W/bin/SetupCmd" --from "$W/good" ) > "$W/log4" 2>&1; then fail "it installed with no m9c" "$W/log4"; fi
+if ( export HOME=$H PATH=$W/nobin M9SETUP_SEARCH=$W/nobin; unset M9C; "$W/bin/SetupCmd" --from "$W/good" ) > "$W/log4" 2>&1; then fail "it installed with no m9c" "$W/log4"; fi
 grep -q "there is no m9c" "$W/log4" || fail "with no m9c it did not say so" "$W/log4"
+case $P in macos-*) grep -q "brew tap atverm/m9 && brew install m9" "$W/log4" || fail "with no m9c on a Mac it did not say how Homebrew installs it" "$W/log4" ;; esac
 snap "$H" "$W/after4"; diff "$W/before4" "$W/after4" > "$W/d4" || fail "with no m9c something was written" "$W/d4"
 
 echo "setup: SetupCmd and UninstallCmd $from; $said; a changed Studio refused and with no m9c refused, nothing written (masked: ~/.config/ibus, ~/.local/share/gvfs-metadata, ~/.cache, the desktop's own)"

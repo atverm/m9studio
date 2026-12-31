@@ -117,7 +117,9 @@ sys.exit(1 if gone or new else 0)
 PY
 got=$(on "reg query '$KEY' 2>\$null; \"rc=\$LASTEXITCODE\"" | tail -1)
 [ "$got" = rc=1 ] || fail "the key $KEY is still there after the uninstall" "$W/uninstall"
-said="$said; the uninstaller, run from there, kept and named a file of the user's, left the folder as it was but for the projects, the data folder and that file, and deleted the key"
+got=$(on "Test-Path '$X/data/installed.txt'" | tail -1 | tr -d '\r')
+[ "$got" = False ] || fail "the uninstaller left the installer's list: installing again is refused" "$W/uninstall"
+said="$said; the uninstaller, run from there, kept and named a file of the user's, took back its list, left the folder as it was but for the projects, the data folder and that file, and deleted the key"
 
 # ---- refused
 on "New-Item -ItemType Directory -Force '$C/y' | Out-Null" > /dev/null

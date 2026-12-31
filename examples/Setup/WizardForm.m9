@@ -155,7 +155,7 @@ BEGIN
   m9c := Text.Trim (Gui.GetText (f.ui.M9cEdit)) ;
   f.m9cOk := FALSE ;
   IF Text.Eq (m9c, '') THEN
-    Gui.SetText (f.ui.M9cSays, 'There is no m9c here.  Install m9 0.34.0 or later from https://github.com/atverm/m9c/releases, then name its m9c above.')
+    Gui.SetText (f.ui.M9cSays, 'There is no m9c here: ' + Steps.HowToGetM9 () + ', then name its m9c above.')
   ELSIF NOT Io.Exists (m9c) THEN
     Gui.SetText (f.ui.M9cSays, 'There is no such file.')
   ELSE

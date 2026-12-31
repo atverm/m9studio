@@ -8,8 +8,11 @@ DEFINITION MODULE Undo ;
      a registry key  deleted
      the projects folder  named, and never removed: it holds the
                  person's work
-   What is in the data folder stays, unless all is asked: then the list
-   itself goes too, and the data folder when it is then empty.
+   In the data folder, what the installer put there goes too (the
+   release's sums, and the list itself at the end), so that it can be
+   installed again; the data folder stays, with what the IDE wrote in it
+   (the person's settings), unless all is asked: then it goes too when it
+   is then empty, and what else is in it is named.
 
    Each step says what it did, a line beginning "uninstall: ". *)
 
@@ -80,7 +83,7 @@ BEGIN
     kind := entries[i].kind ; path := entries[i].path ;
     IF Text.Eq (kind, 'projects') THEN
       Say ($'your projects stay in ${path}')
-    ELSIF Within (path, data) AND NOT all THEN
+    ELSIF Text.Eq (path, data) AND NOT all THEN
       (* kept, as asked: said once below *)
     ELSIF Text.Eq (kind, 'file') THEN
       IF Io.IsLink (path) OR Io.Exists (path) THEN
@@ -90,9 +93,10 @@ BEGIN
       END
     ELSIF Text.Eq (kind, 'folder') THEN
       (* the list itself is in the data folder: once the data folder's
-         own folders come, it is no longer needed.  There is always one:
+         own folders come, it is no longer needed, and a list left there
+         would refuse the next install.  There is always one such folder:
          the installer keeps the release's sums in data/release/VERSION *)
-      IF all AND Within (path, data) AND Io.Exists (list) AND NOT Io.Remove (list) THEN
+      IF Within (path, data) AND Io.Exists (list) AND NOT Io.Remove (list) THEN
         Say ($'kept ${list}: it cannot be removed') ; kept := kept + 1
       END ;
       IF Io.IsDir (path) THEN

@@ -1,0 +1,32 @@
+(* test/mapback.sh: a map on the finer Blue Marble, switched to the
+   coarse one and back by its buttons; M9MAP_TALK has the map say which
+   picture it warps.  Its settings stay on, so that the build takes both
+   pictures along *)
+form MapBack
+  Caption = 'M9: map backdrop'
+  ClientWidth = 520
+  ClientHeight = 300
+  MapChart Map
+    Left = 8
+    Top = 8
+    Width = 400
+    Height = 280
+    Backdrop = BlueMarbleFine
+  end
+  Button Coarse
+    Left = 420
+    Top = 8
+    Width = 90
+    Height = 28
+    Caption = 'Coarse'
+    OnClick = CoarseClick
+  end
+  Button Fine
+    Left = 420
+    Top = 44
+    Width = 90
+    Height = 28
+    Caption = 'Fine'
+    OnClick = FineClick
+  end
+end

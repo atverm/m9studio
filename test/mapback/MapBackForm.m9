@@ -1,0 +1,30 @@
+STATEFUL DEFINITION MODULE MapBackForm ;
+
+IMPORT Gui ;
+IMPORT MapBackUi ;
+
+TYPE
+  Form = RECORD
+    ui : MapBackUi.Ui ;
+  END ;
+
+PROCEDURE CoarseClick (VAR f: Form ; sender: MapBackUi.Control) RAISES Gui.GuiError ;
+PROCEDURE FineClick (VAR f: Form ; sender: MapBackUi.Control) RAISES Gui.GuiError ;
+
+END MapBackForm.
+
+
+IMPLEMENTATION MODULE MapBackForm ;
+
+(* the backdrop the button names: 1 the Blue Marble, 2 its finer one *)
+PROCEDURE CoarseClick (VAR f: Form ; sender: MapBackUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetNumber (f.ui.Map, Gui.Prop.Backdrop, 1)
+END CoarseClick ;
+
+PROCEDURE FineClick (VAR f: Form ; sender: MapBackUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetNumber (f.ui.Map, Gui.Prop.Backdrop, 2)
+END FineClick ;
+
+END MapBackForm.

@@ -1,0 +1,40 @@
+(* test/macedit.sh: empty Edits on a Mac, which must show a frame in the
+   dark and in the light; the label is the control that the picture shows
+   the window at all *)
+form MacEdit
+  Caption = 'M9 mac edit'
+  ClientWidth = 400
+  ClientHeight = 220
+  Label Mark
+    Left = 10
+    Top = 194
+    Width = 60
+    Height = 20
+    Caption = 'Edits'
+  end
+  Panel Page
+    Left = 0
+    Top = 0
+    Width = 400
+    Height = 130
+    BevelOuter = None
+    Edit Short
+      Left = 80
+      Top = 10
+      Width = 300
+      Height = 22
+    end
+    Edit Tall
+      Left = 80
+      Top = 60
+      Width = 300
+      Height = 28
+    end
+  end
+  Edit Outside
+    Left = 80
+    Top = 160
+    Width = 300
+    Height = 26
+  end
+end

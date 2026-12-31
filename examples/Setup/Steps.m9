@@ -38,7 +38,13 @@ PROCEDURE Defaults (VAR pool: POOL ; VAR p: Plan) RAISES ValueRange ;
 
 PROCEDURE FindM9c (RO named: STR) : STR RAISES ValueRange ;
   (* FindM9c answers the m9c named, else the one M9C names, else the first
-     on PATH; '' when there is none. *)
+     on PATH, else the first in the folders packages put it in (Homebrew's
+     on a Mac; /usr/local/bin, /usr/bin and ~/.local/bin on Linux); ''
+     when there is none. *)
+
+PROCEDURE HowToGetM9 () : STR ;
+  (* HowToGetM9 says how this system gets m9 0.34.0 or later: on a Mac
+     Homebrew's formula, elsewhere m9's releases. *)
 
 PROCEDURE M9cVersion (RO m9c: STR) : STR RAISES ValueRange ;
   (* M9cVersion answers the version m9c says it is, '' when it says none. *)
@@ -261,20 +267,16 @@ BEGIN
 END Defaults ;
 
 (* the m9c named, else M9C, else the first on PATH; '' none *)
-PROCEDURE FindM9c (RO named: STR) : STR RAISES ValueRange =
+(* the first folder of list, separated by sep, that holds exe; '' none *)
+PROCEDURE InFolders (RO list: STR ; sep: CHAR ; RO exe: STR) : STR RAISES ValueRange =
 VAR
   scratch : POOL ;
   dirs : SLICE OF STR ;
-  sep : CHAR ;
-  exe, at : STR ;
+  at : STR ;
   i : I64 ;
 BEGIN
-  IF NOT Text.Eq (named, '') THEN RETURN named END ;
-  at := Env ('M9C') ;
-  IF NOT Text.Eq (at, '') THEN RETURN at END ;
-  sep := ':' ; exe := 'm9c' ;
-  IF Windows () THEN sep := ';' ; exe := 'm9c.exe' END ;
-  dirs := Text.Split (Io.Env (scratch, 'PATH'), sep) ;
+  IF Text.Eq (list, '') THEN RETURN '' END ;
+  dirs := Text.Split (list, sep) ;
   FOR i := 0 TO LEN (dirs) - 1 DO
     at := Slashed (dirs[i]) + '/' + exe ;
     IF (Text.BLen (dirs[i]) > 0) AND Io.Exists (at) AND NOT Io.IsDir (at) THEN RETURN Text.Keep (mpool, at) END
@@ -282,7 +284,48 @@ BEGIN
   RETURN ''
 EXCEPT
 | IndexError : RETURN ''
+END InFolders ;
+
+(* the folders a package puts m9c in, looked in after PATH: a program
+   started from the desktop has a short PATH without them (on a Mac
+   /usr/bin:/bin:/usr/sbin:/sbin, no Homebrew).  Homebrew's on a Mac;
+   the system's and the person's own on Linux; none on Windows, where a
+   program has the person's PATH.  M9SETUP_SEARCH names others,
+   separated as PATH is (the tests) *)
+PROCEDURE Usual () : STR RAISES ValueRange =
+VAR
+  at : STR ;
+BEGIN
+  at := Env ('M9SETUP_SEARCH') ;
+  IF NOT Text.Eq (at, '') THEN RETURN at END ;
+  IF Windows () THEN RETURN '' END ;
+  IF Text.Eq (System.Os (), 'macos') THEN RETURN '/opt/homebrew/bin:/usr/local/bin' END ;
+  RETURN Text.Keep (mpool, '/usr/local/bin:/usr/bin:' + Home () + '/.local/bin')
+END Usual ;
+
+PROCEDURE FindM9c (RO named: STR) : STR RAISES ValueRange =
+VAR
+  scratch : POOL ;
+  sep : CHAR ;
+  exe, at : STR ;
+BEGIN
+  IF NOT Text.Eq (named, '') THEN RETURN named END ;
+  at := Env ('M9C') ;
+  IF NOT Text.Eq (at, '') THEN RETURN at END ;
+  sep := ':' ; exe := 'm9c' ;
+  IF Windows () THEN sep := ';' ; exe := 'm9c.exe' END ;
+  at := InFolders (Io.Env (scratch, 'PATH'), sep, exe) ;
+  IF Text.Eq (at, '') THEN at := InFolders (Usual (), sep, exe) END ;
+  RETURN at
 END FindM9c ;
+
+PROCEDURE HowToGetM9 () : STR =
+BEGIN
+  IF Text.Eq (System.Os (), 'macos') THEN
+    RETURN 'install m9 0.34.0 or later: brew tap atverm/m9 && brew install m9 (or from https://github.com/atverm/m9c/releases)'
+  END ;
+  RETURN 'install m9 0.34.0 or later from https://github.com/atverm/m9c/releases'
+END HowToGetM9 ;
 
 (* the version m9c says it is, '' none *)
 PROCEDURE M9cVersion (RO m9c: STR) : STR RAISES ValueRange =
@@ -357,6 +400,14 @@ BEGIN
   RETURN SLICE (v, 0, Text.BLen (v) - 4)
 END VersionOf ;
 
+(* path with dir after it, when dir is a folder and not in path already *)
+PROCEDURE Joined (RO path: STR ; RO dir: STR) : STR RAISES ValueRange =
+BEGIN
+  IF Text.Eq (dir, '') OR NOT Io.IsDir (dir) OR Text.Contains (':' + path + ':', ':' + dir + ':') THEN RETURN Text.Keep (mpool, path) END ;
+  IF Text.Eq (path, '') THEN RETURN Text.Keep (mpool, dir) END ;
+  RETURN Text.Keep (mpool, path + ':' + dir)
+END Joined ;
+
 PROCEDURE Launcher (RO p: Plan ; RO m9c: STR ; RO version: STR) : STR RAISES ValueRange, Io.IOError =
 VAR
   scratch : POOL ;
@@ -371,8 +422,11 @@ BEGIN
                $'cd /d "${Back (p.projects)}" 2>nul' + 0DC + 0AC +
                $'start "" "${Back (p.install)}\%M9STUDIO_VERSION%\build\native\Ide.exe" %*' + 0DC + 0AC)
   ELSE
-    (* a program started from the desktop does not have the terminal's PATH *)
-    path := Io.Env (scratch, 'PATH') ;
+    (* a program started from the desktop does not have the terminal's
+       PATH: the install's, with m9c's folder and on a Mac Homebrew's, where
+       its gcc is, when they are not in it *)
+    path := Joined (Io.Env (scratch, 'PATH'), Above (m9c)) ;
+    IF Text.Eq (System.Os (), 'macos') THEN path := Joined (Joined (path, '/opt/homebrew/bin'), '/usr/local/bin') END ;
     at := p.install + '/launch.sh' ;
     Write (at, '#!/bin/sh' + 0AC +
                '# M9 Studio, as the installer put it here: the m9c and the PATH of the install' + 0AC +
@@ -429,8 +483,13 @@ BEGIN
   MakeFolder (app + '/Contents/Resources') ;
   Write (app + '/Contents/MacOS/m9studio', '#!/bin/sh' + 0AC + "exec '" + launch + "' " + '"$@"' + 0AC) ;
   Executable ([app + '/Contents/MacOS/m9studio'], 1) ;
-  CopyFile (p.install + '/' + version + '/ide/icon/m9studio.icns', app + '/Contents/Resources/m9studio.icns') ;
-  Record.Note (list, 'file', app + '/Contents/Resources/m9studio.icns') ;
+  (* the icon, where the release has one: a release without it still
+     installs, the app with the system's own picture *)
+  IF Io.Exists (p.install + '/' + version + '/ide/icon/m9studio.icns') THEN
+    CopyFile (p.install + '/' + version + '/ide/icon/m9studio.icns', app + '/Contents/Resources/m9studio.icns') ;
+    Record.Note (list, 'file', app + '/Contents/Resources/m9studio.icns')
+  ELSE Say ('this release has no icon: M9 Studio.app has the system' + "'s own picture")
+  END ;
   Write (app + '/Contents/Info.plist',
     '<?xml version="1.0" encoding="UTF-8"?>' + 0AC +
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' + 0AC +
@@ -542,7 +601,7 @@ BEGIN
   (* ---- before anything is changed *)
   m9c := FindM9c (p.m9c) ;
   IF Text.Eq (m9c, '') THEN
-    RAISE Failed ('there is no m9c: install m9 0.34.0 or later (https://github.com/atverm/m9c/releases), or name it with --m9c')
+    RAISE Failed ('there is no m9c: ' + HowToGetM9 () + ', or name it with --m9c')
   END ;
   have := M9cVersion (m9c) ;
   IF NOT Enough (have) THEN RAISE Failed ($'${m9c} is "${have}", and M9 Studio needs m9c ${Needs} or later') END ;
