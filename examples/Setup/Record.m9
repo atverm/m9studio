@@ -9,7 +9,11 @@ DEFINITION MODULE Record ;
      folder    a folder the installer made (taken away only when empty)
      file      a file or a link it wrote
      registry  a key it wrote in the Windows registry
-     projects  the projects folder: named, never taken away *)
+     projects  the projects folder: named, never taken away
+     userpath  a folder it put on the person's PATH (Windows)
+   The tab is 9C.  Until 2026-12-31 it was written 11C (DC1, as 11 was read
+   as decimal): Read takes that too, so that those lists can still be
+   uninstalled. *)
 
 IMPORT Io ;
 
@@ -36,8 +40,19 @@ IMPORT Text ;
 
 PROCEDURE Note (RO list: STR ; RO kind: STR ; RO path: STR) RAISES ValueRange, Io.IOError =
 BEGIN
-  Io.AppendFile (list, kind + 11C + path + 0AC)
+  Io.AppendFile (list, kind + 9C + path + 0AC)
 END Note ;
+
+(* where the line's kind ends: its tab, or the DC1 of the lists written
+   before 2026-12-31; 0 or less none *)
+PROCEDURE Sep (RO line: STR) : I64 RAISES ValueRange =
+VAR
+  at : I64 ;
+BEGIN
+  at := Text.FindChar (line, 9C) ;
+  IF at <= 0 THEN at := Text.FindChar (line, 11C) END ;
+  RETURN at
+END Sep ;
 
 PROCEDURE Read (VAR pool: POOL ; RO list: STR) : SLICE OF Entry RAISES ValueRange, Io.IOError =
 VAR
@@ -49,13 +64,13 @@ BEGIN
   lines := Text.Split (Io.ReadFile (list), 0AC) ;
   n := 0 ;
   FOR i := 0 TO LEN (lines) - 1 DO
-    IF Text.FindChar (lines[i], 11C) > 0 THEN n := n + 1 END
+    IF Sep (lines[i]) > 0 THEN n := n + 1 END
   END ;
   got := NEW (pool, Entry, n) ;
   n := 0 ;
   FOR i := 0 TO LEN (lines) - 1 DO
     line := Text.TrimRight (lines[i]) ;
-    tab := Text.FindChar (line, 11C) ;
+    tab := Sep (line) ;
     IF tab > 0 THEN
       got[n].kind := Text.Keep (pool, SLICE (line, 0, tab)) ;
       got[n].path := Text.Keep (pool, SLICE (line, tab + 1, Text.BLen (line) - tab - 1)) ;

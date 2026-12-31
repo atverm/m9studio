@@ -3,14 +3,18 @@
 
      SetupCmd [--from ADDRESS-OR-FOLDER] [--install DIR] [--data DIR]
               [--projects DIR] [--desktop DIR | --no-desktop] [--no-menu]
-              [--m9c PATH] [--yes]
+              [--bin DIR] [--designer] [--no-path] [--m9c PATH] [--yes]
 
    --from is where the release's files are: the latest release on GitHub
    when it is not given.  A folder not given is its default for this
    system (Steps.Defaults).  The uninstaller, UninstallCmd beside this
    program, is copied into the installation folder, and the folder
    uninstall/ beside it (the uninstaller's window, Uninstall, with its
-   libraries) into the installation folder's uninstall/.  --yes is taken and
+   libraries) into the installation folder's uninstall/.  The command m9ide
+   goes in --bin's folder (~/.local/bin; on Windows INSTALL/bin, put on the
+   person's PATH unless --no-path), and with --designer the designer in a
+   browser too, compiled with m9c, and its command m9studio (not on Windows
+   yet).  --yes is taken and
    changes nothing: this program asks no questions.  It exits 1 when the
    install is refused or fails, and says why. *)
 
@@ -23,7 +27,7 @@ IMPORT Text ;
 
 CONST
   Latest = 'https://github.com/atverm/m9studio/releases/latest/download' ;
-  Usage = 'usage: SetupCmd [--from ADDRESS-OR-FOLDER] [--install DIR] [--data DIR] [--projects DIR] [--desktop DIR | --no-desktop] [--no-menu] [--m9c PATH] [--yes]' ;
+  Usage = 'usage: SetupCmd [--from ADDRESS-OR-FOLDER] [--install DIR] [--data DIR] [--projects DIR] [--desktop DIR | --no-desktop] [--no-menu] [--bin DIR] [--designer] [--no-path] [--m9c PATH] [--yes]' ;
 
 VAR
   pool : POOL ;
@@ -42,6 +46,7 @@ END Value ;
 BEGIN
   p.from := Latest ; p.install := '' ; p.data := '' ; p.projects := '' ;
   p.desktop := '' ; p.menu := TRUE ; p.m9c := '' ; p.uninstaller := '' ; p.remover := '' ;
+  p.bin := '' ; p.designer := FALSE ; p.path := TRUE ;
   noDesktop := FALSE ;
   i := 1 ;
   WHILE i < Io.ArgCount () DO
@@ -54,6 +59,9 @@ BEGIN
     ELSIF Text.Eq (arg, '--m9c') THEN p.m9c := Value (i) ; i := i + 1
     ELSIF Text.Eq (arg, '--no-desktop') THEN noDesktop := TRUE
     ELSIF Text.Eq (arg, '--no-menu') THEN p.menu := FALSE
+    ELSIF Text.Eq (arg, '--bin') THEN p.bin := Value (i) ; i := i + 1
+    ELSIF Text.Eq (arg, '--designer') THEN p.designer := TRUE
+    ELSIF Text.Eq (arg, '--no-path') THEN p.path := FALSE
     ELSIF Text.Eq (arg, '--yes') THEN
     ELSE Io.ErrLine (Usage) ; Io.Halt (2)
     END ;

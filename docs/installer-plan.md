@@ -6,12 +6,19 @@ macOS and Windows, and each release carries them packaged
 (m9studio-setup-PLATFORM-VERSION: a tarball for Linux, a disk image for
 macOS, one .exe for Windows). Stage 4b builds the Linux release on
 Rocky Linux 9 (glibc 2.34), so that it and its installer run on Debian
-12, Ubuntu 22.04, RHEL 9 and later. Stage 5 has begun with what a first
-install on a Mac found: m9c is looked for where Homebrew puts it, the
-uninstaller takes back its list so that it can be installed again, a
-release without an icon installs, and an empty Edit shows a frame on a
-Mac (it was not seen at all, test/macedit.sh). The small install scripts
-are next. The decisions at the end were taken as recommended.
+12, Ubuntu 22.04, RHEL 9 and later. Stage 5 is built: install.sh and
+install.ps1 fetch the release's installer, hold it to its SHA-256 and run
+its SetupCmd with their options; install.ps1 keeps its Git and m9 steps.
+SetupCmd writes the command m9ide (--bin; on Windows INSTALL\bin, put on
+the person's PATH unless --no-path), and with --designer the designer in
+a browser, m9studio (Linux and macOS; Windows waits for m9 0.34.1). The
+scripts before it, their --from-source and ~/.m9studio, are gone: a
+Studio there is named and left alone. It began with what a first install
+on a Mac found: m9c is looked for where Homebrew puts it, the uninstaller
+takes back its list so that it can be installed again, a release without
+an icon installs, and an empty Edit shows a frame on a Mac. The new
+scripts need a release that carries the installer, so they reach main
+with that release. The decisions at the end were taken as recommended.
 
 ## The aim
 

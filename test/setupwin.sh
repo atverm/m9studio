@@ -77,8 +77,10 @@ run () {         # run NAME PROGRAM ARGS: there, with the run's APPDATA and key;
 snap "$W/before"
 rc=$(run install "$C/src/SetupCmd.exe" "--from $C/rel --install $X/inst --data $X/data --projects $X/proj --desktop $X/desk --m9c $WM9C")
 [ "$rc" = rc=0 ] || fail "SetupCmd" "$W/install"
-got=$(on "\$bad = 0; foreach (\$l in Get-Content '$X/data/installed.txt') { \$k, \$p = \$l -split \"\`t\", 2;
-            if ((\$k -eq 'file' -or \$k -eq 'folder') -and -not (Test-Path -LiteralPath \$p)) { \$bad++ } }; \"missing=\$bad\";
+got=$(on "\$bad = 0; \$nf = 0; \$nd = 0; foreach (\$l in Get-Content '$X/data/installed.txt') { \$k, \$p = \$l -split \"\`t\", 2;
+            if (\$k -eq 'file') { \$nf++ }; if (\$k -eq 'folder') { \$nd++ };
+            if ((\$k -eq 'file' -or \$k -eq 'folder') -and -not (Test-Path -LiteralPath \$p)) { \$bad++ } };
+            if (\$nf -eq 0 -or \$nd -eq 0) { \$bad = \"none-checked\" }; \"missing=\$bad\";
           (Get-Content '$X/data/installed.txt').Count")
 [ "$(echo "$got" | head -1)" = missing=0 ] || fail "installed.txt names what is not there: $got" "$W/install"
 n=$(echo "$got" | tail -1)

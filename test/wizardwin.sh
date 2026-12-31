@@ -92,8 +92,10 @@ first=yes
 sh test/winvm.sh "$L" Setup.exe "$W/wizard.steps" > "$W/wizard.out" 2> "$W/wizard.err" || fail "the wizard on $HOST" "$W/wizard.err"
 ! grep -q 'wizard: M9 Studio started' "$W/wizard.out" || fail "the IDE was started, with Open M9 Studio now unticked" "$W/wizard.out"
 I=$HOMEW/AppData/Local/Programs/M9Studio; DATA=$HOMEW/AppData/Local/M9Studio
-got=$(on "\$bad = 0; foreach (\$l in Get-Content '$DATA/installed.txt') { \$k, \$p = \$l -split \"\`t\", 2;
-            if ((\$k -eq 'file' -or \$k -eq 'folder') -and -not (Test-Path -LiteralPath \$p)) { \$bad++ } }; \"missing=\$bad\";
+got=$(on "\$bad = 0; \$nf = 0; \$nd = 0; foreach (\$l in Get-Content '$DATA/installed.txt') { \$k, \$p = \$l -split \"\`t\", 2;
+            if (\$k -eq 'file') { \$nf++ }; if (\$k -eq 'folder') { \$nd++ };
+            if ((\$k -eq 'file' -or \$k -eq 'folder') -and -not (Test-Path -LiteralPath \$p)) { \$bad++ } };
+            if (\$nf -eq 0 -or \$nd -eq 0) { \$bad = \"none-checked\" }; \"missing=\$bad\";
           Test-Path '$HOMEW/Desktop/M9 Studio.lnk'; Test-Path '$HOMEW/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/M9 Studio.lnk';
           (reg query '$KEY' /v UninstallString | Select-String 'uninstall\\\\Uninstall.exe') -ne \$null")
 [ "$(echo $got)" = "missing=0 True True True" ] || fail "after the wizard: the list's entries, the two shortcuts, the key: $(echo $got)" "$W/wizard.out"

@@ -21,8 +21,12 @@ TYPE
     menu : BOOL ;         (* the applications menu, ~/Applications or the Start menu *)
     m9c : STR ;           (* the m9c the IDE builds with, '' one is looked for *)
     uninstaller : STR ;   (* the uninstaller's program, copied into the installation folder; '' none *)
-    remover : STR         (* the folder of the uninstaller's window and its libraries, copied
+    remover : STR ;       (* the folder of the uninstaller's window and its libraries, copied
                              into INSTALL/uninstall/; '' none *)
+    bin : STR ;           (* the folder of the commands: m9ide, and m9studio with designer *)
+    designer : BOOL ;     (* the designer in a browser too: compiled with m9c, and the
+                             command m9studio (not on Windows yet) *)
+    path : BOOL           (* on Windows, bin on the person's PATH *)
   END ;
 
 EXCEPTION Failed (why: STR) ;
@@ -263,6 +267,9 @@ BEGIN
     IF Text.Eq (p.data, '') THEN p.data := Text.Keep (pool, conf + '/m9studio') END
   END ;
   IF Text.Eq (p.projects, '') THEN p.projects := Text.Keep (pool, home + '/Documents/M9Studio') END ;
+  IF Text.Eq (p.bin, '') THEN
+    IF Windows () THEN p.bin := Text.Keep (pool, p.install + '/bin') ELSE p.bin := Text.Keep (pool, home + '/.local/bin') END
+  END ;
   IF Text.Eq (p.desktop, '') AND Io.IsDir (home + '/Desktop') THEN p.desktop := Text.Keep (pool, home + '/Desktop') END
 END Defaults ;
 
@@ -586,6 +593,105 @@ BEGIN
   END
 END Win ;
 
+(* the program t of the Studio's tools, compiled with m9c in work and put in
+   version's build/tools (the designer's m9studio, m9serve) *)
+PROCEDURE Tool (RO p: Plan ; RO m9c: STR ; RO version: STR ; RO work: STR ; RO t: STR) RAISES Failed, ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  v, at : STR ;
+  r : System.Result ;
+BEGIN
+  v := p.install + '/' + version ;
+  at := work + '/' + t + '.d' ;
+  Io.MkDirs (at) ;
+  (* m9c --make writes its objects where it runs: a shell goes there first *)
+  r := System.Exec (scratch, 'sh', ['-c', 'cd "$1" && exec "$2" -I "$3/src" --make --dev -o "$4" "$3/tools/$4.m9"', 'tool', at, m9c, v, t],
+                    '', NEW (scratch, STR, 0)) ;
+  IF r.status # 0 THEN RAISE Failed ($'${t} did not build with ${m9c}: ${Text.Trim (r.err)} ${Text.Trim (r.out)}') END ;
+  MakeFolder (v + '/build/tools') ;
+  CopyFile (at + '/' + t, v + '/build/tools/' + t) ;
+  Record.Note (list, 'file', v + '/build/tools/' + t) ;
+  Executable ([v + '/build/tools/' + t], 1) ;
+  Say ($'${t}, built with ${m9c}')
+END Tool ;
+
+(* dir on the person's PATH, on Windows, and noted when it was not there
+   (M9SETUP_PATHVAR names another variable of the person's: the tests) *)
+PROCEDURE OnPath (RO dir: STR) RAISES ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  var : STR ;
+  r : System.Result ;
+BEGIN
+  var := Env ('M9SETUP_PATHVAR') ;
+  IF Text.Eq (var, '') THEN var := 'Path' END ;
+  r := System.Exec (scratch, 'powershell', ['-NoProfile', '-Command',
+         "$d = '" + Back (dir) + "'; $p = [Environment]::GetEnvironmentVariable('" + var + "', 'User'); " +
+         "if (-not $p) { $p = '' }; " +
+         "if (($p -split ';') -contains $d) { 'there' } else { " +
+         "[Environment]::SetEnvironmentVariable('" + var + "', (($p.TrimEnd(';') + ';' + $d).TrimStart(';')), 'User'); 'added' }"],
+         '', NEW (scratch, STR, 0)) ;
+  IF Text.Eq (Text.Trim (r.out), 'added') THEN
+    Record.Note (list, 'userpath', dir) ;
+    Say ($'${dir} is on your PATH now: a new terminal finds m9ide')
+  ELSIF Text.Eq (Text.Trim (r.out), 'there') THEN Say ($'${dir} is on your PATH already')
+  ELSE Say ($'${dir} could not be put on your PATH: ${Text.Trim (r.err)}')
+  END
+END OnPath ;
+
+(* a command that an earlier install put where this one goes: written over,
+   and said *)
+PROCEDURE Earlier (RO at: STR) RAISES ValueRange =
+BEGIN
+  IF Io.Exists (at) THEN Say ($'${at} was there, from an earlier install: it now starts this one') END
+END Earlier ;
+
+(* the commands in p.bin: m9ide always, m9studio with the designer; each
+   with the m9c of the install, as the launcher has it *)
+PROCEDURE Commands (RO p: Plan ; RO m9c: STR ; RO version: STR ; RO work: STR) RAISES Failed, ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  at : STR ;
+  made : Seq.Strs ;
+  i : I64 ;
+BEGIN
+  at := p.bin ;
+  WHILE (Text.BLen (at) > 0) AND NOT Io.IsDir (at) DO Seq.AddStr (scratch, made, at) ; at := Above (at) END ;
+  Io.MkDirs (p.bin) ;
+  FOR i := made.n - 1 TO 0 BY -1 DO Record.Note (list, 'folder', made.at[i]) END ;
+  Earlier (p.bin + '/m9ide') ; Earlier (p.bin + '/m9ide.cmd') ; Earlier (p.bin + '/m9studio') ;
+  IF Windows () THEN
+    Write (p.bin + '/m9ide.cmd', '@echo off' + 0DC + 0AC +
+           'rem the IDE of M9 Studio, as the installer put it here, with the m9c it was installed with' + 0DC + 0AC +
+           $'if not defined M9C set "M9C=${m9c}"' + 0DC + 0AC +
+           $'set /p M9STUDIO_VERSION=<"${Back (p.install)}\current.txt"' + 0DC + 0AC +
+           $'start "" "${Back (p.install)}\%M9STUDIO_VERSION%\build\native\Ide.exe" %*' + 0DC + 0AC) ;
+    Say ($'the command m9ide: ${p.bin}/m9ide.cmd') ;
+    IF p.designer THEN Say ('the designer in a browser is not installed on Windows yet: it comes with m9 0.34.1') END ;
+    IF p.path THEN OnPath (p.bin) END
+  ELSE
+    Write (p.bin + '/m9ide', '#!/bin/sh' + 0AC + '# the IDE of M9 Studio, as the installer put it here, with the m9c it was installed with' + 0AC +
+           "M9C=${M9C:-'" + m9c + "'}; export M9C" + 0AC +
+           "exec '" + p.install + "/current/build/native/Ide' " + '"$@"' + 0AC) ;
+    Executable ([p.bin + '/m9ide'], 1) ;
+    Say ($'the command m9ide: ${p.bin}/m9ide') ;
+    IF p.designer THEN
+      Tool (p, m9c, version, work, 'm9studio') ;
+      Tool (p, m9c, version, work, 'm9serve') ;
+      Write (p.bin + '/m9studio', '#!/bin/sh' + 0AC + '# the designer of M9 Studio in a browser, as the installer put it here' + 0AC +
+             "M9C=${M9C:-'" + m9c + "'}; export M9C" + 0AC +
+             "exec sh '" + p.install + "/current/m9studio.sh' " + '"$@"' + 0AC) ;
+      Executable ([p.bin + '/m9studio'], 1) ;
+      Say ($'the command m9studio, the designer in a browser: ${p.bin}/m9studio')
+    END ;
+    IF NOT Text.Contains (':' + Env ('PATH') + ':', ':' + p.bin + ':') THEN
+      Say ($'${p.bin} is not on your PATH: add it, or start ${p.bin}/m9ide')
+    END
+  END
+EXCEPT
+| IndexError : RAISE Io.IOError (p.bin)
+END Commands ;
+
 PROCEDURE Install (RO p: Plan) RAISES Failed =
 VAR
   scratch : POOL ;
@@ -703,6 +809,8 @@ BEGIN
   ELSIF Text.Eq (System.Os (), 'macos') THEN Mac (p, launch, version, remover)
   ELSE Linux (p, launch, version, remover)
   END ;
+  Doing ('the commands') ;
+  Commands (p, m9c, version, work) ;
   Say ($'M9 Studio ${version} is installed; ${list} lists what was done')
 EXCEPT
 | Io.IOError (path) : RAISE Failed ($'${doing}: ${path} cannot be read or written')

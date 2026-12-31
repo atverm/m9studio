@@ -184,6 +184,7 @@ BEGIN
   IF Text.Eq (f.from, '') THEN f.from := Text.Keep (f.pool, Text.Replace (Io.Env (f.pool, 'M9SETUP_FROM'), '\', '/')) END ;
   p.from := '' ; p.install := '' ; p.data := '' ; p.projects := '' ; p.desktop := '' ;
   p.menu := TRUE ; p.m9c := '' ; p.uninstaller := '' ; p.remover := '' ;
+  p.bin := '' ; p.designer := FALSE ; p.path := TRUE ;
   Steps.Defaults (f.pool, p) ;
   Gui.SetText (f.ui.InstallEdit, p.install) ;
   Gui.SetText (f.ui.DataEdit, p.data) ;

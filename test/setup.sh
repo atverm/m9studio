@@ -15,11 +15,16 @@
 #              it and names it, exits 3, takes back the installer's list
 #              and receipts, and the home is as it was but for the projects
 #              folder, the data folder and that file
+#   commands   m9ide in ~/.local/bin, listed, and on Linux the IDE it starts
+#              read m9studio.conf; with --bin and --designer, m9studio and
+#              m9serve built and listed, m9ide and m9studio in that folder,
+#              and m9studio runs the designer's script
 #   reinstall  installed again after that, with m9c off PATH in a folder a
 #              package puts it in (M9SETUP_SEARCH): found, and in the
 #              launcher's PATH
-#   all        the folders given, from a folder, no icons, and
-#              --remove-data: the home is as it was but for the projects
+#   all        the folders given, from a folder, no icons, the list
+#              rewritten as installers wrote it until 2026-12-31 (DC1 for
+#              the tab), and --remove-data: the home is as it was but for the projects
 #              (the data folder was there before: it stays, emptied)
 #   refused    a ready-built Studio with one octet changed: refused, and
 #              nothing at all is written (the control)
@@ -103,14 +108,19 @@ macos-*) I=$H/Library/M9Studio; DATA="$H/Library/Application Support/M9Studio" ;
 esac
 PROJ=$H/Documents/M9Studio; LIST=$DATA/installed.txt
 [ -f "$LIST" ] || fail "no $LIST" "$W/log1"
-n=0; while IFS="$(printf '\t')" read -r kind path; do
-  case $kind in file) [ -f "$path" ] || [ -L "$path" ] || fail "installed.txt names $path, which is not there" ;;
-  folder) [ -d "$path" ] || fail "installed.txt names the folder $path, which is not there" ;; esac
+n=0; nf=0; nd=0; while IFS="$(printf '\t')" read -r kind path; do
+  case $kind in file) [ -f "$path" ] || [ -L "$path" ] || fail "installed.txt names $path, which is not there"; nf=$((nf+1)) ;;
+  folder) [ -d "$path" ] || fail "installed.txt names the folder $path, which is not there"; nd=$((nd+1)) ;; esac
   n=$((n+1))
 done < "$LIST"
+# the control: lines that are not a kind, a tab and a path check nothing
+[ $nf -gt 0 ] && [ $nd -gt 0 ] || fail "the check of installed.txt saw $nf files and $nd folders: its lines are not a kind, a tab and a path" "$LIST"
 grep -qx "data=$DATA" "$I/m9studio.conf" && grep -qx "projects=$PROJ" "$I/m9studio.conf" || fail "m9studio.conf does not name the folders" "$I/m9studio.conf"
 diff -r "$I/$VERSION/examples" "$PROJ/examples" > "$W/xd" || fail "the examples in $PROJ are not the Studio's" "$W/xd"
-said="from a web server, with the defaults: $n entries in installed.txt, each there; m9studio.conf names the data and projects folders; the examples copied"
+# the command m9ide, in ~/.local/bin, listed, naming the installed IDE
+grep -qx "file	$H/.local/bin/m9ide" "$LIST" && [ -x "$H/.local/bin/m9ide" ] || fail "no command m9ide in ~/.local/bin, listed" "$W/log1"
+grep -q "/current/build/native/Ide" "$H/.local/bin/m9ide" || fail "m9ide does not start the installed IDE" "$H/.local/bin/m9ide"
+said="from a web server, with the defaults: $n entries in installed.txt, each there ($nf files, $nd folders checked); m9studio.conf names the data and projects folders; the examples copied; the command m9ide"
 case $P in
 linux-*)
   for f in "$H/.local/share/applications/m9studio.desktop" "$H/Desktop/m9studio.desktop"; do
@@ -122,7 +132,9 @@ linux-*)
   printf 'until folders: data %s, projects %s\n' "$DATA" "$PROJ" > "$W/ide.steps"
   ( export HOME=$H M9IDE_TALK=1; unset M9C M9LIBRARY M9RUNTIME M9STUDIO_CONF; sh test/native.sh "$I/launch.sh" "$W/ide.steps" ) > "$W/ide.out" 2> "$W/ide.err" ||
     fail "the IDE, started from the desktop's launcher, did not say it read m9studio.conf" "$W/ide.err"
-  said="$said; the menu entry and the desktop's launcher valid, and the IDE they start read m9studio.conf" ;;
+  ( export HOME=$H M9IDE_TALK=1; unset M9C M9LIBRARY M9RUNTIME M9STUDIO_CONF; sh test/native.sh "$H/.local/bin/m9ide" "$W/ide.steps" ) > "$W/m9ide.out" 2> "$W/m9ide.err" ||
+    fail "the IDE, started with the command m9ide, did not say it read m9studio.conf" "$W/m9ide.err"
+  said="$said; the menu entry and the desktop's launcher valid, and the IDE they and m9ide start read m9studio.conf" ;;
 macos-*)
   APP="$H/Applications/M9 Studio.app"
   plutil -lint "$APP/Contents/Info.plist" > "$W/pl" 2>&1 || fail "the Info.plist of M9 Studio.app" "$W/pl"
@@ -168,16 +180,27 @@ said="$said; installed again after it, m9c found off PATH in a package's folder 
 # ---- all: the folders given, from a folder, no icons, the data removed;
 # the data folder there before, so the list is all that says to remove it
 H=$W/home2; mkdir -p "$H/Desktop" "$H/Documents" "$H/b/data"; snap "$H" "$W/before2"
-plain "$H" "$W/bin/SetupCmd" --from "$W/good" --install "$H/a/inst" --data "$H/b/data" --projects "$H/c/proj" --no-desktop --no-menu > "$W/log2" 2>&1 ||
-  fail "SetupCmd with the folders given" "$W/log2"
+plain "$H" "$W/bin/SetupCmd" --from "$W/good" --install "$H/a/inst" --data "$H/b/data" --projects "$H/c/proj" --no-desktop --no-menu \
+  --bin "$H/d/bin" --designer > "$W/log2" 2>&1 || fail "SetupCmd with the folders given" "$W/log2"
 [ -z "$(ls "$H/Desktop")" ] || fail "--no-desktop put something on the desktop" "$W/log2"
+# --designer: m9studio and m9serve built with m9c, listed; the command m9studio runs the designer's script
+for t in m9studio m9serve; do
+  grep -qx "file	$H/a/inst/$VERSION/build/tools/$t" "$H/b/data/installed.txt" && [ -x "$H/a/inst/$VERSION/build/tools/$t" ] ||
+    fail "--designer: no $t built and listed" "$W/log2"
+done
+[ -x "$H/d/bin/m9ide" ] && [ -x "$H/d/bin/m9studio" ] || fail "--bin: no m9ide and m9studio in it" "$W/log2"
+set +e; plain "$H" "$H/d/bin/m9studio" > "$W/m9studio.out" 2>&1; rc=$?; set -e
+[ $rc = 2 ] && grep -q "usage: m9studio.sh" "$W/m9studio.out" || fail "the command m9studio does not run the designer's script" "$W/m9studio.out"
+# the list as installers wrote it until 2026-12-31, DC1 for the tab: the
+# uninstaller reads it all the same (Record.Sep)
+tr '\t' '\021' < "$H/b/data/installed.txt" > "$W/old.txt" && cp "$W/old.txt" "$H/b/data/installed.txt"
 plain "$H" "$H/a/inst/UninstallCmd" --remove-data > "$W/un2" 2>&1 || fail "the uninstaller with --remove-data" "$W/un2"
 [ -f "$H/c/proj/examples/Mean.form" ] || fail "the uninstaller with --remove-data removed the projects folder" "$W/un2"
 [ -d "$H/b/data" ] || fail "--remove-data removed a data folder that was there before" "$W/un2"
 [ -z "$(ls "$H/b/data")" ] || fail "--remove-data left the data folder's files" "$W/un2"
 snap "$H" "$W/after2"
 same "$W/before2" "$W/after2" "$H" "$H/c/proj" > "$W/s2" || fail "after the uninstall with --remove-data the home is not as it was" "$W/s2"
-said="$said; with the folders given, from a folder: --remove-data left the home as it was but for the projects"
+said="$said; with the folders given, from a folder, --bin and --designer (m9studio and m9serve built, the command m9studio), its list in the old form: --remove-data left the home as it was but for the projects"
 
 # ---- no icon (macOS, where the installer copies it into M9 Studio.app):
 # a release whose Studio has no ide/icon/m9studio.icns installs all the

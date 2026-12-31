@@ -6,6 +6,8 @@ DEFINITION MODULE Undo ;
      a folder    removed when it is empty; else kept, and what is in it
                  named: a file the person put there stays
      a registry key  deleted
+     a userpath  the folder taken off the person's PATH, on Windows
+                 (M9SETUP_PATHVAR names another variable: the tests)
      the projects folder  named, and never removed: it holds the
                  person's work
    In the data folder, what the installer put there goes too (the
@@ -64,7 +66,7 @@ END Expected ;
 PROCEDURE Remove (RO data: STR ; all: BOOL) : I64 RAISES Failed =
 VAR
   scratch : POOL ;
-  list, path, kind, projects : STR ;
+  list, path, kind, projects, var : STR ;
   entries : SLICE OF Record.Entry ;
   names : SLICE OF STR ;
   r : System.Result ;
@@ -108,6 +110,17 @@ BEGIN
           Say ('kept ' + path + ': the installer did not put there ' + Text.Join (names, ', ')) ;
           kept := kept + 1
         END
+      END
+    ELSIF Text.Eq (kind, 'userpath') THEN
+      var := Io.Env (scratch, 'M9SETUP_PATHVAR') ;
+      IF Text.Eq (var, '') THEN var := 'Path' END ;
+      r := System.Exec (scratch, 'powershell', ['-NoProfile', '-Command',
+             "$d = '" + Text.Replace (path, '/', '\') + "'; $p = [Environment]::GetEnvironmentVariable('" + var + "', 'User'); " +
+             "if (-not $p) { $p = '' }; " +
+             "[Environment]::SetEnvironmentVariable('" + var + "', (($p -split ';' | Where-Object { $_ -and $_ -ne $d }) -join ';'), 'User'); 'done'"],
+             '', NEW (scratch, STR, 0)) ;
+      IF Text.Eq (Text.Trim (r.out), 'done') THEN removed := removed + 1 ; Say ($'took ${path} off your PATH')
+      ELSE Say ($'kept ${path} on your PATH: ${Text.Trim (r.err)}') ; kept := kept + 1
       END
     ELSIF Text.Eq (kind, 'registry') THEN
       r := System.Exec (scratch, 'reg', ['delete', path, '/f'], '', NEW (scratch, STR, 0)) ;
