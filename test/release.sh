@@ -53,7 +53,16 @@ T=$W/m9studio-$VERSION
 # the map files are in it, as tools/mapdata.pin names them, and no ._ files
 cmp -s "$T/build/mapdata/mapdata.pin" tools/mapdata.pin || fail "the source tarball has not the map files of tools/mapdata.pin"
 for m in bluemarble.png lines.txt lines10.csv.gz mid.jpg; do [ -s "$T/build/mapdata/$m" ] || fail "the source tarball has no build/mapdata/$m"; done
-! tar -tzf "$R/m9studio-$VERSION.tar.gz" | grep -q '/\._' || fail "the source tarball has ._ files"
+# no macOS metadata in any tar.gz: no ._ files, no extended attributes
+# (python reads the entries raw; the Mac's tar hides them)
+python3 -I -c '
+import sys, tarfile
+for f in sys.argv[1:]:
+    with tarfile.open(f) as t:
+        for m in t.getmembers():
+            if m.name.rsplit("/", 1)[-1].startswith("._") or any(k.startswith(("LIBARCHIVE.", "SCHILY.xattr")) for k in m.pax_headers):
+                sys.exit("%s: macOS metadata: %s" % (f.rsplit("/", 1)[-1], m.name))
+' "$R"/*.tar.gz > "$W/meta" 2>&1 || fail "an archive has macOS metadata" "$W/meta"
 tar -C "$T" -xzf "$R/m9studio-lib-$P-$VERSION.tar.gz"
 ( cd "$T" && FPC=false sh build-native.sh test/Draw.m9 ) > "$W/b" 2>&1 || fail "Draw does not build from the release" "$W/b"
 said="$n files as SHA256SUMS says, a changed one found; the map files in the source; Draw built for $P without Free Pascal"

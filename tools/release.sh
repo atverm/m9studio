@@ -43,7 +43,9 @@ pack () {        # pack ARCHIVE DIR PATH...
   if tar --version 2> /dev/null | grep -q GNU; then
     tar -C "$_d" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "$@" | gzip -n > "$_a"
   else
-    tar -C "$_d" -cf - "$@" | gzip -n > "$_a"
+    # the Mac's tar: no ._ files and no extended attributes, which a Linux
+    # tar unpacks as clutter or warns of, one line for each file
+    COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "$_d" -cf - "$@" | gzip -n > "$_a"
   fi
 }
 
@@ -104,7 +106,9 @@ for what in "$@"; do
     # HEAD's files and the map files, which the installed Studio's builds
     # copy beside a program with a map (Curve); no repository has them
     tree
-    ( cd "$T" && COPYFILE_DISABLE=1 tar -cf - "m9studio-$VERSION" ) | gzip -n > "$R/m9studio-$VERSION.tar.gz"
+    if tar --version 2> /dev/null | grep -q GNU; then ( cd "$T" && tar -cf - "m9studio-$VERSION" ) | gzip -n > "$R/m9studio-$VERSION.tar.gz"
+    else ( cd "$T" && COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -cf - "m9studio-$VERSION" ) | gzip -n > "$R/m9studio-$VERSION.tar.gz"
+    fi
     rm -rf "$T"
     say "m9studio-$VERSION.tar.gz of $(git rev-parse --short HEAD), with build/mapdata" ;;
   lib)
