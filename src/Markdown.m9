@@ -19,6 +19,16 @@ DEFINITION MODULE Markdown ;
                      dot or bracket, counted from the first; what goes on
                      in the item is indented as far
      a rule          sixteen of "─", in the ink Quote
+     a table         GitHub's: a row of cells between bars, then a row of
+                     dashes (with a colon at the left, the right or both
+                     ends for the alignment), then rows until a blank line
+                     or another block; each cell its inline text, spaces
+                     around it to its column's widest (left, right or
+                     centred, the odd space to the right), " │ " between
+                     two (the bar in the ink Quote), the first row's text
+                     in Strong, and under it one line of "─" as wide as
+                     each column, "─┼─" between two, in Quote; a row has
+                     as many cells as the dashes, empty ones added
    Inline: `code` in the ink Code; *emphasis* and _emphasis_ in
    Emphasis, **strong** and __strong__ in Strong, by CommonMark's rules
    for delimiter runs (snake_case is no emphasis); [text](url) its text in
@@ -59,6 +69,7 @@ CONST
   Bar = 2502C ;          (* │ *)
   Dot = 2022C ;          (* • *)
   Rule = 2500C ;         (* ─ *)
+  Cross = 253CC ;        (* ┼ *)
 
 TYPE
   Pre = RECORD
@@ -93,6 +104,8 @@ TYPE
     at : SLICE OF Node ;
     n : I64 ;
   END ;
+
+  Row = SLICE OF Nodes ;           (* a table's row, a cell each *)
 
 (* ---- characters ---- *)
 
@@ -751,6 +764,123 @@ BEGIN
   END
 END Code ;
 
+(* ---- tables ---- *)
+
+(* the cells of a table's row: between its bars, a bar after a backslash
+   being text *)
+PROCEDURE Cells (VAR pool: POOL ; RO l: STR) : SLICE OF STR RAISES IndexError, ValueRange =
+VAR
+  s : STR ;
+  parts : Seq.Strs ;
+  k, from : I64 ;
+BEGIN
+  s := Text.Trim (l) ;
+  IF Text.StartsWith (s, '|') THEN s := SLICE (s, 1, Text.BLen (s) - 1) END ;
+  IF Text.EndsWith (s, '|') AND NOT Text.EndsWith (s, '\|') THEN s := SLICE (s, 0, Text.BLen (s) - 1) END ;
+  parts := Seq.Strs (0, NEW (pool, STR, 0)) ;
+  from := 0 ;
+  FOR k := 0 TO Text.BLen (s) - 1 DO
+    IF Text.BIs (s, k, '|') AND NOT (k > 0 AND Text.BIs (s, k - 1, '\')) THEN
+      Seq.AddStr (pool, parts, Text.Trim (SLICE (s, from, k - from))) ;
+      from := k + 1
+    END
+  END ;
+  Seq.AddStr (pool, parts, Text.Trim (SLICE (s, from, Text.BLen (s) - from))) ;
+  RETURN Seq.StrsOf (pool, parts)
+END Cells ;
+
+(* the alignments of a row of dashes, 'l', 'r', 'c' or ' ' each; none
+   when it is no such row *)
+PROCEDURE Aligns (VAR pool: POOL ; RO l: STR) : STR RAISES IndexError, ValueRange =
+VAR
+  cs : SLICE OF STR ;
+  s, a, mid : STR ;
+  k : I64 ;
+  lc, rc : BOOL ;
+BEGIN
+  IF Indent (l) >= 4 OR NOT Text.Contains (l, '-') THEN RETURN '' END ;
+  cs := Cells (pool, l) ;
+  a := '' ;
+  FOR k := 0 TO LEN (cs) - 1 DO
+    s := cs[k] ;
+    (* a colon at either end, at most, and dashes between *)
+    lc := Text.StartsWith (s, ':') ;
+    mid := s ;
+    IF lc THEN mid := SLICE (mid, 1, Text.BLen (mid) - 1) END ;
+    rc := Text.EndsWith (mid, ':') ;
+    IF rc THEN mid := SLICE (mid, 0, Text.BLen (mid) - 1) END ;
+    IF Text.BLen (mid) = 0 OR NOT Text.AllIn (mid, '-') THEN RETURN '' END ;
+    IF lc AND rc THEN a := a + 'c'
+    ELSIF rc THEN a := a + 'r'
+    ELSIF lc THEN a := a + 'l'
+    ELSE a := a + ' ' END
+  END ;
+  RETURN a
+END Aligns ;
+
+(* a table begins at line i: a row with a bar, then dashes as many *)
+PROCEDURE TableAt (VAR pool: POOL ; RO ls: SLICE OF STR ; i: I64) : BOOL RAISES IndexError, ValueRange =
+VAR
+  a : STR ;
+BEGIN
+  IF i + 1 >= LEN (ls) OR Blank (ls[i]) OR Indent (ls[i]) >= 4 OR NOT Text.Contains (ls[i], '|') THEN RETURN FALSE END ;
+  a := Aligns (pool, ls[i + 1]) ;
+  RETURN Text.BLen (a) > 0 AND Text.BLen (a) = LEN (Cells (pool, ls[i]))
+END TableAt ;
+
+(* the table that begins at line i: where it ends *)
+PROCEDURE Table (VAR pool: POOL ; VAR o: Out ; RO ls: SLICE OF STR ; i: I64) : I64 RAISES IndexError, ValueRange =
+VAR
+  a : STR ;
+  rows : SLICE OF Row ;
+  cs : SLICE OF STR ;
+  widths : SLICE OF I64 ;
+  j, n, r, c, k, w, pad, left : I64 ;
+  base : Ink ;
+  ch : CHAR ;
+BEGIN
+  a := Aligns (pool, ls[i + 1]) ;
+  n := Text.BLen (a) ;
+  j := i + 2 ;
+  WHILE j < LEN (ls) AND NOT Blank (ls[j]) AND Indent (ls[j]) < 4 AND NOT Interrupts (ls[j]) DO j := j + 1 END ;
+  rows := NEW (pool, Row, j - i - 1) ;
+  widths := NEW (pool, I64, n) ;
+  FOR r := 0 TO LEN (rows) - 1 DO
+    IF r = 0 THEN cs := Cells (pool, ls[i]) ; base := Ink.Strong ELSE cs := Cells (pool, ls[i + 1 + r]) ; base := Ink.Plain END ;
+    rows[r] := NEW (pool, Nodes, n) ;
+    FOR c := 0 TO n - 1 DO
+      IF c < LEN (cs) THEN rows[r][c] := Inline (pool, cs[c], base) ELSE rows[r][c] := Inline (pool, '', base) END ;
+      w := 0 ;
+      FOR k := 0 TO rows[r][c].n - 1 DO w := w + Text.CpCount (rows[r][c].at[k].text) END ;
+      IF w > widths[c] THEN widths[c] := w END
+    END
+  END ;
+  FOR r := 0 TO LEN (rows) - 1 DO
+    FOR c := 0 TO n - 1 DO
+      IF c > 0 THEN Ink1 (pool, o, ' ', Ink.Plain) ; Ink1 (pool, o, Bar, Ink.Quote) ; Ink1 (pool, o, ' ', Ink.Plain) END ;
+      w := 0 ;
+      FOR k := 0 TO rows[r][c].n - 1 DO w := w + Text.CpCount (rows[r][c].at[k].text) END ;
+      pad := widths[c] - w ;
+      left := 0 ;
+      IF Text.BIs (a, c, 'r') THEN left := pad ELSIF Text.BIs (a, c, 'c') THEN left := pad DIV 2 END ;
+      FOR k := 1 TO left DO Ink1 (pool, o, ' ', Ink.Plain) END ;
+      FOR k := 0 TO rows[r][c].n - 1 DO
+        FOR ch IN rows[r][c].at[k].text DO Ink1 (pool, o, ch, rows[r][c].at[k].ink) END
+      END ;
+      FOR k := 1 TO pad - left DO Ink1 (pool, o, ' ', Ink.Plain) END
+    END ;
+    End (pool, o) ;
+    IF r = 0 THEN
+      FOR c := 0 TO n - 1 DO
+        IF c > 0 THEN Ink1 (pool, o, Rule, Ink.Quote) ; Ink1 (pool, o, Cross, Ink.Quote) ; Ink1 (pool, o, Rule, Ink.Quote) END ;
+        FOR k := 1 TO widths[c] DO Ink1 (pool, o, Rule, Ink.Quote) END
+      END ;
+      End (pool, o)
+    END
+  END ;
+  RETURN j
+END Table ;
+
 PROCEDURE Blocks (VAR pool: POOL ; VAR o: Out ; RO ls: SLICE OF STR ; tight: BOOL) RAISES IndexError, ValueRange =
 VAR
   i, j, n, k, cut : I64 ;
@@ -797,9 +927,11 @@ BEGIN
       ELSIF Item (ls[i], c, k, n, first) THEN
         first := FALSE ;
         i := List (pool, o, ls, i)
+      ELSIF TableAt (pool, ls, i) THEN
+        i := Table (pool, o, ls, i)
       ELSE
         j := i + 1 ;
-        WHILE j < LEN (ls) AND NOT Blank (ls[j]) AND NOT Interrupts (ls[j]) AND NOT Setext (ls[j]) DO j := j + 1 END ;
+        WHILE j < LEN (ls) AND NOT Blank (ls[j]) AND NOT Interrupts (ls[j]) AND NOT Setext (ls[j]) AND NOT TableAt (pool, ls, j) DO j := j + 1 END ;
         IF j < LEN (ls) AND Setext (ls[j]) AND NOT Blank (ls[j]) THEN
           Lay (pool, o, Inline (pool, Joined (ls, i, j), Ink.Heading)) ;
           i := j + 1

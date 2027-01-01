@@ -7,7 +7,7 @@ contract in Markdown.m9's definition.  Run with python3 -I."""
 import sys
 from markdown_it import MarkdownIt
 
-BAR, DOT, RULE = "\u2502", "\u2022", "\u2500"
+BAR, DOT, RULE, CROSS = "\u2502", "\u2022", "\u2500", "\u253c"
 
 
 class Out:
@@ -82,6 +82,47 @@ def inline(out, tok, base, end=True):
         out.end()
 
 
+def table(out, toks, i):
+    """a table, by the contract: cells padded to their column's widest,
+    aligned as markdown-it's style says, " | " between (the bar Quote),
+    the first row Strong, a rule of "-" and "-+-" under it, in Quote"""
+    rows, aligns = [], []
+    i += 1
+    while toks[i].type != "table_close":
+        t = toks[i]
+        if t.type == "tr_open":
+            rows.append([])
+        elif t.type in ("th_open", "td_open"):
+            if len(rows) == 1:
+                style = t.attrGet("style") or ""
+                aligns.append({"text-align:left": "l", "text-align:right": "r", "text-align:center": "c"}.get(style, " "))
+            sub = Out()
+            inline(sub, toks[i + 1], "Strong" if t.type == "th_open" else "Plain", end=False)
+            rows[-1].append(sub.cur)
+            i += 1
+        i += 1
+    widths = [max(len(r[c]) for r in rows) for c in range(len(aligns))]
+    for n, r in enumerate(rows):
+        line = []
+        for c, cell in enumerate(r):
+            if c > 0:
+                line += [(" ", "Plain"), (BAR, "Quote"), (" ", "Plain")]
+            pad = widths[c] - len(cell)
+            left = pad if aligns[c] == "r" else pad // 2 if aligns[c] == "c" else 0
+            line += [(" ", "Plain")] * left + cell + [(" ", "Plain")] * (pad - left)
+        out.cur = line
+        out.end()
+        if n == 0:
+            line = []
+            for c in range(len(aligns)):
+                if c > 0:
+                    line += [(RULE, "Quote"), (CROSS, "Quote"), (RULE, "Quote")]
+                line += [(RULE, "Quote")] * widths[c]
+            out.cur = line
+            out.end()
+    return i + 1
+
+
 def blocks(out, toks, i, stop, tight):
     first = True
     while i < len(toks) and toks[i].type != stop:
@@ -104,6 +145,8 @@ def blocks(out, toks, i, stop, tight):
             out.put(RULE * 16, "Quote")
             out.end()
             i += 1
+        elif t.type == "table_open":
+            i = table(out, toks, i)
         elif t.type == "html_block":
             for l in t.content.split("\n")[:-1]:
                 out.put(l, "Plain")
@@ -152,7 +195,7 @@ def blocks(out, toks, i, stop, tight):
 def main():
     text = open(sys.argv[1], encoding="utf-8").read()
     out = Out()
-    blocks(out, MarkdownIt("commonmark").parse(text), 0, None, False)
+    blocks(out, MarkdownIt("commonmark").enable("table").parse(text), 0, None, False)
     for line in out.lines:
         print("|" + "".join(c for c, _ in line))
     print("spans:")

@@ -7,3 +7,9 @@ a link's url shown when it is its text~04-links.md is not shown~src/Markdown.m9~
 the items of a list numbered as written~05-lists.md is not shown~src/Markdown.m9~    ELSE marker := Fmt.I64Str (start + n) + kind + ' ' END ;~    ELSE marker := Fmt.I64Str (start) + kind + ' ' END ;
 no blank line between loose items~07-loose.md is not shown~src/Markdown.m9~    IF n > 0 AND loose THEN Gap (pool, o) END ;~
 a heading's underline as text~01-headings.md is not shown~src/Markdown.m9~ AND NOT Interrupts (ls[j]) AND NOT Setext (ls[j]) DO j := j + 1 END ;~ AND NOT Interrupts (ls[j]) DO j := j + 1 END ;
+table: a right-aligned column padded on the right~15-tables.md is not shown~src/Markdown.m9~      IF Text.BIs (a, c, 'r') THEN left := pad ELSIF Text.BIs (a, c, 'c') THEN left := pad DIV 2 END ;~      IF Text.BIs (a, c, 'c') THEN left := pad DIV 2 END ;
+table: no rule under the header~15-tables.md is not shown~src/Markdown.m9~    IF r = 0 THEN\n      FOR c := 0 TO n - 1 DO~    IF FALSE THEN\n      FOR c := 0 TO n - 1 DO
+table: the header not strong~15-tables.md is not shown~src/Markdown.m9~cs := Cells (pool, ls[i]) ; base := Ink.Strong~cs := Cells (pool, ls[i]) ; base := Ink.Plain
+table: a missing cell not added~15-tables.md is not shown~src/Markdown.m9~ELSE rows[r][c] := Inline (pool, '', base) END ;~ELSE rows[r][c] := Inline (pool, '-', base) END ;
+table: a table not read at all~15-tables.md is not shown~src/Markdown.m9~      ELSIF TableAt (pool, ls, i) THEN\n        i := Table (pool, o, ls, i)~      ELSIF FALSE THEN\n        i := Table (pool, o, ls, i)
+table: a paragraph not ended by a table~15-tables.md is not shown~src/Markdown.m9~ AND NOT Setext (ls[j]) AND NOT TableAt (pool, ls, j) DO j := j + 1 END ;~ AND NOT Setext (ls[j]) DO j := j + 1 END ;
