@@ -5,7 +5,8 @@
 # Uninstall are built here and laid out as the release gives them (Setup
 # with SetupCmd and UninstallCmd beside it, Uninstall in uninstall/), each
 # run in a home of its own, listed before:
-#   wizard     Next through the pages, the folders as they come, Install,
+#   wizard     Next through the pages, the folders as they come, the
+#              designer ticked, Install,
 #              Next, "Open M9 Studio now" unticked, Finish: installed.txt
 #              is the one SetupCmd writes with the same choices, in another
 #              home, line for line (the home's name aside), and no IDE was
@@ -67,6 +68,7 @@ click 441 383
 until wizard: page Folders
 click 441 383
 until wizard: page What else
+click 30 128
 click 441 383
 until wizard: page Installing
 until wizard: SetupCmd ended with 0
@@ -80,13 +82,16 @@ drive "$H" "$W/wizard.steps" "$L/Setup" --from "$R" > "$W/wizard.out" 2> "$W/wiz
 ! grep -q 'wizard: M9 Studio started' "$W/wizard.out" || fail "the IDE was started, with Open M9 Studio now unticked" "$W/wizard.out"
 I=$H/.local/share/m9studio; DATA=$H/.config/m9studio; PROJ=$H/Documents/M9Studio
 [ -f "$DATA/installed.txt" ] || fail "the wizard installed nothing: no $DATA/installed.txt" "$W/wizard.out"
+# the designer box ticked: the designer built, and the command m9studio
+[ -x "$I/current/build/tools/m9studio" ] && [ -x "$H/.local/bin/m9studio" ] ||
+  fail "the designer box ticked, and no designer or no command m9studio" "$W/wizard.out"
 # the same choices, without the window, in another home
 H2=$W/home2; mkdir -p "$H2/Desktop" "$H2/Documents" "$H2/.config" "$H2/.local/share"
-( export HOME=$H2; unset XDG_DATA_HOME XDG_CONFIG_HOME; "$L/SetupCmd" --from "$R" --install "$H2/.local/share/m9studio" --data "$H2/.config/m9studio" --projects "$H2/Documents/M9Studio" --m9c "$M9C" ) > "$W/cmd.out" 2>&1 ||
+( export HOME=$H2; unset XDG_DATA_HOME XDG_CONFIG_HOME; "$L/SetupCmd" --from "$R" --install "$H2/.local/share/m9studio" --data "$H2/.config/m9studio" --projects "$H2/Documents/M9Studio" --m9c "$M9C" --designer ) > "$W/cmd.out" 2>&1 ||
   fail "SetupCmd with the wizard's choices" "$W/cmd.out"
 sed "s|$H|HOME|g" "$DATA/installed.txt" > "$W/list1"; sed "s|$H2|HOME|g" "$H2/.config/m9studio/installed.txt" > "$W/list2"
 diff "$W/list1" "$W/list2" > "$W/lists" || fail "the wizard's install is not the one SetupCmd makes with the same choices" "$W/lists"
-said="the wizard, Next through its pages: installed.txt is SetupCmd's with the same choices, $(wc -l < "$W/list1") lines, and no IDE started"
+said="the wizard, Next through its pages, the designer ticked: installed.txt is SetupCmd's with the same choices, $(wc -l < "$W/list1") lines, and no IDE started"
 
 # ---- remover
 cat > "$W/remover.steps" << 'EOF'

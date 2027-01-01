@@ -133,6 +133,7 @@ BEGIN
   IF NOT Gui.GetOn (f.ui.DesktopBox, Gui.Prop.Checked) THEN args[8] := '--no-desktop' END ;
   IF NOT Gui.GetOn (f.ui.MenuBox, Gui.Prop.Checked) THEN args[9] := '--no-menu' END ;
   args[10] := '--yes' ; args[11] := '--yes' ; args[12] := '--yes' ; args[13] := '--yes' ;
+  IF Gui.GetOn (f.ui.DesignerBox, Gui.Prop.Checked) THEN args[12] := '--designer' END ;
   IF NOT Text.Eq (f.from, '') THEN args[10] := '--from' ; args[11] := f.from END ;
   Gui.SetString (f.ui.Installer, Gui.Prop.Executable, Here () + 'SetupCmd' + Exe ()) ;
   Gui.SetString (f.ui.Installer, Gui.Prop.Parameters, Text.Join (args, '' + 0AC)) ;
@@ -192,6 +193,11 @@ BEGIN
   Gui.SetText (f.ui.M9cEdit, Steps.FindM9c ('')) ;
   Gui.SetText (f.ui.Licence, Licence) ;
   Gui.SetText (f.ui.Note, '') ;
+  (* The designer comes to Windows with m9 0.34.1. *)
+  IF Windows () THEN
+    Gui.SetOn (f.ui.DesignerBox, Gui.Prop.Enabled, FALSE) ;
+    Gui.SetText (f.ui.DesignerBox, 'The designer too (on Windows with m9 0.34.1)')
+  END ;
   CheckM9c (f) ;
   Show (f)
 EXCEPT

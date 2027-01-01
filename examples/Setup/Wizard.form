@@ -182,16 +182,23 @@ form Wizard
       Checked = TRUE
       Caption = 'M9 Studio in the menu of programs'
     end
+    CheckBox DesignerBox
+      Left = 0
+      Top = 60
+      Width = 560
+      Height = 24
+      Caption = 'The designer too: the m9studio command, which edits forms in a browser'
+    end
     Label M9cLabel
       Left = 0
-      Top = 76
+      Top = 106
       Width = 560
       Height = 20
       Caption = 'The M9 compiler, m9c 0.34.0 or later, which builds your programs:'
     end
     Edit M9cEdit
       Left = 0
-      Top = 98
+      Top = 128
       Width = 460
       Height = 28
       Anchors = [Top, Left, Right]
@@ -199,7 +206,7 @@ form Wizard
     end
     Button M9cBrowse
       Left = 470
-      Top = 98
+      Top = 128
       Width = 90
       Height = 28
       Anchors = [Top, Right]
@@ -208,7 +215,7 @@ form Wizard
     end
     Label M9cSays
       Left = 0
-      Top = 134
+      Top = 164
       Width = 560
       Height = 60
       Anchors = [Top, Left, Right]

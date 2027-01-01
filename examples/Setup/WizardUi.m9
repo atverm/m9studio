@@ -12,9 +12,10 @@ TYPE
              CancelButton, WelcomePage, Intro, Licence, FoldersPage,
              InstallLabel, InstallEdit, InstallBrowse, DataLabel, DataEdit,
              DataBrowse, ProjectsLabel, ProjectsEdit, ProjectsBrowse,
-             FoldersHint, OptionsPage, DesktopBox, MenuBox, M9cLabel,
-             M9cEdit, M9cBrowse, M9cSays, InstallPage, Log, DonePage,
-             StartBox, DoneText, Choosing, M9cOpening, Installer, Starter) ;
+             FoldersHint, OptionsPage, DesktopBox, MenuBox, DesignerBox,
+             M9cLabel, M9cEdit, M9cBrowse, M9cSays, InstallPage, Log,
+             DonePage, StartBox, DoneText, Choosing, M9cOpening, Installer,
+             Starter) ;
 
   (* Ui holds the number Gui knows each of them by. *)
   Ui = RECORD
@@ -22,8 +23,9 @@ TYPE
     WelcomePage, Intro, Licence, FoldersPage, InstallLabel, InstallEdit,
     InstallBrowse, DataLabel, DataEdit, DataBrowse, ProjectsLabel,
     ProjectsEdit, ProjectsBrowse, FoldersHint, OptionsPage, DesktopBox,
-    MenuBox, M9cLabel, M9cEdit, M9cBrowse, M9cSays, InstallPage, Log,
-    DonePage, StartBox, DoneText, Choosing, M9cOpening, Installer, Starter : I64 ;
+    MenuBox, DesignerBox, M9cLabel, M9cEdit, M9cBrowse, M9cSays, InstallPage,
+    Log, DonePage, StartBox, DoneText, Choosing, M9cOpening, Installer,
+    Starter : I64 ;
   END ;
 
 PROCEDURE Build (VAR ui: Ui) RAISES Gui.GuiError ;
@@ -97,12 +99,13 @@ BEGIN
   Gui.SetOn (ui.DesktopBox, Gui.Prop.Checked, TRUE) ;
   ui.MenuBox := Gui.Add (Gui.Kind.CheckBox, ui.OptionsPage, 'M9 Studio in the menu of programs', 0, 30, 560, 24) ;
   Gui.SetOn (ui.MenuBox, Gui.Prop.Checked, TRUE) ;
-  ui.M9cLabel := Gui.Label (ui.OptionsPage, 'The M9 compiler, m9c 0.34.0 or later, which builds your programs:', 0, 76, 560, 20) ;
-  ui.M9cEdit := Gui.Edit (ui.OptionsPage, '', 0, 98, 460, 28) ;
+  ui.DesignerBox := Gui.Add (Gui.Kind.CheckBox, ui.OptionsPage, 'The designer too: the m9studio command, which edits forms in a browser', 0, 60, 560, 24) ;
+  ui.M9cLabel := Gui.Label (ui.OptionsPage, 'The M9 compiler, m9c 0.34.0 or later, which builds your programs:', 0, 106, 560, 20) ;
+  ui.M9cEdit := Gui.Edit (ui.OptionsPage, '', 0, 128, 460, 28) ;
   Gui.Anchor (ui.M9cEdit, TRUE, TRUE, TRUE, FALSE) ;
-  ui.M9cBrowse := Gui.Button (ui.OptionsPage, 'Browse...', 470, 98, 90, 28) ;
+  ui.M9cBrowse := Gui.Button (ui.OptionsPage, 'Browse...', 470, 128, 90, 28) ;
   Gui.Anchor (ui.M9cBrowse, FALSE, TRUE, TRUE, FALSE) ;
-  ui.M9cSays := Gui.Label (ui.OptionsPage, '', 0, 134, 560, 60) ;
+  ui.M9cSays := Gui.Label (ui.OptionsPage, '', 0, 164, 560, 60) ;
   Gui.Anchor (ui.M9cSays, TRUE, TRUE, TRUE, FALSE) ;
   ui.InstallPage := Gui.Panel (ui.Wizard, 0, 0, 170, 50) ;
   Gui.SetOn (ui.InstallPage, Gui.Prop.Visible, FALSE) ;
