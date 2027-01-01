@@ -10,6 +10,21 @@ also brings the place to stop at every raise (`m9_raised`, a5f788f6)
 and gdb in its Windows package. The four decisions at the end were
 taken as recommended; the debugger scripts go in m9's package.
 
+Stage 3 is built (2027-01-01): Debug in the IDE (ide/Debug.m9) speaks
+DAP to gdb on Linux and lldb-dap on macOS, starts a program built by
+build-native.sh with M9STUDIO_DEBUG=1 in the project's build/debug/,
+and loads m9's debugger scripts when m9c --debug-scripts names them.
+F5 sets a breakpoint on the cursor's line (shaded), Ctrl+Shift+F9 or
+the Debug button starts it, the stopped line is shaded and opened, the
+Stack page has the calls in M9's names and the Variables page the
+parameters, locals and module variables, the runtime's left out; a call
+chosen shows its line and variables, a record opens by a double click;
+F8, F7, Shift+F8 step, F9 goes on, Ctrl+F2 ends it; the program's output
+is on the Output page. test/debugide.sh holds it with gdb on arm64
+Linux (15 sabotages red). Windows waits for m9 0.34.1's gdb. Lazarus'
+keys were kept rather than the plan's F5 for Debug: F5 toggles a
+breakpoint there.
+
 ## The aim
 
 A person sets a breakpoint by clicking beside an M9 line, and runs the

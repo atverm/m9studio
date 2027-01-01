@@ -1,0 +1,16 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+C's names left on the Stack page~never said: debug: frame Sample.Twice   Sample.m9:13~ide/Debug.m9~  at := Text.FindChar (name, '_') ;~  at := -1 ;
+the breakpoints not given when it starts~never said: debug: frame Sample.Twice   Sample.m9:13~ide/Debug.m9~      IF First (i) THEN SendBreaks (breaks[i].path) END~      IF FALSE THEN END
+the stopped line not shaded~never said: debug: shades Sample.m9: 13 breakpoint, 13 stopped~ide/Debug.m9~  IF stopped AND Text.Eq (stopPath, path) AND stopLine > 0 THEN\n    lines[n]~  IF FALSE THEN\n    lines[n]
+the breakpoint not shaded~never said: debug: shades Sample.m9: 13 breakpoint~ide/Debug.m9~    IF Text.Eq (breaks[i].path, path) THEN\n      lines[n]~    IF FALSE THEN\n      lines[n]
+the runtime's names shown~it said what it must not: ^debug: var (m9|err )~ide/Debug.m9~  IF Text.OneOf (name, Runtime) THEN RETURN TRUE END ;~  IF TRUE THEN RETURN FALSE END ;
+a module's variables in C's names~never said: debug: var Sample.p =   ...~ide/Debug.m9~  at := Text.Find (name, '__') ;~  at := -1 ;
+a call chosen not shown~never said: debug: at the module body Sample.m9:21~ide/Debug.m9~  IF stopped AND i >= 0 AND i < nf AND i # chosen THEN Choose (i) END~  IF FALSE THEN Choose (i) END
+a record not opened~never said: debug: var     a = 0~ide/Debug.m9~    Send ('variables', $'{"variablesReference":${vars[i].ref}}', 'variables', i)~    Said ('not opened')
+a breakpoint cleared and the debugger not told~never said: debug: stopped: step~ide/Debug.m9~  IF active THEN SendBreaks (path) END~  IF FALSE THEN SendBreaks (path) END
+step over as step into~never said: debug: next~ide/Debug.m9~  | Over : command := 'next'~  | Over : command := 'stepIn'
+step out as step over~never said: debug: stepOut~ide/Debug.m9~  | Out : command := 'stepOut'~  | Out : command := 'next'
+step into as step over~never said: debug: stepIn~ide/Debug.m9~  | Into : command := 'stepIn'~  | Into : command := 'next'
+the program's output not shown~never said: debug: output: k 42 j 84~ide/Debug.m9~  Work.Printed (text) ;\n  lines := Text.Split (Text.Trim (text), 0AC) ;~  lines := NEW (STR, 0) ;
+the header's line ends as DAP writes them~never said: debug: frame Sample.Twice   Sample.m9:13~ide/Debug.m9~    WHILE head < Text.BLen (buf) AND (Text.BIs (buf, head, 0DC) OR Text.BIs (buf, head, 0AC)) DO head := head + 1 END ;~    IF Text.BIs (buf, head, 0DC) THEN head := head + 4 END ;
+a list refilled whole, as before~ended before it said~native/m9gui.lpr~      for P := 0 to Min(L.Count, New.Count) - 1 do\n        if L[P] <> New[P] then L[P] := New[P];\n      while L.Count > New.Count do L.Delete(L.Count - 1);\n      for P := L.Count to New.Count - 1 do L.Add(New[P]);~      L.Assign(New);

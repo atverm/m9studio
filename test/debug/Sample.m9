@@ -13,12 +13,13 @@ BEGIN                          (* mark: begin *)
   m := n * 2 ;                 (* mark: twice *)
   RETURN m                     (* mark: back *)
 END Twice ;
-
+TYPE Pair = RECORD a, b : I64 END ;
 VAR
-  k, j : I64 ;
+  k, j : I64 ; p : Pair ;
 
 BEGIN
   k := Twice (21) ;            (* mark: first *)
   j := Twice (k) ;             (* mark: second *)
-  Io.WriteLine ($'k ${k} j ${j}')
+  p := Pair (k, j) ;
+  Io.WriteLine ($'k ${p.a} j ${p.b}')
 END Sample.

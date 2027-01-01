@@ -90,6 +90,7 @@ const
   PClip = 124;
   PDark = 127;
   PTogether = 129;
+  PShades = 130;
   { the inks of a CodeEdit, by Gui.Ink's order: code's, then Markdown's }
   InkNames: array[0..11] of string = ('Plain', 'Keyword', 'Number', 'String', 'Comment', 'Wrong',
     'Heading', 'Strong', 'Emphasis', 'Code', 'Quote', 'Link');
@@ -237,6 +238,7 @@ type
   public
     Rows: array of array of TSpan;
     Marks: array of TMark;
+    Shades: array of TPoint;           { a debugger's lines: X the row, Y 0 a breakpoint, 1 stopped }
     Look: array[0..High(InkNames), Boolean] of TSynHighlighterAttributes;   { by ink, and with a mark }
     Scheme: string;                    { '' the desktop's colours, or 'Classic' }
     Text: string;
@@ -247,7 +249,9 @@ type
     procedure Colour(E: TSynEdit);
     procedure PutColors(const S: string);
     procedure PutMarks(const S: string);
+    procedure PutShades(const S: string);
     function MarkOf(Row: Integer): Integer;
+    function ShadeOf(Row: Integer): Integer;
     function ByteAt(Col: Integer): Integer;
     procedure SetLine(const NewValue: string; LineNumber: Integer); override;
     procedure Next; override;
@@ -2644,6 +2648,33 @@ begin
   end;
 end;
 
+{ lines of: row, and 0 a breakpoint or 1 stopped }
+procedure TInk.PutShades(const S: string);
+var
+  P: Integer;
+  L: TPoint;
+begin
+  SetLength(Shades, 0);
+  P := 1;
+  while P <= Length(S) do
+  begin
+    L.X := NextNumber(S, P);
+    L.Y := NextNumber(S, P);           { it steps over the line's end too }
+    SetLength(Shades, Length(Shades) + 1);
+    Shades[High(Shades)] := L;
+  end;
+end;
+
+{ a row's shade: 1 stopped over 0 a breakpoint, or -1 }
+function TInk.ShadeOf(Row: Integer): Integer;
+var
+  I: Integer;
+begin
+  Result := -1;
+  for I := 0 to High(Shades) do
+    if (Shades[I].X = Row) and (Shades[I].Y > Result) then Result := Shades[I].Y;
+end;
+
 { the first mark in a row, or -1 }
 function TInk.MarkOf(Row: Integer): Integer;
 begin
@@ -2876,7 +2907,21 @@ end;
 
 { a line with a mark has another ground }
 procedure TItem.LineLook(Sender: TObject; Line: Integer; var Special: Boolean; Look: TSynSelectedColor);
+var
+  S: Integer;
 begin
+  { a debugger's line first: where the program stopped, a breakpoint }
+  S := InkOf(Self).ShadeOf(Line);
+  if S >= 0 then
+  begin
+    Special := True;
+    if S = 1 then
+      if Dark or (InkOf(Self).Scheme = 'Classic') then Look.Background := $1f5a5a else Look.Background := $a8f4ff
+    else
+      if Dark or (InkOf(Self).Scheme = 'Classic') then Look.Background := $2a2a78 else Look.Background := $c8c8ff;
+    Look.Foreground := clNone;
+    Exit;
+  end;
   if InkOf(Self).MarkOf(Line) < 0 then Exit;
   Special := True;
   if InkOf(Self).Scheme = 'Classic' then Look.Background := $500060
@@ -3199,15 +3244,20 @@ begin
         end;
       New.Add(Copy(S, P, Length(S)));
     end;
-    { As many lines as before: each changed in its place.  A GTK 3 list
-      with the focus crashed when its rows were cleared and put in
-      again (a list whose ticks change at a click). }
-    if (L.Count = New.Count) and (L.Count > 0) then
-    begin
-      for P := 0 to New.Count - 1 do
+    { Each line changed in its place, the ones too many taken from the
+      end, the new ones put at the end.  A GTK 3 list with the focus
+      crashed when its rows were cleared and put in again (a list whose
+      ticks change at a click; the debugger's Variables, opened by a
+      double click and then stepped). }
+    L.BeginUpdate;
+    try
+      for P := 0 to Min(L.Count, New.Count) - 1 do
         if L[P] <> New[P] then L[P] := New[P];
-    end
-    else L.Assign(New);
+      while L.Count > New.Count do L.Delete(L.Count - 1);
+      for P := L.Count to New.Count - 1 do L.Add(New[P]);
+    finally
+      L.EndUpdate;
+    end;
   finally
     New.Free;
   end;
@@ -3883,9 +3933,11 @@ begin
   {$IFDEF CODEEDIT}
   if T.Kind = kCodeEdit then
     case Prop of
-      PColors, PMarks:
+      PColors, PMarks, PShades:
         begin
-          if Prop = PColors then InkOf(T).PutColors(S) else InkOf(T).PutMarks(S);
+          if Prop = PColors then InkOf(T).PutColors(S)
+          else if Prop = PMarks then InkOf(T).PutMarks(S)
+          else InkOf(T).PutShades(S);
           TSynEdit(T.C).Invalidate;
           Exit;
         end;

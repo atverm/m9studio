@@ -122,7 +122,7 @@ PROCEDURE ProjectFolder () : STR ;
   (* ProjectFolder is the project's folder, with no / at its end, or ''. *)
 
 TYPE
-  Goal = (Build, Run, Page) ;
+  Goal = (Build, Run, Page, Debug) ;
 
 PROCEDURE Make (what: Goal) RAISES Gui.GuiError ;
 PROCEDURE Stop () RAISES Gui.GuiError ;
@@ -131,7 +131,19 @@ PROCEDURE Ended () RAISES Gui.GuiError ;
 PROCEDURE Ran () RAISES Gui.GuiError ;
   (* Make saves everything and builds; Heard, Ended and Ran are the events
      of the two processes.  The Builder is build-console.sh, which stays
-     for the next build. *)
+     for the next build.  Debug builds for the debugger, in the project's
+     build/debug/, and starts it there (Debug.Start). *)
+
+PROCEDURE FrontPath () : STR RAISES Gui.GuiError ;
+  (* the file in front, '' none *)
+PROCEDURE FrontRow () : I64 RAISES Gui.GuiError ;
+  (* the cursor's line in the file in front, 0 none *)
+PROCEDURE EditOf (RO path: STR) : I64 ;
+  (* the editor of that file when it is open, else -1 *)
+PROCEDURE Printed (RO text: STR) RAISES Gui.GuiError ;
+  (* Printed puts a program's output on the Output page. *)
+PROCEDURE Told (RO text: STR) RAISES Gui.GuiError ;
+  (* Told says it in the status line. *)
 
 END Work.
 
@@ -139,6 +151,7 @@ END Work.
 IMPLEMENTATION MODULE Work ;
 
 IMPORT Code ;
+IMPORT Debug ;
 IMPORT Designer ;
 IMPORT Design ;
 IMPORT Diag ;
@@ -1861,6 +1874,43 @@ BEGIN
   RETURN Folder (project) + 'build/'
 END Place ;
 
+PROCEDURE FrontPath () : STR RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  IF k < 0 THEN RETURN '' END ;
+  RETURN files[k].path
+END FrontPath ;
+
+PROCEDURE FrontRow () : I64 RAISES Gui.GuiError =
+VAR
+  k : I64 ;
+BEGIN
+  k := Front () ;
+  IF k < 0 THEN RETURN 0 END ;
+  RETURN Gui.GetNumber (files[k].edit, Gui.Prop.Row)
+END FrontRow ;
+
+PROCEDURE EditOf (RO path: STR) : I64 =
+VAR
+  k : I64 ;
+BEGIN
+  k := Opened (path) ;
+  IF k < 0 THEN RETURN -1 END ;
+  RETURN files[k].edit
+END EditOf ;
+
+PROCEDURE Printed (RO text: STR) RAISES Gui.GuiError =
+BEGIN
+  Append (text)
+END Printed ;
+
+PROCEDURE Told (RO text: STR) RAISES Gui.GuiError =
+BEGIN
+  Tell (text)
+END Told ;
+
 PROCEDURE Make (what: Goal) RAISES Gui.GuiError =
 VAR
   script : STR ;
@@ -1868,6 +1918,7 @@ BEGIN
   IF Text.Eq (project, '') THEN Tell ('open a project first') ; RETURN END ;
   IF building THEN Tell ('it is being built already') ; RETURN END ;
   IF NOT SaveAll () THEN RETURN END ;
+  IF what = Goal.Debug AND Text.Eq (System.Os (), 'windows') THEN Tell ('no debugger on Windows yet: it comes with m9 0.34.1') ; RETURN END ;
   goal := what ;
   script := 'build-native.sh' ;
   IF goal = Goal.Page THEN script := 'build-web.sh' END ;
@@ -1884,7 +1935,8 @@ BEGIN
     console := TRUE ;
     heard := ''
   END ;
-  Gui.Feed (ui.Builder, script + 09C + Bare (Place ()) + 09C + project + 0AC) ;
+  IF goal = Goal.Debug THEN Gui.Feed (ui.Builder, script + 09C + Place () + 'debug' + 09C + project + 09C + 'debug' + 0AC)
+  ELSE Gui.Feed (ui.Builder, script + 09C + Bare (Place ()) + 09C + project + 0AC) END ;
   building := TRUE ;
   Tell ('building ' + Stem (project))
 EXCEPT
@@ -1916,6 +1968,7 @@ BEGIN
   END ;
   Tell ('built ' + Stem (project)) ;
   IF goal = Goal.Build THEN RETURN END ;
+  IF goal = Goal.Debug THEN Debug.Start (Place () + 'debug/native/' + Stem (project), Bare (Folder (project))) ; RETURN END ;
   IF running THEN rerun := TRUE ; Gui.Stop (ui.Runner) ELSE Start () END
 END Built ;
 

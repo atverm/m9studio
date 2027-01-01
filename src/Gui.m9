@@ -137,6 +137,12 @@ TYPE
     why : STR ;                  (* one line *)
   END ;
 
+  Shade = (Breakpoint, Stopped) ;
+  Shaded = RECORD
+    row : I64 ;
+    shade : Shade ;              (* the line's background *)
+  END ;
+
   Handler = PROCEDURE (control: I64 ; event: Event) ;
   (* A Handler declares no exception, so it handles what its body can
      raise.  A fault the checker does not account for (IndexError,
@@ -286,13 +292,16 @@ PROCEDURE Perform (control: I64 ; command: Command) RAISES GuiError ;
 PROCEDURE Select (edit, row, col, toRow, toCol: I64) RAISES GuiError ;
 PROCEDURE SetColors (edit: I64 ; RO spans: SLICE OF Span) RAISES GuiError ;
 PROCEDURE SetMarks (edit: I64 ; RO marks: SLICE OF Mark) RAISES GuiError ;
+PROCEDURE SetShades (edit: I64 ; RO lines: SLICE OF Shaded) RAISES GuiError ;
   (* These are for a CodeEdit, which knows no language.  Select chooses
      the text up to toRow, toCol, and brings it in sight.  SetColors says
      how the text looks; the spans go from the beginning to the end, and
      what is in none is plain.  Code.Paint does it for M9.  SetMarks marks
      places, mistakes most often, and says why under the mouse; of two
      in a line the first is seen.  Both are for the text as it is: after a
-     Change they are given anew. *)
+     Change they are given anew.  SetShades gives whole lines a background
+     of their own, a debugger's: a breakpoint's, or the line a program
+     stopped on, which is seen over a breakpoint and a mark. *)
 
 PROCEDURE Start (process: I64) RAISES GuiError ;
 PROCEDURE Stop (process: I64) RAISES GuiError ;
@@ -541,6 +550,7 @@ CONST
   PClip = 124 ;                                                       (* the window's: the clipboard *)
   PFetch = 125 ; PAnswer = 126 ; PDark = 127 ; PGet = 128 ;                                      (* the window's, for a control: Fetch *)
   PTogether = 129 ;              (* a window's: it comes to the front with the others that are *)
+  PShades = 130 ;                (* a CodeEdit's: the lines shaded *)
   NoValue = -2147483647 - 1 ;
   (* what m9gui_draw draws *)
   DAsk = 0 ; DPen = 1 ; DBrush = 2 ; DLine = 3 ; DBox = 4 ; DEllipse = 5 ; DText = 6 ;
@@ -1590,6 +1600,25 @@ BEGIN
   END ;
   IF NOT HandText (k + 1, PMarks, 0, 0, DynStr.View (d)) THEN NoProp (edit, 'marks') END
 END SetMarks ;
+
+PROCEDURE SetShades (edit: I64 ; RO lines: SLICE OF Shaded) RAISES GuiError =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString ;
+  i, k : I64 ;
+BEGIN
+  k := Only (edit, Kind.CodeEdit) ;
+  d := DynStr.New (scratch) ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    IF lines[i].row > 0 THEN
+      DynStr.AppendI64 (d, lines[i].row) ;
+      DynStr.AppendChar (d, ' ') ;
+      DynStr.AppendI64 (d, ORD (lines[i].shade)) ;
+      DynStr.AppendChar (d, 0AC)
+    END
+  END ;
+  IF NOT HandText (k + 1, PShades, 0, 0, DynStr.View (d)) THEN NoProp (edit, 'shades') END
+END SetShades ;
 
 PROCEDURE Start (process: I64) RAISES GuiError =
 VAR

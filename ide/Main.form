@@ -191,6 +191,35 @@ form Main
         ShortCut = 'Ctrl+F2'
         OnClick = StopClick
       end
+      (* the debugger, with Lazarus' keys; F9 goes on while it is stopped *)
+      MenuItem Line8
+        Caption = '-'
+      end
+      MenuItem DebugItem
+        Caption = 'Debug'
+        ShortCut = 'Ctrl+Shift+F9'
+        OnClick = DebugClick
+      end
+      MenuItem BreakItem
+        Caption = 'Toggle breakpoint'
+        ShortCut = 'F5'
+        OnClick = BreakClick
+      end
+      MenuItem OverItem
+        Caption = 'Step over'
+        ShortCut = 'F8'
+        OnClick = OverClick
+      end
+      MenuItem IntoItem
+        Caption = 'Step into'
+        ShortCut = 'F7'
+        OnClick = IntoClick
+      end
+      MenuItem OutItem
+        Caption = 'Step out'
+        ShortCut = 'Shift+F8'
+        OnClick = OutClick
+      end
     end
     MenuItem HelpMenu
       Caption = 'Help'
@@ -248,9 +277,14 @@ form Main
       Hint = 'Save, build and run in the browser (Shift+F9)'
       OnClick = PageClick
     end
+    ToolButton DebugTool
+      Caption = 'Debug'
+      Hint = 'Save, build for the debugger and run in it (Ctrl+Shift+F9)'
+      OnClick = DebugClick
+    end
     ToolButton StopTool
       Caption = 'Stop'
-      Hint = 'Stop the build or the program (Ctrl+F2)'
+      Hint = 'Stop the build, the program or the debugger (Ctrl+F2)'
       OnClick = StopClick
     end
   end
@@ -405,6 +439,21 @@ form Main
         ReadOnly = TRUE
       end
     end
+    (* the debugger's, while the program is stopped: Debug *)
+    TabSheet StackPage
+      Caption = 'Stack'
+      ListBox Stack
+        Align = Client
+        OnClick = StackClick
+      end
+    end
+    TabSheet VarsPage
+      Caption = 'Variables'
+      ListBox Vars
+        Align = Client
+        OnDblClick = VarsDblClick
+      end
+    end
   end
   Splitter Split2
     Top = 485
@@ -518,5 +567,10 @@ form Main
   Process Claude
     OnReadData = ClaudeReadData
     OnTerminate = ClaudeTerminate
+  end
+  (* the debugger, gdb or lldb-dap, in DAP: Debug *)
+  Process Debugger
+    OnReadData = DebuggerReadData
+    OnTerminate = DebuggerTerminate
   end
 end

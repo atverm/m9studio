@@ -19,6 +19,7 @@
 #   moveto X Y   put the window at X Y on the screen
 #   lines N      wait until the program has printed N lines
 #   until TEXT   wait until it has printed this line, since the last `until'
+#   none PATTERN fail if a line it has printed so far matches (grep -E)
 #   select X Y N the N-th choice, from 0, of the combo or list at X Y (page)
 #   shell WORDS  a command, in the folder STEPS stands in (desktop)
 #   desktop STEP, page STEP, linux STEP, windows STEP   only there
@@ -195,6 +196,7 @@ while read -r step arg; do
            kill -0 $PP 2>/dev/null || tail -n +$((SEEN+1)) "$W/out" | grep -qxF -- "$arg" || fail "it ended before it said: $arg"
          done
          SEEN=$((SEEN+at)) ;;
+  none)  ! grep -q -E -- "$arg" "$W/out" || fail "it said what it must not: $arg" ;;
   shell) (cd "$(dirname "$STEPS")" && sh -c "$arg") || fail "$arg" ;;
   clip)  [ -z "$CP" ] || kill $CP 2>/dev/null || :
          "$W/setclip" "$(dirname "$STEPS")/$arg" & CP=$!; sleep 0.3 ;;

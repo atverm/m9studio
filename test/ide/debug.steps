@@ -1,0 +1,60 @@
+offset 0 27
+resize 780 560
+until checked Sample.m9
+key ctrl+alt+a
+until assist: assistant hidden
+key Control+g
+window Go to line
+type 13
+key Enter
+gone
+key F5
+until debug: breakpoint on Sample.m9:13
+until debug: shades Sample.m9: 13 breakpoint
+key Control+Shift+F9
+until built Sample
+until debug: frame Sample.Twice   Sample.m9:13
+until debug: frame the module body   Sample.m9:21
+until debug: shades Sample.m9: 13 breakpoint, 13 stopped
+until debug: at Sample.Twice Sample.m9:13
+until debug: var n = 21
+until debug: var Sample.p =   ...
+none ^debug: var (m9|err )
+click 184 408
+click 60 463
+until debug: at the module body Sample.m9:21
+click 184 408
+click 60 440
+until debug: at Sample.Twice Sample.m9:13
+until debug: var Sample.p =   ...
+dblclick 60 509
+until debug: var     a = 0
+until debug: var     b = 0
+key F5
+until debug: breakpoint off Sample.m9:13
+key F8
+until debug: next
+until debug: at Sample.Twice Sample.m9:14
+until debug: var m = 42
+key Shift+F8
+until debug: stepOut
+until debug: at the module body Sample.m9:21
+key F8
+until debug: at the module body Sample.m9:22
+key F7
+until debug: stepIn
+until debug: at Sample.Twice Sample.m9:9
+key F8
+until debug: at Sample.Twice Sample.m9:12
+key F8
+until debug: stopped: step
+until debug: at Sample.Twice Sample.m9:13
+until debug: var n = 42
+key F9
+until debug: continue
+until debug: output: k 42 j 84
+until debug: exited 0
+until debug: ended
+none ^debug: var (m9|err )
+wait 0.3
+shot

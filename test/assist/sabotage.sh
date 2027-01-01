@@ -25,7 +25,7 @@ open(p, "w", encoding="utf-8").write(s.replace(old, new))
 PY
   if PATIENCE=100 sh "$C/test/assist.sh" > "$C/run.out" 2>&1; then echo "sabotage: GREEN, not caught: $what"
   elif grep -q -F -- "$says" "$C/run.out"; then red=$((red+1)); echo "sabotage: red: $what"
-  else echo "sabotage: red for another reason: $what"; tail -4 "$C/run.out"; fi
+  else echo "sabotage: red for another reason: $what"; grep -E 'FAIL|never said|ended before' "$C/run.out" | head -4; fi
   rm -rf "$C"
 done < test/assist/sabotage.txt
 echo "sabotage: $n sabotages, $red red for the right reason"

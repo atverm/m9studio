@@ -43,6 +43,15 @@ PROCEDURE RunClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE BuildClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE PageClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE StopClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE DebugClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE BreakClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE OverClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE IntoClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE OutClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE StackClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE VarsDblClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE DebuggerReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE DebuggerTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE AboutClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE FilesDblClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE ErrorsClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
@@ -77,6 +86,7 @@ END MainForm.
 IMPLEMENTATION MODULE MainForm ;
 
 IMPORT Assist ;
+IMPORT Debug ;
 IMPORT Panes ;
 IMPORT Text ;
 IMPORT Work ;
@@ -271,7 +281,8 @@ END LineClick ;
 
 PROCEDURE RunClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
-  Work.Make (Work.Goal.Run)
+  (* F9 goes on while the debugger holds the program, as in Lazarus *)
+  IF Debug.Stopped () THEN Debug.Continue () ELSE Work.Make (Work.Goal.Run) END
 END RunClick ;
 
 PROCEDURE BuildClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
@@ -286,8 +297,53 @@ END PageClick ;
 
 PROCEDURE StopClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
-  Work.Stop ()
+  IF Debug.Active () THEN Debug.Stop () ELSE Work.Stop () END
 END StopClick ;
+
+PROCEDURE DebugClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF Debug.Stopped () THEN Debug.Continue () ELSIF NOT Debug.Active () THEN Work.Make (Work.Goal.Debug) END
+END DebugClick ;
+
+PROCEDURE BreakClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Debug.Toggle ()
+END BreakClick ;
+
+PROCEDURE OverClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Debug.Step (Debug.How.Over)
+END OverClick ;
+
+PROCEDURE IntoClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Debug.Step (Debug.How.Into)
+END IntoClick ;
+
+PROCEDURE OutClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Debug.Step (Debug.How.Out)
+END OutClick ;
+
+PROCEDURE StackClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Debug.FrameChosen ()
+END StackClick ;
+
+PROCEDURE VarsDblClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Debug.Open ()
+END VarsDblClick ;
+
+PROCEDURE DebuggerReadData (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Debug.Heard ()
+END DebuggerReadData ;
+
+PROCEDURE DebuggerTerminate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Debug.Ended ()
+END DebuggerTerminate ;
 
 PROCEDURE AboutClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN

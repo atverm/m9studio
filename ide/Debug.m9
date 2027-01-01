@@ -1,0 +1,781 @@
+STATEFUL DEFINITION MODULE Debug ;
+
+(* Debug is the IDE's debugger (docs/debug-plan.md, stage 3).  The IDE
+   speaks DAP, the Debug Adapter Protocol, to a debugger it starts beside
+   it: gdb -i=dap on Linux, lldb-dap on macOS (xcrun -f lldb-dap).
+   M9IDE_DEBUGGER names another program: the tests' recorded adapter.
+   The program is built for it by Work (Goal.Debug: m9c -g, in the
+   project's build/debug/), and started in it with the breakpoints set.
+
+   A breakpoint is a line of a file, set or cleared by F5 on the line the
+   cursor is in; its line is shaded.  When the program stops, the line it
+   stopped on is shaded and opened, the Stack page lists the calls with
+   M9's names (Sample.Twice, not Sample_Twice), and the Variables page the
+   chosen call's parameters and locals; a double click opens a record or
+   a slice.  F9 goes on, F8 steps over, F7 into, Shift+F8 out, Ctrl+F2
+   ends it.  The runtime's own locals (m9frame, m9pn, err...) are left
+   out until m9's debugger scripts do it (m9c --debug-scripts names their
+   folder; gdb sources m9_gdb.py, lldb imports m9_lldb.py).
+
+   STATEFUL: the one session, and the breakpoints. *)
+
+IMPORT Gui ;
+
+TYPE
+  How = (Over, Into, Out) ;
+
+PROCEDURE Start (RO prog, dir: STR) RAISES Gui.GuiError ;
+  (* Start runs the program prog, in the folder dir, in the debugger. *)
+PROCEDURE Active () : BOOL ;
+  (* a session runs *)
+PROCEDURE Stopped () : BOOL ;
+  (* the program is held, on a line *)
+PROCEDURE Continue () RAISES Gui.GuiError ;
+PROCEDURE Step (how: How) RAISES Gui.GuiError ;
+PROCEDURE Stop () RAISES Gui.GuiError ;
+  (* Stop ends the program and the debugger; pressed again, it ends the
+     debugger at once. *)
+PROCEDURE Toggle () RAISES Gui.GuiError ;
+  (* Toggle sets a breakpoint on the cursor's line, or clears it. *)
+PROCEDURE Shade (RO path: STR) RAISES Gui.GuiError ;
+  (* Shade gives the editor of that file its breakpoints' shading and the
+     stopped line's, when it is open. *)
+PROCEDURE FrameChosen () RAISES Gui.GuiError ;
+  (* another call was chosen on the Stack page: its line and variables *)
+PROCEDURE Open () RAISES Gui.GuiError ;
+  (* Open opens the variable chosen on the Variables page, or closes it. *)
+PROCEDURE Heard () RAISES Gui.GuiError ;
+PROCEDURE Ended () RAISES Gui.GuiError ;
+  (* the events of the debugger's process *)
+
+END Debug.
+
+
+IMPLEMENTATION MODULE Debug ;
+
+IMPORT DynStr ;
+IMPORT Io ;
+IMPORT Json ;
+IMPORT System ;
+IMPORT Text ;
+IMPORT MainUi ;
+IMPORT Work ;
+
+CONST
+  MostBreaks = 256 ;
+  MostFrames = 64 ;
+  MostVars = 512 ;
+  MostWaits = 64 ;
+  (* the runtime's locals, which are not the program's *)
+  Runtime = ['m9frame', 'm9mframe', 'm9pn', 'm9ln', 'm9res', 'm9ret', 'm9n__', 'err'] ;
+
+TYPE
+  Break = RECORD
+    path : STR ;
+    row : I64 ;
+  END ;
+  Frame = RECORD
+    id, line : I64 ;
+    name, path : STR ;
+  END ;
+  Var = RECORD
+    depth, ref : I64 ;           (* ref: its members' reference, 0 none *)
+    name, value : STR ;
+    open : BOOL ;
+  END ;
+  Wait = RECORD
+    seq, arg : I64 ;             (* a request whose answer is awaited *)
+    what : STR ;
+  END ;
+
+VAR
+  pool : POOL ;
+  breaks : SLICE OF Break ;
+  frames : SLICE OF Frame ;
+  vars : SLICE OF Var ;
+  waits : SLICE OF Wait ;
+  nb, nf, nv, nw : I64 ;
+  seq, thread, chosen : I64 ;
+  active, stopped, ending : BOOL ;
+  buf, program, folder, scripts, adapter : STR ;
+  stopPath : STR ;
+  stopLine : I64 ;
+
+(* a line for the tests (M9IDE_TALK), asked each time: a breakpoint is
+   set before any session starts *)
+PROCEDURE Said (RO text: STR) =
+VAR
+  scratch : POOL ;
+BEGIN
+  IF NOT Text.Eq (Io.Env (scratch, 'M9IDE_TALK'), '') THEN Io.WriteLine ('debug: ' + text) ; Io.Flush () END
+EXCEPT
+| ValueRange : RETURN
+END Said ;
+
+PROCEDURE Base (RO path: STR) : STR =
+VAR
+  at : I64 ;
+BEGIN
+  at := Text.LastChar (path, '/') ;
+  IF at < 0 THEN RETURN path END ;
+  RETURN SLICE (path, at + 1, Text.BLen (path) - at - 1)
+EXCEPT
+| IndexError : RETURN path
+END Base ;
+
+(* a C name as M9 has it: Sample_Twice is Sample.Twice, main the body *)
+PROCEDURE Pretty (RO name: STR) : STR =
+VAR
+  at : I64 ;
+BEGIN
+  IF Text.Eq (name, 'main') THEN RETURN 'the module body' END ;
+  at := Text.FindChar (name, '_') ;
+  IF at <= 0 THEN RETURN name END ;
+  RETURN SLICE (name, 0, at) + '.' + SLICE (name, at + 1, Text.BLen (name) - at - 1)
+EXCEPT
+| IndexError : RETURN name
+END Pretty ;
+
+(* a number in a message, 0 when it is not there *)
+PROCEDURE Num (doc: PTR Json.Node ; RO path: STR) : I64 =
+BEGIN
+  IF Json.Path (doc, path) IS SOME n THEN RETURN Json.AsI64 (n) END ;
+  RETURN 0
+EXCEPT
+| Json.ParseError (a, b) : RETURN 0
+| Json.TypeMismatch, ValueRange : RETURN 0
+END Num ;
+
+(* Fill gives a list its lines.  Its choice goes first: GTK 3's list
+   keeps the chosen line's place in its model, and a list refilled under
+   it ended the IDE (SIGSEGV in gtk_tree_model_get, on arm64 Linux). *)
+PROCEDURE Fill (list: I64 ; RO lines: STR) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetNumber (list, Gui.Prop.ItemIndex, -1) ;
+  Gui.SetString (list, Gui.Prop.Items, lines)
+END Fill ;
+
+(* ---- the adapter ---- *)
+
+(* the debugger: M9IDE_DEBUGGER, lldb-dap on a Mac, gdb elsewhere; '' none *)
+PROCEDURE Adapter () : STR =
+VAR
+  scratch : POOL ;
+  s : STR ;
+  r : System.Result ;
+BEGIN
+  s := Io.Env (scratch, 'M9IDE_DEBUGGER') ;
+  IF NOT Text.Eq (s, '') THEN RETURN Text.Keep (pool, s) END ;
+  IF Text.Eq (System.Os (), 'macos') THEN r := System.Exec (scratch, 'xcrun', ['-f', 'lldb-dap'], '', NEW (scratch, STR, 0))
+  ELSE r := System.Exec (scratch, '/bin/sh', ['-c', 'command -v gdb'], '', NEW (scratch, STR, 0)) END ;
+  IF r.status # 0 THEN RETURN '' END ;
+  RETURN Text.Keep (pool, Text.Trim (r.out))
+EXCEPT
+| ValueRange, Io.IOError : RETURN ''
+END Adapter ;
+
+(* the folder of m9's debugger scripts (m9c --debug-scripts), '' none *)
+PROCEDURE Scripts () : STR =
+VAR
+  scratch : POOL ;
+  r : System.Result ;
+BEGIN
+  r := System.Exec (scratch, Work.Compiler (), ['--debug-scripts'], '', NEW (scratch, STR, 0)) ;
+  IF r.status # 0 OR NOT Io.IsDir (Text.Trim (r.out)) THEN RETURN '' END ;
+  RETURN Text.Keep (pool, Text.Trim (r.out))
+EXCEPT
+| ValueRange, Io.IOError : RETURN ''
+END Scripts ;
+
+PROCEDURE IsGdb () : BOOL =
+BEGIN
+  RETURN Text.StartsWith (Base (adapter), 'gdb')
+END IsGdb ;
+
+(* Send writes a request, and remembers what its answer is for *)
+PROCEDURE Send (RO command, args, what: STR ; arg: I64) RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  body : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  seq := seq + 1 ;
+  body := $'{"seq":${seq},"type":"request","command":"${command}","arguments":${args}}' ;
+  IF nw < MostWaits THEN
+    waits[nw] := Wait (seq, arg, Text.Keep (pool, what)) ;
+    nw := nw + 1
+  END ;
+  Gui.Feed (ui.Debugger, $'Content-Length: ${Text.BLen (body)}' + 0DC + 0AC + 0DC + 0AC + body)
+EXCEPT
+| IndexError : Said ('too many requests awaited')
+END Send ;
+
+PROCEDURE Start (RO prog, dir: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  ui : MainUi.Ui ;
+  params : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  IF active THEN Work.Told ('the debugger runs already') ; RETURN END ;
+  adapter := Adapter () ;
+  IF Text.Eq (adapter, '') THEN
+    Work.Told ('no debugger: gdb on Linux, lldb-dap on macOS (the command line tools)') ;
+    Said ('no debugger') ;
+    RETURN
+  END ;
+  program := Text.Keep (pool, prog) ;
+  folder := Text.Keep (pool, dir) ;
+  scripts := Scripts () ;
+  params := '' ;
+  IF IsGdb () THEN
+    params := Text.Join (['-i=dap', '-q', '-nx'], '' + 0AC) ;
+    IF NOT Text.Eq (scripts, '') AND Io.Exists (scripts + '/m9_gdb.py') THEN
+      params := params + 0AC + '-iex' + 0AC + 'source ' + scripts + '/m9_gdb.py'
+    END
+  END ;
+  Gui.SetString (ui.Debugger, Gui.Prop.Executable, adapter) ;
+  Gui.SetString (ui.Debugger, Gui.Prop.Parameters, params) ;
+  Gui.SetString (ui.Debugger, Gui.Prop.CurrentDirectory, folder) ;
+  buf := '' ; nf := 0 ; nv := 0 ; nw := 0 ; seq := 0 ; chosen := 0 ;
+  stopped := FALSE ; ending := FALSE ; stopPath := '' ; stopLine := 0 ;
+  Gui.Start (ui.Debugger) ;
+  active := TRUE ;
+  Said ('started ' + Base (adapter)) ;
+  Work.Told ('debugging ' + Base (program)) ;
+  Send ('initialize', '{"adapterID":"m9studio","clientID":"m9studio","linesStartAt1":true,"columnsStartAt1":true,"pathFormat":"path"}',
+        'initialize', 0)
+EXCEPT
+| ValueRange : Work.Told ('the environment has a name that is not UTF-8')
+END Start ;
+
+PROCEDURE Active () : BOOL =
+BEGIN
+  RETURN active
+END Active ;
+
+PROCEDURE Stopped () : BOOL =
+BEGIN
+  RETURN active AND stopped
+END Stopped ;
+
+(* Shown puts the program's output on the Output page: what gdb writes
+   before a message, or an output event's; the tests hear each line *)
+PROCEDURE Shown (RO text: STR) RAISES Gui.GuiError =
+VAR
+  lines : SLICE OF STR ;
+  i : I64 ;
+BEGIN
+  Work.Printed (text) ;
+  lines := Text.Split (Text.Trim (text), 0AC) ;
+  FOR i := 0 TO LEN (lines) - 1 DO Said ('output: ' + lines[i]) END
+EXCEPT
+| IndexError : RETURN
+END Shown ;
+
+(* ---- what it says ---- *)
+
+PROCEDURE Heard () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  at, head, size : I64 ;
+  body : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  buf := Text.Keep (pool, buf + Gui.Output (ui.Debugger)) ;
+  LOOP
+    at := Text.Find (buf, 'Content-Length:') ;
+    (* before a message: the program's own output, on the debugger's *)
+    IF at > 0 THEN
+      Shown (SLICE (buf, 0, at)) ;
+      buf := Text.Keep (pool, SLICE (buf, at, Text.BLen (buf) - at))
+    ELSIF at < 0 THEN
+      IF Text.BLen (buf) > 0 AND NOT Text.StartsWith ('Content-Length:', buf) THEN Shown (buf) ; buf := '' END ;
+      EXIT
+    END ;
+    (* the header's line ends come as the process reader gives them: it
+       makes CR LF a LF, so the body begins at the brace after them *)
+    head := 15 ;
+    WHILE head < Text.BLen (buf) AND Text.BIs (buf, head, ' ') DO head := head + 1 END ;
+    size := 0 ;
+    WHILE head < Text.BLen (buf) AND '0' <= Text.BAt (buf, head) AND Text.BAt (buf, head) <= '9' DO
+      size := 10 * size + I64 (Text.BAt (buf, head)) - 48 ;
+      head := head + 1
+    END ;
+    WHILE head < Text.BLen (buf) AND (Text.BIs (buf, head, 0DC) OR Text.BIs (buf, head, 0AC)) DO head := head + 1 END ;
+    IF head >= Text.BLen (buf) THEN EXIT END ;
+    IF NOT Text.BIs (buf, head, '{') THEN
+      Said ('a message with no body') ;
+      buf := Text.Keep (pool, SLICE (buf, head, Text.BLen (buf) - head))
+    ELSIF Text.BLen (buf) < head + size THEN EXIT
+    ELSE
+      body := SLICE (buf, head, size) ;
+      buf := Text.Keep (pool, SLICE (buf, head + size, Text.BLen (buf) - head - size)) ;
+      Message (body)
+    END
+  END
+EXCEPT
+| ValueRange, IndexError : Said ('a message could not be read') ; buf := ''
+END Heard ;
+
+PROCEDURE Message (RO body: STR) RAISES Gui.GuiError =
+VAR
+  doc : PTR Json.Node ;
+  kind : STR ;
+BEGIN
+  doc := Json.Parse (body) ;
+  kind := Json.PathStr (doc, '$.type', '') ;
+  IF Text.Eq (kind, 'response') THEN Answered (doc)
+  ELSIF Text.Eq (kind, 'event') THEN Event (doc) END
+EXCEPT
+| Json.ParseError (a, b) : Said ('a message that is not JSON')
+END Message ;
+
+(* the wait a response answers: its place, or -1 *)
+PROCEDURE Waited (n: I64) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO nw - 1 DO IF waits[i].seq = n THEN RETURN i END END ;
+  RETURN -1
+EXCEPT
+| IndexError : RETURN -1
+END Waited ;
+
+PROCEDURE Answered (doc: PTR Json.Node) RAISES Gui.GuiError, Json.ParseError =
+VAR
+  i, arg : I64 ;
+  what : STR ;
+BEGIN
+  i := Waited (Num (doc, '$.request_seq')) ;
+  IF i < 0 THEN RETURN END ;
+  what := waits[i].what ; arg := waits[i].arg ;
+  waits[i] := waits[nw - 1] ; nw := nw - 1 ;
+  IF Json.Path (doc, '$.success') IS SOME ok THEN
+    IF NOT Json.AsBool (ok) THEN
+      Said ('refused: ' + what + ': ' + Json.PathStr (doc, '$.message', '')) ;
+      IF Text.Eq (what, 'launch') THEN Work.Told ('the debugger did not start the program: ' + Json.PathStr (doc, '$.message', '')) END ;
+      RETURN
+    END
+  END ;
+  IF Text.Eq (what, 'initialize') THEN Launch ()
+  ELSIF Text.Eq (what, 'stackTrace') THEN Framed (doc)
+  ELSIF Text.Eq (what, 'scopes') THEN Scoped (doc)
+  ELSIF Text.Eq (what, 'variables') THEN Listed (doc, arg) END
+EXCEPT
+| Json.TypeMismatch : Said ('an answer that could not be read')
+| IndexError : Said ('an answer out of place')
+END Answered ;
+
+PROCEDURE Launch () RAISES Gui.GuiError =
+VAR
+  args : STR ;
+BEGIN
+  args := '{"program":' + Json.Quote (program) + ',"cwd":' + Json.Quote (folder) ;
+  IF NOT IsGdb () AND NOT Text.Eq (scripts, '') AND Io.Exists (scripts + '/m9_lldb.py') THEN
+    args := args + ',"initCommands":[' + Json.Quote ('command script import ' + scripts + '/m9_lldb.py') + ']'
+  END ;
+  Send ('launch', args + '}', 'launch', 0)
+EXCEPT
+| ValueRange : Work.Told ('a name that is not UTF-8')
+END Launch ;
+
+PROCEDURE Event (doc: PTR Json.Node) RAISES Gui.GuiError, Json.ParseError =
+VAR
+  name, s : STR ;
+  i : I64 ;
+BEGIN
+  name := Json.PathStr (doc, '$.event', '') ;
+  IF Text.Eq (name, 'initialized') THEN
+    (* the breakpoints of every file, then the program may run *)
+    FOR i := 0 TO nb - 1 DO
+      IF First (i) THEN SendBreaks (breaks[i].path) END
+    END ;
+    Send ('configurationDone', '{}', 'configurationDone', 0)
+  ELSIF Text.Eq (name, 'stopped') THEN
+    stopped := TRUE ;
+    thread := Num (doc, '$.body.threadId') ;
+    Said ('stopped: ' + Json.PathStr (doc, '$.body.reason', '')) ;
+    Send ('stackTrace', $'{"threadId":${thread}}', 'stackTrace', 0)
+  ELSIF Text.Eq (name, 'continued') THEN Going ()
+  ELSIF Text.Eq (name, 'output') THEN
+    s := Json.PathStr (doc, '$.body.category', '') ;
+    IF Text.Eq (s, 'stdout') OR Text.Eq (s, 'stderr') THEN Shown (Json.PathStr (doc, '$.body.output', '')) END
+  ELSIF Text.Eq (name, 'exited') THEN
+    i := Num (doc, '$.body.exitCode') ;
+    Said ($'exited ${i}') ;
+    Work.Told ($'${Base (program)} ended with ${i}')
+  ELSIF Text.Eq (name, 'terminated') THEN
+    Going () ;
+    IF NOT ending THEN ending := TRUE ; Send ('disconnect', '{}', 'disconnect', 0) END
+  END
+EXCEPT
+| IndexError : Said ('an event out of place')
+END Event ;
+
+(* the first breakpoint of its file *)
+PROCEDURE First (i: I64) : BOOL RAISES IndexError =
+VAR
+  j : I64 ;
+BEGIN
+  FOR j := 0 TO i - 1 DO IF Text.Eq (breaks[j].path, breaks[i].path) THEN RETURN FALSE END END ;
+  RETURN TRUE
+END First ;
+
+PROCEDURE SendBreaks (RO path: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  d : PTR DynStr.DString ;
+  i, n : I64 ;
+BEGIN
+  d := DynStr.New (scratch) ;
+  DynStr.Append (d, '{"source":{"path":' + Json.Quote (path) + '},"breakpoints":[') ;
+  n := 0 ;
+  FOR i := 0 TO nb - 1 DO
+    IF Text.Eq (breaks[i].path, path) THEN
+      IF n > 0 THEN DynStr.AppendChar (d, ',') END ;
+      DynStr.Append (d, $'{"line":${breaks[i].row}}') ;
+      n := n + 1
+    END
+  END ;
+  DynStr.Append (d, ']}') ;
+  Send ('setBreakpoints', DynStr.View (d), 'setBreakpoints', 0)
+EXCEPT
+| IndexError : Said ('a breakpoint out of place')
+END SendBreaks ;
+
+(* the program runs again: no line is held, the pages are empty *)
+PROCEDURE Going () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  was : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  stopped := FALSE ;
+  (* the keyboard back to the editor, not in a list about to be emptied *)
+  IF Work.EditOf (Work.FrontPath ()) >= 0 THEN Gui.Focus (Work.EditOf (Work.FrontPath ())) END ;
+  was := stopPath ;
+  stopPath := '' ; stopLine := 0 ;
+  IF NOT Text.Eq (was, '') THEN Shade (was) END ;
+  nf := 0 ; nv := 0 ;
+  Fill (ui.Stack, '') ;
+  Fill (ui.Vars, '')
+END Going ;
+
+(* ---- the stack ---- *)
+
+PROCEDURE Framed (doc: PTR Json.Node) RAISES Gui.GuiError, Json.ParseError, Json.TypeMismatch =
+VAR
+  scratch : POOL ;
+  ui : MainUi.Ui ;
+  d : PTR DynStr.DString ;
+  f : PTR Json.Node ;
+  i, n : I64 ;
+  line : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  nf := 0 ;
+  d := DynStr.New (scratch) ;
+  IF Json.Path (doc, '$.body.stackFrames') IS SOME list THEN
+    n := Json.Count (list) ;
+    IF n > MostFrames THEN n := MostFrames END ;
+    FOR i := 0 TO n - 1 DO
+      f := Json.Item (list, i) ;
+      frames[nf] := Frame (Num (f, '$.id'), Num (f, '$.line'), Text.Keep (pool, Pretty (Json.PathStr (f, '$.name', ''))),
+                           Text.Keep (pool, Json.PathStr (f, '$.source.path', ''))) ;
+      line := $'${frames[nf].name}   ${Base (frames[nf].path)}:${frames[nf].line}' ;
+      IF nf > 0 THEN DynStr.AppendChar (d, 0AC) END ;
+      DynStr.Append (d, line) ;
+      Said ('frame ' + line) ;
+      nf := nf + 1
+    END
+  END ;
+  Fill (ui.Stack, DynStr.View (d)) ;
+  IF nf > 0 THEN Choose (0) END
+EXCEPT
+| IndexError : Said ('a call out of place')
+END Framed ;
+
+(* Choose turns to call i: its line opened and shaded, its variables asked *)
+PROCEDURE Choose (i: I64) RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  was : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  chosen := i ;
+  Gui.SetNumber (ui.Stack, Gui.Prop.ItemIndex, i) ;
+  was := stopPath ;
+  stopPath := frames[i].path ; stopLine := frames[i].line ;
+  IF NOT Text.Eq (was, '') AND NOT Text.Eq (was, stopPath) THEN Shade (was) END ;
+  IF NOT Text.Eq (stopPath, '') AND Io.Exists (stopPath) THEN
+    Work.Open (stopPath) ;
+    Work.GoTo (stopLine, 1) ;
+    Shade (stopPath)
+  END ;
+  Said ($'at ${frames[i].name} ${Base (stopPath)}:${stopLine}') ;
+  Gui.SetNumber (ui.Below, Gui.Prop.ActivePage, ui.VarsPage) ;
+  nv := 0 ;
+  Fill (ui.Vars, '') ;
+  Send ('scopes', $'{"frameId":${frames[i].id}}', 'scopes', 0)
+EXCEPT
+| IndexError : Said ('no such call')
+| ValueRange : Said ('a name that is not UTF-8')
+END Choose ;
+
+PROCEDURE FrameChosen () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  i : I64 ;
+BEGIN
+  ui := MainUi.Get () ;
+  i := Gui.GetNumber (ui.Stack, Gui.Prop.ItemIndex) ;
+  IF stopped AND i >= 0 AND i < nf AND i # chosen THEN Choose (i) END
+END FrameChosen ;
+
+(* ---- the variables ---- *)
+
+PROCEDURE Scoped (doc: PTR Json.Node) RAISES Gui.GuiError, Json.ParseError, Json.TypeMismatch =
+VAR
+  s : PTR Json.Node ;
+  i, ref : I64 ;
+BEGIN
+  IF Json.Path (doc, '$.body.scopes') IS SOME list THEN
+    FOR i := 0 TO Json.Count (list) - 1 DO
+      s := Json.Item (list, i) ;
+      (* the machine's registers are not the program's *)
+      ref := Num (s, '$.variablesReference') ;
+      IF NOT Text.Eq (Json.PathStr (s, '$.name', ''), 'Registers') AND ref > 0 THEN
+        Send ('variables', $'{"variablesReference":${ref}}', 'variables', -1)
+      END
+    END
+  END
+EXCEPT
+| IndexError : Said ('a scope out of place')
+END Scoped ;
+
+(* the runtime's own, left out at the top: its locals, and m9 with a
+   letter and a number (m9v3, m9s0: its values and its strings) *)
+PROCEDURE Theirs (RO name: STR) : BOOL =
+VAR
+  i : I64 ;
+BEGIN
+  IF Text.OneOf (name, Runtime) THEN RETURN TRUE END ;
+  IF NOT Text.StartsWith (name, 'm9') OR Text.BLen (name) < 3 THEN RETURN FALSE END ;
+  IF NOT ('a' <= Text.BAt (name, 2) AND Text.BAt (name, 2) <= 'z') THEN RETURN FALSE END ;
+  FOR i := 3 TO Text.BLen (name) - 1 DO
+    IF NOT ('0' <= Text.BAt (name, i) AND Text.BAt (name, i) <= '9') THEN RETURN FALSE END
+  END ;
+  RETURN TRUE
+EXCEPT
+| IndexError : RETURN FALSE
+END Theirs ;
+
+(* a module's variable as M9 names it: Sample__k is Sample.k *)
+PROCEDURE Named (RO name: STR) : STR =
+VAR
+  at : I64 ;
+BEGIN
+  at := Text.Find (name, '__') ;
+  IF at <= 0 OR at + 2 >= Text.BLen (name) THEN RETURN name END ;
+  RETURN SLICE (name, 0, at) + '.' + SLICE (name, at + 2, Text.BLen (name) - at - 2)
+EXCEPT
+| IndexError : RETURN name
+END Named ;
+
+(* Listed puts the members a variables request answered under their
+   parent, at (-1: at the top, after those there) *)
+PROCEDURE Listed (doc: PTR Json.Node ; at: I64) RAISES Gui.GuiError, Json.ParseError, Json.TypeMismatch =
+VAR
+  v : PTR Json.Node ;
+  i, j, n, depth, put : I64 ;
+  name : STR ;
+BEGIN
+  IF Json.Path (doc, '$.body.variables') IS NONE THEN RETURN END ;
+  IF at >= nv THEN RETURN END ;
+  depth := 0 ; put := nv ;
+  IF at >= 0 THEN depth := vars[at].depth + 1 ; put := at + 1 END ;
+  IF Json.Path (doc, '$.body.variables') IS SOME list THEN
+    n := Json.Count (list) ;
+    FOR i := 0 TO n - 1 DO
+      v := Json.Item (list, i) ;
+      name := Json.PathStr (v, '$.name', '') ;
+      IF nv < MostVars AND (depth > 0 OR NOT Theirs (name)) THEN
+        FOR j := nv TO put + 1 BY -1 DO vars[j] := vars[j - 1] END ;
+        vars[put] := Var (depth, Num (v, '$.variablesReference'), Text.Keep (pool, Named (name)),
+                          Text.Keep (pool, Json.PathStr (v, '$.value', '')), FALSE) ;
+        nv := nv + 1 ;
+        put := put + 1
+      END
+    END
+  END ;
+  IF at >= 0 THEN vars[at].open := TRUE END ;
+  ShowVars () ;
+  IF at >= 0 THEN Gui.SetNumber (MainUi.Get ().Vars, Gui.Prop.ItemIndex, at) END
+EXCEPT
+| IndexError : Said ('a variable out of place')
+END Listed ;
+
+PROCEDURE ShowVars () RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  ui : MainUi.Ui ;
+  d : PTR DynStr.DString ;
+  i, k : I64 ;
+  line : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  d := DynStr.New (scratch) ;
+  FOR i := 0 TO nv - 1 DO
+    line := '' ;
+    FOR k := 1 TO vars[i].depth DO line := line + '    ' END ;
+    line := line + vars[i].name + ' = ' + vars[i].value ;
+    IF vars[i].ref > 0 AND NOT vars[i].open THEN line := line + '  ...' END ;
+    IF i > 0 THEN DynStr.AppendChar (d, 0AC) END ;
+    DynStr.Append (d, line) ;
+    Said ('var ' + line)
+  END ;
+  Fill (ui.Vars, DynStr.View (d))
+EXCEPT
+| IndexError : Said ('a variable out of place')
+END ShowVars ;
+
+PROCEDURE Open () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  i, j, gone : I64 ;
+BEGIN
+  ui := MainUi.Get () ;
+  i := Gui.GetNumber (ui.Vars, Gui.Prop.ItemIndex) ;
+  IF NOT stopped OR i < 0 OR i >= nv OR vars[i].ref = 0 THEN RETURN END ;
+  IF vars[i].open THEN
+    (* closed: its members go *)
+    gone := 0 ;
+    WHILE i + 1 + gone < nv AND vars[i + 1 + gone].depth > vars[i].depth DO gone := gone + 1 END ;
+    FOR j := i + 1 TO nv - 1 - gone DO vars[j] := vars[j + gone] END ;
+    nv := nv - gone ;
+    vars[i].open := FALSE ;
+    ShowVars () ;
+    Gui.SetNumber (ui.Vars, Gui.Prop.ItemIndex, i)
+  ELSE
+    Send ('variables', $'{"variablesReference":${vars[i].ref}}', 'variables', i)
+  END
+EXCEPT
+| IndexError : Said ('a variable out of place')
+END Open ;
+
+(* ---- going on ---- *)
+
+PROCEDURE Continue () RAISES Gui.GuiError =
+BEGIN
+  IF NOT Stopped () THEN RETURN END ;
+  Going () ;
+  Said ('continue') ;
+  Send ('continue', $'{"threadId":${thread}}', 'continue', 0)
+END Continue ;
+
+PROCEDURE Step (how: How) RAISES Gui.GuiError =
+VAR
+  command : STR ;
+BEGIN
+  IF NOT Stopped () THEN RETURN END ;
+  CASE how OF
+  | Over : command := 'next'
+  | Into : command := 'stepIn'
+  | Out : command := 'stepOut'
+  END ;
+  Going () ;
+  Said (command) ;
+  Send (command, $'{"threadId":${thread}}', command, 0)
+END Step ;
+
+PROCEDURE Stop () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+BEGIN
+  IF NOT active THEN RETURN END ;
+  ui := MainUi.Get () ;
+  IF ending THEN Gui.Stop (ui.Debugger) ; RETURN END ;
+  ending := TRUE ;
+  Said ('stop') ;
+  Work.Told ('stopping the debugger') ;
+  Send ('disconnect', '{"terminateDebuggee":true}', 'disconnect', 0)
+END Stop ;
+
+PROCEDURE Ended () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+BEGIN
+  ui := MainUi.Get () ;
+  active := FALSE ;
+  Going () ;
+  Said ('ended') ;
+  Work.Told ('the debugger ended')
+END Ended ;
+
+(* ---- breakpoints ---- *)
+
+PROCEDURE Toggle () RAISES Gui.GuiError =
+VAR
+  path : STR ;
+  row, i : I64 ;
+BEGIN
+  path := Work.FrontPath () ;
+  row := Work.FrontRow () ;
+  IF Text.Eq (path, '') OR row < 1 THEN RETURN END ;
+  i := 0 ;
+  WHILE i < nb AND NOT (breaks[i].row = row AND Text.Eq (breaks[i].path, path)) DO i := i + 1 END ;
+  IF i < nb THEN
+    breaks[i] := breaks[nb - 1] ; nb := nb - 1 ;
+    Said ($'breakpoint off ${Base (path)}:${row}')
+  ELSIF nb < MostBreaks THEN
+    breaks[nb] := Break (Text.Keep (pool, path), row) ; nb := nb + 1 ;
+    Said ($'breakpoint on ${Base (path)}:${row}')
+  ELSE Work.Told ('too many breakpoints') ; RETURN
+  END ;
+  Shade (path) ;
+  IF active THEN SendBreaks (path) END
+EXCEPT
+| IndexError : Said ('a breakpoint out of place')
+END Toggle ;
+
+PROCEDURE Shade (RO path: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  lines : SLICE OF Gui.Shaded ;
+  e, i, n : I64 ;
+  told : STR ;
+BEGIN
+  e := Work.EditOf (path) ;
+  IF e < 0 THEN RETURN END ;
+  lines := NEW (scratch, Gui.Shaded, nb + 1) ;
+  n := 0 ;
+  told := '' ;
+  FOR i := 0 TO nb - 1 DO
+    IF Text.Eq (breaks[i].path, path) THEN
+      lines[n] := Gui.Shaded (breaks[i].row, Gui.Shade.Breakpoint) ; n := n + 1 ;
+      told := told + $', ${breaks[i].row} breakpoint'
+    END
+  END ;
+  IF stopped AND Text.Eq (stopPath, path) AND stopLine > 0 THEN
+    lines[n] := Gui.Shaded (stopLine, Gui.Shade.Stopped) ; n := n + 1 ;
+    told := told + $', ${stopLine} stopped'
+  END ;
+  Gui.SetShades (e, SLICE (lines, 0, n)) ;
+  IF Text.BLen (told) > 2 THEN told := SLICE (told, 2, Text.BLen (told) - 2) ELSE told := 'none' END ;
+  Said ('shades ' + Base (path) + ': ' + told)
+EXCEPT
+| IndexError : Said ('a line out of place')
+END Shade ;
+
+BEGIN
+  breaks := NEW (pool, Break, MostBreaks) ;
+  frames := NEW (pool, Frame, MostFrames) ;
+  vars := NEW (pool, Var, MostVars + 1) ;
+  waits := NEW (pool, Wait, MostWaits) ;
+  nb := 0 ; nf := 0 ; nv := 0 ; nw := 0 ;
+  seq := 0 ; thread := 0 ; chosen := 0 ;
+  active := FALSE ; stopped := FALSE ; ending := FALSE ;
+  buf := '' ; program := '' ; folder := '' ; scripts := '' ; adapter := '' ;
+  stopPath := '' ; stopLine := 0
+END Debug.

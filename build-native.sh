@@ -6,6 +6,10 @@
 # PROG.form is a form file, and PROG.project names several: m9form writes
 # their program first, beside it.
 # M9STUDIO_OUT names another folder than build/.
+# M9STUDIO_DEBUG=1 builds for a debugger: m9c -g (m9 0.34.1 or later gives
+# each statement its own line), the runtime with -g and M9_DEBUG (where
+# m9_raised is), the link with -g.  The IDE's Debug builds so, in a
+# folder of its own.
 # It needs m9c, gcc, Free Pascal and the LCL for GTK 3, which no
 # distribution has: tools/lcl.sh builds it in build/lazarus, from Lazarus
 # 4.8 (Debian and Ubuntu: fp-compiler fp-units-misc libgtk-3-dev git).
@@ -45,8 +49,11 @@ fi
 CC=${CC:-gcc}
 LIB=$HERE/build/native; OUT=${M9STUDIO_OUT:-$HERE/build}/native; mkdir -p "$LIB" "$OUT/$NAME.d"
 
+G=; RTG=-O2
+[ -z "${M9STUDIO_DEBUG:-}" ] || { G=-g; RTG="-O0 -g -DM9_DEBUG"; }
 cd "$OUT/$NAME.d"
-"$M9C" -I "$HERE/src" --make --dev -c "$SRC"
+# shellcheck disable=SC2086
+"$M9C" -I "$HERE/src" --make --dev $G -c "$SRC"
 library "$SRC"
 links "$SRC"
 cd "$HERE"
@@ -86,9 +93,10 @@ cmp -s "$LIB/lib$GUI.$SO" "$OUT/lib$GUI.$SO" ||
   { cp "$LIB/lib$GUI.$SO" "$OUT/new.$$"; mv "$OUT/new.$$" "$OUT/lib$GUI.$SO"; }
 
 cd "$OUT/$NAME.d"
-[ m9rt.o -nt "$M9RUNTIME/m9rt.c" ] || "$CC" -O2 -w -c "$M9RUNTIME/m9rt.c" -iquote "$M9RUNTIME" -o m9rt.o
 # shellcheck disable=SC2086
-"$CC" ./*.o $LINKS -iquote "$M9RUNTIME" -L"$OUT" -l$GUI -lpthread -lm "$RPATH" -o "$OUT/$NAME"
+[ m9rt.o -nt "$M9RUNTIME/m9rt.c" ] || "$CC" $RTG -w -c "$M9RUNTIME/m9rt.c" -iquote "$M9RUNTIME" -o m9rt.o
+# shellcheck disable=SC2086
+"$CC" $G ./*.o $LINKS -iquote "$M9RUNTIME" -L"$OUT" -l$GUI -lpthread -lm "$RPATH" -o "$OUT/$NAME"
 pictures "$SRC" "$OUT"
 mapfiles "$SRC" "$OUT"
 echo "build-native.sh: built $OUT/$NAME"
