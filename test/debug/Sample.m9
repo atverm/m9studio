@@ -1,0 +1,24 @@
+MODULE Sample ;
+
+(* Sample is the program test/debug.sh debugs.  The gate finds its lines
+   by the marks in the comments: a breakpoint goes on "twice", a step
+   over goes to "back", and so on.  Do not move a mark without the gate. *)
+
+IMPORT Io ;
+
+PROCEDURE Twice (n: I64) : I64 =  (* mark: heading *)
+VAR
+  m : I64 ;
+BEGIN                          (* mark: begin *)
+  m := n * 2 ;                 (* mark: twice *)
+  RETURN m                     (* mark: back *)
+END Twice ;
+
+VAR
+  k, j : I64 ;
+
+BEGIN
+  k := Twice (21) ;            (* mark: first *)
+  j := Twice (k) ;             (* mark: second *)
+  Io.WriteLine ($'k ${k} j ${j}')
+END Sample.
