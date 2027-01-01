@@ -27,7 +27,14 @@ STATEFUL DEFINITION MODULE Assist ;
    protocol, on with --permission-prompt-tool stdio; the IDE says
    initialize first; seen so with the real claude 2.1.358): the pane shows the tool and
    its change, the old and the new lines, and Allow or Deny goes back as
-   the control_response.  Nothing is written without the user's Allow. *)
+   the control_response.  Nothing is written without the user's Allow.
+
+   While Claude works, a line above the question says what it is doing
+   and for how long: thinking, writing, the tool it runs and on what,
+   waiting for an Allow; at the end how long it took and how many tools
+   it used.  Its text shows as it is written (--include-partial-messages:
+   the stream's text deltas), in Markdown's inks once the message is
+   whole.  Under each tool its outcome: ok, or the error's first line. *)
 
 IMPORT Gui ;
 
@@ -47,7 +54,14 @@ PROCEDURE Answer (allow: BOOL) RAISES Gui.GuiError ;
      the user allows it or does not. *)
 
 PROCEDURE Ask (RO folder: STR) RAISES Gui.GuiError ;
-  (* Ask sends the Question's text, starting claude in folder first. *)
+  (* Ask sends the Question's text, starting claude in folder first.
+     While Claude works on a question, the next one waits in its field. *)
+PROCEDURE Send (RO folder: STR) RAISES Gui.GuiError ;
+  (* Send is the Ask button: it asks, or while Claude works it is Stop. *)
+PROCEDURE Stop () RAISES Gui.GuiError ;
+  (* Stop interrupts Claude's turn (the Agent SDK's interrupt request).
+     The conversation stays: the next question goes on with it. A claude
+     that has not stopped after 5 seconds is ended. *)
 PROCEDURE Heard () RAISES Gui.GuiError ;
   (* Heard reads what claude wrote. *)
 PROCEDURE Ended () RAISES Gui.GuiError ;
@@ -66,12 +80,16 @@ IMPORT Json ;
 IMPORT Markdown ;
 IMPORT System ;
 IMPORT Text ;
+IMPORT Time ;
 IMPORT MainUi ;
 IMPORT Work ;
 
 CONST
   Skills = ['m9', 'm9-lookup', 'oracles-gates', 'm9studio'] ;
   Mark = '.m9studio' ;            (* in a skill's folder the Studio put there *)
+  Edits = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] ;
+  Searches = ['Grep', 'Glob'] ;
+  Patience = 5.0 ;                (* seconds a Stop waits before claude is ended *)
 
 TYPE
   Account = (Unknown, Missing, LoggedOut, LoggedIn) ;
@@ -91,6 +109,14 @@ VAR
   rows : I64 ;                   (* the conversation's lines so far *)
   inks : SLICE OF Gui.Span ;     (* its Markdown, as the CodeEdit colours it *)
   inked : I64 ;
+  busy : BOOL ;                  (* Claude works on a question *)
+  stopping, forced : BOOL ;      (* Stop pressed; claude ended by force *)
+  stops : I64 ;                  (* the interrupts sent, for their ids *)
+  since, stopAt : Time.Instant ; (* the question sent; Stop pressed *)
+  doing : STR ;                  (* what the line above the question says *)
+  used : I64 ;                   (* the tools Claude used on this question *)
+  liveOn : BOOL ;                (* Claude's text shows as it is written *)
+  live, liveBase : STR ;         (* that text so far; the conversation before it *)
 
 PROCEDURE Named (k: Markdown.Ink) : STR =
 BEGIN
@@ -176,6 +202,174 @@ BEGIN
   END
 END Show ;
 
+(* Inked shows one line in one ink: a tool's error in code's Wrong. *)
+PROCEDURE Inked (RO line: STR ; ink: Gui.Ink) RAISES Gui.GuiError =
+VAR
+  more : SLICE OF Gui.Span ;
+  i : I64 ;
+BEGIN
+  IF inked + 1 > LEN (inks) THEN
+    more := NEW (pool, Gui.Span, 2 * inked + 64) ;
+    FOR i := 0 TO inked - 1 DO more[i] := inks[i] END ;
+    inks := more
+  END ;
+  inks[inked] := Gui.Span (rows + 1, 1, Text.CpCount (line), ink) ;
+  inked := inked + 1 ;
+  Show (line)
+EXCEPT
+| IndexError : Show (line)
+END Inked ;
+
+(* the whole seconds since a, as the line above the question shows them *)
+PROCEDURE Seconds (a: Time.Instant) : STR =
+VAR
+  s : F64 ;
+BEGIN
+  s := Time.Elapsed (a, Time.Now ()) ;
+  RETURN $'${s:.0}'
+END Seconds ;
+
+(* Status says what Claude is doing now; the tests hear it when it
+   changes, without the seconds *)
+PROCEDURE Status (RO text: STR) RAISES Gui.GuiError =
+BEGIN
+  IF NOT Text.Eq (text, doing) THEN
+    doing := Text.Keep (pool, text) ;
+    Said ('status: ' + text)
+  END ;
+  Tick ()
+END Status ;
+
+(* Tick counts the seconds on the line above the question, and ends a
+   claude that a Stop did not stop *)
+PROCEDURE Tick () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+BEGIN
+  IF NOT busy THEN RETURN END ;
+  ui := MainUi.Get () ;
+  Gui.SetText (ui.Doing, $'${doing} (${Seconds (since)} s)') ;
+  IF stopping AND NOT forced AND running AND (Time.Elapsed (stopAt, Time.Now ()) > Patience) THEN
+    forced := TRUE ;
+    Said ('status: claude did not stop: ended') ;
+    Gui.Stop (ui.Claude)
+  END
+END Tick ;
+
+(* Finish ends the question's turn: how it ended, how long it took, and
+   how many tools it used *)
+PROCEDURE Finish (RO how: STR) RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  count : STR ;
+BEGIN
+  ui := MainUi.Get () ;
+  busy := FALSE ;
+  stopping := FALSE ;
+  count := '' ;
+  IF used = 1 THEN count := ', 1 tool' ELSIF used > 1 THEN count := $', ${used} tools' END ;
+  Gui.SetText (ui.Doing, $'${how} in ${Seconds (since)} s${count}') ;
+  Said ('status: ' + how + count) ;
+  doing := '' ;
+  Gui.SetText (ui.SendButton, 'Ask')
+END Finish ;
+
+PROCEDURE Send (RO folder: STR) RAISES Gui.GuiError =
+BEGIN
+  IF busy THEN Stop () ELSE Ask (folder) END
+END Send ;
+
+PROCEDURE Stop () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+BEGIN
+  IF NOT busy OR stopping THEN RETURN END ;
+  ui := MainUi.Get () ;
+  (* a tool waiting for its Allow is denied first *)
+  IF NOT Text.Eq (pending, '') THEN Answer (FALSE) END ;
+  stopping := TRUE ;
+  stopAt := Time.Now () ;
+  stops := stops + 1 ;
+  IF running THEN
+    Gui.Feed (ui.Claude, $'{"type":"control_request","request_id":"m9studio_stop_${stops}","request":{"subtype":"interrupt"}}' + 0AC)
+  END ;
+  Status ('Stopping')
+END Stop ;
+
+(* what a tool does, said short: the line above the question *)
+PROCEDURE Doing (RO name: STR ; b: PTR Json.Node) : STR RAISES Json.ParseError =
+VAR
+  about : STR ;
+BEGIN
+  about := About (b) ;
+  IF Text.BLen (about) > 60 THEN about := SLICE (about, 0, 57) + '...' END ;
+  IF Text.Eq (name, 'Bash') THEN RETURN 'Running ' + about
+  ELSIF Text.OneOf (name, Edits) THEN RETURN 'Editing ' + about
+  ELSIF Text.Eq (name, 'Read') THEN RETURN 'Reading ' + about
+  ELSIF Text.OneOf (name, Searches) THEN RETURN 'Searching for ' + about
+  ELSIF Text.StartsWith (name, 'mcp__m9studio__') THEN RETURN 'Asking M9 Studio: ' + SLICE (name, 15, Text.BLen (name) - 15)
+  END ;
+  RETURN 'Using ' + name
+EXCEPT
+| IndexError : RETURN 'Using ' + name
+END Doing ;
+
+(* a tool's outcome, under its line: ok, or the first line of its error *)
+PROCEDURE Outcome (b: PTR Json.Node) RAISES Gui.GuiError, Json.ParseError =
+VAR
+  failed : BOOL ;
+  said : STR ;
+  lines : SLICE OF STR ;
+BEGIN
+  failed := FALSE ;
+  IF Json.Path (b, '$.is_error') IS SOME e THEN failed := Json.AsBool (e) END ;
+  IF NOT failed THEN Show ('  -> ok') ; RETURN END ;
+  (* a tool cut off by Stop: claude's own words for it say the user
+     refused it, and then correct that *)
+  IF stopping THEN Show ('  -> stopped') ; RETURN END ;
+  said := Json.PathStr (b, '$.content', '') ;
+  IF Text.Eq (said, '') THEN said := Json.PathStr (b, '$.content[0].text', '') END ;
+  lines := Text.Split (Text.Trim (said), 0AC) ;
+  said := '' ;
+  IF LEN (lines) > 0 THEN said := Text.Trim (lines[0]) END ;
+  IF Text.BLen (said) > 100 THEN said := SLICE (said, 0, 97) + '...' END ;
+  Inked ('  -> error: ' + said, Gui.Ink.Wrong)
+EXCEPT
+| Json.TypeMismatch : Show ('  -> ok')
+| IndexError, ValueRange : Inked ('  -> error', Gui.Ink.Wrong)
+END Outcome ;
+
+(* Written shows Claude's text as it comes, before its message is whole *)
+PROCEDURE Written (RO piece: STR) RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+BEGIN
+  ui := MainUi.Get () ;
+  IF NOT liveOn THEN
+    liveBase := Text.Keep (pool, Gui.GetText (ui.Talk)) ;
+    live := '' ;
+    liveOn := TRUE
+  END ;
+  live := Text.Keep (pool, live + piece) ;
+  Gui.SetText (ui.Talk, liveBase + 'claude: ' + live + 0AC) ;
+  Said ('writing: ' + Text.Replace (live, '' + 0AC, ' '))
+END Written ;
+
+(* Whole puts the conversation back as it was before the text that came
+   in pieces: the whole message is shown next, in its inks *)
+PROCEDURE Whole () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+BEGIN
+  IF NOT liveOn THEN RETURN END ;
+  ui := MainUi.Get () ;
+  Gui.SetText (ui.Talk, liveBase) ;
+  liveOn := FALSE ;
+  (* for the tests: the conversation holds only its counted lines again *)
+  IF Text.CountChar (Gui.GetText (ui.Talk), 0AC) = rows THEN Said ('whole: the pieces taken out')
+  ELSE Said ('whole: the pieces are still there') END
+END Whole ;
+
 PROCEDURE Ask (RO folder: STR) RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
@@ -185,7 +379,7 @@ BEGIN
   ui := MainUi.Get () ;
   talks := NOT Text.Eq (Io.Env (scratch, 'M9IDE_TALK'), '') ;
   q := Text.Trim (Gui.GetText (ui.Question)) ;
-  IF Text.Eq (q, '') THEN RETURN END ;
+  IF Text.Eq (q, '') OR busy THEN RETURN END ;
   IF NOT told THEN
     Show ('What you ask here, and what Claude reads of your files, goes to Anthropic, as all Claude Code does.') ;
     told := TRUE
@@ -211,7 +405,7 @@ BEGIN
        by can_use_tool on its stream; without it -p refuses edits itself
        (seen with Claude Code 2.1.358, 2026-12-29) *)
     params := Text.Join (['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-                          '--permission-prompt-tool', 'stdio'], '' + 0AC) ;
+                          '--permission-prompt-tool', 'stdio', '--include-partial-messages'], '' + 0AC) ;
     (* the IDE's own tools (ClaudeTools, beside the IDE), which change
        nothing and so are allowed without asking *)
     tools := Folder (Text.Replace (System.ExecutableUtf (scratch), '\', '/')) + 'ClaudeTools' ;
@@ -239,7 +433,15 @@ BEGIN
     (* the IDE is the host that answers claude's questions before a tool *)
     Gui.Feed (ui.Claude, '{"type":"control_request","request_id":"m9studio_init","request":{"subtype":"initialize","hooks":null}}' + 0AC)
   END ;
-  Gui.Feed (ui.Claude, '{"type":"user","message":{"role":"user","content":[{"type":"text","text":' + Json.Quote (q) + '}]}}' + 0AC)
+  Gui.Feed (ui.Claude, '{"type":"user","message":{"role":"user","content":[{"type":"text","text":' + Json.Quote (q) + '}]}}' + 0AC) ;
+  busy := TRUE ;
+  since := Time.Now () ;
+  used := 0 ;
+  stopping := FALSE ;
+  forced := FALSE ;
+  doing := '' ;
+  Gui.SetText (ui.SendButton, 'Stop') ;
+  Status ('Claude is thinking')
 EXCEPT
 | ValueRange : Show ('the environment has a name that is not UTF-8')
 END Ask ;
@@ -274,17 +476,48 @@ BEGIN
       FOR i := 0 TO Json.Count (blocks) - 1 DO
         b := Json.Item (blocks, i) ;
         s := Json.PathStr (b, '$.type', '') ;
-        IF Text.Eq (s, 'text') THEN Wrote (Json.PathStr (b, '$.text', ''))
-        ELSIF Text.Eq (s, 'tool_use') THEN Show ('  [' + Json.PathStr (b, '$.name', '') + ' ' + About (b) + ']') END
+        IF Text.Eq (s, 'text') THEN Whole () ; Wrote (Json.PathStr (b, '$.text', ''))
+        ELSIF Text.Eq (s, 'tool_use') THEN
+          Show ('  [' + Json.PathStr (b, '$.name', '') + ' ' + About (b) + ']') ;
+          used := used + 1 ;
+          IF busy AND NOT stopping THEN Status (Doing (Json.PathStr (b, '$.name', ''), b)) END
+        END
       END
     END
+  ELSIF Text.Eq (kind, 'stream_event') THEN
+    (* the message as it is made: what kind of block starts, and the
+       pieces of its text *)
+    s := Json.PathStr (doc, '$.event.type', '') ;
+    IF Text.Eq (s, 'content_block_start') AND busy AND NOT stopping THEN
+      s := Json.PathStr (doc, '$.event.content_block.type', '') ;
+      IF Text.Eq (s, 'thinking') THEN Status ('Claude is thinking')
+      ELSIF Text.Eq (s, 'text') THEN Status ('Claude is writing') END
+    ELSIF Text.Eq (s, 'content_block_delta') AND Text.Eq (Json.PathStr (doc, '$.event.delta.type', ''), 'text_delta') THEN
+      Written (Json.PathStr (doc, '$.event.delta.text', ''))
+    END
+  ELSIF Text.Eq (kind, 'user') THEN
+    (* the tools' results, as claude hands them back to the model *)
+    IF Json.Path (doc, '$.message.content') IS SOME blocks THEN
+      FOR i := 0 TO Json.Count (blocks) - 1 DO
+        b := Json.Item (blocks, i) ;
+        IF Text.Eq (Json.PathStr (b, '$.type', ''), 'tool_result') THEN Outcome (b) END
+      END
+    END ;
+    IF busy AND NOT stopping THEN Status ('Claude is thinking') END
   ELSIF Text.Eq (kind, 'control_request') AND Text.Eq (Json.PathStr (doc, '$.request.subtype', ''), 'can_use_tool') THEN
-    Asked (doc)
+    Asked (doc) ;
+    IF busy AND NOT stopping THEN Status ('Waiting for your Allow') END
   ELSIF Text.Eq (kind, 'result') THEN
     s := Json.PathStr (doc, '$.session_id', '') ;
     IF NOT Text.Eq (s, '') THEN session := Text.Keep (pool, s) END ;
-    IF Text.Eq (Json.PathStr (doc, '$.subtype', ''), 'success') THEN Show ('(done)')
-    ELSE Show ('(it ended with an error: ' + Json.PathStr (doc, '$.subtype', '') + ')') END
+    (* text that came in pieces and never as a whole message stays *)
+    liveOn := FALSE ;
+    IF stopping THEN Finish ('Stopped') ; Show ('(stopped)')
+    ELSIF Text.Eq (Json.PathStr (doc, '$.subtype', ''), 'success') THEN Finish ('Done') ; Show ('(done)')
+    ELSE
+      Finish ('Ended with an error') ;
+      Show ('(it ended with an error: ' + Json.PathStr (doc, '$.subtype', '') + ')')
+    END
   END
 EXCEPT
 | Json.ParseError (a, b2) : Show ('  ' + line)
@@ -319,6 +552,10 @@ BEGIN
   Heard () ;
   IF NOT Text.Eq (partial, '') THEN Line (partial) ; partial := '' END ;
   running := FALSE ;
+  liveOn := FALSE ;
+  IF busy THEN
+    IF stopping THEN Finish ('Stopped') ; Show ('(stopped)') ELSE Finish ('Claude Code ended') END
+  END ;
   code := Gui.GetNumber (ui.Claude, Gui.Prop.ExitCode) ;
   IF NOT heard THEN
     Show ('claude did not answer (' + Fmt.I64Str (code) + '). Claude Code must be installed and logged in:'
@@ -727,6 +964,7 @@ VAR
   names : SLICE OF STR ;
   i : I64 ;
 BEGIN
+  Tick () ;
   c := Work.Channel () ;
   IF NOT Io.IsDir (c) THEN RETURN END ;
   (* a check asked for, done: its errors *)
@@ -765,5 +1003,14 @@ BEGIN
   told := FALSE ;
   heard := FALSE ;
   partial := '' ;
-  session := ''
+  session := '' ;
+  busy := FALSE ;
+  stopping := FALSE ;
+  forced := FALSE ;
+  stops := 0 ;
+  doing := '' ;
+  used := 0 ;
+  liveOn := FALSE ;
+  live := '' ;
+  liveBase := ''
 END Assist.

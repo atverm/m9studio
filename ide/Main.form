@@ -304,6 +304,17 @@ form Main
         Caption = 'Claude Code'
       end
     end
+    (* what Claude is doing, and for how long: Assist.Tick *)
+    Panel DoingBar
+      Height = 22
+      Align = Bottom
+      BevelOuter = None
+      Label Doing
+        Height = 20
+        Align = Client
+        Caption = 'Ready'
+      end
+    end
     (* Claude asks before a tool changes a file or runs a command *)
     Panel ApproveBar
       Height = 34

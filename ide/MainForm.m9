@@ -398,7 +398,7 @@ END BuilderTerminate ;
 
 PROCEDURE SendButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
-  Assist.Ask (Work.ProjectFolder ())
+  Assist.Send (Work.ProjectFolder ())
 END SendButtonClick ;
 
 PROCEDURE QuestionEditingDone (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =

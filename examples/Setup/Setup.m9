@@ -23,9 +23,9 @@ BEGIN
   | M9cBrowse : WizardForm.M9cBrowseClick (theWizard, c)
   | Wizard, Heading, Bar, Note, WelcomePage, Intro, Licence, FoldersPage,
     InstallLabel, InstallEdit, DataLabel, DataEdit, ProjectsLabel,
-    ProjectsEdit, FoldersHint, OptionsPage, DesktopBox, MenuBox, M9cLabel,
-    M9cEdit, M9cSays, InstallPage, Log, DonePage, StartBox, DoneText,
-    Choosing, M9cOpening, Installer, Starter :
+    ProjectsEdit, FoldersHint, OptionsPage, DesktopBox, MenuBox, DesignerBox,
+    M9cLabel, M9cEdit, M9cSays, InstallPage, Log, DonePage, StartBox,
+    DoneText, Choosing, M9cOpening, Installer, Starter :
   END
 END WizardOnClick ;
 
@@ -37,8 +37,8 @@ BEGIN
     WelcomePage, Intro, Licence, FoldersPage, InstallLabel, InstallEdit,
     InstallBrowse, DataLabel, DataEdit, DataBrowse, ProjectsLabel,
     ProjectsEdit, ProjectsBrowse, FoldersHint, OptionsPage, DesktopBox,
-    MenuBox, M9cLabel, M9cBrowse, M9cSays, InstallPage, Log, DonePage,
-    StartBox, DoneText, Choosing, M9cOpening, Installer, Starter :
+    MenuBox, DesignerBox, M9cLabel, M9cBrowse, M9cSays, InstallPage, Log,
+    DonePage, StartBox, DoneText, Choosing, M9cOpening, Installer, Starter :
   END
 END WizardOnChange ;
 
@@ -51,8 +51,8 @@ BEGIN
     WelcomePage, Intro, Licence, FoldersPage, InstallLabel, InstallEdit,
     InstallBrowse, DataLabel, DataEdit, DataBrowse, ProjectsLabel,
     ProjectsEdit, ProjectsBrowse, FoldersHint, OptionsPage, DesktopBox,
-    MenuBox, M9cLabel, M9cEdit, M9cBrowse, M9cSays, InstallPage, Log,
-    DonePage, StartBox, DoneText, Installer, Starter :
+    MenuBox, DesignerBox, M9cLabel, M9cEdit, M9cBrowse, M9cSays, InstallPage,
+    Log, DonePage, StartBox, DoneText, Installer, Starter :
   END
 END WizardOnAccept ;
 
@@ -64,8 +64,8 @@ BEGIN
     WelcomePage, Intro, Licence, FoldersPage, InstallLabel, InstallEdit,
     InstallBrowse, DataLabel, DataEdit, DataBrowse, ProjectsLabel,
     ProjectsEdit, ProjectsBrowse, FoldersHint, OptionsPage, DesktopBox,
-    MenuBox, M9cLabel, M9cEdit, M9cBrowse, M9cSays, InstallPage, Log,
-    DonePage, StartBox, DoneText, Choosing, M9cOpening, Starter :
+    MenuBox, DesignerBox, M9cLabel, M9cEdit, M9cBrowse, M9cSays, InstallPage,
+    Log, DonePage, StartBox, DoneText, Choosing, M9cOpening, Starter :
   END
 END WizardOnOutput ;
 
@@ -77,8 +77,8 @@ BEGIN
     WelcomePage, Intro, Licence, FoldersPage, InstallLabel, InstallEdit,
     InstallBrowse, DataLabel, DataEdit, DataBrowse, ProjectsLabel,
     ProjectsEdit, ProjectsBrowse, FoldersHint, OptionsPage, DesktopBox,
-    MenuBox, M9cLabel, M9cEdit, M9cBrowse, M9cSays, InstallPage, Log,
-    DonePage, StartBox, DoneText, Choosing, M9cOpening, Starter :
+    MenuBox, DesignerBox, M9cLabel, M9cEdit, M9cBrowse, M9cSays, InstallPage,
+    Log, DonePage, StartBox, DoneText, Choosing, M9cOpening, Starter :
   END
 END WizardOnEnded ;
 

@@ -14,7 +14,13 @@ Started with --mcp-config, it starts the IDE's own tools (ClaudeTools) as
 claude does, and a question that asks to check uses them: errors and check,
 or check alone when it says "again".  It reports what the IDE answered,
 told short ("1 error, in LineForm.m9.").  A tool that --allowedTools does
-not name it asks for first, so that the IDE would show the question."""
+not name it asks for first, so that the IDE would show the question.
+
+Started with --include-partial-messages (as the IDE starts it), the text of
+its first answer comes in pieces first, as stream events.  A question with
+"slow" in it runs a tool until the host's interrupt, one with "stubborn"
+runs it and never stops (the host ends it), one with "fail" runs a tool
+that fails."""
 import json, os, sys
 
 login = os.environ.get('M9IDE_LOGIN', '')
@@ -32,14 +38,15 @@ if sys.argv[1:] == ['auth', 'login']:
     print('Logged in.')
     sys.exit(0)
 
-want = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio']
+want = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio',
+        '--include-partial-messages']
 args = sys.argv[1:]
-if args[:8] != want:
+if args[:9] != want:
     print ('claude.py: not started as claude is: ' + ' '.join (args), file = sys.stderr)
     sys.exit (2)
 # --mcp-config JSON (the IDE's own tools, an MCP server), --allowedTools
 # NAMES (a tool so named is used without asking), --resume SESSION
-config, allowed, rest = None, [], args[8:]
+config, allowed, rest = None, [], args[9:]
 while rest:
     # a file, as M9 Studio gives it: Windows takes the quotes out of JSON
     # given inline, so the stand-in takes only a file
@@ -55,6 +62,8 @@ while rest:
         sys.exit (2)
     rest = rest[2:]
 def say (o): print (json.dumps (o), flush = True)
+# a tool's result once the host's interrupt stopped it, as claude 2.1.358 wrote it
+STOPPED = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed. Correction to the text above: this call was stopped while running, not refused before it ran. It may have run in part or in full, and its changes may have been written. No permission prompt was involved. Work it started elsewhere (a remote command, a background process) may still be running, so check before starting the same work again. The instruction to stop and wait still stands."
 session = 'recorded-0001'
 
 # The MCP server, started as claude starts one from --mcp-config: JSON-RPC
@@ -112,6 +121,42 @@ for line in lines:
         continue
     if msg.get ('type') != 'user': continue
     text = ''.join (b.get ('text', '') for b in msg['message']['content'])
+    if 'stubborn' in text:
+        # a claude that does not stop when asked: the host ends it
+        asked += 1
+        say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [
+              {'type': 'tool_use', 'id': 'tu%d' % asked, 'name': 'Bash', 'input': {'command': 'sleep 600'}}]}})
+        for line in lines: pass
+        sys.exit (0)
+    if 'slow' in text:
+        # a tool that runs long, stopped by the host's interrupt (the Agent
+        # SDK's control_request subtype interrupt): acknowledged, and the
+        # turn ends with a result; what follows the interrupt as the real
+        # claude 2.1.358 wrote it (2027-01-01)
+        asked += 1
+        say ({'type': 'stream_event', 'session_id': session, 'event': {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'thinking', 'thinking': ''}}})
+        say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [
+              {'type': 'tool_use', 'id': 'tu%d' % asked, 'name': 'Bash', 'input': {'command': 'sleep 600'}}]}})
+        for line in lines:
+            if not line.strip (): continue
+            got = json.loads (line)
+            if got.get ('type') == 'control_request' and got['request'].get ('subtype') == 'interrupt':
+                say ({'type': 'control_response', 'response': {'subtype': 'success', 'request_id': got['request_id'], 'response': {'still_queued': []}}})
+                break
+        say ({'type': 'user', 'session_id': session, 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'tu%d' % asked, 'content': STOPPED, 'is_error': True}]}})
+        say ({'type': 'user', 'session_id': session, 'message': {'role': 'user', 'content': [{'type': 'text', 'text': '[Request interrupted by user for tool use]'}]}})
+        say ({'type': 'result', 'subtype': 'error_during_execution', 'is_error': True, 'stop_reason': 'tool_use', 'terminal_reason': 'aborted_tools', 'session_id': session})
+        continue
+    if 'fail' in text:
+        # a tool that fails: its result an error, whose first line the host shows
+        asked += 1
+        say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [
+              {'type': 'tool_use', 'id': 'tu%d' % asked, 'name': 'Bash', 'input': {'command': 'make'}}]}})
+        say ({'type': 'user', 'session_id': session, 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'tu%d' % asked,
+              'content': 'Exit code 2\nmake: *** No targets specified and no makefile found.  Stop.', 'is_error': True}]}})
+        say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'make found nothing to build.'}]}})
+        say ({'type': 'result', 'subtype': 'success', 'session_id': session, 'result': 'Done.'})
+        continue
     if '.form' in text:
         # a question about a form: the classes, the form read, the control
         # whose Caption is 'Go' found in it, and an edit of its Caption to
@@ -186,6 +231,12 @@ for line in lines:
     path = os.path.join (os.getcwd (), 'LineForm.m9')
     edit = {'file_path': path, 'old_string': '', 'new_string': '(* Claude was here. *)'}
     asked += 1
+    # with --include-partial-messages the text comes in pieces first, as
+    # stream events, then the whole message
+    say ({'type': 'stream_event', 'session_id': session, 'event': {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'thinking', 'thinking': ''}}})
+    say ({'type': 'stream_event', 'session_id': session, 'event': {'type': 'content_block_start', 'index': 1, 'content_block': {'type': 'text', 'text': ''}}})
+    for piece in ('I will add a line ', 'to **LineForm.m9**.'):
+        say ({'type': 'stream_event', 'session_id': session, 'event': {'type': 'content_block_delta', 'index': 1, 'delta': {'type': 'text_delta', 'text': piece}}})
     # as the real claude 2.1.358 does (2026-12-29): the tool first, then the
     # question (a UUID for its id, a description), then the result
     say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [

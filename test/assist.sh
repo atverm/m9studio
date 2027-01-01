@@ -4,7 +4,8 @@
 # and Claude asking before its edit (the Agent SDK's can_use_tool), Allow
 # letting it write and Deny leaving the file as it was; and the IDE's own
 # tools (ide/ClaudeTools.m9, an MCP server), errors and check, used
-# without asking.
+# without asking; the line that says what Claude is doing, its text as it
+# is written, each tool's outcome, and Stop.
 set -e
 cd "$(dirname "$0")/.."; HERE=$(pwd)
 . ./m9env.sh
@@ -15,4 +16,4 @@ sh build-native.sh ide/ClaudeTools.m9 > "$W/tools" 2>&1 || { echo "assist: FAIL:
 # check is done comes before the IDE says it checked
 printf '#!/bin/sh\nsleep 1\nexec "%s" "$@"\n' "$(realpath "$M9C")" > "$W/m9c"; chmod +x "$W/m9c"
 M9C=$W/m9c M9IDE_LOGIN_START=out sh test/ide.sh test/ide/assist.steps > "$W/out" 2>&1 || { echo "assist: FAIL"; cat "$W/out"; exit 1; }
-echo "assist: logged in by Log in, the skills put in, Claude's edit asked first: allowed and written, denied and not; the IDE's own tools: errors, check before and after a break, a form read and edited (asked first)"
+echo "assist: logged in by Log in, the skills put in, Claude's edit asked first: allowed and written, denied and not; the IDE's own tools: errors, check before and after a break, a form read and edited (asked first); what Claude does said above the question (thinking, writing, the tool, waiting for an Allow, done with its tools counted), its text shown as it is written, each tool's outcome, a slow tool stopped by Stop and the next question answered, a failed tool's error shown"
