@@ -119,5 +119,37 @@ key Return
 until assist: you: Build it again, it will fail.
 until assist: claude: make found nothing to build.
 until assist: (done)
+click 550 371
+type Mark it again, please.
+key Return
+until assist: you: Mark it again, please.
+until assist: Claude asks to Edit LineForm.m9:
+until assist: status: Waiting for your Allow
+click 705 341
+until assist: allow all: on
+until assist: (allowed by Allow all)
+until assist: claude: Done: you asked "Mark it again, please.".
+until assist: (done)
+shell [ "$(grep -c 'Claude was here' LineForm.m9)" = 2 ]
+click 550 371
+type Mark it once more, please.
+key Return
+until assist: you: Mark it once more, please.
+until assist: Claude asks to Edit LineForm.m9:
+until assist: (allowed by Allow all)
+until assist: claude: Done: you asked "Mark it once more, please.".
+until assist: (done)
+shell [ "$(grep -c 'Claude was here' LineForm.m9)" = 3 ]
+click 705 341
+until assist: allow all: off
+click 550 371
+type Mark it a last time, please.
+key Return
+until assist: you: Mark it a last time, please.
+until assist: status: Waiting for your Allow
+click 735 315
+until assist: (denied)
+until assist: (done)
+shell [ "$(grep -c 'Claude was here' LineForm.m9)" = 3 ]
 wait 0.3
 shot

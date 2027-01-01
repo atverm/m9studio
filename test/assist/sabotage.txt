@@ -27,3 +27,7 @@ Stop sending no interrupt~never said: assist:   -> stopped~ide/Assist.m9~"reques
 a failed tool shown as ok~never said: assist:   -> stopped~ide/Assist.m9~  IF Json.Path (b, '$.is_error') IS SOME e THEN failed := Json.AsBool (e) END ;~
 a claude that does not stop not ended~never said: assist: status: claude did not stop: ended~ide/Assist.m9~  Tick () ;\n  c := Work.Channel () ;~  c := Work.Channel () ;
 a stopped tool shown with claude's words~never said: assist:   -> stopped~ide/Assist.m9~  IF stopping THEN Show ('  -> stopped') ; RETURN END ;~
+Allow all not heeded when a request comes~never said: assist: (allowed by Allow all)~ide/Assist.m9~  IF Gui.GetOn (ui.AllowAll, Gui.Prop.Checked) THEN Give (TRUE, '(allowed by Allow all)') ; RETURN END ;~
+Allow all not given to the request waiting~never said: assist: (allowed by Allow all)~ide/Assist.m9~    IF NOT Text.Eq (pending, '') THEN Give (TRUE, '(allowed by Allow all)') END~    IF FALSE THEN END
+Allow all on when the IDE starts~never said: assist: status: Waiting for your Allow~ide/Main.form~        Caption = 'Allow all'~        Checked = TRUE\n        Caption = 'Allow all'
+Allow all kept after it is cleared~never said: assist: status: Waiting for your Allow~ide/Assist.m9~  ELSE Said ('allow all: off') END~  ELSE Said ('allow all: off') ; Gui.SetOn (ui.AllowAll, Gui.Prop.Checked, TRUE) END

@@ -17,6 +17,7 @@ PROCEDURE DockItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiErr
 PROCEDURE AllowButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE AskTimerTimer (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE DenyButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE AllowAllChange (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE FloatItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE MainClose (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE MainReturn (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
@@ -116,6 +117,11 @@ PROCEDURE DenyButtonClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiE
 BEGIN
   Assist.Answer (FALSE)
 END DenyButtonClick ;
+
+PROCEDURE AllowAllChange (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Assist.AllowAll ()
+END AllowAllChange ;
 
 PROCEDURE DockItemClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN

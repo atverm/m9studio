@@ -52,6 +52,10 @@ PROCEDURE Asks () RAISES Gui.GuiError ;
 PROCEDURE Answer (allow: BOOL) RAISES Gui.GuiError ;
   (* Answer tells claude, which asked before a tool (can_use_tool), that
      the user allows it or does not. *)
+PROCEDURE AllowAll () RAISES Gui.GuiError ;
+  (* AllowAll: the box Allow all was ticked or cleared.  While it is
+     ticked every request is allowed as it comes, and one waiting now
+     is allowed at once.  It is off when the IDE starts. *)
 
 PROCEDURE Ask (RO folder: STR) RAISES Gui.GuiError ;
   (* Ask sends the Question's text, starting claude in folder first.
@@ -114,6 +118,7 @@ VAR
   stops : I64 ;                  (* the interrupts sent, for their ids *)
   since, stopAt : Time.Instant ; (* the question sent; Stop pressed *)
   doing : STR ;                  (* what the line above the question says *)
+  tooling : STR ;               (* the tool that runs, as that line says it *)
   used : I64 ;                   (* the tools Claude used on this question *)
   liveOn : BOOL ;                (* Claude's text shows as it is written *)
   live, liveBase : STR ;         (* that text so far; the conversation before it *)
@@ -480,7 +485,8 @@ BEGIN
         ELSIF Text.Eq (s, 'tool_use') THEN
           Show ('  [' + Json.PathStr (b, '$.name', '') + ' ' + About (b) + ']') ;
           used := used + 1 ;
-          IF busy AND NOT stopping THEN Status (Doing (Json.PathStr (b, '$.name', ''), b)) END
+          tooling := Text.Keep (pool, Doing (Json.PathStr (b, '$.name', ''), b)) ;
+          IF busy AND NOT stopping THEN Status (tooling) END
         END
       END
     END
@@ -506,7 +512,7 @@ BEGIN
     IF busy AND NOT stopping THEN Status ('Claude is thinking') END
   ELSIF Text.Eq (kind, 'control_request') AND Text.Eq (Json.PathStr (doc, '$.request.subtype', ''), 'can_use_tool') THEN
     Asked (doc) ;
-    IF busy AND NOT stopping THEN Status ('Waiting for your Allow') END
+    IF busy AND NOT stopping AND NOT Text.Eq (pending, '') THEN Status ('Waiting for your Allow') END
   ELSIF Text.Eq (kind, 'result') THEN
     s := Json.PathStr (doc, '$.session_id', '') ;
     IF NOT Text.Eq (s, '') THEN session := Text.Keep (pool, s) END ;
@@ -789,6 +795,7 @@ BEGIN
   Changes (Json.PathStr (doc, '$.request.input.old_string', ''), '- ') ;
   Changes (Json.PathStr (doc, '$.request.input.new_string', ''), '+ ') ;
   Changes (Json.PathStr (doc, '$.request.input.content', ''), '+ ') ;
+  IF Gui.GetOn (ui.AllowAll, Gui.Prop.Checked) THEN Give (TRUE, '(allowed by Allow all)') ; RETURN END ;
   Gui.SetText (ui.Asking, 'Claude asks to ' + tool + ' ' + s) ;
   Gui.SetOn (ui.ApproveBar, Gui.Prop.Visible, TRUE)
 EXCEPT
@@ -832,26 +839,44 @@ EXCEPT
 END Changes ;
 
 PROCEDURE Answer (allow: BOOL) RAISES Gui.GuiError =
+BEGIN
+  IF allow THEN Give (TRUE, '(allowed)') ELSE Give (FALSE, '(denied)') END
+END Answer ;
+
+PROCEDURE AllowAll () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+BEGIN
+  ui := MainUi.Get () ;
+  IF Gui.GetOn (ui.AllowAll, Gui.Prop.Checked) THEN
+    Said ('allow all: on') ;
+    IF NOT Text.Eq (pending, '') THEN Give (TRUE, '(allowed by Allow all)') END
+  ELSE Said ('allow all: off') END
+END AllowAll ;
+
+(* Give sends the answer to the request claude waits on, and says so *)
+PROCEDURE Give (allow: BOOL ; RO said: STR) RAISES Gui.GuiError =
 VAR
   ui : MainUi.Ui ;
   r : STR ;
 BEGIN
   ui := MainUi.Get () ;
   IF Text.Eq (pending, '') THEN RETURN END ;
+  Show (said) ;
   IF allow THEN
-    r := '{"behavior":"allow","updatedInput":' + pendingInput + '}' ;
-    Show ('(allowed)')
+    r := '{"behavior":"allow","updatedInput":' + pendingInput + '}'
   ELSE
-    r := '{"behavior":"deny","message":' + Json.Quote ('The user did not allow ' + pendingTool + ' here.') + '}' ;
-    Show ('(denied)')
+    r := '{"behavior":"deny","message":' + Json.Quote ('The user did not allow ' + pendingTool + ' here.') + '}'
   END ;
   IF running THEN
     Gui.Feed (ui.Claude, '{"type":"control_response","response":{"subtype":"success","request_id":' + Json.Quote (pending)
                          + ',"response":' + r + '}}' + 0AC)
   END ;
   pending := '' ;
-  Gui.SetOn (ui.ApproveBar, Gui.Prop.Visible, FALSE)
-END Answer ;
+  Gui.SetOn (ui.ApproveBar, Gui.Prop.Visible, FALSE) ;
+  (* the tool runs now, if allowed *)
+  IF busy AND NOT stopping AND allow AND NOT Text.Eq (tooling, '') THEN Status (tooling) END
+END Give ;
 
 (* the MCP configuration that names the IDE's tools, in Channel's mcp.json *)
 PROCEDURE Configured (RO tools: STR) : BOOL =
@@ -1012,5 +1037,6 @@ BEGIN
   used := 0 ;
   liveOn := FALSE ;
   live := '' ;
-  liveBase := ''
+  liveBase := '' ;
+  tooling := ''
 END Assist.

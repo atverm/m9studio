@@ -309,6 +309,15 @@ form Main
       Height = 22
       Align = Bottom
       BevelOuter = None
+      (* every request of Claude's allowed without asking: off when the
+         IDE starts *)
+      CheckBox AllowAll
+        Width = 90
+        Height = 20
+        Align = Right
+        Caption = 'Allow all'
+        OnChange = AllowAllChange
+      end
       Label Doing
         Height = 20
         Align = Client
