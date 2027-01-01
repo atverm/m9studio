@@ -8,74 +8,74 @@ until checked LineForm.m9
 click 550 371
 type Please mark LineForm.m9 as seen by Claude.
 key Return
-until assist: Claude Code is not logged in: press Log in above.
+until assist:   Claude Code is not logged in: press Log in above.
 click 727 98
 until assist: account: logged in
 click 737 371
-until assist: you: Please mark LineForm.m9 as seen by Claude.
-until assist: Skills for Claude in .claude/skills: m9 oracles-gates m9studio
-until assist: Your own skills, left as they are: m9-lookup
+until assist: > Please mark LineForm.m9 as seen by Claude.
+until assist:   Skills for Claude in .claude/skills: m9 oracles-gates m9studio
+until assist:   Your own skills, left as they are: m9-lookup
 until assist: status: Claude is thinking
 until assist: status: Claude is writing
 until assist: writing: I will add a line to **LineForm.m9**.
 until assist: whole: the pieces taken out
-until assist: claude: I will add a line to LineForm.m9.
+until assist: ● I will add a line to LineForm.m9.
 until assist: ink Strong LineForm.m9
-until assist:   [Edit LineForm.m9]
+until assist: ● Edit  LineForm.m9
 until assist: status: Editing LineForm.m9
-until assist: Claude asks to Edit LineForm.m9:
-until assist:   + (* Claude was here. *)
+until assist: ● Claude asks to Edit LineForm.m9:
+until assist:     + (* Claude was here. *)
 until assist: status: Waiting for your Allow
 click 645 315
-until assist: (allowed)
-until assist:   -> ok
+until assist:   (allowed)
+until assist:   └ ok
 until assist: status: Claude is thinking
-until assist: claude: Done: you asked "Please mark LineForm.m9 as seen by Claude.".
+until assist: ● Done: you asked "Please mark LineForm.m9 as seen by Claude.".
 until assist: status: Done, 1 tool
-until assist: (done)
+until assist:   (done)
 until read again LineForm.m9
 shell grep -q 'Claude was here' LineForm.m9
 click 550 371
 type Once more, please.
 key Return
-until assist: you: Once more, please.
-until assist: Claude asks to Edit LineForm.m9:
+until assist: > Once more, please.
+until assist: ● Claude asks to Edit LineForm.m9:
 click 735 315
-until assist: (denied)
-until assist: claude: You did not allow it: LineForm.m9 is as it was.
+until assist:   (denied)
+until assist: ● You did not allow it: LineForm.m9 is as it was.
 shell [ "$(grep -c 'Claude was here' LineForm.m9)" = 1 ]
 click 550 371
 type Check the project, please.
 key Return
-until assist: you: Check the project, please.
-until assist: claude: M9 Studio, errors: No errors.
+until assist: > Check the project, please.
+until assist: ● M9 Studio, errors: No errors.
 until assist: tools: Claude asks for a check
 until checked LineForm.m9
 until assist: tools: checked for Claude
-until assist: claude: M9 Studio, check: No errors.
+until assist: ● M9 Studio, check: No errors.
 shell printf 'Broken here\n' >> LineForm.m9
 until read again LineForm.m9
 click 550 371
 type Check again, please.
 key Return
-until assist: you: Check again, please.
+until assist: > Check again, please.
 until assist: tools: Claude asks for a check
 until checked LineForm.m9
 until assist: tools: checked for Claude
-until assist: claude: M9 Studio, check: 2 errors, in LineForm.m9.
+until assist: ● M9 Studio, check: 2 errors, in LineForm.m9.
 click 550 371
 type Make the Go button of Line.form say Jump.
 key Return
-until assist: you: Make the Go button of Line.form say Jump.
-until assist: claude: M9 Studio, form_classes: Button among them: True.
-until assist: claude: M9 Studio, form: 5 controls in Line.form, OkButton says Go.
-until assist: Claude asks to change the form Line.form:
-until assist:   SetProp OkButton Caption
-until assist:   = Jump
+until assist: > Make the Go button of Line.form say Jump.
+until assist: ● M9 Studio, form_classes: Button among them: True.
+until assist: ● M9 Studio, form: 5 controls in Line.form, OkButton says Go.
+until assist: ● Claude asks to change the form Line.form:
+until assist:     SetProp OkButton Caption
+until assist:     = Jump
 click 645 315
-until assist: (allowed)
+until assist:   (allowed)
 until tools: SetProp OkButton Caption Jump -> OkButton in Line.form
-until assist: claude: M9 Studio, form_edit: Done in Line.form (not saved; Undo takes it back): OkButton is chosen.
+until assist: ● M9 Studio, form_edit: Done in Line.form (not saved; Undo takes it back): OkButton is chosen.
 key Control+s
 until saved Line.form
 shell grep -q "Caption = 'Jump'" Line.form && ! grep -q "Caption = 'Go'" Line.form
@@ -84,72 +84,72 @@ shell grep -q 'a skill of my own' .claude/skills/m9-lookup/SKILL.md && test ! -f
 click 550 371
 type Run something slow, please.
 key Return
-until assist: you: Run something slow, please.
+until assist: > Run something slow, please.
 until assist: status: Claude is thinking
-until assist:   [Bash sleep 600]
+until assist: ● Bash  sleep 600
 until assist: status: Running sleep 600
 click 737 371
 until assist: status: Stopping
-until assist:   -> stopped
+until assist:   └ stopped
 until assist: status: Stopped, 1 tool
-until assist: (stopped)
+until assist:   (stopped)
 click 550 371
 type Build it, it will fail.
 key Return
-until assist: you: Build it, it will fail.
-until assist:   [Bash make]
-until assist: status: Running make
-until assist:   -> error: Exit code 2
-until assist: claude: make found nothing to build.
+until assist: > Build it, it will fail.
+until assist: ● Bash  make all >
+until assist: status: Running make all
+until assist:   └ error: Exit code 2
+until assist: ● make found nothing to build.
 until assist: status: Done, 1 tool
-until assist: (done)
+until assist:   (done)
 click 550 371
 type Run something stubborn, please.
 key Return
-until assist: you: Run something stubborn, please.
+until assist: > Run something stubborn, please.
 until assist: status: Running sleep 600
 click 737 371
 until assist: status: Stopping
 until assist: status: claude did not stop: ended
 until assist: status: Stopped, 1 tool
-until assist: (stopped)
+until assist:   (stopped)
 click 550 371
 type Build it again, it will fail.
 key Return
-until assist: you: Build it again, it will fail.
-until assist: claude: make found nothing to build.
-until assist: (done)
+until assist: > Build it again, it will fail.
+until assist: ● make found nothing to build.
+until assist:   (done)
 click 550 371
 type Mark it again, please.
 key Return
-until assist: you: Mark it again, please.
-until assist: Claude asks to Edit LineForm.m9:
+until assist: > Mark it again, please.
+until assist: ● Claude asks to Edit LineForm.m9:
 until assist: status: Waiting for your Allow
 click 705 341
 until assist: allow all: on
-until assist: (allowed by Allow all)
-until assist: claude: Done: you asked "Mark it again, please.".
-until assist: (done)
+until assist:   (allowed by Allow all)
+until assist: ● Done: you asked "Mark it again, please.".
+until assist:   (done)
 shell [ "$(grep -c 'Claude was here' LineForm.m9)" = 2 ]
 click 550 371
 type Mark it once more, please.
 key Return
-until assist: you: Mark it once more, please.
-until assist: Claude asks to Edit LineForm.m9:
-until assist: (allowed by Allow all)
-until assist: claude: Done: you asked "Mark it once more, please.".
-until assist: (done)
+until assist: > Mark it once more, please.
+until assist: ● Claude asks to Edit LineForm.m9:
+until assist:   (allowed by Allow all)
+until assist: ● Done: you asked "Mark it once more, please.".
+until assist:   (done)
 shell [ "$(grep -c 'Claude was here' LineForm.m9)" = 3 ]
 click 705 341
 until assist: allow all: off
 click 550 371
 type Mark it a last time, please.
 key Return
-until assist: you: Mark it a last time, please.
+until assist: > Mark it a last time, please.
 until assist: status: Waiting for your Allow
 click 735 315
-until assist: (denied)
-until assist: (done)
+until assist:   (denied)
+until assist:   (done)
 shell [ "$(grep -c 'Claude was here' LineForm.m9)" = 3 ]
 wait 0.3
 shot

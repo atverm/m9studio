@@ -151,7 +151,7 @@ for line in lines:
         # a tool that fails: its result an error, whose first line the host shows
         asked += 1
         say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [
-              {'type': 'tool_use', 'id': 'tu%d' % asked, 'name': 'Bash', 'input': {'command': 'make'}}]}})
+              {'type': 'tool_use', 'id': 'tu%d' % asked, 'name': 'Bash', 'input': {'command': 'make all\nmake check'}}]}})
         say ({'type': 'user', 'session_id': session, 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'tu%d' % asked,
               'content': 'Exit code 2\nmake: *** No targets specified and no makefile found.  Stop.', 'is_error': True}]}})
         say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'make found nothing to build.'}]}})

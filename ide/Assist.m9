@@ -71,6 +71,15 @@ PROCEDURE Heard () RAISES Gui.GuiError ;
 PROCEDURE Ended () RAISES Gui.GuiError ;
   (* Ended: claude has ended; the next question starts it again, in the
      same conversation. *)
+PROCEDURE Opened (RO folder: STR) RAISES Gui.GuiError ;
+  (* Opened: a project in folder was opened.  When the pane talked with
+     Claude in it before, the last conversation goes on: its text is
+     shown, lighter, and the next question resumes its session (claude
+     --resume).  Both are kept in the folder's .claude/, as
+     m9studio-session and m9studio-talk.txt, when an answer is done. *)
+PROCEDURE Clicked () RAISES Gui.GuiError ;
+  (* Clicked: the cursor came to another place in the conversation; on a
+     folded command, it opens. *)
 
 END Assist.
 
@@ -94,9 +103,20 @@ CONST
   Edits = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] ;
   Searches = ['Grep', 'Glob'] ;
   Patience = 5.0 ;                (* seconds a Stop waits before claude is ended *)
+  Ball = 25CFC ;                  (* ● before a paragraph, and a tool *)
+  Corner = 2514C ;                (* └ before a tool's outcome *)
+  Dot = 2022C ;                   (* • a list's, as Markdown writes it *)
+  Bar = 2502C ;                   (* │ a table's, as Markdown writes it *)
+  MostFolds = 256 ;
 
 TYPE
   Account = (Unknown, Missing, LoggedOut, LoggedIn) ;
+  (* a long command shown on one line, opened by a click on it *)
+  Fold = RECORD
+    row : I64 ;
+    full : STR ;
+    open : BOOL ;
+  END ;
 
 VAR
   pool : POOL ;
@@ -122,6 +142,9 @@ VAR
   used : I64 ;                   (* the tools Claude used on this question *)
   liveOn : BOOL ;                (* Claude's text shows as it is written *)
   live, liveBase : STR ;         (* that text so far; the conversation before it *)
+  folds : SLICE OF Fold ;
+  nfolds : I64 ;
+  kept : STR ;                   (* the project's folder, where the conversation is kept *)
 
 PROCEDURE Named (k: Markdown.Ink) : STR =
 BEGIN
@@ -150,80 +173,215 @@ BEGIN
   END
 END InkOf ;
 
+(* ---- the conversation's lines ----
+
+   Each line is laid out as Claude Code lays out a terminal: your question
+   after "> " in Strong; each paragraph of Claude's after "● ", its other
+   lines under the text (a hanging indent); a tool it uses after "● " and
+   its outcome after "└ ", and what the pane says of itself, indented, in
+   a lighter ink (Comment).  Lines longer than the pane is wide are broken
+   at a space, and go on under the text.  The tests hear each line whole,
+   and each piece a break made as "wrap| " and the piece. *)
+
+(* how many characters a line of the pane shows, 0 when it does not say *)
+PROCEDURE Width () : I64 =
+VAR
+  ui : MainUi.Ui ;
+BEGIN
+  ui := MainUi.Get () ;
+  RETURN Gui.GetNumber (ui.Talk, Gui.Prop.Columns)
+EXCEPT
+| Gui.GuiError (why) : RETURN 0
+END Width ;
+
+PROCEDURE Room (more: I64) =
+VAR
+  bigger : SLICE OF Gui.Span ;
+  i : I64 ;
+BEGIN
+  IF inked + more <= LEN (inks) THEN RETURN END ;
+  bigger := NEW (pool, Gui.Span, 2 * (inked + more) + 64) ;
+  FOR i := 0 TO inked - 1 DO bigger[i] := inks[i] END ;
+  inks := bigger
+EXCEPT
+| IndexError : RETURN
+END Room ;
+
+(* Emit puts one line at the end: its characters, and the ink of each *)
+PROCEDURE Emit (RO cs: SLICE OF CHAR ; RO ks: SLICE OF Gui.Ink) RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  i, at : I64 ;
+BEGIN
+  ui := MainUi.Get () ;
+  Room (LEN (cs)) ;
+  i := 0 ;
+  WHILE i < LEN (cs) DO
+    IF ks[i] = Gui.Ink.Plain THEN i := i + 1
+    ELSE
+      at := i ;
+      WHILE i < LEN (cs) AND ks[i] = ks[at] DO i := i + 1 END ;
+      inks[inked] := Gui.Span (rows + 1, at + 1, i - at, ks[at]) ;
+      inked := inked + 1
+    END
+  END ;
+  Gui.SetText (ui.Talk, Gui.GetText (ui.Talk) + UTF (cs) + 0AC) ;
+  rows := rows + 1 ;
+  Gui.SetColors (ui.Talk, SLICE (inks, 0, inked)) ;
+  (* the last line in sight, as a memo had it *)
+  Gui.Select (ui.Talk, rows + 1, 1, rows + 1, 1)
+EXCEPT
+| IndexError : RETURN
+END Emit ;
+
+(* Lay puts a line, broken at spaces where it is longer than the pane is
+   wide (when wrap), each piece after the first hang spaces in *)
+PROCEDURE Lay (RO cs: SLICE OF CHAR ; RO ks: SLICE OF Gui.Ink ; hang: I64 ; wrap: BOOL) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  w, from, cut, k, n, i : I64 ;
+  pc : SLICE OF CHAR ;
+  pk : SLICE OF Gui.Ink ;
+  first : BOOL ;
+BEGIN
+  IF talks THEN Io.WriteLine ('assist: ' + UTF (cs)) ; Io.Flush () END ;
+  w := Width () - 1 ;
+  IF NOT wrap OR w < 24 OR hang > w DIV 2 OR LEN (cs) <= w THEN Emit (cs, ks) ; RETURN END ;
+  from := 0 ;
+  first := TRUE ;
+  WHILE from < LEN (cs) DO
+    n := w ;
+    IF NOT first THEN n := w - hang END ;
+    IF LEN (cs) - from <= n THEN cut := LEN (cs)
+    ELSE
+      cut := from + n ;
+      k := cut ;
+      WHILE k > from AND cs[k] # ' ' DO k := k - 1 END ;
+      IF k > from THEN cut := k END
+    END ;
+    IF first THEN
+      pc := NEW (scratch, CHAR, cut - from) ; pk := NEW (scratch, Gui.Ink, cut - from) ;
+      FOR i := 0 TO cut - from - 1 DO pc[i] := cs[from + i] ; pk[i] := ks[from + i] END
+    ELSE
+      pc := NEW (scratch, CHAR, hang + cut - from) ; pk := NEW (scratch, Gui.Ink, hang + cut - from) ;
+      FOR i := 0 TO hang - 1 DO pc[i] := ' ' ; pk[i] := Gui.Ink.Plain END ;
+      FOR i := 0 TO cut - from - 1 DO pc[hang + i] := cs[from + i] ; pk[hang + i] := ks[from + i] END ;
+      IF talks THEN Io.WriteLine ('assist: wrap| ' + UTF (pc)) ; Io.Flush () END
+    END ;
+    Emit (pc, pk) ;
+    first := FALSE ;
+    from := cut ;
+    WHILE from < LEN (cs) AND cs[from] = ' ' DO from := from + 1 END
+  END
+EXCEPT
+| IndexError : Emit (cs, ks)
+END Lay ;
+
+(* Put lays each line of text out after lead (the first) or rest (the
+   others), in ink; the lead's spaces are plain *)
+PROCEDURE Put (RO text, lead, rest: STR ; ink: Gui.Ink) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  lines : SLICE OF STR ;
+  cs : SLICE OF CHAR ;
+  ks : SLICE OF Gui.Ink ;
+  i, k : I64 ;
+  pre : STR ;
+BEGIN
+  lines := Text.Split (text, 0AC) ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    pre := rest ;
+    IF i = 0 THEN pre := lead END ;
+    cs := Text.Chars (pre + lines[i]) ;
+    ks := NEW (scratch, Gui.Ink, LEN (cs)) ;
+    FOR k := 0 TO LEN (cs) - 1 DO
+      ks[k] := ink ;
+      IF k < Text.CpCount (pre) AND cs[k] = ' ' THEN ks[k] := Gui.Ink.Plain END
+    END ;
+    Lay (cs, ks, Text.CpCount (rest), TRUE)
+  END
+EXCEPT
+| IndexError, ValueRange : RETURN
+END Put ;
+
+(* Show says what the pane says of itself: indented, lighter *)
+PROCEDURE Show (RO text: STR) RAISES Gui.GuiError =
+BEGIN
+  Put (text, '  ', '    ', Gui.Ink.Comment)
+END Show ;
+
+(* Inked shows a line of its own in one ink: a tool's error in Wrong *)
+PROCEDURE Inked (RO line: STR ; ink: Gui.Ink) RAISES Gui.GuiError =
+BEGIN
+  Put (line, '  ' + Corner + ' ', '    ', ink)
+END Inked ;
+
+(* a line of a list: its marker's width, where its text begins *)
+PROCEDURE Marked (RO cs: SLICE OF CHAR ; from: I64) : I64 =
+VAR
+  k : I64 ;
+BEGIN
+  IF from + 1 < LEN (cs) AND cs[from] = Dot AND cs[from + 1] = ' ' THEN RETURN 2 END ;
+  k := from ;
+  WHILE k < LEN (cs) AND '0' <= cs[k] AND cs[k] <= '9' DO k := k + 1 END ;
+  IF k > from AND k + 1 < LEN (cs) AND (cs[k] = '.' OR cs[k] = ')') AND cs[k + 1] = ' ' THEN RETURN k + 2 - from END ;
+  RETURN 0
+EXCEPT
+| IndexError : RETURN 0
+END Marked ;
+
 (* Wrote shows what Claude wrote, Markdown as Claude Code shows it: the
-   marks taken out, bold, italics, code and the rest in their inks;
-   "claude: " before its first line *)
+   marks taken out, bold, italics, code and the rest in their inks.  A
+   paragraph or a heading begins after "● ", every other line is two in:
+   a list, code, a quotation, a table keep their own marks.  Code and a
+   table are not broken. *)
 PROCEDURE Wrote (RO text: STR) RAISES Gui.GuiError =
-CONST
-  Head = 'claude: ' ;
 VAR
   scratch : POOL ;
   m : Markdown.Shown ;
-  more : SLICE OF Gui.Span ;
-  all : STR ;
-  i, col : I64 ;
+  cs, line : SLICE OF CHAR ;
+  ks : SLICE OF Gui.Ink ;
+  i, k, s, lead, hang : I64 ;
+  blank, code, table : BOOL ;
 BEGIN
   m := Markdown.Show (scratch, text) ;
-  IF LEN (m.lines) = 0 THEN Show (Head) ; RETURN END ;
-  IF inked + LEN (m.spans) > LEN (inks) THEN
-    more := NEW (pool, Gui.Span, 2 * (inked + LEN (m.spans)) + 64) ;
-    FOR i := 0 TO inked - 1 DO more[i] := inks[i] END ;
-    inks := more
+  IF LEN (m.lines) = 0 THEN RETURN END ;
+  s := 0 ;
+  blank := TRUE ;
+  FOR i := 0 TO LEN (m.lines) - 1 DO
+    line := Text.Chars (m.lines[i]) ;
+    IF LEN (line) = 0 THEN
+      Emit (NEW (scratch, CHAR, 0), NEW (scratch, Gui.Ink, 0)) ;
+      IF talks THEN Io.WriteLine ('assist: ') ; Io.Flush () END ;
+      blank := TRUE
+    ELSE
+      cs := NEW (scratch, CHAR, LEN (line) + 2) ;
+      ks := NEW (scratch, Gui.Ink, LEN (line) + 2) ;
+      FOR k := 0 TO LEN (line) - 1 DO cs[k + 2] := line[k] ; ks[k + 2] := Gui.Ink.Plain END ;
+      WHILE s < LEN (m.spans) AND m.spans[s].row = i + 1 DO
+        FOR k := 0 TO m.spans[s].len - 1 DO ks[m.spans[s].col + 1 + k] := InkOf (m.spans[s].ink) END ;
+        s := s + 1
+      END ;
+      lead := 0 ;
+      WHILE lead < LEN (line) AND line[lead] = ' ' DO lead := lead + 1 END ;
+      code := lead < LEN (line) AND ks[lead + 2] = Gui.Ink.Code ;
+      table := Text.Contains (m.lines[i], '' + Bar) ;
+      cs[0] := ' ' ; cs[1] := ' ' ; ks[0] := Gui.Ink.Plain ; ks[1] := Gui.Ink.Plain ;
+      (* a paragraph's first line: the ball *)
+      IF blank AND lead = 0 AND Marked (line, 0) = 0 AND NOT code AND NOT table THEN cs[0] := Ball END ;
+      hang := 2 + lead + Marked (line, lead) ;
+      Lay (cs, ks, hang, NOT code AND NOT table) ;
+      blank := FALSE
+    END
   END ;
-  FOR i := 0 TO LEN (m.spans) - 1 DO
-    col := m.spans[i].col ;
-    IF m.spans[i].row = 1 THEN col := col + Text.CpCount (Head) END ;
-    inks[inked] := Gui.Span (rows + m.spans[i].row, col, m.spans[i].len, InkOf (m.spans[i].ink)) ;
-    inked := inked + 1
-  END ;
-  all := Head + m.lines[0] ;
-  FOR i := 1 TO LEN (m.lines) - 1 DO all := all + 0AC + m.lines[i] END ;
-  Show (all) ;
   (* for the tests: each piece in an ink, and the ink *)
   FOR i := 0 TO LEN (m.spans) - 1 DO
     Said ('ink ' + Named (m.spans[i].ink) + ' ' + UTF (SLICE (Text.Chars (m.lines[m.spans[i].row - 1]), m.spans[i].col - 1, m.spans[i].len)))
   END
 EXCEPT
-| IndexError : Show (Head + text)
-| ValueRange : Show (Head + text)
+| IndexError : Put (text, Ball + ' ', '  ', Gui.Ink.Plain)
+| ValueRange : Put (text, Ball + ' ', '  ', Gui.Ink.Plain)
 END Wrote ;
-
-PROCEDURE Show (RO text: STR) RAISES Gui.GuiError =
-VAR
-  ui : MainUi.Ui ;
-  lines : SLICE OF STR ;
-  i : I64 ;
-BEGIN
-  ui := MainUi.Get () ;
-  Gui.SetText (ui.Talk, Gui.GetText (ui.Talk) + text + 0AC) ;
-  rows := rows + Text.CountChar (text, 0AC) + 1 ;
-  Gui.SetColors (ui.Talk, SLICE (inks, 0, inked)) ;
-  (* the last line in sight, as a memo had it *)
-  Gui.Select (ui.Talk, rows + 1, 1, rows + 1, 1) ;
-  IF talks THEN
-    lines := Text.Split (text, 0AC) ;
-    FOR i := 0 TO LEN (lines) - 1 DO Io.WriteLine ('assist: ' + lines[i]) END ;
-    Io.Flush ()
-  END
-END Show ;
-
-(* Inked shows one line in one ink: a tool's error in code's Wrong. *)
-PROCEDURE Inked (RO line: STR ; ink: Gui.Ink) RAISES Gui.GuiError =
-VAR
-  more : SLICE OF Gui.Span ;
-  i : I64 ;
-BEGIN
-  IF inked + 1 > LEN (inks) THEN
-    more := NEW (pool, Gui.Span, 2 * inked + 64) ;
-    FOR i := 0 TO inked - 1 DO more[i] := inks[i] END ;
-    inks := more
-  END ;
-  inks[inked] := Gui.Span (rows + 1, 1, Text.CpCount (line), ink) ;
-  inked := inked + 1 ;
-  Show (line)
-EXCEPT
-| IndexError : Show (line)
-END Inked ;
 
 (* the whole seconds since a, as the line above the question shows them *)
 PROCEDURE Seconds (a: Time.Instant) : STR =
@@ -301,12 +459,167 @@ BEGIN
   Status ('Stopping')
 END Stop ;
 
+(* Tool shows a tool Claude uses: its name and what it is on, lighter.
+   A command of more than one line, or too long for the line, shows its
+   first line cut, and " >": a click on it opens it. *)
+PROCEDURE Tool (RO name: STR ; b: PTR Json.Node) RAISES Gui.GuiError, Json.ParseError =
+VAR
+  full, first : STR ;
+  most : I64 ;
+BEGIN
+  full := Json.PathStr (b, '$.input.command', '') ;
+  most := Width () - 14 ;
+  IF most < 20 THEN most := 60 END ;
+  IF Text.Eq (name, 'Bash') AND (Text.FindChar (full, 0AC) >= 0 OR Text.CpCount (full) > most) AND nfolds < MostFolds THEN
+    first := full ;
+    IF Text.FindChar (first, 0AC) >= 0 THEN first := SLICE (first, 0, Text.FindChar (first, 0AC)) END ;
+    IF Text.CpCount (first) > most THEN first := UTF (SLICE (Text.Chars (first), 0, most)) END ;
+    folds[nfolds] := Fold (rows + 1, Text.Keep (pool, full), FALSE) ;
+    nfolds := nfolds + 1 ;
+    Put (name + '  ' + first + ' >', Ball + ' ', '    ', Gui.Ink.Comment)
+  ELSE
+    Put (name + '  ' + About (b), Ball + ' ', '    ', Gui.Ink.Comment)
+  END
+EXCEPT
+| IndexError, ValueRange : Put (name, Ball + ' ', '    ', Gui.Ink.Comment)
+END Tool ;
+
+PROCEDURE Clicked () RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+  row, i : I64 ;
+BEGIN
+  ui := MainUi.Get () ;
+  IF liveOn THEN RETURN END ;
+  row := Gui.GetNumber (ui.Talk, Gui.Prop.Row) ;
+  FOR i := 0 TO nfolds - 1 DO
+    IF folds[i].row = row AND NOT folds[i].open THEN Unfold (i) ; RETURN END
+  END
+EXCEPT
+| IndexError : RETURN
+END Clicked ;
+
+(* Unfold puts a folded command's lines in place of its one line *)
+PROCEDURE Unfold (f: I64) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  ui : MainUi.Ui ;
+  ls, cmd : SLICE OF STR ;
+  all : STR ;
+  row, added, i, k, n : I64 ;
+  kept : SLICE OF Gui.Span ;
+BEGIN
+  ui := MainUi.Get () ;
+  row := folds[f].row ;
+  ls := Text.Split (Gui.GetText (ui.Talk), 0AC) ;
+  cmd := Text.Split (folds[f].full, 0AC) ;
+  IF row < 1 OR row > LEN (ls) THEN RETURN END ;
+  added := LEN (cmd) ;
+  (* the text: the line becomes "● Bash", the command under it *)
+  all := '' ;
+  FOR i := 0 TO row - 2 DO all := all + ls[i] + 0AC END ;
+  all := all + Ball + ' Bash' + 0AC ;
+  FOR k := 0 TO LEN (cmd) - 1 DO all := all + '      ' + cmd[k] + 0AC END ;
+  FOR i := row TO LEN (ls) - 1 DO
+    all := all + ls[i] ;
+    IF i < LEN (ls) - 1 THEN all := all + 0AC END
+  END ;
+  (* the inks: those below move down, the line's own are made anew *)
+  kept := NEW (pool, Gui.Span, inked + added + 2) ;
+  n := 0 ;
+  FOR i := 0 TO inked - 1 DO
+    IF inks[i].row < row THEN kept[n] := inks[i] ; n := n + 1
+    ELSIF inks[i].row > row THEN kept[n] := Gui.Span (inks[i].row + added, inks[i].col, inks[i].len, inks[i].ink) ; n := n + 1 END
+  END ;
+  kept[n] := Gui.Span (row, 1, 6, Gui.Ink.Comment) ; n := n + 1 ;
+  FOR k := 0 TO LEN (cmd) - 1 DO
+    IF Text.CpCount (cmd[k]) > 0 THEN kept[n] := Gui.Span (row + 1 + k, 7, Text.CpCount (cmd[k]), Gui.Ink.Code) ; n := n + 1 END
+  END ;
+  inks := kept ; inked := n ;
+  FOR i := 0 TO nfolds - 1 DO IF folds[i].row > row THEN folds[i].row := folds[i].row + added END END ;
+  folds[f].open := TRUE ;
+  rows := rows + added ;
+  Gui.SetText (ui.Talk, all) ;
+  Gui.SetColors (ui.Talk, SLICE (inks, 0, inked)) ;
+  Said ('unfold: ' + Ball + ' Bash') ;
+  FOR k := 0 TO LEN (cmd) - 1 DO Said ('unfold:       ' + cmd[k]) END
+EXCEPT
+| IndexError : Said ('a fold out of place')
+END Unfold ;
+
+PROCEDURE Opened (RO folder: STR) RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  ui : MainUi.Ui ;
+  at, old : STR ;
+  ls : SLICE OF STR ;
+  cs : SLICE OF CHAR ;
+  ks : SLICE OF Gui.Ink ;
+  i, k : I64 ;
+BEGIN
+  ui := MainUi.Get () ;
+  talks := NOT Text.Eq (Io.Env (scratch, 'M9IDE_TALK'), '') ;
+  kept := Text.Keep (pool, folder) ;
+  IF running OR rows > 0 THEN RETURN END ;
+  at := folder + '/.claude/m9studio-session' ;
+  IF NOT Io.Exists (at) THEN RETURN END ;
+  session := Text.Keep (pool, Text.Trim (Io.ReadFile (at))) ;
+  IF Text.Eq (session, '') THEN RETURN END ;
+  IF Io.Exists (folder + '/.claude/m9studio-talk.txt') THEN
+    old := Io.ReadFile (folder + '/.claude/m9studio-talk.txt') ;
+    ls := Text.Split (old, 0AC) ;
+    FOR i := 0 TO LEN (ls) - 1 DO
+      IF i < LEN (ls) - 1 OR Text.BLen (ls[i]) > 0 THEN
+        cs := Text.Chars (ls[i]) ;
+        ks := NEW (scratch, Gui.Ink, LEN (cs)) ;
+        FOR k := 0 TO LEN (cs) - 1 DO ks[k] := Gui.Ink.Comment END ;
+        Emit (cs, ks)
+      END
+    END ;
+    Said ($'restored ${LEN (ls)} lines')
+  END ;
+  Show ('The last conversation in this project goes on: Claude remembers it.') ;
+  told := TRUE
+EXCEPT
+| Io.IOError (p) : Said ('the last conversation could not be read: ' + p)
+| ValueRange : Said ('the last conversation could not be read')
+END Opened ;
+
+(* Keep writes the session and the conversation into the project's
+   .claude/, for the next time it is opened; the last 400 lines *)
+PROCEDURE Keep () RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  ui : MainUi.Ui ;
+  ls : SLICE OF STR ;
+  all : STR ;
+  i, from : I64 ;
+BEGIN
+  IF Text.Eq (kept, '') OR Text.Eq (session, '') THEN RETURN END ;
+  ui := MainUi.Get () ;
+  Io.MkDirs (kept + '/.claude') ;
+  Io.WriteFile (kept + '/.claude/m9studio-session', session + 0AC) ;
+  ls := Text.Split (Gui.GetText (ui.Talk), 0AC) ;
+  from := LEN (ls) - 400 ;
+  IF from < 0 THEN from := 0 END ;
+  all := '' ;
+  FOR i := from TO LEN (ls) - 1 DO
+    all := all + ls[i] ;
+    IF i < LEN (ls) - 1 THEN all := all + 0AC END
+  END ;
+  Io.WriteFile (kept + '/.claude/m9studio-talk.txt', all)
+EXCEPT
+| Io.IOError (p) : Said ('the conversation could not be kept: ' + p)
+| ValueRange, IndexError : Said ('the conversation could not be kept')
+END Keep ;
+
 (* what a tool does, said short: the line above the question *)
 PROCEDURE Doing (RO name: STR ; b: PTR Json.Node) : STR RAISES Json.ParseError =
 VAR
   about : STR ;
 BEGIN
   about := About (b) ;
+  IF Text.FindChar (about, 0AC) >= 0 THEN about := SLICE (about, 0, Text.FindChar (about, 0AC)) END ;
   IF Text.BLen (about) > 60 THEN about := SLICE (about, 0, 57) + '...' END ;
   IF Text.Eq (name, 'Bash') THEN RETURN 'Running ' + about
   ELSIF Text.OneOf (name, Edits) THEN RETURN 'Editing ' + about
@@ -328,20 +641,20 @@ VAR
 BEGIN
   failed := FALSE ;
   IF Json.Path (b, '$.is_error') IS SOME e THEN failed := Json.AsBool (e) END ;
-  IF NOT failed THEN Show ('  -> ok') ; RETURN END ;
+  IF NOT failed THEN Put ('ok', '  ' + Corner + ' ', '    ', Gui.Ink.Comment) ; RETURN END ;
   (* a tool cut off by Stop: claude's own words for it say the user
      refused it, and then correct that *)
-  IF stopping THEN Show ('  -> stopped') ; RETURN END ;
+  IF stopping THEN Put ('stopped', '  ' + Corner + ' ', '    ', Gui.Ink.Comment) ; RETURN END ;
   said := Json.PathStr (b, '$.content', '') ;
   IF Text.Eq (said, '') THEN said := Json.PathStr (b, '$.content[0].text', '') END ;
   lines := Text.Split (Text.Trim (said), 0AC) ;
   said := '' ;
   IF LEN (lines) > 0 THEN said := Text.Trim (lines[0]) END ;
   IF Text.BLen (said) > 100 THEN said := SLICE (said, 0, 97) + '...' END ;
-  Inked ('  -> error: ' + said, Gui.Ink.Wrong)
+  Inked ('error: ' + said, Gui.Ink.Wrong)
 EXCEPT
-| Json.TypeMismatch : Show ('  -> ok')
-| IndexError, ValueRange : Inked ('  -> error', Gui.Ink.Wrong)
+| Json.TypeMismatch : Put ('ok', '  ' + Corner + ' ', '    ', Gui.Ink.Comment)
+| IndexError, ValueRange : Inked ('error', Gui.Ink.Wrong)
 END Outcome ;
 
 (* Written shows Claude's text as it comes, before its message is whole *)
@@ -356,7 +669,7 @@ BEGIN
     liveOn := TRUE
   END ;
   live := Text.Keep (pool, live + piece) ;
-  Gui.SetText (ui.Talk, liveBase + 'claude: ' + live + 0AC) ;
+  Gui.SetText (ui.Talk, liveBase + Ball + ' ' + live + 0AC) ;
   Said ('writing: ' + Text.Replace (live, '' + 0AC, ' '))
 END Written ;
 
@@ -401,7 +714,7 @@ BEGIN
     RETURN
   END ;
   waiting := '' ;
-  Show ('you: ' + q) ;
+  Put (q, '> ', '  ', Gui.Ink.Strong) ;
   Gui.SetText (ui.Question, '') ;
   IF NOT Text.Eq (folder, '') AND NOT Text.Eq (folder, skilled) THEN Skilled (folder) END ;
   IF NOT running THEN
@@ -483,7 +796,7 @@ BEGIN
         s := Json.PathStr (b, '$.type', '') ;
         IF Text.Eq (s, 'text') THEN Whole () ; Wrote (Json.PathStr (b, '$.text', ''))
         ELSIF Text.Eq (s, 'tool_use') THEN
-          Show ('  [' + Json.PathStr (b, '$.name', '') + ' ' + About (b) + ']') ;
+          Tool (Json.PathStr (b, '$.name', ''), b) ;
           used := used + 1 ;
           tooling := Text.Keep (pool, Doing (Json.PathStr (b, '$.name', ''), b)) ;
           IF busy AND NOT stopping THEN Status (tooling) END
@@ -523,7 +836,8 @@ BEGIN
     ELSE
       Finish ('Ended with an error') ;
       Show ('(it ended with an error: ' + Json.PathStr (doc, '$.subtype', '') + ')')
-    END
+    END ;
+    Keep ()
   END
 EXCEPT
 | Json.ParseError (a, b2) : Show ('  ' + line)
@@ -786,10 +1100,10 @@ BEGIN
     s := Json.PathStr (doc, '$.request.input.form', '') ;
     IF Text.Eq (s, '') THEN s := 'in front' END
   END ;
-  Show ('Claude asks to ' + tool + ' ' + s + ':') ;
+  Put ('Claude asks to ' + tool + ' ' + s + ':', Ball + ' ', '  ', Gui.Ink.Strong) ;
   IF Text.Eq (tool, 'change the form') THEN
-    Show ('  ' + Words ([Json.PathStr (doc, '$.request.input.op', ''), Json.PathStr (doc, '$.request.input.class', ''),
-                         Json.PathStr (doc, '$.request.input.name', ''), Json.PathStr (doc, '$.request.input.prop', '')]))
+    Put (Words ([Json.PathStr (doc, '$.request.input.op', ''), Json.PathStr (doc, '$.request.input.class', ''),
+                 Json.PathStr (doc, '$.request.input.name', ''), Json.PathStr (doc, '$.request.input.prop', '')]), '    ', '      ', Gui.Ink.Code)
   END ;
   Changes (Json.PathStr (doc, '$.request.input.value', ''), '= ') ;
   Changes (Json.PathStr (doc, '$.request.input.old_string', ''), '- ') ;
@@ -831,7 +1145,7 @@ BEGIN
   IF Text.Eq (text, '') THEN RETURN END ;
   lines := Text.Split (text, 0AC) ;
   FOR i := 0 TO LEN (lines) - 1 DO
-    IF i < 12 THEN Show ('  ' + mark + lines[i]) END
+    IF i < 12 THEN Put (mark + lines[i], '    ', '      ', Gui.Ink.Code) END
   END ;
   IF LEN (lines) > 12 THEN Show ('  ... and ' + Fmt.I64Str (LEN (lines) - 12) + ' lines more') END
 EXCEPT
@@ -1038,5 +1352,8 @@ BEGIN
   liveOn := FALSE ;
   live := '' ;
   liveBase := '' ;
-  tooling := ''
+  tooling := '' ;
+  folds := NEW (pool, Fold, MostFolds) ;
+  nfolds := 0 ;
+  kept := ''
 END Assist.

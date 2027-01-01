@@ -1,33 +1,38 @@
 # what~a text the failed run must show~file~text in it (once)~its replacement
-the answer not sent to claude~never said: assist:   -> ok~ide/Assist.m9~    Gui.Feed (ui.Claude, '{"type":"control_response","response":{"subtype":"success","request_id":' + Json.Quote (pending)~    Gui.SetText (ui.Asking, '{"type":"control_response","response":{"subtype":"success","request_id":' + Json.Quote (pending)
-an allow without the tool's input~never said: assist:   -> ok~ide/Assist.m9~    r := '{"behavior":"allow","updatedInput":' + pendingInput + '}' ;~    r := '{"behavior":"allow"}' ;
-Deny taken as Allow~never said: assist: (denied)~ide/MainForm.m9~BEGIN\n  Assist.Answer (FALSE)\nEND DenyButtonClick ;~BEGIN\n  Assist.Answer (TRUE)\nEND DenyButtonClick ;
-the change asked about not shown~never said: assist:   + (* Claude was here. *)~ide/Assist.m9~  Changes (Json.PathStr (doc, '$.request.input.new_string', ''), '+ ') ;~
+the answer not sent to claude~never said: assist:   └ ok~ide/Assist.m9~    Gui.Feed (ui.Claude, '{"type":"control_response","response":{"subtype":"success","request_id":' + Json.Quote (pending)~    Gui.SetText (ui.Asking, '{"type":"control_response","response":{"subtype":"success","request_id":' + Json.Quote (pending)
+an allow without the tool's input~never said: assist:   └ ok~ide/Assist.m9~    r := '{"behavior":"allow","updatedInput":' + pendingInput + '}'~    r := '{"behavior":"allow"}'
+Deny taken as Allow~never said: assist:   (denied)~ide/MainForm.m9~BEGIN\n  Assist.Answer (FALSE)\nEND DenyButtonClick ;~BEGIN\n  Assist.Answer (TRUE)\nEND DenyButtonClick ;
+the change asked about not shown~never said: assist:     + (* Claude was here. *)~ide/Assist.m9~  Changes (Json.PathStr (doc, '$.request.input.new_string', ''), '+ ') ;~
 the host not made the one claude asks~never said: assist: status: Claude is writing~ide/Assist.m9~                          '--permission-prompt-tool', 'stdio', '--include-partial-messages'], '' + 0AC) ;~                          '--strict-mcp-config', '--include-partial-messages'], '' + 0AC) ;
-the IDE's tools not given to claude~never said: assist: claude: M9 Studio, errors: No errors.~ide/Assist.m9~    IF Io.IsDir (Work.Channel ()) AND Io.Exists (tools) AND Configured (tools) THEN~    IF FALSE THEN
-the errors not shared with the tools~never said: assist: claude: M9 Studio, errors: No errors.~ide/Work.m9~  IF errorCount = 0 THEN Share ('errors.txt', 'No errors.' + 0AC) ELSE Share ('errors.txt', DynStr.View (d) + 0AC) END~  RETURN
+the IDE's tools not given to claude~never said: assist: ● M9 Studio, errors: No errors.~ide/Assist.m9~    IF Io.IsDir (Work.Channel ()) AND Io.Exists (tools) AND Configured (tools) THEN~    IF FALSE THEN
+the errors not shared with the tools~never said: assist: ● M9 Studio, errors: No errors.~ide/Work.m9~  IF errorCount = 0 THEN Share ('errors.txt', 'No errors.' + 0AC) ELSE Share ('errors.txt', DynStr.View (d) + 0AC) END~  RETURN
 the tools asked about first~never said: assist: tools: Claude asks for a check~ide/Assist.m9~'mcp__m9studio__errors,mcp__m9studio__check,mcp__m9studio__form,~'mcp__m9studio__errors,mcp__m9studio__form,
 check answered before it is done~never said: assist: tools: checked for Claude~ide/Assist.m9~  IF NOT Text.Eq (checkFor, '') AND Work.Checks () > checksThen THEN~  IF NOT Text.Eq (checkFor, '') AND Work.Checks () >= checksThen THEN
-the answer never whole~never said: assist: claude: M9 Studio, check: No errors.~ide/Assist.m9~  Io.Rename (c + 'answer-' + n + '.tmp', c + 'answer-' + n)~  Io.WriteFile (c + 'answer-' + n + '.part', text)
+the answer never whole~never said: assist: ● M9 Studio, check: No errors.~ide/Assist.m9~  Io.Rename (c + 'answer-' + n + '.tmp', c + 'answer-' + n)~  Io.WriteFile (c + 'answer-' + n + '.part', text)
 the server listing no check~never said: assist: tools: Claude asks for a check~ide/ClaudeTools.m9~{"name":"check","description"~{"name":"checks","description"
-the errors not shared when claude starts~never said: assist: claude: M9 Studio, errors: No errors.~ide/Assist.m9~    IF Made (Work.Channel ()) THEN Work.ShareErrors () END ;~    IF Made (Work.Channel ()) THEN END ;
-form_edit used without asking~never said: assist: Claude asks to change the form Line.form:~ide/Assist.m9~mcp__m9studio__form,mcp__m9studio__form_classes'~mcp__m9studio__form,mcp__m9studio__form_classes,mcp__m9studio__form_edit'
+the errors not shared when claude starts~never said: assist: ● M9 Studio, errors: No errors.~ide/Assist.m9~    IF Made (Work.Channel ()) THEN Work.ShareErrors () END ;~    IF Made (Work.Channel ()) THEN END ;
+form_edit used without asking~never said: assist: ● Claude asks to change the form Line.form:~ide/Assist.m9~mcp__m9studio__form,mcp__m9studio__form_classes'~mcp__m9studio__form,mcp__m9studio__form_classes,mcp__m9studio__form_edit'
 the edit not put in the form's editor~never said: saved Line.form~ide/Work.m9~  Act (Design.Ask (Design.Want.Text, files[k].edit, text, '')) ;~
-the form's model not given~never said: assist: claude: M9 Studio, form: 5 controls in Line.form, OkButton says Go.~ide/Work.m9~  RETURN Designer.Model (f)~  RETURN '[]'
-the form edit not shown when asked~never said: assist:   SetProp OkButton Caption~ide/Assist.m9~  IF Text.Eq (tool, 'change the form') THEN\n    Show~  IF FALSE THEN\n    Show
+the form's model not given~never said: assist: ● M9 Studio, form: 5 controls in Line.form, OkButton says Go.~ide/Work.m9~  RETURN Designer.Model (f)~  RETURN '[]'
+the form edit not shown when asked~never said: assist:     SetProp OkButton Caption~ide/Assist.m9~  IF Text.Eq (tool, 'change the form') THEN\n    Put~  IF FALSE THEN\n    Put
 the configuration given inline~MCP config file not found~ide/Assist.m9~'--mcp-config' + 0AC + Work.Channel () + 'mcp.json'~'--mcp-config' + 0AC + '{}'
-Claude's Markdown shown as written~never said: assist: claude: I will add a line to LineForm.m9.~ide/Assist.m9~        IF Text.Eq (s, 'text') THEN Whole () ; Wrote (Json.PathStr (b, '$.text', ''))~        IF Text.Eq (s, 'text') THEN Whole () ; Show ('claude: ' + Json.PathStr (b, '$.text', ''))
+Claude's Markdown shown as written~never said: assist: ● I will add a line to LineForm.m9.~ide/Assist.m9~        IF Text.Eq (s, 'text') THEN Whole () ; Wrote (Json.PathStr (b, '$.text', ''))~        IF Text.Eq (s, 'text') THEN Whole () ; Show ('claude: ' + Json.PathStr (b, '$.text', ''))
 what Claude does not said~never said: assist: status: Claude is thinking~ide/Assist.m9~    Said ('status: ' + text)~    Io.Flush ()
 the text not shown as it is written~never said: assist: writing: I will add a line to **LineForm.m9**.~ide/Assist.m9~      Written (Json.PathStr (doc, '$.event.delta.text', ''))~      Said ('')
 the pieces left beside the whole message~never said: assist: whole: the pieces taken out~ide/Assist.m9~  Gui.SetText (ui.Talk, liveBase) ;\n  liveOn := FALSE ;~  liveOn := FALSE ;
 the claude not asked for its pieces~never said: assist: writing: I will add a line to **LineForm.m9**.~test/ide/claude.py~    for piece in ('I will add a line ', 'to **LineForm.m9**.'):~    for piece in ():
 the tools not counted~never said: assist: status: Done, 1 tool~ide/Assist.m9~          used := used + 1 ;~          used := used ;
 the Ask button not Stop while Claude works~never said: assist: status: Stopping~ide/Assist.m9~  IF busy THEN Stop () ELSE Ask (folder) END~  Ask (folder)
-Stop sending no interrupt~never said: assist:   -> stopped~ide/Assist.m9~"request":{"subtype":"interrupt"}}' + 0AC)~"request":{"subtype":"nothing"}}' + 0AC)
-a failed tool shown as ok~never said: assist:   -> stopped~ide/Assist.m9~  IF Json.Path (b, '$.is_error') IS SOME e THEN failed := Json.AsBool (e) END ;~
+Stop sending no interrupt~never said: assist:   └ stopped~ide/Assist.m9~"request":{"subtype":"interrupt"}}' + 0AC)~"request":{"subtype":"nothing"}}' + 0AC)
+a failed tool shown as ok~never said: assist:   └ stopped~ide/Assist.m9~  IF Json.Path (b, '$.is_error') IS SOME e THEN failed := Json.AsBool (e) END ;~
 a claude that does not stop not ended~never said: assist: status: claude did not stop: ended~ide/Assist.m9~  Tick () ;\n  c := Work.Channel () ;~  c := Work.Channel () ;
-a stopped tool shown with claude's words~never said: assist:   -> stopped~ide/Assist.m9~  IF stopping THEN Show ('  -> stopped') ; RETURN END ;~
-Allow all not heeded when a request comes~never said: assist: (allowed by Allow all)~ide/Assist.m9~  IF Gui.GetOn (ui.AllowAll, Gui.Prop.Checked) THEN Give (TRUE, '(allowed by Allow all)') ; RETURN END ;~
-Allow all not given to the request waiting~never said: assist: (allowed by Allow all)~ide/Assist.m9~    IF NOT Text.Eq (pending, '') THEN Give (TRUE, '(allowed by Allow all)') END~    IF FALSE THEN END
+a stopped tool shown with claude's words~never said: assist:   └ stopped~ide/Assist.m9~  IF stopping THEN Put ('stopped', '  ' + Corner + ' ', '    ', Gui.Ink.Comment) ; RETURN END ;~
+Allow all not heeded when a request comes~never said: assist:   (allowed by Allow all)~ide/Assist.m9~  IF Gui.GetOn (ui.AllowAll, Gui.Prop.Checked) THEN Give (TRUE, '(allowed by Allow all)') ; RETURN END ;~
+Allow all not given to the request waiting~never said: assist:   (allowed by Allow all)~ide/Assist.m9~    IF NOT Text.Eq (pending, '') THEN Give (TRUE, '(allowed by Allow all)') END~    IF FALSE THEN END
 Allow all on when the IDE starts~never said: assist: status: Waiting for your Allow~ide/Main.form~        Caption = 'Allow all'~        Checked = TRUE\n        Caption = 'Allow all'
 Allow all kept after it is cleared~never said: assist: status: Waiting for your Allow~ide/Assist.m9~  ELSE Said ('allow all: off') END~  ELSE Said ('allow all: off') ; Gui.SetOn (ui.AllowAll, Gui.Prop.Checked, TRUE) END
+layout: the question not after > ~never said: assist: > Please mark LineForm.m9 as seen by Claude.~ide/Assist.m9~  Put (q, '> ', '  ', Gui.Ink.Strong) ;~  Put (q, 'you: ', '  ', Gui.Ink.Strong) ;
+layout: a paragraph without its ball~never said: assist: ● I will add a line to LineForm.m9.~ide/Assist.m9~NOT code AND NOT table THEN cs[0] := Ball END ;~NOT code AND NOT table THEN cs[0] := ' ' END ;
+layout: what the pane says not indented~never said: assist:   Claude Code is not logged in: press Log in above.~ide/Assist.m9~  Put (text, '  ', '    ', Gui.Ink.Comment)~  Put (text, '', '    ', Gui.Ink.Comment)
+layout: an outcome without its corner~never said: assist:   └ ok~ide/Assist.m9~  IF NOT failed THEN Put ('ok', '  ' + Corner + ' ', '    ', Gui.Ink.Comment) ; RETURN END ;~  IF NOT failed THEN Put ('ok', '  -> ', '    ', Gui.Ink.Comment) ; RETURN END ;
+layout: a command of two lines not folded~never said: assist: ● Bash  make all >~ide/Assist.m9~(Text.FindChar (full, 0AC) >= 0 OR Text.CpCount (full) > most)~(Text.CpCount (full) > most)
