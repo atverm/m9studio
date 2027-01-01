@@ -17,6 +17,8 @@
 # Linux only: on a Mac the windows would take the screen, and Windows has
 # its own drive (test/wizardwin.sh).
 set -e
+# On a Mac the apps go in /Applications: the tests keep them in their own home
+M9SETUP_APPS='~/Applications'; export M9SETUP_APPS
 cd "$(dirname "$0")/.."; HERE=$(pwd)
 . ./m9env.sh
 M9C=$(realpath "$M9C"); export M9C

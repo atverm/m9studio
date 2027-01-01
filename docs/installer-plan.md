@@ -48,7 +48,7 @@ a good install:
 
 | | Windows | macOS | Linux |
 |---|---|---|---|
-| installation | `%LOCALAPPDATA%\Programs\M9Studio` | `~/Library/M9Studio`, with `~/Applications/M9 Studio.app` to start it | `~/.local/share/m9studio` |
+| installation | `%LOCALAPPDATA%\Programs\M9Studio` | `~/Library/M9Studio`, with `/Applications/M9 Studio.app` to start it (`~/Applications` for a user who may not write there) | `~/.local/share/m9studio` |
 | data | `%LOCALAPPDATA%\M9Studio` | `~/Library/Application Support/M9Studio` | `~/.config/m9studio` |
 | projects | `Documents\M9Studio` | `~/Documents/M9Studio` | `~/Documents/M9Studio`, or the desktop's own Documents folder |
 
@@ -83,7 +83,7 @@ The pages:
      package manager.
    - Git for Windows (Windows only), whose shell builds programs.
    - an icon on the desktop; the applications menu, the Start menu or
-     `~/Applications`; the commands `m9ide` and `m9studio` on the PATH.
+     `/Applications` (`~/Applications` where the user may not write it); the commands `m9ide` and `m9studio` on the PATH.
 4. **Installing**: each step and its outcome in a list, as the scripts
    print them. Every file fetched is held to the release's SHA-256
    sums, and one that differs stops the install with nothing installed.
@@ -132,7 +132,7 @@ kept, not deleted.
   it. Windows: in Settings, Apps (the registry key under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`; its
   quiet form runs `UninstallCmd`). macOS: `Uninstall M9 Studio.app`
-  beside the Studio's. Linux: an entry in the applications menu.
+  in the installation folder, not in Applications. Linux: an entry in the applications menu.
 - **What it asks.** It lists what it will remove first. The data folder
   is removed only when asked (the settings may be wanted again). The
   projects folder is never removed: it holds the person's work. The

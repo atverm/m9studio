@@ -80,6 +80,9 @@ IMPORT Zip ;
 CONST
   Needs = '0.34.0' ;
   UninstallKey = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\M9Studio' ;
+  (* An app's plist asks for native code on an Apple Mac, not Rosetta. *)
+  Native = '  <key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>' + 0AC +
+           '  <key>LSRequiresNativeExecution</key><true/>' + 0AC ;
 
 VAR
   list : STR ;            (* the data folder's installed.txt *)
@@ -418,7 +421,7 @@ END Joined ;
 PROCEDURE Launcher (RO p: Plan ; RO m9c: STR ; RO version: STR) : STR RAISES ValueRange, Io.IOError =
 VAR
   scratch : POOL ;
-  at, path : STR ;
+  at, path, native : STR ;
 BEGIN
   IF Windows () THEN
     at := p.install + '/launch.cmd' ;
@@ -435,8 +438,17 @@ BEGIN
     path := Joined (Io.Env (scratch, 'PATH'), Above (m9c)) ;
     IF Text.Eq (System.Os (), 'macos') THEN path := Joined (Joined (path, '/opt/homebrew/bin'), '/usr/local/bin') END ;
     at := p.install + '/launch.sh' ;
+    (* An app whose program is a script may start under Rosetta on an Apple
+       Mac. Every program after it then runs as Intel code, and the
+       compiler's xcrun has none. So the launcher starts itself again
+       natively. *)
+    native := '' ;
+    IF Text.Eq (System.Os (), 'macos') THEN
+      native := 'if [ "$(sysctl -n sysctl.proc_translated 2> /dev/null)" = 1 ]; then exec arch -arm64 /bin/sh "$0" "$@"; fi' + 0AC
+    END ;
     Write (at, '#!/bin/sh' + 0AC +
                '# M9 Studio, as the installer put it here: the m9c and the PATH of the install' + 0AC +
+               native +
                "M9C=${M9C:-'" + m9c + "'}; export M9C" + 0AC +
                "PATH='" + path + "'; export PATH" + 0AC +
                "cd '" + p.projects + "' 2> /dev/null || cd " + '"$HOME"' + 0AC +
@@ -480,12 +492,31 @@ EXCEPT
 | IndexError : RAISE Io.IOError (p.desktop)
 END Linux ;
 
+(* The apps go in /Applications, the folder Finder shows. An admin user
+   may write there without sudo. Another user gets ~/Applications.
+   M9SETUP_APPS names another folder for the tests, ~ for the home. *)
+PROCEDURE Apps () : STR RAISES ValueRange, Io.IOError =
+VAR
+  scratch : POOL ;
+  at : STR ;
+  r : System.Result ;
+BEGIN
+  at := Env ('M9SETUP_APPS') ;
+  IF Text.Eq (at, '') THEN at := '/Applications' END ;
+  IF Text.BIs (at, 0, '~') THEN at := Home () + SLICE (at, 1, Text.BLen (at) - 1) END ;
+  r := System.Exec (scratch, '/bin/sh', ['-c', 'test -d "$1" && test -w "$1"', 'apps', at], '', NEW (scratch, STR, 0)) ;
+  IF r.status = 0 THEN RETURN Text.Keep (mpool, at) END ;
+  Say ($'${at} is not yours to write: the apps go in your own Applications folder') ;
+  RETURN Text.Keep (mpool, Home () + '/Applications')
+END Apps ;
+
 PROCEDURE Mac (RO p: Plan ; RO launch: STR ; RO version: STR ; RO remover: STR) RAISES ValueRange, Io.IOError =
 VAR
-  app, un : STR ;
+  app, un, apps : STR ;
 BEGIN
   IF NOT p.menu AND Text.Eq (p.desktop, '') THEN RETURN END ;
-  app := Home () + '/Applications/M9 Studio.app' ;
+  apps := Apps () ;
+  app := apps + '/M9 Studio.app' ;
   MakeFolder (app + '/Contents/MacOS') ;
   MakeFolder (app + '/Contents/Resources') ;
   Write (app + '/Contents/MacOS/m9studio', '#!/bin/sh' + 0AC + "exec '" + launch + "' " + '"$@"' + 0AC) ;
@@ -507,13 +538,15 @@ BEGIN
     '  <key>CFBundleExecutable</key><string>m9studio</string>' + 0AC +
     '  <key>CFBundleIconFile</key><string>m9studio</string>' + 0AC +
     '  <key>CFBundlePackageType</key><string>APPL</string>' + 0AC +
+    Native +
     '  <key>CFBundleShortVersionString</key><string>' + version + '</string>' + 0AC +
     '  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>' + 0AC +
     '</dict>' + 0AC + '</plist>' + 0AC) ;
   Say ($'the program: ${app}') ;
   IF NOT Text.Eq (remover, '') THEN
-    (* the uninstaller beside it, as a Mac's programs have one *)
-    un := Home () + '/Applications/Uninstall M9 Studio.app' ;
+    (* The uninstaller goes in the installation folder, not among the
+       apps. Finder opens it there. *)
+    un := p.install + '/Uninstall M9 Studio.app' ;
     MakeFolder (un + '/Contents/MacOS') ;
     MakeFolder (un + '/Contents/Resources') ;
     Write (un + '/Contents/MacOS/uninstall', '#!/bin/sh' + 0AC + "exec '" + remover + "' " + '"$@"' + 0AC) ;
@@ -529,10 +562,11 @@ BEGIN
       '  <key>CFBundleExecutable</key><string>uninstall</string>' + 0AC +
       '  <key>CFBundleIconFile</key><string>m9studio</string>' + 0AC +
       '  <key>CFBundlePackageType</key><string>APPL</string>' + 0AC +
+      Native +
       '  <key>CFBundleShortVersionString</key><string>' + version + '</string>' + 0AC +
       '  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>' + 0AC +
       '</dict>' + 0AC + '</plist>' + 0AC) ;
-    Say ($'the uninstaller: ${un}')
+    Say ($'the uninstaller: ${un}, in the installation folder')
   END ;
   IF NOT Text.Eq (p.desktop, '') THEN
     Io.Symlink (app, p.desktop + '/M9 Studio') ;

@@ -22,6 +22,8 @@
 #   usage      an option the script does not know: refused, with the usage
 # It needs python3 for the web server.
 set -e
+# On a Mac the apps go in /Applications: the tests keep them in their own home
+M9SETUP_APPS='~/Applications'; export M9SETUP_APPS
 cd "$(dirname "$0")/.."; HERE=$(pwd)
 . ./m9env.sh
 M9C=$(realpath "$M9C"); export M9C
@@ -68,6 +70,14 @@ grep -q "an M9 Studio of the earlier install scripts is in $H/.m9studio" "$W/log
 cmp -s "$(inst "$H")/$VERSION/build/mapdata/mapdata.pin" tools/mapdata.pin || fail "the installed Studio has not the map files of tools/mapdata.pin" "$W/log1"
 ( cd "$(inst "$H")/$VERSION" && FPC=false M9STUDIO_OUT=$W/mean sh build-native.sh "$H/Documents/M9Studio/examples/Mean.form" ) > "$W/mean.log" 2>&1 ||
   fail "Mean does not build from the projects folder with the installed Studio" "$W/mean.log"
+# on a Mac the uninstaller's app is in the installation folder, not among the apps
+case $P in macos-*)
+  I=$(inst "$H")
+  [ ! -e "$H/Applications/Uninstall M9 Studio.app" ] && plutil -lint "$I/Uninstall M9 Studio.app/Contents/Info.plist" > "$W/pl" 2>&1 &&
+    grep -q "$I/uninstall/Uninstall" "$I/Uninstall M9 Studio.app/Contents/MacOS/uninstall" ||
+    fail "Uninstall M9 Studio.app is not in the installation folder alone, starting the uninstaller" "$W/pl"
+  said1=", the uninstaller's app in the installation folder, not among the apps" ;;
+esac
 set +e; plain "$H" "$(inst "$H")/UninstallCmd" > "$W/un1" 2>&1; rc=$?; set -e
 [ $rc = 0 ] || fail "the uninstall after install.sh exited $rc" "$W/un1"
 snap "$H" "$W/after1"
@@ -83,7 +93,7 @@ for l in gone[:10]: print("gone:", l)
 for l in left[:10]: print("left:", l)
 sys.exit(1 if gone or left else 0)
 PY
-said="from a web server: this system's installer held to its SHA-256 and run, installed.txt and m9ide there, the map files, Mean built from the projects with no Free Pascal, ~/.m9studio named and left as it was, the uninstall left the home as it was but for the projects and the data folder (masked: ~/.local/share/gvfs-metadata, ~/.config/ibus, ~/.cache)"
+said="from a web server: this system's installer held to its SHA-256 and run, installed.txt and m9ide there, the map files, Mean built from the projects with no Free Pascal${said1:-}, ~/.m9studio named and left as it was, the uninstall left the home as it was but for the projects and the data folder (masked: ~/.local/share/gvfs-metadata, ~/.config/ibus, ~/.cache)"
 
 # ---- options, from a folder
 H=$W/home2; mkdir -p "$H/Desktop" "$H/Documents"

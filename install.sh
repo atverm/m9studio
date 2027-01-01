@@ -21,7 +21,7 @@
 #        macOS  ~/Library/M9Studio, data ~/Library/Application Support/M9Studio
 #        both   projects ~/Documents/M9Studio, commands ~/.local/bin
 #   To take it away again: INSTALL/UninstallCmd (--remove-data the settings
-#   too), or "Uninstall M9 Studio" in the menu.
+#   too), or "Uninstall M9 Studio": in the menu on Linux, in INSTALL on a Mac.
 #
 # Options, given to SetupCmd: --install DIR, --data DIR, --projects DIR,
 # --bin DIR, --designer, --desktop DIR, --no-desktop, --no-menu, --m9c PATH.

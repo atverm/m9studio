@@ -33,6 +33,8 @@
 #              says so
 # It needs python3 for the web server and the comparison.
 set -e
+# On a Mac the apps go in /Applications: the tests keep them in their own home
+M9SETUP_APPS='~/Applications'; export M9SETUP_APPS
 cd "$(dirname "$0")/.."; HERE=$(pwd)
 . ./m9env.sh
 M9C=$(realpath "$M9C"); export M9C
@@ -141,6 +143,21 @@ macos-*)
   grep -q "$I/launch.sh" "$APP/Contents/MacOS/m9studio" || fail "M9 Studio.app does not start launch.sh"
   file "$APP/Contents/Resources/m9studio.icns" | grep -q icon || fail "M9 Studio.app has no icon"
   [ "$(readlink "$H/Desktop/M9 Studio")" = "$APP" ] || fail "the Desktop has no link to M9 Studio.app"
+  [ "$(plutil -extract LSRequiresNativeExecution raw "$APP/Contents/Info.plist" 2> /dev/null)" = true ] ||
+    fail "M9 Studio.app does not ask for native code" "$APP/Contents/Info.plist"
+  # A script app may start under Rosetta, and then the compiler runs as
+  # Intel code and stops.  The launcher, started as Intel code with the IDE
+  # replaced by a call of cc, must reach cc as native code.
+  if [ "$(uname -m)" = arm64 ] && arch -x86_64 /usr/bin/true 2> /dev/null; then
+    sed "s|^exec '.*/Ide' \"\$@\"\$|exec /bin/sh -c 'cc --version'|" "$I/launch.sh" > "$W/launch-cc.sh"
+    grep -q "^exec /bin/sh -c 'cc --version'" "$W/launch-cc.sh" || fail "the launcher's last line is not the IDE's" "$I/launch.sh"
+    ( export HOME=$H; arch -x86_64 /bin/sh "$W/launch-cc.sh" ) > "$W/rosetta" 2>&1 ||
+      fail "the launcher started under Rosetta runs the compiler as Intel code" "$W/rosetta"
+    # control: the same without the launcher's first lines stops in xcrun
+    ( export HOME=$H; arch -x86_64 /bin/sh -c 'cc --version' ) > "$W/rosetta0" 2>&1 &&
+      fail "control: cc under Rosetta did not stop, so the check above is blind" "$W/rosetta0"
+    said="$said; the launcher under Rosetta reached cc natively (the control without it stopped)"
+  fi
   said="$said; M9 Studio.app valid, with its icon, the Desktop linked to it (not started: it would take the screen)" ;;
 esac
 
@@ -217,11 +234,15 @@ with tarfile.open(sys.argv[1]) as a, tarfile.open(sys.argv[2], "w:gz") as b:
 PY
   ( cd "$W/noicon" && shasum -a 256 m9studio-* > SHA256SUMS )
   H=$W/home5; mkdir -p "$H/Desktop" "$H/Documents"
-  plain "$H" "$W/bin/SetupCmd" --from "$W/noicon" > "$W/log5" 2>&1 || fail "a release without the icon was not installed" "$W/log5"
+  # and an Applications folder the user may not write: the apps go in ~/Applications
+  mkdir "$W/sysapps"; chmod 555 "$W/sysapps"
+  ( export M9SETUP_APPS=$W/sysapps; plain "$H" "$W/bin/SetupCmd" --from "$W/noicon" ) > "$W/log5" 2>&1 || fail "a release without the icon was not installed" "$W/log5"
   grep -q "this release has no icon" "$W/log5" || fail "the install without the icon did not say so" "$W/log5"
   [ -f "$H/Applications/M9 Studio.app/Contents/MacOS/m9studio" ] || fail "without the icon there is no M9 Studio.app" "$W/log5"
+  [ -z "$(ls "$W/sysapps")" ] && grep -q "is not yours to write: the apps go in your own Applications folder" "$W/log5" ||
+    fail "with an Applications folder it may not write, the apps did not go in ~/Applications, saying so" "$W/log5"
   plain "$H" "$H/Library/M9Studio/UninstallCmd" > "$W/un5" 2>&1 || fail "the uninstall of the install without the icon" "$W/un5"
-  said="$said; a release without the icon installed, M9 Studio.app without it" ;;
+  said="$said; a release without the icon installed, M9 Studio.app without it, in ~/Applications as the Applications folder given was not writable" ;;
 esac
 
 # ---- refused
