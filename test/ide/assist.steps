@@ -103,6 +103,19 @@ until assist:   └ error: Exit code 2
 until assist: ● make found nothing to build.
 until assist: status: Done, 1 tool
 until assist:   (done)
+click 500 256
+until assist: unfold: ● Bash
+until assist: unfold:       make all
+until assist: unfold:       make check
+click 550 371
+type Say something long, please.
+key Return
+until assist: > Say something long, please.
+until assist: ● This answer is long on purpose, so that the pane breaks it at the spaces and goes on under the text of the first line, as a hanging indent.
+until assist: wrap|   pane breaks it at the spaces and goes on
+until assist: wrap|   under the text of the first line, as a
+until assist: wrap|   hanging indent.
+until assist:   (done)
 click 550 371
 type Run something stubborn, please.
 key Return

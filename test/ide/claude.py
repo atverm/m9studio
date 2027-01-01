@@ -46,7 +46,7 @@ if args[:9] != want:
     sys.exit (2)
 # --mcp-config JSON (the IDE's own tools, an MCP server), --allowedTools
 # NAMES (a tool so named is used without asking), --resume SESSION
-config, allowed, rest = None, [], args[9:]
+config, allowed, rest, resumed = None, [], args[9:], None
 while rest:
     # a file, as M9 Studio gives it: Windows takes the quotes out of JSON
     # given inline, so the stand-in takes only a file
@@ -57,6 +57,7 @@ while rest:
             sys.exit (1)
         config = json.load (open (rest[1]))
     elif rest[0] == '--allowedTools' and len (rest) > 1: allowed = rest[1].replace (',', ' ').split ()
+    elif rest[0] == '--resume' and len (rest) > 1: resumed = rest[1]
     elif rest[0] != '--resume' or len (rest) < 2:
         print ('claude.py: not started as claude is: ' + ' '.join (args), file = sys.stderr)
         sys.exit (2)
@@ -64,7 +65,7 @@ while rest:
 def say (o): print (json.dumps (o), flush = True)
 # a tool's result once the host's interrupt stopped it, as claude 2.1.358 wrote it
 STOPPED = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed. Correction to the text above: this call was stopped while running, not refused before it ran. It may have run in part or in full, and its changes may have been written. No permission prompt was involved. Work it started elsewhere (a remote command, a background process) may still be running, so check before starting the same work again. The instruction to stop and wait still stands."
-session = 'recorded-0001'
+session = resumed or 'recorded-0001'
 
 # The MCP server, started as claude starts one from --mcp-config: JSON-RPC
 # 2.0 a line each on its standard input and output, initialize first.
@@ -121,6 +122,17 @@ for line in lines:
         continue
     if msg.get ('type') != 'user': continue
     text = ''.join (b.get ('text', '') for b in msg['message']['content'])
+    if 'session' in text:
+        # which session it goes on with: --resume's, or none
+        say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'resumed: ' + (resumed or 'none')}]}})
+        say ({'type': 'result', 'subtype': 'success', 'session_id': session, 'result': 'Done.'})
+        continue
+    if 'long' in text:
+        # a paragraph longer than the pane is wide
+        say ({'type': 'assistant', 'session_id': session, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text':
+              'This answer is long on purpose, so that the pane breaks it at the spaces and goes on under the text of the first line, as a hanging indent.'}]}})
+        say ({'type': 'result', 'subtype': 'success', 'session_id': session, 'result': 'Done.'})
+        continue
     if 'stubborn' in text:
         # a claude that does not stop when asked: the host ends it
         asked += 1

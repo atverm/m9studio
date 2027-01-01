@@ -43,7 +43,32 @@ PROCEDURE Shade (RO path: STR) RAISES Gui.GuiError ;
 PROCEDURE FrameChosen () RAISES Gui.GuiError ;
   (* another call was chosen on the Stack page: its line and variables *)
 PROCEDURE Open () RAISES Gui.GuiError ;
-  (* Open opens the variable chosen on the Variables page, or closes it. *)
+  (* Open opens the variable chosen on the Variables page, or closes it:
+     a record, a slice, or a module's group. *)
+PROCEDURE Hover (edit, row, col: I64) : BOOL RAISES Gui.GuiError ;
+  (* Hover: while the program is held, the name under the mouse at row
+     and col of edit (Gui.Prop.Tip: Module.name.field too) with its value
+     as a tip.  FALSE when it is no variable of the program's: Insight's
+     tip then.  A name not on the Variables page is asked of the
+     debugger, and its tip comes when it answers. *)
+PROCEDURE TipClicked () RAISES Gui.GuiError ;
+  (* the value's tip was clicked: its variable chosen on the Variables
+     page, and its value asked for (the Value window) *)
+PROCEDURE EditChosen () RAISES Gui.GuiError ;
+  (* F2 on the Variables page: the chosen variable's value asked for *)
+PROCEDURE StepIntoC (on: BOOL) RAISES Gui.GuiError ;
+  (* StepIntoC: a step into goes into the runtime's C too (on), or over
+     it (off, the default): gdb's skip -rfunction ^m9, lldb's
+     step-avoid-regexp, and a stop in a file that is no .m9 stepped out
+     of.  For experts. *)
+PROCEDURE Keyed (RO key: STR) RAISES Gui.GuiError ;
+  (* a key on the Variables page: Enter opens or closes the row chosen,
+     as a double click does (F2 is the Run menu's) *)
+PROCEDURE Editing () : STR ;
+PROCEDURE EditValue () : STR ;
+  (* the variable the Value window is for, and its value now *)
+PROCEDURE SetValue (RO text: STR) RAISES Gui.GuiError ;
+  (* SetValue gives that variable the value text (DAP's setVariable). *)
 PROCEDURE Heard () RAISES Gui.GuiError ;
 PROCEDURE Ended () RAISES Gui.GuiError ;
   (* the events of the debugger's process *)
@@ -59,6 +84,7 @@ IMPORT Json ;
 IMPORT System ;
 IMPORT Text ;
 IMPORT MainUi ;
+IMPORT ValueUi ;
 IMPORT Work ;
 
 CONST
@@ -66,8 +92,9 @@ CONST
   MostFrames = 64 ;
   MostVars = 512 ;
   MostWaits = 64 ;
+  MostStashes = 64 ;
   (* the runtime's locals, which are not the program's *)
-  Runtime = ['m9frame', 'm9mframe', 'm9pn', 'm9ln', 'm9res', 'm9ret', 'm9n__', 'err'] ;
+  Runtime = ['m9frame', 'm9mframe', 'm9pn', 'm9ln', 'm9res', 'm9ret', 'm9n__', 'err', 'errv', 'argc', 'argv'] ;
 
 TYPE
   Break = RECORD
@@ -80,12 +107,20 @@ TYPE
   END ;
   Var = RECORD
     depth, ref : I64 ;           (* ref: its members' reference, 0 none *)
-    name, value : STR ;
-    open : BOOL ;
+    parent : I64 ;               (* the reference it was listed from *)
+    name, value : STR ;          (* as shown *)
+    cname : STR ;                (* as the debugger names it *)
+    key : STR ;                  (* its M9 path: n, Sample.k, p.a, Gui.Props.Items *)
+    open, grp : BOOL ;           (* grp: a module's group, made here *)
   END ;
   Wait = RECORD
-    seq, arg : I64 ;             (* a request whose answer is awaited *)
+    seq, arg, ref : I64 ;        (* a request whose answer is awaited *)
     what : STR ;
+  END ;
+  (* a group's rows while it is closed *)
+  Stash = RECORD
+    key : STR ;
+    rows : SLICE OF Var ;
   END ;
 
 VAR
@@ -100,6 +135,13 @@ VAR
   buf, program, folder, scripts, adapter : STR ;
   stopPath : STR ;
   stopLine : I64 ;
+  stashes : SLICE OF Stash ;
+  ns : I64 ;
+  tipRow, tipEdit, editRow : I64 ;  (* the row a tip shows, its editor; the row the Value window sets *)
+  tipKey : STR ;                    (* what a tip asked of the debugger *)
+  seekKey : STR ;                   (* a name a hover looks for, opening rows to it *)
+  seekEdit : I64 ;
+  intoC, into : BOOL ;              (* steps go into C; a step into is under way *)
 
 (* a line for the tests (M9IDE_TALK), asked each time: a breakpoint is
    set before any session starts *)
@@ -129,6 +171,8 @@ VAR
   at : I64 ;
 BEGIN
   IF Text.Eq (name, 'main') THEN RETURN 'the module body' END ;
+  (* a module's name begins with a capital: m9_mul_i64 is C's own *)
+  IF Text.BLen (name) = 0 OR NOT ('A' <= Text.BAt (name, 0) AND Text.BAt (name, 0) <= 'Z') THEN RETURN name END ;
   at := Text.FindChar (name, '_') ;
   IF at <= 0 THEN RETURN name END ;
   RETURN SLICE (name, 0, at) + '.' + SLICE (name, at + 1, Text.BLen (name) - at - 1)
@@ -194,6 +238,12 @@ END IsGdb ;
 
 (* Send writes a request, and remembers what its answer is for *)
 PROCEDURE Send (RO command, args, what: STR ; arg: I64) RAISES Gui.GuiError =
+BEGIN
+  SendRef (command, args, what, arg, 0)
+END Send ;
+
+(* SendRef: and the reference the answer is of (variables' listings) *)
+PROCEDURE SendRef (RO command, args, what: STR ; arg, ref: I64) RAISES Gui.GuiError =
 VAR
   ui : MainUi.Ui ;
   body : STR ;
@@ -202,13 +252,13 @@ BEGIN
   seq := seq + 1 ;
   body := $'{"seq":${seq},"type":"request","command":"${command}","arguments":${args}}' ;
   IF nw < MostWaits THEN
-    waits[nw] := Wait (seq, arg, Text.Keep (pool, what)) ;
+    waits[nw] := Wait (seq, arg, ref, Text.Keep (pool, what)) ;
     nw := nw + 1
   END ;
   Gui.Feed (ui.Debugger, $'Content-Length: ${Text.BLen (body)}' + 0DC + 0AC + 0DC + 0AC + body)
 EXCEPT
 | IndexError : Said ('too many requests awaited')
-END Send ;
+END SendRef ;
 
 PROCEDURE Start (RO prog, dir: STR) RAISES Gui.GuiError =
 VAR
@@ -232,7 +282,11 @@ BEGIN
     params := Text.Join (['-i=dap', '-q', '-nx'], '' + 0AC) ;
     IF NOT Text.Eq (scripts, '') AND Io.Exists (scripts + '/m9_gdb.py') THEN
       params := params + 0AC + '-iex' + 0AC + 'source ' + scripts + '/m9_gdb.py'
-    END
+    END ;
+    (* the program named here too: its lines are known before the
+       breakpoints come, and gdb does not say "No source file named" on
+       the program's output *)
+    params := params + 0AC + program
   END ;
   Gui.SetString (ui.Debugger, Gui.Prop.Executable, adapter) ;
   Gui.SetString (ui.Debugger, Gui.Prop.Parameters, params) ;
@@ -265,13 +319,29 @@ PROCEDURE Shown (RO text: STR) RAISES Gui.GuiError =
 VAR
   lines : SLICE OF STR ;
   i : I64 ;
+  kept : STR ;
 BEGIN
-  Work.Printed (text) ;
-  lines := Text.Split (Text.Trim (text), 0AC) ;
-  FOR i := 0 TO LEN (lines) - 1 DO Said ('output: ' + lines[i]) END
+  lines := Text.Split (text, 0AC) ;
+  kept := '' ;
+  FOR i := 0 TO LEN (lines) - 1 DO
+    IF NOT Gdbs (lines[i]) THEN
+      kept := kept + lines[i] ;
+      IF i < LEN (lines) - 1 THEN kept := kept + 0AC END ;
+      IF NOT Text.Eq (Text.Trim (lines[i]), '') THEN Said ('output: ' + Text.Trim (lines[i])) END
+    END
+  END ;
+  IF NOT Text.Eq (kept, '') THEN Work.Printed (kept) END
 EXCEPT
 | IndexError : RETURN
 END Shown ;
+
+(* a line gdb writes of itself on the program's output: not the program's *)
+PROCEDURE Gdbs (RO line: STR) : BOOL =
+BEGIN
+  IF NOT IsGdb () THEN RETURN FALSE END ;
+  RETURN Text.StartsWith (line, 'Reading symbols from ') OR Text.StartsWith (line, 'No source file named ')
+         OR (Text.StartsWith (line, 'Breakpoint ') AND (Text.Contains (line, ' at 0x') OR Text.Contains (line, ' pending.')))
+END Gdbs ;
 
 (* ---- what it says ---- *)
 
@@ -344,36 +414,68 @@ END Waited ;
 
 PROCEDURE Answered (doc: PTR Json.Node) RAISES Gui.GuiError, Json.ParseError =
 VAR
-  i, arg : I64 ;
+  i, arg, ref : I64 ;
   what : STR ;
 BEGIN
   i := Waited (Num (doc, '$.request_seq')) ;
   IF i < 0 THEN RETURN END ;
-  what := waits[i].what ; arg := waits[i].arg ;
+  what := waits[i].what ; arg := waits[i].arg ; ref := waits[i].ref ;
   waits[i] := waits[nw - 1] ; nw := nw - 1 ;
   IF Json.Path (doc, '$.success') IS SOME ok THEN
     IF NOT Json.AsBool (ok) THEN
       Said ('refused: ' + what + ': ' + Json.PathStr (doc, '$.message', '')) ;
       IF Text.Eq (what, 'launch') THEN Work.Told ('the debugger did not start the program: ' + Json.PathStr (doc, '$.message', '')) END ;
+      IF Text.Eq (what, 'setVariable') THEN Work.Told ('not set: ' + Json.PathStr (doc, '$.message', '')) END ;
+      IF Text.Eq (what, 'evaluate') THEN Evaluated (doc, arg, FALSE) END ;
       RETURN
     END
   END ;
   IF Text.Eq (what, 'initialize') THEN Launch ()
   ELSIF Text.Eq (what, 'stackTrace') THEN Framed (doc)
   ELSIF Text.Eq (what, 'scopes') THEN Scoped (doc)
-  ELSIF Text.Eq (what, 'variables') THEN Listed (doc, arg) END
+  ELSIF Text.Eq (what, 'variables') THEN
+    Listed (doc, arg, ref) ;
+    IF NOT Text.Eq (seekKey, '') AND Stopped () THEN
+      IF NOT Seek (seekEdit, seekKey) THEN Said ('not found: ' + seekKey) END
+    END
+  ELSIF Text.Eq (what, 'setVariable') THEN Set (doc, arg)
+  ELSIF Text.Eq (what, 'evaluate') THEN Evaluated (doc, arg, TRUE) END
 EXCEPT
 | Json.TypeMismatch : Said ('an answer that could not be read')
 | IndexError : Said ('an answer out of place')
 END Answered ;
+
+(* lldb's setting for the runtime's C: stepped over, or into *)
+PROCEDURE AvoidC () : STR =
+BEGIN
+  IF intoC THEN RETURN 'settings set target.process.thread.step-avoid-regexp ""' END ;
+  RETURN 'settings set target.process.thread.step-avoid-regexp ^m9'
+END AvoidC ;
+
+PROCEDURE StepIntoC (on: BOOL) RAISES Gui.GuiError =
+BEGIN
+  intoC := on ;
+  IF on THEN Said ('step into C: on') ELSE Said ('step into C: off') END ;
+  IF NOT active THEN RETURN END ;
+  IF IsGdb () THEN
+    IF on THEN Send ('evaluate', '{"expression":"skip delete","context":"repl"}', 'skip', 0)
+    ELSE Send ('evaluate', '{"expression":"skip -rfunction ^m9","context":"repl"}', 'skip', 0) END
+  ELSE
+    Send ('evaluate', '{"expression":' + Json.Quote ('`' + AvoidC ()) + ',"context":"repl"}', 'skip', 0)
+  END
+END StepIntoC ;
 
 PROCEDURE Launch () RAISES Gui.GuiError =
 VAR
   args : STR ;
 BEGIN
   args := '{"program":' + Json.Quote (program) + ',"cwd":' + Json.Quote (folder) ;
-  IF NOT IsGdb () AND NOT Text.Eq (scripts, '') AND Io.Exists (scripts + '/m9_lldb.py') THEN
-    args := args + ',"initCommands":[' + Json.Quote ('command script import ' + scripts + '/m9_lldb.py') + ']'
+  IF NOT IsGdb () THEN
+    args := args + ',"initCommands":[' + Json.Quote (AvoidC ()) ;
+    IF NOT Text.Eq (scripts, '') AND Io.Exists (scripts + '/m9_lldb.py') THEN
+      args := args + ',' + Json.Quote ('command script import ' + scripts + '/m9_lldb.py')
+    END ;
+    args := args + ']'
   END ;
   Send ('launch', args + '}', 'launch', 0)
 EXCEPT
@@ -391,6 +493,8 @@ BEGIN
     FOR i := 0 TO nb - 1 DO
       IF First (i) THEN SendBreaks (breaks[i].path) END
     END ;
+    (* the runtime's C is stepped over, unless asked *)
+    IF IsGdb () AND NOT intoC THEN Send ('evaluate', '{"expression":"skip -rfunction ^m9","context":"repl"}', 'skip', 0) END ;
     Send ('configurationDone', '{}', 'configurationDone', 0)
   ELSIF Text.Eq (name, 'stopped') THEN
     stopped := TRUE ;
@@ -457,7 +561,7 @@ BEGIN
   was := stopPath ;
   stopPath := '' ; stopLine := 0 ;
   IF NOT Text.Eq (was, '') THEN Shade (was) END ;
-  nf := 0 ; nv := 0 ;
+  nf := 0 ; nv := 0 ; ns := 0 ; tipRow := -1 ; editRow := -1 ;
   Fill (ui.Stack, '') ;
   Fill (ui.Vars, '')
 END Going ;
@@ -491,6 +595,15 @@ BEGIN
     END
   END ;
   Fill (ui.Stack, DynStr.View (d)) ;
+  (* a step into that came to C, when C is not wanted: out again *)
+  IF into AND NOT intoC AND nf > 0 AND NOT Text.EndsWith (frames[0].path, '.m9') THEN
+    Said ('out of C: ' + frames[0].name) ;
+    Going () ;
+    Send ('stepOut', $'{"threadId":${thread}}', 'stepOut', 0) ;
+    RETURN
+  END ;
+  into := FALSE ;
+  IF nf > 0 AND NOT Text.EndsWith (frames[0].path, '.m9') THEN Said ('in C: ' + frames[0].name) END ;
   IF nf > 0 THEN Choose (0) END
 EXCEPT
 | IndexError : Said ('a call out of place')
@@ -546,7 +659,7 @@ BEGIN
       (* the machine's registers are not the program's *)
       ref := Num (s, '$.variablesReference') ;
       IF NOT Text.Eq (Json.PathStr (s, '$.name', ''), 'Registers') AND ref > 0 THEN
-        Send ('variables', $'{"variablesReference":${ref}}', 'variables', -1)
+        SendRef ('variables', $'{"variablesReference":${ref}}', 'variables', -1, ref)
       END
     END
   END
@@ -571,41 +684,105 @@ EXCEPT
 | IndexError : RETURN FALSE
 END Theirs ;
 
-(* a module's variable as M9 names it: Sample__k is Sample.k *)
-PROCEDURE Named (RO name: STR) : STR =
+
+(* the parts of a name the debugger gives for a module's: Sample__k is
+   Sample, k; Gui_Props_Items is Gui, Props, Items; a local is itself *)
+PROCEDURE Parts (VAR pool: POOL ; RO name: STR) : SLICE OF STR RAISES ValueRange, IndexError =
 VAR
   at : I64 ;
+  rest : STR ;
+  one : SLICE OF STR ;
 BEGIN
   at := Text.Find (name, '__') ;
-  IF at <= 0 OR at + 2 >= Text.BLen (name) THEN RETURN name END ;
-  RETURN SLICE (name, 0, at) + '.' + SLICE (name, at + 2, Text.BLen (name) - at - 2)
-EXCEPT
-| IndexError : RETURN name
-END Named ;
+  IF at > 0 AND at + 2 < Text.BLen (name) THEN
+    rest := SLICE (name, at + 2, Text.BLen (name) - at - 2) ;
+    one := NEW (pool, STR, 2) ;
+    one[0] := Text.Keep (pool, SLICE (name, 0, at)) ; one[1] := Text.Keep (pool, rest) ;
+    RETURN one
+  END ;
+  IF Text.FindChar (name, '_') > 0 THEN RETURN Text.Split (name, '_') END ;
+  one := NEW (pool, STR, 1) ;
+  one[0] := Text.Keep (pool, name) ;
+  RETURN one
+END Parts ;
 
-(* Listed puts the members a variables request answered under their
-   parent, at (-1: at the top, after those there) *)
-PROCEDURE Listed (doc: PTR Json.Node ; at: I64) RAISES Gui.GuiError, Json.ParseError, Json.TypeMismatch =
+(* the row of this key at this depth under the rows from..to, -1 none *)
+PROCEDURE Row (RO key: STR ; from, upto: I64) : I64 =
 VAR
-  v : PTR Json.Node ;
-  i, j, n, depth, put : I64 ;
-  name : STR ;
+  i : I64 ;
 BEGIN
-  IF Json.Path (doc, '$.body.variables') IS NONE THEN RETURN END ;
+  FOR i := from TO upto - 1 DO IF Text.Eq (vars[i].key, key) THEN RETURN i END END ;
+  RETURN -1
+EXCEPT
+| IndexError : RETURN -1
+END Row ;
+
+(* where the rows under row i end *)
+PROCEDURE Under (i: I64) : I64 =
+VAR
+  j : I64 ;
+BEGIN
+  j := i + 1 ;
+  WHILE j < nv AND vars[j].depth > vars[i].depth DO j := j + 1 END ;
+  RETURN j
+EXCEPT
+| IndexError : RETURN nv
+END Under ;
+
+PROCEDURE Insert (at: I64 ; RO KEPT v: Var) RAISES IndexError =
+VAR
+  j : I64 ;
+BEGIN
+  IF nv >= MostVars THEN RETURN END ;
+  FOR j := nv TO at + 1 BY -1 DO vars[j] := vars[j - 1] END ;
+  vars[at] := v ;
+  nv := nv + 1
+END Insert ;
+
+(* Listed puts the members a variables request answered, of the
+   reference ref: under their parent, at (-1: at the top).  At the top a
+   module's names go under its group, made as needed: Sample, then k; Gui,
+   then Props, then Items. *)
+PROCEDURE Listed (doc: PTR Json.Node ; at, ref: I64) RAISES Gui.GuiError, Json.ParseError, Json.TypeMismatch =
+VAR
+  scratch : POOL ;
+  v : PTR Json.Node ;
+  i, k, n, depth, put, g, from : I64 ;
+  name, key, pre : STR ;
+  parts : SLICE OF STR ;
+BEGIN
   IF at >= nv THEN RETURN END ;
-  depth := 0 ; put := nv ;
-  IF at >= 0 THEN depth := vars[at].depth + 1 ; put := at + 1 END ;
   IF Json.Path (doc, '$.body.variables') IS SOME list THEN
     n := Json.Count (list) ;
+    depth := 0 ; put := nv ; pre := '' ;
+    IF at >= 0 THEN depth := vars[at].depth + 1 ; put := Under (at) ; pre := vars[at].key END ;
     FOR i := 0 TO n - 1 DO
       v := Json.Item (list, i) ;
       name := Json.PathStr (v, '$.name', '') ;
-      IF nv < MostVars AND (depth > 0 OR NOT Theirs (name)) THEN
-        FOR j := nv TO put + 1 BY -1 DO vars[j] := vars[j - 1] END ;
-        vars[put] := Var (depth, Num (v, '$.variablesReference'), Text.Keep (pool, Named (name)),
-                          Text.Keep (pool, Json.PathStr (v, '$.value', '')), FALSE) ;
-        nv := nv + 1 ;
+      IF at >= 0 THEN
+        key := pre + '.' + name ;
+        IF Text.StartsWith (name, '[') THEN key := pre + name END ;
+        Insert (put, Var (depth, Num (v, '$.variablesReference'), ref, Text.Keep (pool, name),
+                          Text.Keep (pool, Json.PathStr (v, '$.value', '')), Text.Keep (pool, name), Text.Keep (pool, key), FALSE, FALSE)) ;
         put := put + 1
+      ELSIF NOT Theirs (name) THEN
+        parts := Parts (scratch, name) ;
+        (* its groups, each made once, at the end of the top *)
+        from := 0 ; g := -1 ; key := '' ;
+        FOR k := 0 TO LEN (parts) - 2 DO
+          IF k > 0 THEN key := key + '.' END ;
+          key := key + parts[k] ;
+          g := Row (key, from, nv) ;
+          IF g < 0 THEN
+            IF k = 0 THEN g := nv ELSE g := Under (from - 1) END ;
+            Insert (g, Var (k, 0, 0, Text.Keep (pool, parts[k]), '', '', Text.Keep (pool, key), TRUE, TRUE))
+          END ;
+          from := g + 1
+        END ;
+        IF LEN (parts) > 1 THEN key := key + '.' + parts[LEN (parts) - 1] ; put := Under (g)
+        ELSE key := parts[0] ; put := nv END ;
+        Insert (put, Var (LEN (parts) - 1, Num (v, '$.variablesReference'), ref, Text.Keep (pool, parts[LEN (parts) - 1]),
+                          Text.Keep (pool, Json.PathStr (v, '$.value', '')), Text.Keep (pool, name), Text.Keep (pool, key), FALSE, FALSE))
       END
     END
   END ;
@@ -613,7 +790,7 @@ BEGIN
   ShowVars () ;
   IF at >= 0 THEN Gui.SetNumber (MainUi.Get ().Vars, Gui.Prop.ItemIndex, at) END
 EXCEPT
-| IndexError : Said ('a variable out of place')
+| IndexError, ValueRange : Said ('a variable out of place')
 END Listed ;
 
 PROCEDURE ShowVars () RAISES Gui.GuiError =
@@ -629,8 +806,13 @@ BEGIN
   FOR i := 0 TO nv - 1 DO
     line := '' ;
     FOR k := 1 TO vars[i].depth DO line := line + '    ' END ;
-    line := line + vars[i].name + ' = ' + vars[i].value ;
-    IF vars[i].ref > 0 AND NOT vars[i].open THEN line := line + '  ...' END ;
+    IF vars[i].grp THEN
+      line := line + vars[i].name ;
+      IF NOT vars[i].open THEN line := line + '  ...' END
+    ELSE
+      line := line + vars[i].name + ' = ' + vars[i].value ;
+      IF vars[i].ref > 0 AND NOT vars[i].open THEN line := line + '  ...' END
+    END ;
     IF i > 0 THEN DynStr.AppendChar (d, 0AC) END ;
     DynStr.Append (d, line) ;
     Said ('var ' + line)
@@ -643,26 +825,267 @@ END ShowVars ;
 PROCEDURE Open () RAISES Gui.GuiError =
 VAR
   ui : MainUi.Ui ;
-  i, j, gone : I64 ;
+  i, j, gone, s : I64 ;
+  rows : SLICE OF Var ;
 BEGIN
   ui := MainUi.Get () ;
   i := Gui.GetNumber (ui.Vars, Gui.Prop.ItemIndex) ;
-  IF NOT stopped OR i < 0 OR i >= nv OR vars[i].ref = 0 THEN RETURN END ;
+  IF NOT stopped OR i < 0 OR i >= nv THEN RETURN END ;
+  IF NOT vars[i].grp AND vars[i].ref = 0 THEN RETURN END ;
   IF vars[i].open THEN
-    (* closed: its members go *)
-    gone := 0 ;
-    WHILE i + 1 + gone < nv AND vars[i + 1 + gone].depth > vars[i].depth DO gone := gone + 1 END ;
+    (* closed: its rows go; a group's are kept, to come back *)
+    gone := Under (i) - i - 1 ;
+    IF vars[i].grp AND ns < MostStashes THEN
+      rows := NEW (pool, Var, gone) ;
+      FOR j := 0 TO gone - 1 DO rows[j] := vars[i + 1 + j] END ;
+      stashes[ns] := Stash (vars[i].key, rows) ; ns := ns + 1
+    END ;
     FOR j := i + 1 TO nv - 1 - gone DO vars[j] := vars[j + gone] END ;
     nv := nv - gone ;
     vars[i].open := FALSE ;
     ShowVars () ;
     Gui.SetNumber (ui.Vars, Gui.Prop.ItemIndex, i)
+  ELSIF vars[i].grp THEN
+    FOR s := 0 TO ns - 1 DO
+      IF Text.Eq (stashes[s].key, vars[i].key) THEN
+        FOR j := 0 TO LEN (stashes[s].rows) - 1 DO Insert (i + 1 + j, stashes[s].rows[j]) END ;
+        stashes[s] := stashes[ns - 1] ; ns := ns - 1 ;
+        vars[i].open := TRUE ;
+        ShowVars () ;
+        Gui.SetNumber (ui.Vars, Gui.Prop.ItemIndex, i) ;
+        RETURN
+      END
+    END
   ELSE
-    Send ('variables', $'{"variablesReference":${vars[i].ref}}', 'variables', i)
+    SendRef ('variables', $'{"variablesReference":${vars[i].ref}}', 'variables', i, vars[i].ref)
   END
 EXCEPT
 | IndexError : Said ('a variable out of place')
 END Open ;
+
+(* ---- the value under the mouse, and a new one ---- *)
+
+(* the name under the mouse: letters, digits and dots around col, to the
+   end of the part the mouse is on (Gui.Props when it is on Props) *)
+PROCEDURE NameAt (RO line: STR ; col: I64) : STR =
+VAR
+  cs : SLICE OF CHAR ;
+  a, b : I64 ;
+BEGIN
+  cs := Text.Chars (line) ;
+  IF col < 1 OR col > LEN (cs) THEN RETURN '' END ;
+  a := col - 1 ; b := col - 1 ;
+  IF NOT (Text.AllAlnum ('' + cs[a]) OR cs[a] = '_') THEN RETURN '' END ;
+  WHILE a > 0 AND (Text.AllAlnum ('' + cs[a - 1]) OR cs[a - 1] = '_' OR cs[a - 1] = '.') DO a := a - 1 END ;
+  WHILE b + 1 < LEN (cs) AND (Text.AllAlnum ('' + cs[b + 1]) OR cs[b + 1] = '_') DO b := b + 1 END ;
+  WHILE a <= b AND cs[a] = '.' DO a := a + 1 END ;
+  RETURN UTF (SLICE (cs, a, b - a + 1))
+EXCEPT
+| IndexError, ValueRange : RETURN ''
+END NameAt ;
+
+(* a name as C has it, for the debugger to evaluate: Sample.k.a is
+   Sample__k.a when Sample is a module on the page *)
+PROCEDURE AsC (RO key: STR) : STR =
+VAR
+  scratch : POOL ;
+  parts : SLICE OF STR ;
+  s : STR ;
+  i, j : I64 ;
+BEGIN
+  parts := Text.Split (key, '.') ;
+  IF LEN (parts) < 2 THEN RETURN key END ;
+  FOR i := 0 TO nv - 1 DO
+    IF vars[i].grp AND vars[i].depth = 0 AND Text.Eq (vars[i].key, parts[0]) THEN
+      s := parts[0] + '__' + parts[1] ;
+      FOR j := 2 TO LEN (parts) - 1 DO s := s + '.' + parts[j] END ;
+      RETURN s
+    END
+  END ;
+  RETURN key
+EXCEPT
+| IndexError : RETURN key
+END AsC ;
+
+(* the module of the call chosen: Sample of Sample.Twice, the program's
+   own for the module body *)
+PROCEDURE Module () : STR =
+VAR
+  at : I64 ;
+BEGIN
+  IF chosen < nf THEN
+    at := Text.FindChar (frames[chosen].name, '.') ;
+    IF at > 0 THEN RETURN SLICE (frames[chosen].name, 0, at) END
+  END ;
+  RETURN Base (program)
+EXCEPT
+| IndexError : RETURN Base (program)
+END Module ;
+
+PROCEDURE Hover (edit, row, col: I64) : BOOL RAISES Gui.GuiError =
+VAR
+  ls : SLICE OF STR ;
+  key : STR ;
+  i : I64 ;
+BEGIN
+  IF NOT Stopped () THEN RETURN FALSE END ;
+  ls := Text.Split (Gui.GetText (edit), 0AC) ;
+  IF row < 1 OR row > LEN (ls) THEN RETURN FALSE END ;
+  key := NameAt (ls[row - 1], col) ;
+  IF Text.Eq (key, '') THEN RETURN FALSE END ;
+  tipEdit := edit ;
+  IF Seek (edit, key) THEN RETURN TRUE END ;
+  (* not on the page: the debugger is asked, and the tip comes with it *)
+  tipRow := -1 ;
+  tipKey := Text.Keep (pool, key) ;
+  IF chosen < nf THEN
+    Send ('evaluate', '{"expression":' + Json.Quote (AsC (key)) + $',"frameId":${frames[chosen].id},"context":"hover"}', 'evaluate', edit)
+  END ;
+  RETURN FALSE
+EXCEPT
+| IndexError : RETURN FALSE
+END Hover ;
+
+(* the row of a name, as written in the source: itself, or a module's
+   variable named in its own module (k is Sample.k); -1 none *)
+PROCEDURE Named (RO key: STR) : I64 =
+VAR
+  i : I64 ;
+BEGIN
+  i := Row (key, 0, nv) ;
+  IF i < 0 THEN i := Row (Module () + '.' + key, 0, nv) END ;
+  RETURN i
+END Named ;
+
+(* Tipped shows row i's value as the tip, and chooses it on the Variables
+   page: F2 changes it then, and so does a click on the tip *)
+PROCEDURE Tipped (edit, i: I64) RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+BEGIN
+  ui := MainUi.Get () ;
+  tipRow := i ;
+  Gui.SetString (edit, Gui.Prop.Tip, vars[i].key + ' = ' + vars[i].value + 0AC + '(F2 changes it)') ;
+  Gui.SetNumber (ui.Below, Gui.Prop.ActivePage, ui.VarsPage) ;
+  Gui.SetNumber (ui.Vars, Gui.Prop.ItemIndex, i) ;
+  Said ('tip ' + vars[i].key + ' = ' + vars[i].value)
+EXCEPT
+| IndexError : RETURN
+END Tipped ;
+
+(* Seek looks for a name on the Variables page: found, its tip; else the
+   longest part of it that is there (f of f.ui.gas) is opened, and the
+   seeking goes on when its members come (Listed).  FALSE: no part of it
+   is there *)
+PROCEDURE Seek (edit: I64 ; RO key: STR) : BOOL RAISES Gui.GuiError =
+VAR
+  scratch : POOL ;
+  parts : SLICE OF STR ;
+  i, n, k : I64 ;
+  pre : STR ;
+BEGIN
+  i := Named (key) ;
+  IF i >= 0 AND NOT vars[i].grp THEN seekKey := '' ; Tipped (edit, i) ; RETURN TRUE END ;
+  parts := Text.Split (key, '.') ;
+  FOR n := LEN (parts) - 1 TO 1 BY -1 DO
+    pre := parts[0] ;
+    FOR k := 1 TO n - 1 DO pre := pre + '.' + parts[k] END ;
+    i := Named (pre) ;
+    IF i >= 0 THEN
+      IF vars[i].grp OR vars[i].open OR vars[i].ref = 0 THEN seekKey := '' ; RETURN FALSE END ;
+      (* its members asked for; the rest of the name is sought in them *)
+      seekKey := Text.Keep (pool, vars[i].key + SLICE (key, Text.BLen (pre), Text.BLen (key) - Text.BLen (pre))) ;
+      seekEdit := edit ;
+      SendRef ('variables', $'{"variablesReference":${vars[i].ref}}', 'variables', i, vars[i].ref) ;
+      RETURN TRUE
+    END
+  END ;
+  seekKey := '' ;
+  RETURN FALSE
+EXCEPT
+| IndexError, ValueRange : RETURN FALSE
+END Seek ;
+
+PROCEDURE Evaluated (doc: PTR Json.Node ; edit: I64 ; ok: BOOL) RAISES Gui.GuiError, Json.ParseError =
+BEGIN
+  IF NOT ok OR edit # tipEdit OR NOT Stopped () THEN RETURN END ;
+  Gui.SetString (edit, Gui.Prop.Tip, tipKey + ' = ' + Json.PathStr (doc, '$.body.result', '')) ;
+  Said ('tip ' + tipKey + ' = ' + Json.PathStr (doc, '$.body.result', ''))
+END Evaluated ;
+
+(* Edit asks for row i's value: it is chosen on the Variables page, and
+   the Value window opens *)
+PROCEDURE Edit (i: I64) RAISES Gui.GuiError =
+VAR
+  ui : MainUi.Ui ;
+BEGIN
+  ui := MainUi.Get () ;
+  IF i < 0 OR i >= nv OR vars[i].grp OR vars[i].parent = 0 THEN RETURN END ;
+  editRow := i ;
+  Gui.SetNumber (ui.Below, Gui.Prop.ActivePage, ui.VarsPage) ;
+  Gui.SetNumber (ui.Vars, Gui.Prop.ItemIndex, i) ;
+  Said ('edit ' + vars[i].key) ;
+  Gui.ShowModal (ValueUi.Get ().Value)
+EXCEPT
+| IndexError : RETURN
+END Edit ;
+
+PROCEDURE TipClicked () RAISES Gui.GuiError =
+BEGIN
+  IF Stopped () AND tipRow >= 0 THEN Edit (tipRow) END
+END TipClicked ;
+
+PROCEDURE Keyed (RO key: STR) RAISES Gui.GuiError =
+BEGIN
+  IF Text.Eq (key, 'Enter') OR Text.Eq (key, 'Return') THEN Open () END
+END Keyed ;
+
+PROCEDURE EditChosen () RAISES Gui.GuiError =
+VAR
+  i : I64 ;
+BEGIN
+  IF NOT Stopped () THEN RETURN END ;
+  i := Gui.GetNumber (MainUi.Get ().Vars, Gui.Prop.ItemIndex) ;
+  IF i < 0 THEN i := tipRow END ;
+  Edit (i)
+END EditChosen ;
+
+PROCEDURE Editing () : STR =
+BEGIN
+  IF editRow < 0 OR editRow >= nv THEN RETURN '' END ;
+  RETURN vars[editRow].key
+EXCEPT
+| IndexError : RETURN ''
+END Editing ;
+
+PROCEDURE EditValue () : STR =
+BEGIN
+  IF editRow < 0 OR editRow >= nv THEN RETURN '' END ;
+  RETURN vars[editRow].value
+EXCEPT
+| IndexError : RETURN ''
+END EditValue ;
+
+PROCEDURE SetValue (RO text: STR) RAISES Gui.GuiError =
+BEGIN
+  IF NOT Stopped () OR editRow < 0 OR editRow >= nv THEN RETURN END ;
+  SendRef ('setVariable', $'{"variablesReference":${vars[editRow].parent},"name":' + Json.Quote (vars[editRow].cname)
+           + ',"value":' + Json.Quote (text) + '}', 'setVariable', editRow, vars[editRow].parent)
+EXCEPT
+| IndexError : RETURN
+END SetValue ;
+
+(* the debugger set it: the row shows its value now *)
+PROCEDURE Set (doc: PTR Json.Node ; i: I64) RAISES Gui.GuiError, Json.ParseError =
+BEGIN
+  IF i < 0 OR i >= nv THEN RETURN END ;
+  vars[i].value := Text.Keep (pool, Json.PathStr (doc, '$.body.value', '')) ;
+  Said ('set ' + vars[i].key + ' = ' + vars[i].value) ;
+  ShowVars () ;
+  Gui.SetNumber (MainUi.Get ().Vars, Gui.Prop.ItemIndex, i)
+EXCEPT
+| IndexError : RETURN
+END Set ;
 
 (* ---- going on ---- *)
 
@@ -684,6 +1107,7 @@ BEGIN
   | Into : command := 'stepIn'
   | Out : command := 'stepOut'
   END ;
+  into := how = How.Into ;
   Going () ;
   Said (command) ;
   Send (command, $'{"threadId":${thread}}', command, 0)
@@ -777,5 +1201,8 @@ BEGIN
   seq := 0 ; thread := 0 ; chosen := 0 ;
   active := FALSE ; stopped := FALSE ; ending := FALSE ;
   buf := '' ; program := '' ; folder := '' ; scripts := '' ; adapter := '' ;
-  stopPath := '' ; stopLine := 0
+  stopPath := '' ; stopLine := 0 ;
+  stashes := NEW (pool, Stash, MostStashes) ; ns := 0 ;
+  tipRow := -1 ; tipEdit := -1 ; editRow := -1 ; tipKey := '' ;
+  seekKey := '' ; seekEdit := -1 ; intoC := FALSE ; into := FALSE
 END Debug.

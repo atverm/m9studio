@@ -36,3 +36,11 @@ layout: a paragraph without its ball~never said: assist: ● I will add a line t
 layout: what the pane says not indented~never said: assist:   Claude Code is not logged in: press Log in above.~ide/Assist.m9~  Put (text, '  ', '    ', Gui.Ink.Comment)~  Put (text, '', '    ', Gui.Ink.Comment)
 layout: an outcome without its corner~never said: assist:   └ ok~ide/Assist.m9~  IF NOT failed THEN Put ('ok', '  ' + Corner + ' ', '    ', Gui.Ink.Comment) ; RETURN END ;~  IF NOT failed THEN Put ('ok', '  -> ', '    ', Gui.Ink.Comment) ; RETURN END ;
 layout: a command of two lines not folded~never said: assist: ● Bash  make all >~ide/Assist.m9~(Text.FindChar (full, 0AC) >= 0 OR Text.CpCount (full) > most)~(Text.CpCount (full) > most)
+pane: no line broken at the pane's width~never said: assist: wrap|   pane breaks it at the spaces and goes on~ide/Assist.m9~  RETURN Gui.GetNumber (ui.Talk, Gui.Prop.Columns)~  RETURN 0
+pane: the width not said by the editor~never said: assist: wrap|   pane breaks it at the spaces and goes on~native/m9gui.lpr~      {$IFDEF CODEEDIT} if T.Kind = kCodeEdit then Result := TSynEdit(T.C).CharsInWindow {$ENDIF};~      Result := 0;
+pane: a folded command not opened by a click~never said: assist: unfold: ● Bash~ide/Assist.m9~    IF folds[i].row = row AND NOT folds[i].open THEN Unfold (i) ; RETURN END~    IF FALSE THEN Unfold (i) ; RETURN END
+pane: the cursor's moves not heard~never said: assist: unfold: ● Bash~ide/MainForm.m9~BEGIN\n  Assist.Clicked ()\nEND TalkSelection ;~BEGIN\n  RETURN\nEND TalkSelection ;
+pane: the last conversation not shown~never said: assist: restored 2 lines~ide/Assist.m9~  IF NOT Io.Exists (at) THEN RETURN END ;~  RETURN ;
+pane: the last session not resumed~never said: assist: ● resumed: recorded-0042~ide/Assist.m9~  session := Text.Keep (pool, Text.Trim (Io.ReadFile (at))) ;\n  IF Text.Eq (session, '') THEN RETURN END ;~  session := '' ;\n  IF Text.Eq (session, 'x') THEN RETURN END ;
+pane: the conversation not kept~grep -q 'an earlier answer' .claude/m9studio-talk.txt~ide/Assist.m9~    END ;\n    Keep ()~    END
+pane: a project opened without its conversation~never said: assist: restored 2 lines~ide/Work.m9~    Assist.Opened (Bare (Folder (project)))~    Say (Bare (Folder (project)))

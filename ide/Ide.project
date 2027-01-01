@@ -6,5 +6,7 @@ project Ide
   form Line      (* which line to go to *)
   form Rename    (* a file's new name *)
   form Ask       (* a question before something is lost *)
+  form Value     (* a variable's new value, in the debugger *)
+  form Shortcuts (* the debugger's keys, under Help *)
   form About
 end

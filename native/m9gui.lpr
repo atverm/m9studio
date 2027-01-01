@@ -272,6 +272,7 @@ type
     Said: string;
     procedure Paint; override;
     procedure Say(const S: string; const At: TPoint; AFont: TFont);
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
   end;
   {$ENDIF}
 
@@ -2962,6 +2963,17 @@ begin
   E.EnsureCursorPosVisible;
 end;
 
+{ a click on the tip is its editor's Click, and the tip goes: the IDE's
+  debugger changes the value it shows }
+procedure TTip.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  T: TItem;
+begin
+  T := TipOf;
+  HideTip;
+  if T <> nil then Push(T.Id, Ord(eClick));
+end;
+
 { S beside code editor T: where the mouse rests after a Hover, else
   under the cursor.  '' takes it away. }
 procedure ShowTip(T: TItem; const S: string);
@@ -4649,6 +4661,10 @@ begin
     pCol:
       if T.Kind = kStringGrid then Result := TStringGrid(T.C).Col
       {$IFDEF CODEEDIT} else if T.Kind = kCodeEdit then Result := ToColumn(TSynEdit(T.C), TSynEdit(T.C).LogicalCaretXY) {$ENDIF};
+    { a CodeEdit's: how many characters a line shows, for a program that
+      breaks its own lines (the assistant's hanging indent) }
+    pColumns:
+      {$IFDEF CODEEDIT} if T.Kind = kCodeEdit then Result := TSynEdit(T.C).CharsInWindow {$ENDIF};
     { the control, or the window, the control stands in now }
     pParent:
       if (T.Control <> nil) and (T.Control.Parent <> nil) then

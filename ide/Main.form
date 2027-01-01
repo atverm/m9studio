@@ -220,9 +220,24 @@ form Main
         ShortCut = 'Shift+F8'
         OnClick = OutClick
       end
+      MenuItem ValueItem
+        Caption = 'Change the value'
+        ShortCut = 'F2'
+        OnClick = ValueClick
+      end
+      (* for experts: a step into goes into the runtime's C too *)
+      MenuItem IntoCItem
+        Caption = 'Step into C code'
+        ShortCut = 'Shift+Ctrl+F7'
+        OnClick = IntoCClick
+      end
     end
     MenuItem HelpMenu
       Caption = 'Help'
+      MenuItem KeysItem
+        Caption = 'Debugging keys'
+        OnClick = KeysClick
+      end
       MenuItem AboutItem
         Caption = 'About'
         OnClick = AboutClick
@@ -413,6 +428,7 @@ form Main
       Align = Client
       ReadOnly = TRUE
       WordWrap = TRUE
+      OnStatusChange = TalkSelection
     end
   end
   Splitter Split3
@@ -451,7 +467,9 @@ form Main
       Caption = 'Variables'
       ListBox Vars
         Align = Client
+        OnSelectionChange = VarsClick
         OnDblClick = VarsDblClick
+        OnKeyDown = VarsKeyDown
       end
     end
   end

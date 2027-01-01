@@ -150,6 +150,7 @@ END Work.
 
 IMPLEMENTATION MODULE Work ;
 
+IMPORT Assist ;
 IMPORT Code ;
 IMPORT Debug ;
 IMPORT Designer ;
@@ -552,7 +553,11 @@ BEGIN
         Insight.Typed (control, files[k].path, Dirs (scratch, k), FALSE)
       ELSIF event = Gui.Event.Hover THEN
         Say ('hover ' + Fmt.I64Str (Gui.MouseX ()) + ':' + Fmt.I64Str (Gui.MouseY ())) ;
-        Insight.Hover (control, files[k].path, Dirs (scratch, k))
+        (* while the debugger holds the program, a variable's value first *)
+        IF NOT Debug.Hover (control, Gui.MouseX (), Gui.MouseY ()) THEN Insight.Hover (control, files[k].path, Dirs (scratch, k)) END
+      ELSIF event = Gui.Event.Click THEN
+        (* a click on the editor's tip: the value shown there is changed *)
+        Debug.TipClicked ()
       ELSIF event = Gui.Event.KeyDown THEN Insight.Key (control, Gui.Key ()) END
     END
   END
@@ -587,7 +592,8 @@ BEGIN
     project := Text.Keep (pool, path) ;
     Gui.SetText (ui.Main, 'M9 Studio: ' + Stem (path)) ;
     Tree () ;
-    Panes.Opened (project)        (* its windows where they were left *)
+    Panes.Opened (project) ;      (* its windows where they were left *)
+    Assist.Opened (Bare (Folder (project)))
   END ;
   k := Opened (path) ;
   IF k >= 0 THEN TurnTo (k) ; RETURN END ;

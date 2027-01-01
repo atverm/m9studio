@@ -44,6 +44,12 @@ PROCEDURE BuildClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError 
 PROCEDURE PageClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE StopClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE DebugClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE KeysClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE TalkSelection (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE VarsKeyDown (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE VarsClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ValueClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
+PROCEDURE IntoCClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE BreakClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE OverClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
 PROCEDURE IntoClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError ;
@@ -96,6 +102,8 @@ IMPORT FindForm ;
 IMPORT FindUi ;
 IMPORT LineUi ;
 IMPORT RenameUi ;
+IMPORT ValueUi ;
+IMPORT ShortcutsUi ;
 IMPORT Design ;
 
 PROCEDURE MainCreate (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
@@ -171,6 +179,9 @@ BEGIN
   END ;
   IF Gui.Returned () = line.Line AND Gui.GetResult (line.Line) = Gui.Result.Ok THEN
     Work.GoToLine (Gui.GetText (line.Number))
+  END ;
+  IF Gui.Returned () = ValueUi.Get ().Value AND Gui.GetResult (ValueUi.Get ().Value) = Gui.Result.Ok THEN
+    Debug.SetValue (Gui.GetText (ValueUi.Get ().NewValue))
   END
 END MainReturn ;
 
@@ -299,6 +310,44 @@ PROCEDURE StopClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN
   IF Debug.Active () THEN Debug.Stop () ELSE Work.Stop () END
 END StopClick ;
+
+PROCEDURE KeysClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.ShowModal (ShortcutsUi.Get ().Shortcuts)
+END KeysClick ;
+
+(* a click on the Variables page gives it the keyboard, for F2 and
+   Enter: GTK 3's list chooses the row and leaves the keyboard where it was *)
+PROCEDURE VarsClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.Focus (f.ui.Vars)
+END VarsClick ;
+
+(* F2, a menu's key, so that it is heard wherever the keyboard is: the
+   value chosen on the Variables page *)
+PROCEDURE IntoCClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+VAR
+  on : BOOL ;
+BEGIN
+  on := NOT Gui.GetOn (f.ui.IntoCItem, Gui.Prop.Checked) ;
+  Gui.SetOn (f.ui.IntoCItem, Gui.Prop.Checked, on) ;
+  Debug.StepIntoC (on)
+END IntoCClick ;
+
+PROCEDURE ValueClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Debug.EditChosen ()
+END ValueClick ;
+
+PROCEDURE VarsKeyDown (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Debug.Keyed (Gui.Key ())
+END VarsKeyDown ;
+
+PROCEDURE TalkSelection (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Assist.Clicked ()
+END TalkSelection ;
 
 PROCEDURE DebugClick (VAR f: Form ; sender: MainUi.Control) RAISES Gui.GuiError =
 BEGIN

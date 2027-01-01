@@ -4,13 +4,25 @@ the breakpoints not given when it starts~never said: debug: frame Sample.Twice  
 the stopped line not shaded~never said: debug: shades Sample.m9: 13 breakpoint, 13 stopped~ide/Debug.m9~  IF stopped AND Text.Eq (stopPath, path) AND stopLine > 0 THEN\n    lines[n]~  IF FALSE THEN\n    lines[n]
 the breakpoint not shaded~never said: debug: shades Sample.m9: 13 breakpoint~ide/Debug.m9~    IF Text.Eq (breaks[i].path, path) THEN\n      lines[n]~    IF FALSE THEN\n      lines[n]
 the runtime's names shown~it said what it must not: ^debug: var (m9|err )~ide/Debug.m9~  IF Text.OneOf (name, Runtime) THEN RETURN TRUE END ;~  IF TRUE THEN RETURN FALSE END ;
-a module's variables in C's names~never said: debug: var Sample.p =   ...~ide/Debug.m9~  at := Text.Find (name, '__') ;~  at := -1 ;
 a call chosen not shown~never said: debug: at the module body Sample.m9:21~ide/Debug.m9~  IF stopped AND i >= 0 AND i < nf AND i # chosen THEN Choose (i) END~  IF FALSE THEN Choose (i) END
-a record not opened~never said: debug: var     a = 0~ide/Debug.m9~    Send ('variables', $'{"variablesReference":${vars[i].ref}}', 'variables', i)~    Said ('not opened')
+a record not opened~never said: debug: var     a = 0~ide/Debug.m9~  ELSE\n    SendRef ('variables', $'{"variablesReference":${vars[i].ref}}', 'variables', i, vars[i].ref)~  ELSE\n    Said ('not opened')
 a breakpoint cleared and the debugger not told~never said: debug: stopped: step~ide/Debug.m9~  IF active THEN SendBreaks (path) END~  IF FALSE THEN SendBreaks (path) END
 step over as step into~never said: debug: next~ide/Debug.m9~  | Over : command := 'next'~  | Over : command := 'stepIn'
 step out as step over~never said: debug: stepOut~ide/Debug.m9~  | Out : command := 'stepOut'~  | Out : command := 'next'
 step into as step over~never said: debug: stepIn~ide/Debug.m9~  | Into : command := 'stepIn'~  | Into : command := 'next'
-the program's output not shown~never said: debug: output: k 42 j 84~ide/Debug.m9~  Work.Printed (text) ;\n  lines := Text.Split (Text.Trim (text), 0AC) ;~  lines := NEW (STR, 0) ;
+the program's output not shown~never said: debug: output: k 7 j 84~ide/Debug.m9~    IF NOT Gdbs (lines[i]) THEN~    IF FALSE THEN
 the header's line ends as DAP writes them~never said: debug: frame Sample.Twice   Sample.m9:13~ide/Debug.m9~    WHILE head < Text.BLen (buf) AND (Text.BIs (buf, head, 0DC) OR Text.BIs (buf, head, 0AC)) DO head := head + 1 END ;~    IF Text.BIs (buf, head, 0DC) THEN head := head + 4 END ;
-a list refilled whole, as before~ended before it said~native/m9gui.lpr~      for P := 0 to Min(L.Count, New.Count) - 1 do\n        if L[P] <> New[P] then L[P] := New[P];\n      while L.Count > New.Count do L.Delete(L.Count - 1);\n      for P := L.Count to New.Count - 1 do L.Add(New[P]);~      L.Assign(New);
+a list refilled whole, as before~BadWindow~native/m9gui.lpr~      for P := 0 to Min(L.Count, New.Count) - 1 do\n        if L[P] <> New[P] then L[P] := New[P];\n      while L.Count > New.Count do L.Delete(L.Count - 1);\n      for P := L.Count to New.Count - 1 do L.Add(New[P]);~      L.Assign(New);
+variables: a module's names not grouped~never said: debug: var     k = 0~ide/Debug.m9~  at := Text.Find (name, '__') ;\n  IF at > 0 AND at + 2 < Text.BLen (name) THEN~  at := -1 ;\n  IF at > 0 AND at + 2 < Text.BLen (name) THEN
+variables: a closed group not kept~never said: debug: var Sample~ide/Debug.m9~    IF vars[i].grp AND ns < MostStashes THEN~    IF FALSE THEN
+variables: a hover not found on the page~never said: debug: tip q.a = 0~ide/Debug.m9~  IF i >= 0 AND NOT vars[i].grp THEN seekKey := '' ; Tipped (edit, i) ; RETURN TRUE END ;~  IF FALSE THEN seekKey := '' ; Tipped (edit, i) ; RETURN TRUE END ;
+variables: a module's name in its own module not found~never said: debug: tip Sample.k = 42~ide/Debug.m9~  IF i < 0 THEN i := Row (Module () + '.' + key, 0, nv) END ;~  IF i < 0 THEN i := -1 END ;
+variables: a click on the tip not heard~no window Set a value~native/m9gui.lpr~  if T <> nil then Push(T.Id, Ord(eClick));~  T := nil;
+variables: a value set by its M9 name, not the debugger's~never said: debug: set Sample.k = 7~ide/Debug.m9~'{"variablesReference":${vars[editRow].parent},"name":' + Json.Quote (vars[editRow].cname)~'{"variablesReference":${vars[editRow].parent},"name":' + Json.Quote (vars[editRow].key)
+variables: F2 not heard~no window Set a value~ide/MainForm.m9~BEGIN\n  Debug.EditChosen ()\nEND ValueClick ;~BEGIN\n  RETURN\nEND ValueClick ;
+variables: a set value not the program's~never said: debug: set n = 5~ide/MainForm.m9~    Debug.SetValue (Gui.GetText (ValueUi.Get ().NewValue))~    Debug.SetValue (Debug.EditValue ())
+help: the debugging keys not shown~no window Debugging keys~ide/MainForm.m9~BEGIN\n  Gui.ShowModal (ShortcutsUi.Get ().Shortcuts)\nEND KeysClick ;~BEGIN\n  RETURN\nEND KeysClick ;
+variables: a hover that stops after opening a part~never said: debug: tip q.a = 0~ide/Debug.m9~      seekEdit := edit ;~      seekEdit := edit ; seekKey := '' ;
+step into: gdb not told to step over the runtime~never said: debug: at Sample.Twice Sample.m9:14~ide/Debug.m9~    IF IsGdb () AND NOT intoC THEN Send ('evaluate', '{"expression":"skip -rfunction ^m9","context":"repl"}', 'skip', 0) END ;~
+step into: the expert's switch not heard~never said: debug: in C: m9_mul_i64~ide/Debug.m9~  intoC := on ;~  intoC := FALSE ;
+step into: C's names made M9's~never said: debug: in C: m9_mul_i64~ide/Debug.m9~  IF Text.BLen (name) = 0 OR NOT ('A' <= Text.BAt (name, 0) AND Text.BAt (name, 0) <= 'Z') THEN RETURN name END ;~

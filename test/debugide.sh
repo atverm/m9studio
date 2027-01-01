@@ -8,7 +8,9 @@
 # its line; a record opens with a double click; F5 clears the breakpoint
 # and the debugger is told (the second call comes to it by a step, not
 # by the breakpoint); F8, Shift+F8 and F7 step over, out and into; F9
-# runs it to its end, its output on the Output page, exit code 0.
+# runs it to its end, its output on the Output page, exit code 0.  At the
+# last stop a hover shows n's value, a click on the tip sets it (5), F2
+# sets Sample.k (7), and the output says so; Help shows the keys.
 # Linux and gdb only (on a Mac the window would take the screen); it
 # needs m9c 0.34.1 or later (test/debug.sh says why).
 set -e
@@ -23,4 +25,4 @@ python3 -I -c 'import sys; v = [int (x) for x in sys.argv[1].split ("-")[0].spli
 W=$(mktemp -d)
 sh build-native.sh ide/Ide.project > "$W/build" 2>&1 || fail "building the IDE" "$W/build"
 M9IDE_OPEN=test/debug/Sample.m9 sh test/ide.sh test/ide/debug.steps > "$W/out" 2>&1 || fail "the debugger in the IDE" "$W/out"
-echo "debugide: gdb, m9c $V: a breakpoint set and shaded, the stop, the Stack and the Variables in M9's names and none of the runtime's, a call chosen, a record opened, the breakpoint cleared and the debugger told, step over, out and into, the end with its output"
+echo "debugide: gdb, m9c $V: a breakpoint set and shaded, the stop, the Stack and the Variables in M9's names and none of the runtime's, a module's variables in its group (closed and opened), a call chosen, a record opened and closed, the breakpoint cleared and the debugger told, step over, out and into, a value shown by a hover (a module's by its own name too), changed by a click on the tip and by F2, the program's output with the values changed, the debugging keys under Help"

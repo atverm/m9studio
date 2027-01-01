@@ -1,0 +1,14 @@
+offset 0 27
+resize 780 560
+until assist: restored 2 lines
+until assist:   The last conversation in this project goes on: Claude remembers it.
+until checked Ide.project
+click 550 371
+type Which session is this?
+key Return
+until assist: > Which session is this?
+until assist: ● resumed: recorded-0042
+until assist:   (done)
+shell grep -qx recorded-0042 .claude/m9studio-session
+shell grep -q 'an earlier answer' .claude/m9studio-talk.txt && grep -q 'Which session is this' .claude/m9studio-talk.txt
+wait 0.3

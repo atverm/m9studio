@@ -1,0 +1,24 @@
+form Shortcuts
+  Caption = 'Debugging keys'
+  ClientWidth = 440
+  ClientHeight = 280
+  OnShow = ShortcutsShow
+  Label Said
+    Left = 12
+    Top = 12
+    Width = 416
+    Height = 220
+    WordWrap = TRUE
+    Caption = ''
+  end
+  Button CloseButton
+    Left = 340
+    Top = 242
+    Width = 88
+    Height = 28
+    Caption = 'Close'
+    Default = TRUE
+    Cancel = TRUE
+    ModalResult = Ok
+  end
+end

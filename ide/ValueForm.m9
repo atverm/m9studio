@@ -1,0 +1,30 @@
+STATEFUL DEFINITION MODULE ValueForm ;
+
+(* ValueForm asks for a variable's new value while the debugger holds the
+   program (Debug.Edit): its name, and its value now to change. *)
+
+IMPORT Gui ;
+IMPORT ValueUi ;
+
+TYPE
+  Form = RECORD
+    ui : ValueUi.Ui ;        (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE ValueShow (VAR f: Form ; sender: ValueUi.Control) RAISES Gui.GuiError ;
+
+END ValueForm.
+
+
+IMPLEMENTATION MODULE ValueForm ;
+
+IMPORT Debug ;
+
+PROCEDURE ValueShow (VAR f: Form ; sender: ValueUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Gui.SetText (f.ui.Which, Debug.Editing ()) ;
+  Gui.SetText (f.ui.NewValue, Debug.EditValue ()) ;
+  Gui.Focus (f.ui.NewValue)
+END ValueShow ;
+
+END ValueForm.

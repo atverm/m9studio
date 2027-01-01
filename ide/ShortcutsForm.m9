@@ -1,0 +1,51 @@
+STATEFUL DEFINITION MODULE ShortcutsForm ;
+
+(* ShortcutsForm shows the debugger's keys (Help, Debugging keys): Lazarus'
+   own, as ide/Debug.m9 has them. *)
+
+IMPORT Gui ;
+IMPORT ShortcutsUi ;
+
+TYPE
+  Form = RECORD
+    ui : ShortcutsUi.Ui ;         (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+  END ;
+
+PROCEDURE ShortcutsShow (VAR f: Form ; sender: ShortcutsUi.Control) RAISES Gui.GuiError ;
+
+END ShortcutsForm.
+
+
+IMPLEMENTATION MODULE ShortcutsForm ;
+
+CONST
+  Keys = ["F5               a breakpoint on the cursor's line, or none",
+          'Ctrl+Shift+F9    debug: build for the debugger and run in it',
+          'F9               go on, while the program is held (else Run)',
+          'F8               step over: the next line',
+          'F7               step into the call on the line',
+          'Shift+F8         step out: back to the caller',
+          'Ctrl+F2          stop the program and the debugger',
+          'F2               change the value chosen, or the one under the mouse',
+          "Shift+Ctrl+F7    step into C code too, or not (for experts; off at first)",
+          '',
+          'While it is held: the mouse on a name shows its value (f.ui.Gas',
+          'too), and chooses it on the Variables page; F2 or a click on the',
+          "tip changes it.  A double click opens a record or a module's group."] ;
+
+PROCEDURE ShortcutsShow (VAR f: Form ; sender: ShortcutsUi.Control) RAISES Gui.GuiError =
+VAR
+  s : STR ;
+  i : I64 ;
+BEGIN
+  s := '' ;
+  FOR i := 0 TO LEN (Keys) - 1 DO
+    IF i > 0 THEN s := s + 0AC END ;
+    s := s + Keys[i]
+  END ;
+  Gui.SetText (f.ui.Said, s)
+EXCEPT
+| IndexError : RETURN
+END ShortcutsShow ;
+
+END ShortcutsForm.

@@ -25,6 +25,16 @@ Linux (15 sabotages red). Windows waits for m9 0.34.1's gdb. Lazarus'
 keys were kept rather than the plan's F5 for Debug: F5 toggles a
 breakpoint there.
 
+Then (2027-01-02): the Variables page groups a module's variables under
+it (Sample ▸ k; Gui_Props_Items as Gui ▸ Props ▸ Items); a hover shows a
+variable's value, opening rows to reach f.ui.Gas, and chooses it there;
+F2 (Run) or a click on the tip opens the Value window, and DAP's
+setVariable sets it; a step into stays in M9 (gdb's skip -rfunction ^m9,
+lldb's step-avoid-regexp, and a stop in C stepped out of), with Run ▸
+Step into C code (Shift+Ctrl+F7) for experts; Help ▸ Debugging keys
+lists the keys.  An enumeration's member is no variable (C keeps it as
+a #define): a hover on it keeps Insight's tip.
+
 ## The aim
 
 A person sets a breakpoint by clicking beside an M9 line, and runs the

@@ -18,7 +18,9 @@ until debug: frame the module body   Sample.m9:21
 until debug: shades Sample.m9: 13 breakpoint, 13 stopped
 until debug: at Sample.Twice Sample.m9:13
 until debug: var n = 21
-until debug: var Sample.p =   ...
+until debug: var Sample
+until debug: var     k = 0
+until debug: var     p =   ...
 none ^debug: var (m9|err )
 click 184 408
 click 60 463
@@ -26,20 +28,33 @@ until debug: at the module body Sample.m9:21
 click 184 408
 click 60 440
 until debug: at Sample.Twice Sample.m9:13
-until debug: var Sample.p =   ...
-dblclick 60 509
+until debug: var     p =   ...
+wait 1
+dblclick 60 486
 until debug: var     a = 0
 until debug: var     b = 0
+wait 1
+dblclick 60 486
+until debug: var q =   ...
+wait 1
+dblclick 60 509
+until debug: var Sample  ...
+wait 1
+dblclick 60 509
+until debug: var Sample
+until debug: var     k = 0
 key F5
 until debug: breakpoint off Sample.m9:13
-key F8
-until debug: next
+key F7
+until debug: stepIn
 until debug: at Sample.Twice Sample.m9:14
+none ^debug: out of C
 until debug: var m = 42
 key Shift+F8
 until debug: stepOut
 until debug: at the module body Sample.m9:21
 key F8
+until debug: next
 until debug: at the module body Sample.m9:22
 key F7
 until debug: stepIn
@@ -50,11 +65,51 @@ key F8
 until debug: stopped: step
 until debug: at Sample.Twice Sample.m9:13
 until debug: var n = 42
+key Control+Shift+F7
+until debug: step into C: on
+key F7
+until debug: in C: m9_mul_i64
+key Shift+F8
+until debug: at Sample.Twice Sample.m9:13
+key Control+Shift+F7
+until debug: step into C: off
+move 541 179
+until debug: tip q.a = 0
+wait 1
+shot
+move 296 213
+until debug: tip n = 42
+wait 1
+shot
+click 296 240
+window Set a value
+until debug: edit n
+key Control+a
+type 5
+key Return
+gone
+until debug: set n = 5
+move 257 349
+until debug: tip Sample.k = 42
+key F2
+window Set a value
+until debug: edit Sample.k
+key Control+a
+type 7
+key Return
+gone
+until debug: set Sample.k = 7
 key F9
 until debug: continue
-until debug: output: k 42 j 84
+until debug: output: k 7 j 84
 until debug: exited 0
 until debug: ended
 none ^debug: var (m9|err )
+click 193 -15
+wait 1
+click 220 10
+window Debugging keys
+key Return
+gone
 wait 0.3
 shot
