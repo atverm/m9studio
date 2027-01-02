@@ -1,0 +1,16 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+alignment toward their heading turned~Steer moves 3000 birds exactly as m9's Flock.Steer~examples/Flock/Birds.m9~(hvx / F64 (nb) - b.vx) * r.toHeading ;~(hvx / F64 (nb) + b.vx) * r.toHeading ;
+the hawk not fled~Steer moves 3000 birds exactly as m9's Flock.Steer~examples/Flock/Birds.m9~  FOR j := 0 TO h.n - 1 DO\n    dx := b.x - h.x[j] ;~  FOR j := 0 TO h.n - 2 DO\n    dx := b.x - h.x[j] ;
+the neighbours' number not heeded~Steer moves 3000 birds exactly as m9's Flock.Steer~examples/Flock/Birds.m9~  near := Math.ClampI64 (r.near, 1, MaxNear) ;~  near := MaxNear ;
+the control blind~control: alignment 0.0751 for 0.075 is told apart~test/flock/BirdsTest.m9~  r2.toHeading := 0.0751 ;~  r2.toHeading := 0.075 ;
+a hawk that reaches a bird takes none~three hawks alone catch birds in 2000 ticks~examples/Flock/Birds.m9~    IF s.hawk[k].hunting THEN~    IF FALSE THEN
+a bird caught on the ring~a hawk flying to the ring catches no bird, even among them~examples/Flock/Birds.m9~      s.hawk[k].hunting := FALSE ;\n      dx := s.hawk[k].x - px ;~      s.hawk[k].hunting := TRUE ;\n      dx := s.hawk[k].x - px ;
+the ring skipped~most strikes start with every hawk on the ring~examples/Flock/Birds.m9~    IF all OR s.timer > RingMost THEN s.mode := Mode.Strike ; s.timer := 0 END~    IF TRUE THEN s.mode := Mode.Strike ; s.timer := 0 END
+a hawk takes many birds a dive~a dive takes a bird a hawk at most~examples/Flock/Birds.m9~      s.hawk[k].hunting := s.hawk[k].rest = 0~      s.hawk[k].hunting := TRUE
+the pack never rests~the pack rests and seeks again~examples/Flock/Birds.m9~    IF s.timer > RestFor THEN s.mode := Mode.Seek ; s.timer := 0 END~    IF FALSE THEN s.mode := Mode.Seek ; s.timer := 0 END
+the neighbours' bar not read~never said: flock: rules: 100 birds, 12 hawks, cohesion 0.010, alignment 0.075, separation 1.4, spacing 12.5, neighbours 16~examples/Flock/FlockForm.m9~  f.rules.near := Gui.GetNumber (f.ui.NearBar, Gui.Prop.Value) ;~  f.rules.near := 7 ;
+the hawks' bar not heeded~never said: flock: rules: 3000 birds, 12 hawks~examples/Flock/FlockForm.m9~    IF hawks # f.sky.hawks THEN Birds.SetHawks (f.sky, hawks) END~    IF FALSE THEN END
+the pack's box not read~never said: flock: the pack is on~examples/Flock/FlockForm.m9~  f.sky.pack := Gui.GetOn (f.ui.PackBox, Gui.Prop.Checked) ;~  f.sky.pack := FALSE ;
+the clock moves nothing~never said: flock: the hawks close a ring around the flock~examples/Flock/FlockForm.m9~  Birds.Tick (f.sky, f.rules) ;~  Io.Flush () ;
+Pause does nothing~never said: flock: paused~examples/Flock/FlockForm.m9~    f.paused := NOT f.paused ;~    f.paused := FALSE ;
+the form changed and its program not~is not what m9form writes from Flock.form~examples/Flock/Flock.form~      Caption = 'Trails'~      Caption = 'Wakes'

@@ -35,6 +35,16 @@ Step into C code (Shift+Ctrl+F7) for experts; Help ▸ Debugging keys
 lists the keys.  An enumeration's member is no variable (C keeps it as
 a #define): a hover on it keeps Insight's tip.
 
+And (2027-01-02): a hover on a slice or a record opens it and lists its
+members in the tip (r = SLICE (3), then [0] = 1 ...), and F2 or a click
+on the tip does not change a slice or a record as a whole, nor an RO
+parameter or any part of it (read from the procedure's heading in its
+source); the status line says why.  The module body is "Sample (the
+module body)" on the Stack page, as m9's scripts name it.  A slice's
+elements need m9's debugger scripts (m9c --debug-scripts): without them
+gdb shows its C fields, p and len, and test/debugide.sh refuses such an
+m9c.
+
 ## The aim
 
 A person sets a breakpoint by clicking beside an M9 line, and runs the

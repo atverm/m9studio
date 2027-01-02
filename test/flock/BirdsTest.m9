@@ -1,0 +1,247 @@
+MODULE BirdsTest ;
+
+(* BirdsTest holds the Flock example's sky (examples/Flock/Birds.m9).
+   Its Steer, given m9's own numbers and one hawk, must move a bird
+   exactly as m9's Flock.Steer does (test/flock/Flock.m9, the oracle),
+   on birds and what they heard made up by a generator; a control with
+   one number changed must be told apart.  Then the sky as a whole: no
+   bird lost or outside the sky, the same ticks every time, rules that
+   matter, hawks alone that catch, and a pack that rings, strikes only
+   from its ring, catches only while it strikes, and rests. *)
+
+IMPORT Io, Check, Flock, Birds ;
+
+VAR
+  t : Check.T ;
+  seed : I64 ;
+  r, r2 : Birds.Rules ;
+  s, s2 : Birds.Sky ;
+  k, i, same, inside, slow, fast, differ, was, rings, strikes, rests, seeks, far, wrong : I64 ;
+  sawCaught, ringed, inDive, most : I64 ;
+  v, d, dx, dy, nearest : F64 ;
+  mode : Birds.Mode ;
+
+PROCEDURE Draw (n: I64) : I64 =
+BEGIN
+  seed := (seed * 48271) MOD 2147483647 ;
+  RETURN seed MOD n
+END Draw ;
+
+PROCEDURE Real (lo, hi: F64) : F64 RAISES ValueRange =
+BEGIN
+  RETURN lo + (hi - lo) * F64 (Draw (1000000)) / 1000000.0
+END Real ;
+
+(* Compare steers count made-up birds by both and answers how many came
+   out the same, to the bit *)
+PROCEDURE Compare (RO rules: Birds.Rules ; count: I64) : I64 RAISES IndexError, ValueRange =
+VAR
+  fb : Flock.Bird ;
+  fe : Flock.Ears ;
+  bb : Birds.Bird ;
+  be : Birds.Ears ;
+  h : Birds.Hawks ;
+  k, i, n, same : I64 ;
+  hx, hy, d : F64 ;
+BEGIN
+  same := 0 ;
+  FOR k := 1 TO count DO
+    fb.x := Real (0.0, 1599.9) ;
+    fb.y := Real (0.0, 899.9) ;
+    fb.vx := Real (-5.0, 5.0) ;
+    fb.vy := Real (-5.0, 5.0) ;
+    fb.seed := Draw (2147483646) + 1 ;
+    fb.female := FALSE ;
+    (* what it heard: itself, and up to 60 around it, some very close *)
+    fe.n := 0 ;
+    Flock.Heard (fe, fb.x, fb.y, fb.vx, fb.vy) ;
+    n := Draw (60) ;
+    FOR i := 1 TO n DO
+      IF Draw (4) = 0 THEN d := 15.0 ELSE d := 55.0 END ;
+      Flock.Heard (fe, fb.x + Real (-d, d), fb.y + Real (-d, d), Real (-5.0, 5.0), Real (-5.0, 5.0))
+    END ;
+    (* the hawk: near it a third of the time *)
+    IF Draw (3) = 0 THEN
+      hx := fb.x + Real (-200.0, 200.0) ;
+      hy := fb.y + Real (-200.0, 200.0)
+    ELSE
+      hx := Real (0.0, 1600.0) ;
+      hy := Real (0.0, 900.0)
+    END ;
+    bb.x := fb.x ; bb.y := fb.y ; bb.vx := fb.vx ; bb.vy := fb.vy ;
+    bb.seed := fb.seed ; bb.female := fb.female ;
+    be.n := fe.n ;
+    FOR i := 0 TO fe.n - 1 DO
+      be.x[i] := fe.x[i] ; be.y[i] := fe.y[i] ; be.vx[i] := fe.vx[i] ; be.vy[i] := fe.vy[i]
+    END ;
+    h.n := 1 ;
+    h.x[0] := hx ;
+    h.y[0] := hy ;
+    Flock.Steer (fb, fe, hx, hy) ;
+    Birds.Steer (bb, be, rules, h) ;
+    IF fb.x = bb.x AND fb.y = bb.y AND fb.vx = bb.vx AND fb.vy = bb.vy AND fb.seed = bb.seed THEN
+      same := same + 1
+    END
+  END ;
+  RETURN same
+END Compare ;
+
+BEGIN
+  Birds.Defaults (r) ;
+
+  (* Steer, against the oracle *)
+  seed := 4242 ;
+  Check.EqI64 (t, "Steer moves 3000 birds exactly as m9's Flock.Steer", Compare (r, 3000), 3000) ;
+  r2 := r ;
+  r2.toHeading := 0.0751 ;
+  seed := 4242 ;
+  same := Compare (r2, 300) ;
+  Check.That (t, 'control: alignment 0.0751 for 0.075 is told apart', same < 300) ;
+
+  (* The sky without hawks: every bird flying, inside, at its speed *)
+  Birds.Begin (s, 600, 0) ;
+  FOR k := 1 TO 400 DO Birds.Tick (s, r) END ;
+  Check.EqI64 (t, 'no hawks: all 600 birds fly', s.n, 600) ;
+  Check.EqI64 (t, 'no hawks: none caught', s.caught, 0) ;
+  inside := 0 ; slow := 0 ; fast := 0 ;
+  FOR i := 0 TO s.n - 1 DO
+    IF s.bird[i].x >= 0.0 AND s.bird[i].x < 1600.0 AND s.bird[i].y >= 0.0 AND s.bird[i].y < 900.0 THEN inside := inside + 1 END ;
+    v := s.bird[i].vx * s.bird[i].vx + s.bird[i].vy * s.bird[i].vy ;
+    IF v < r.minSpeed * r.minSpeed - 1.0E-9 THEN slow := slow + 1 END ;
+    IF v > r.maxSpeed * r.maxSpeed + 1.0E-9 THEN fast := fast + 1 END
+  END ;
+  Check.EqI64 (t, 'every bird is inside the sky', inside, 600) ;
+  Check.EqI64 (t, 'none slower than the least speed', slow, 0) ;
+  Check.EqI64 (t, 'none faster than the most speed', fast, 0) ;
+
+  (* The same ticks every time *)
+  Birds.Begin (s2, 600, 0) ;
+  FOR k := 1 TO 400 DO Birds.Tick (s2, r) END ;
+  differ := 0 ;
+  FOR i := 0 TO 599 DO
+    IF s.bird[i].x # s2.bird[i].x OR s.bird[i].y # s2.bird[i].y OR s.bird[i].vx # s2.bird[i].vx THEN differ := differ + 1 END
+  END ;
+  Check.EqI64 (t, 'two skies begun alike fly alike', differ, 0) ;
+
+  (* The rules matter: without alignment the birds are elsewhere *)
+  r2 := r ;
+  r2.toHeading := 0.0 ;
+  Birds.Begin (s2, 600, 0) ;
+  FOR k := 1 TO 400 DO Birds.Tick (s2, r2) END ;
+  differ := 0 ;
+  FOR i := 0 TO 599 DO
+    dx := s.bird[i].x - s2.bird[i].x ;
+    dy := s.bird[i].y - s2.bird[i].y ;
+    IF dx * dx + dy * dy > 100.0 THEN differ := differ + 1 END
+  END ;
+  Check.That (t, 'alignment off: most birds are elsewhere after 400 ticks', differ > 500) ;
+
+  (* Hawks alone *)
+  Birds.Begin (s, 800, 3) ;
+  s.pack := FALSE ;
+  FOR k := 1 TO 2000 DO Birds.Tick (s, r) END ;
+  Check.That (t, 'three hawks alone catch birds in 2000 ticks', s.caught > 0) ;
+  Check.EqI64 (t, 'alone: every bird flies or was caught', s.n + s.caught, 800) ;
+
+  (* The pack *)
+  Birds.Begin (s, 800, 4) ;
+  s.pack := TRUE ;
+  rings := 0 ; strikes := 0 ; rests := 0 ; seeks := 0 ; far := 0 ; wrong := 0 ; sawCaught := 0 ;
+  ringed := 0 ; inDive := 0 ; most := 0 ;
+  mode := s.mode ;
+  FOR k := 1 TO 4000 DO
+    was := s.caught ;
+    Birds.Tick (s, r) ;
+    (* a bird is caught only in a dive *)
+    IF s.caught > was THEN
+      sawCaught := sawCaught + 1 ;
+      inDive := inDive + s.caught - was ;
+      IF s.mode # Birds.Mode.Strike AND NOT (mode = Birds.Mode.Strike) THEN wrong := wrong + 1 END
+    END ;
+    IF s.mode # mode THEN
+      (* a dive ended: it took a bird a hawk at most *)
+      IF mode = Birds.Mode.Strike THEN
+        IF inDive > most THEN most := inDive END
+      END ;
+      inDive := 0 ;
+      CASE s.mode OF
+      | Seek : seeks := seeks + 1
+      | Ring : rings := rings + 1
+      | Strike :
+        strikes := strikes + 1 ;
+        (* it strikes from the ring: the nearest hawk is out of the
+           birds' sight of it, or nearly *)
+        nearest := 1.0E9 ;
+        same := 0 ;
+        FOR i := 0 TO s.hawks - 1 DO
+          dx := s.hawk[i].x - s.tx ;
+          dy := s.hawk[i].y - s.ty ;
+          d := dx * dx + dy * dy ;
+          IF d < nearest THEN nearest := d END ;
+          (* on the ring: RingAt from the target, give or take *)
+          IF d > (Birds.RingAt - 60.0) * (Birds.RingAt - 60.0) AND d < (Birds.RingAt + 60.0) * (Birds.RingAt + 60.0) THEN same := same + 1 END
+        END ;
+        IF nearest > 150.0 * 150.0 THEN far := far + 1 END ;
+        IF same = s.hawks THEN ringed := ringed + 1 END
+      | Rest : rests := rests + 1
+      END ;
+      mode := s.mode
+    END
+  END ;
+  Io.WriteLine ($'pack: rings ${rings} strikes ${strikes} from afar ${far} all on the ring ${ringed} rests ${rests} seeks ${seeks} caught ${s.caught} on ${sawCaught} ticks, at most ${most} a dive') ;
+  Check.That (t, 'the pack rings the flock', rings > 0) ;
+  Check.That (t, 'the pack strikes', strikes > 0) ;
+  Check.That (t, 'the pack rests and seeks again', rests > 0 AND seeks > 0) ;
+  Check.EqI64 (t, 'every strike starts out of the birds' + "'" + ' sight', far, strikes) ;
+  Check.That (t, 'most strikes start with every hawk on the ring', ringed * 10 >= strikes * 7) ;
+  Check.That (t, 'a dive takes a bird a hawk at most', most <= 4) ;
+  Check.That (t, 'the pack catches birds', s.caught > 0) ;
+  Check.EqI64 (t, 'no bird is caught but in a dive', wrong, 0) ;
+  Check.EqI64 (t, 'pack: every bird flies or was caught', s.n + s.caught, 800) ;
+
+  (* A hawk on its way to its place on the ring catches nothing, even
+     among the birds; the same hawk in a dive catches one *)
+  Birds.Begin (s2, 800, 1) ;
+  s2.pack := TRUE ;
+  s2.mode := Birds.Mode.Ring ;
+  s2.tx := s2.bird[0].x ;
+  s2.ty := s2.bird[0].y ;
+  s2.hawk[0].x := s2.bird[5].x ;
+  s2.hawk[0].y := s2.bird[5].y ;
+  s2.hawk[0].vx := 0.0 ;
+  s2.hawk[0].vy := 0.0 ;
+  Birds.Tick (s2, r) ;
+  Check.EqI64 (t, 'a hawk flying to the ring catches no bird, even among them', s2.caught, 0) ;
+  Birds.Begin (s2, 800, 1) ;
+  s2.pack := TRUE ;
+  s2.mode := Birds.Mode.Strike ;
+  s2.tx := s2.bird[0].x ;
+  s2.ty := s2.bird[0].y ;
+  s2.hawk[0].x := s2.bird[5].x ;
+  s2.hawk[0].y := s2.bird[5].y ;
+  s2.hawk[0].vx := 0.0 ;
+  s2.hawk[0].vy := 0.0 ;
+  s2.hawk[0].rest := 0 ;
+  Birds.Tick (s2, r) ;
+  Check.EqI64 (t, 'control: the same hawk in a dive catches one', s2.caught, 1) ;
+
+  (* Birds and hawks come and go *)
+  Birds.SetBirds (s, 1000) ;
+  Check.EqI64 (t, 'more birds: 1000', s.n, 1000) ;
+  Check.That (t, 'a newcomer comes in from the west', s.bird[999].x < 100.0 AND s.bird[999].vx > 0.0) ;
+  Birds.SetBirds (s, 100) ;
+  Check.EqI64 (t, 'fewer birds: 100', s.n, 100) ;
+  Birds.SetBirds (s, 100000) ;
+  Check.EqI64 (t, 'birds at most MaxBirds', s.n, Birds.MaxBirds) ;
+  Birds.SetHawks (s, 7) ;
+  Check.EqI64 (t, 'hawks: 7', s.hawks, 7) ;
+  Birds.SetHawks (s, 50) ;
+  Check.EqI64 (t, 'hawks at most MaxHawks', s.hawks, Birds.MaxHawks) ;
+  FOR k := 1 TO 50 DO Birds.Tick (s, r) END ;
+  Check.That (t, 'a full sky flies on', s.n > 0) ;
+
+  Io.Halt (Check.Done (t, 'Birds'))
+EXCEPT
+| IndexError : Io.ErrLine ('BirdsTest: IndexError') ; Io.Halt (1)
+| ValueRange : Io.ErrLine ('BirdsTest: ValueRange') ; Io.Halt (1)
+END BirdsTest.

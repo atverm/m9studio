@@ -210,6 +210,7 @@ VAR
   tree : ARRAY 1000 OF STR ;       (* the path of each line of the tree *)
   treeCount : I64 ;
   looks : I64 ;                  (* how many times Look ran *)
+  listed : STR ;                 (* the folder's names when Tree last ran *)
   checks : I64 ;                 (* how many checks have finished *)
   branchShown : STR ;            (* the branch the status bar shows *)
   project : STR ;                  (* .project, .form or .m9; '' is none *)
@@ -699,6 +700,12 @@ VAR
   k : I64 ;
 BEGIN
   FOR k := 0 TO count - 1 DO LookAt (k) END ;
+  (* a file made or removed in the folder by Claude, a terminal or the
+     Files window shows in the tree at once, in git or not *)
+  IF NOT Text.Eq (project, '') AND Moved () THEN
+    Say ('tree: the folder changed') ;
+    Tree ()
+  END ;
   (* git, every fifth look (ten seconds): a commit made elsewhere, by a
      terminal or by Claude, shows in the tree and the status bar *)
   looks := looks + 1 ;
@@ -1117,6 +1124,35 @@ EXCEPT
 END Made ;
 
 (* the project, its forms with their code, and the modules beside them *)
+(* the names the tree can show, one to a line *)
+PROCEDURE Listing (RO names: SLICE OF STR) : STR =
+VAR
+  s : STR ;
+  name : STR ;
+BEGIN
+  s := '' ;
+  FOR name IN names DO
+    IF Text.EndsWith (name, '.m9') OR Text.EndsWith (name, '.form') OR Text.EndsWith (name, '.project') THEN
+      s := s + name + 0AC
+    END
+  END ;
+  RETURN s
+END Listing ;
+
+(* the folder holds other names than when Tree last listed it *)
+PROCEDURE Moved () : BOOL =
+VAR
+  scratch : POOL ;
+  names : SLICE OF STR ;
+BEGIN
+  names := Io.ListDir (scratch, Folder (project)) ;
+  Sort (names) ;
+  RETURN NOT Text.Eq (Listing (names), listed)
+EXCEPT
+| Io.IOError (p) : RETURN FALSE          (* Tree says why, when it runs *)
+| ValueRange : RETURN FALSE
+END Moved ;
+
 PROCEDURE Tree () RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
@@ -1132,6 +1168,7 @@ BEGIN
   folder := Folder (project) ;
   names := Io.ListDir (scratch, folder) ;
   Sort (names) ;
+  listed := Text.Keep (pool, Listing (names)) ;
   Leaf (d, project) ;
   FOR i := 0 TO LEN (names) - 1 DO
     IF Text.EndsWith (names[i], '.form') THEN

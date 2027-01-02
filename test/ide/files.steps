@@ -42,3 +42,22 @@ shell grep -q '^MODULE Probe3 ;' Probe3.m9
 rclick 60 91
 click 110 132
 until close Probe3.m9
+none ^tree: the folder changed
+shell sed 's/About/Aa/g' About.form > Aa.form
+until tree: the folder changed
+dblclick 60 115
+until checked Aa.form
+key Control+w
+until close Aa.form
+shell sed 's/About/Aa/g' AboutUi.m9 > AaUi.m9 && sed 's/About/Aa/g' AboutForm.m9 > AaForm.m9
+until tree: the folder changed
+dblclick 60 139
+until checked AaForm.m9
+key Control+w
+until close AaForm.m9
+shell mkdir aside && mv Aa.form AaForm.m9 AaUi.m9 aside/
+until tree: the folder changed
+dblclick 60 115
+until checked About.form
+key Control+w
+until close About.form

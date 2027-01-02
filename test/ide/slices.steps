@@ -1,0 +1,27 @@
+offset 0 27
+resize 780 560
+until checked Slices.m9
+key ctrl+alt+a
+until assist: assistant hidden
+key Control+g
+window Go to line
+type 12
+key Enter
+gone
+key F5
+until debug: breakpoint on Slices.m9:12
+key Control+Shift+F9
+until built Slices
+until debug: at Slices.Sum Slices.m9:12
+until debug: var n = 3
+click 600 300
+wait 1
+move 383 213
+until debug: tip|   [0] = 1
+until debug: tip|   [2] = 3
+key F2
+until debug: not changed: r is an RO parameter
+key F9
+until debug: continue
+until debug: output: sum 6
+until debug: exited 0

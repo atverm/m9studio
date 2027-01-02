@@ -1,0 +1,315 @@
+STATEFUL DEFINITION MODULE FlockForm ;
+
+(* FlockForm is what the window of Flock.form does: it flies the sky of
+   Birds a tick at each beat of the Clock, and draws it.  The bars set
+   the birds' rules while they fly, the number of birds and of hawks,
+   and whether the hawks hunt together.  m9form wrote the empty
+   handlers, once; the rest is by hand.
+
+   STATEFUL: the picture of the sky, which is as large as the window. *)
+
+IMPORT Birds ;
+IMPORT Gui ;
+IMPORT FlockUi ;
+
+TYPE
+  Form = RECORD
+    ui : FlockUi.Ui ;       (* the controls: Gui.SetText (f.ui.NAME, 'text') *)
+    sky : Birds.Sky ;
+    rules : Birds.Rules ;
+    begun : BOOL ;          (* the sky was begun, at the first beat *)
+    paused : BOOL ;
+    trails : BOOL ;
+    beats : I64 ;           (* ticks since the status line was written *)
+    spent : F64 ;           (* ... and the seconds they took *)
+    told : STR ;            (* what the hawks were doing, as last said *)
+  END ;
+
+PROCEDURE FlockClose (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ClockTimer (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError ;
+PROCEDURE BarChange (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError ;
+PROCEDURE BoxClick (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError ;
+PROCEDURE ButtonClick (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError ;
+PROCEDURE SkyPaint (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError ;
+
+END FlockForm.
+
+
+IMPLEMENTATION MODULE FlockForm ;
+
+IMPORT Io ;
+IMPORT Math ;
+IMPORT Text ;
+IMPORT Time ;
+
+CONST
+  Top = [22, 30, 62] ;          (* the dusk: the sky's colour at the top *)
+  Middle = [104, 88, 122] ;     (* ... half way down *)
+  Bottom = [232, 148, 96] ;     (* ... at the horizon *)
+  StatusEvery = 15 ;            (* ticks between two status lines *)
+  TellEvery = 150 ;             (* ticks between two lines on standard output *)
+
+VAR
+  pool : POOL ;
+  pix, back : SLICE OF BYTE ;   (* the picture, and the empty sky behind it *)
+  pw, ph : I64 ;                (* their size *)
+
+PROCEDURE Say (RO line: STR) =
+BEGIN
+  Io.WriteLine ('flock: ' + line) ;
+  Io.Flush ()
+END Say ;
+
+(* Mix answers the colour channel c between the sky's colours at the top
+   (t = 0), half way down and at the horizon (t = 1) *)
+PROCEDURE Mix (c: I64 ; t: F64) : BYTE RAISES IndexError, ValueRange =
+VAR
+  v : F64 ;
+BEGIN
+  IF t < 0.5 THEN v := F64 (Top[c]) + (F64 (Middle[c]) - F64 (Top[c])) * t * 2.0
+  ELSE v := F64 (Middle[c]) + (F64 (Bottom[c]) - F64 (Middle[c])) * (t - 0.5) * 2.0 END ;
+  RETURN BYTE (Math.ClampI64 (Math.Trunc (v), 0, 255))
+END Mix ;
+
+(* Size makes the picture w by h, with the empty sky behind it.  The
+   pool keeps an old picture until the program ends: a window is
+   resized seldom. *)
+PROCEDURE Size (w, h: I64) RAISES IndexError, ValueRange =
+VAR
+  row, col, k : I64 ;
+  r, g, b : BYTE ;
+  t : F64 ;
+BEGIN
+  IF w = pw AND h = ph THEN RETURN END ;
+  pix := NEW (pool, BYTE, w * h * 3) ;
+  back := NEW (pool, BYTE, w * h * 3) ;
+  FOR row := 0 TO h - 1 DO
+    t := F64 (row) / F64 (h) ;
+    r := Mix (0, t) ;
+    g := Mix (1, t) ;
+    b := Mix (2, t) ;
+    FOR col := 0 TO w - 1 DO
+      k := (row * w + col) * 3 ;
+      back[k] := r ;
+      back[k + 1] := g ;
+      back[k + 2] := b
+    END
+  END ;
+  FOR k := 0 TO w * h * 3 - 1 DO pix[k] := back[k] END ;
+  pw := w ;
+  ph := h
+END Size ;
+
+(* Clear puts the empty sky back; with trails it only fades the picture
+   toward it, so a bird leaves a wake *)
+PROCEDURE Clear (trails: BOOL) RAISES IndexError, ValueRange =
+VAR
+  k : I64 ;
+BEGIN
+  IF trails THEN
+    FOR k := 0 TO LEN (pix) - 1 DO pix[k] := BYTE ((I64 (pix[k]) * 13 + I64 (back[k]) * 3) DIV 16) END
+  ELSE
+    FOR k := 0 TO LEN (pix) - 1 DO pix[k] := back[k] END
+  END
+END Clear ;
+
+(* Dot draws a bird, two pixels by two, at (x, y) of the picture *)
+PROCEDURE Dot (x, y: I64 ; v: BYTE) RAISES IndexError =
+VAR
+  dx, dy, k : I64 ;
+BEGIN
+  FOR dy := 0 TO 1 DO
+    FOR dx := 0 TO 1 DO
+      IF x + dx >= 0 AND x + dx < pw AND y + dy >= 0 AND y + dy < ph THEN
+        k := ((y + dy) * pw + x + dx) * 3 ;
+        pix[k] := v ;
+        pix[k + 1] := v ;
+        pix[k + 2] := v
+      END
+    END
+  END
+END Dot ;
+
+(* Read takes the bars' and boxes' settings into the rules and the sky *)
+PROCEDURE Read (VAR f: Form) RAISES Gui.GuiError, ValueRange =
+VAR
+  birds, hawks : I64 ;
+BEGIN
+  birds := Gui.GetNumber (f.ui.BirdsBar, Gui.Prop.Value) * 100 ;
+  hawks := Gui.GetNumber (f.ui.HawksBar, Gui.Prop.Value) ;
+  f.rules.toCentre := F64 (Gui.GetNumber (f.ui.CohesionBar, Gui.Prop.Value)) / 1000.0 ;
+  f.rules.toHeading := F64 (Gui.GetNumber (f.ui.AlignmentBar, Gui.Prop.Value)) / 200.0 ;
+  f.rules.away := F64 (Gui.GetNumber (f.ui.SeparationBar, Gui.Prop.Value)) / 10.0 ;
+  f.rules.apart := F64 (Gui.GetNumber (f.ui.SpacingBar, Gui.Prop.Value)) / 2.0 ;
+  f.rules.near := Gui.GetNumber (f.ui.NearBar, Gui.Prop.Value) ;
+  f.rules.fear := F64 (Gui.GetNumber (f.ui.FearBar, Gui.Prop.Value)) * 10.0 ;
+  f.rules.maxSpeed := F64 (Gui.GetNumber (f.ui.SpeedBar, Gui.Prop.Value)) / 10.0 ;
+  f.rules.minSpeed := f.rules.maxSpeed * 0.48 ;
+  Gui.SetText (f.ui.BirdsLabel, $'Birds: ${birds}') ;
+  Gui.SetText (f.ui.HawksLabel, $'Hawks: ${hawks}') ;
+  Gui.SetText (f.ui.CohesionLabel, $'Cohesion: ${f.rules.toCentre:.3}') ;
+  Gui.SetText (f.ui.AlignmentLabel, $'Alignment: ${f.rules.toHeading:.3}') ;
+  Gui.SetText (f.ui.SeparationLabel, $'Separation: ${f.rules.away:.1}') ;
+  Gui.SetText (f.ui.SpacingLabel, $'Spacing: ${f.rules.apart:.1}') ;
+  Gui.SetText (f.ui.NearLabel, $'Neighbours: ${f.rules.near}') ;
+  Gui.SetText (f.ui.FearLabel, $'Fear of hawks: ${f.rules.fear:.0}') ;
+  Gui.SetText (f.ui.SpeedLabel, $'Speed: ${f.rules.minSpeed:.1} to ${f.rules.maxSpeed:.1}') ;
+  IF f.begun THEN
+    IF birds # f.sky.n THEN Birds.SetBirds (f.sky, birds) END ;
+    IF hawks # f.sky.hawks THEN Birds.SetHawks (f.sky, hawks) END
+  ELSE
+    Birds.Begin (f.sky, birds, hawks) ;
+    f.begun := TRUE
+  END ;
+  f.sky.pack := Gui.GetOn (f.ui.PackBox, Gui.Prop.Checked) ;
+  f.trails := Gui.GetOn (f.ui.TrailsBox, Gui.Prop.Checked)
+END Read ;
+
+(* Told writes what the sky is doing, in the status lines *)
+PROCEDURE Told (VAR f: Form) RAISES Gui.GuiError =
+VAR
+  ms : F64 ;
+BEGIN
+  ms := 0.0 ;
+  IF f.beats > 0 THEN ms := f.spent * 1000.0 / F64 (f.beats) END ;
+  Gui.SetText (f.ui.Status, $'${f.sky.n} birds, ${f.sky.caught} caught, ${ms:.1} ms a tick') ;
+  Gui.SetText (f.ui.Doing, Birds.Doing (f.sky)) ;
+  f.beats := 0 ;
+  f.spent := 0.0
+EXCEPT
+| ValueRange : RETURN
+END Told ;
+
+PROCEDURE FlockClose (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Say ($'closed after ${f.sky.tick} ticks, ${f.sky.caught} caught')
+END FlockClose ;
+
+PROCEDURE ClockTimer (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError =
+VAR
+  a : Time.Instant ;
+BEGIN
+  IF NOT f.begun THEN
+    Birds.Defaults (f.rules) ;
+    Read (f) ;
+    Say ($'began: ${f.sky.n} birds, ${f.sky.hawks} hawks')
+  END ;
+  IF f.paused THEN RETURN END ;
+  a := Time.Now () ;
+  Birds.Tick (f.sky, f.rules) ;
+  f.spent := f.spent + Time.Elapsed (a, Time.Now ()) ;
+  f.beats := f.beats + 1 ;
+  IF f.beats >= StatusEvery THEN Told (f) END ;
+  (* what the hawks do, said when it changes *)
+  IF NOT Text.Eq (Birds.Doing (f.sky), f.told) THEN
+    f.told := Text.Keep (pool, Birds.Doing (f.sky)) ;
+    Say (f.told)
+  END ;
+  IF f.sky.tick MOD TellEvery = 0 THEN
+    Say ($'tick ${f.sky.tick}: ${f.sky.n} birds, ${f.sky.caught} caught; ' + Birds.Doing (f.sky))
+  END ;
+  Gui.Invalidate (f.ui.Sky)
+EXCEPT
+| IndexError, ValueRange : Say ('the sky could not be moved')
+END ClockTimer ;
+
+PROCEDURE BarChange (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Read (f) ;
+  Say ($'rules: ${f.sky.n} birds, ${f.sky.hawks} hawks, cohesion ${f.rules.toCentre:.3}, alignment ${f.rules.toHeading:.3}, '
+       + $'separation ${f.rules.away:.1}, spacing ${f.rules.apart:.1}, neighbours ${f.rules.near}, fear ${f.rules.fear:.0}, '
+       + $'speed ${f.rules.maxSpeed:.1}')
+EXCEPT
+| ValueRange : Say ('a bar out of its range')
+END BarChange ;
+
+PROCEDURE BoxClick (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError =
+BEGIN
+  Read (f) ;
+  IF sender = FlockUi.Control.PackBox THEN
+    f.sky.mode := Birds.Mode.Seek ;
+    f.sky.timer := 0 ;
+    IF f.sky.pack THEN Say ('the pack is on') ELSE Say ('the pack is off') END
+  ELSIF f.trails THEN Say ('trails on')
+  ELSE Say ('trails off') END
+EXCEPT
+| ValueRange : Say ('a box out of its range')
+END BoxClick ;
+
+PROCEDURE ButtonClick (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError =
+BEGIN
+  IF sender = FlockUi.Control.PauseButton THEN
+    f.paused := NOT f.paused ;
+    IF f.paused THEN Gui.SetText (f.ui.PauseButton, 'Go on') ; Say ('paused')
+    ELSE Gui.SetText (f.ui.PauseButton, 'Pause') ; Say ('goes on') END
+  ELSIF sender = FlockUi.Control.AgainButton THEN
+    f.begun := FALSE ;
+    Read (f) ;
+    Say ($'began again: ${f.sky.n} birds, ${f.sky.hawks} hawks')
+  ELSE
+    (* the bars where m9's examples/flock has its numbers *)
+    Gui.SetNumber (f.ui.CohesionBar, Gui.Prop.Value, 10) ;
+    Gui.SetNumber (f.ui.AlignmentBar, Gui.Prop.Value, 15) ;
+    Gui.SetNumber (f.ui.SeparationBar, Gui.Prop.Value, 14) ;
+    Gui.SetNumber (f.ui.SpacingBar, Gui.Prop.Value, 25) ;
+    Gui.SetNumber (f.ui.NearBar, Gui.Prop.Value, 7) ;
+    Gui.SetNumber (f.ui.FearBar, Gui.Prop.Value, 17) ;
+    Gui.SetNumber (f.ui.SpeedBar, Gui.Prop.Value, 50) ;
+    Read (f) ;
+    Say ("the rules of m9's examples/flock")
+  END
+EXCEPT
+| ValueRange : Say ('a setting out of its range')
+END ButtonClick ;
+
+PROCEDURE SkyPaint (VAR f: Form ; sender: FlockUi.Control) RAISES Gui.GuiError =
+VAR
+  x, y, w, h, i, px, py, rx, ry, ox, oy : I64 ;
+  sx, sy : F64 ;
+  ink : BYTE ;
+BEGIN
+  Gui.Bounds (f.ui.Sky, x, y, w, h) ;
+  IF w < 4 OR h < 4 THEN RETURN END ;
+  Size (w, h) ;
+  Clear (f.trails) ;
+  (* the sky at one scale, whole, in the middle of the box: a flock
+     that is round is drawn round *)
+  sx := Math.Min (F64 (w) / F64 (Birds.Wide), F64 (h) / F64 (Birds.High)) ;
+  sy := sx ;
+  ox := (w - Math.Trunc (F64 (Birds.Wide) * sx)) DIV 2 ;
+  oy := (h - Math.Trunc (F64 (Birds.High) * sy)) DIV 2 ;
+  FOR i := 0 TO f.sky.n - 1 DO
+    (* the males a shade darker than the females, as they start apart *)
+    IF f.sky.bird[i].female THEN ink := 52 ELSE ink := 14 END ;
+    Dot (ox + Math.Trunc (f.sky.bird[i].x * sx), oy + Math.Trunc (f.sky.bird[i].y * sy), ink)
+  END ;
+  Gui.DrawPixels (f.ui.Sky, 0, 0, w, h, pix) ;
+  (* the pack's ring, while the hawks take their places on it *)
+  IF f.sky.hawks > 0 AND f.sky.pack AND f.sky.mode = Birds.Mode.Ring THEN
+    px := ox + Math.Trunc (f.sky.tx * sx) ;
+    py := oy + Math.Trunc (f.sky.ty * sy) ;
+    rx := Math.Trunc (Birds.RingAt * sx) ;
+    ry := Math.Trunc (Birds.RingAt * sy) ;
+    Gui.Pen (f.ui.Sky, '#f1dfc4', 1) ;
+    Gui.Brush (f.ui.Sky, '') ;
+    Gui.DrawEllipse (f.ui.Sky, px - rx, py - ry, px + rx, py + ry)
+  END ;
+  FOR i := 0 TO f.sky.hawks - 1 DO
+    px := ox + Math.Trunc (f.sky.hawk[i].x * sx) ;
+    py := oy + Math.Trunc (f.sky.hawk[i].y * sy) ;
+    IF f.sky.hawk[i].hunting THEN
+      Gui.Pen (f.ui.Sky, '#5a0f08', 1) ;
+      Gui.Brush (f.ui.Sky, '#d8402a')
+    ELSE
+      Gui.Pen (f.ui.Sky, '#3a2418', 1) ;
+      Gui.Brush (f.ui.Sky, '#8a5a3c')
+    END ;
+    Gui.DrawEllipse (f.ui.Sky, px - 6, py - 6, px + 7, py + 7) ;
+    Gui.Pen (f.ui.Sky, '#2a1408', 2) ;
+    Gui.DrawLine (f.ui.Sky, px, py, px + Math.Trunc (f.sky.hawk[i].vx * 2.5), py + Math.Trunc (f.sky.hawk[i].vy * 2.5))
+  END
+EXCEPT
+| IndexError, ValueRange : RETURN
+END SkyPaint ;
+
+END FlockForm.

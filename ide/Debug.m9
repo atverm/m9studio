@@ -170,7 +170,8 @@ PROCEDURE Pretty (RO name: STR) : STR =
 VAR
   at : I64 ;
 BEGIN
-  IF Text.Eq (name, 'main') THEN RETURN 'the module body' END ;
+  (* the name m9's scripts give it too, when gdb or lldb has them *)
+  IF Text.Eq (name, 'main') THEN RETURN Text.Replace (Base (program), '.exe', '') + ' (the module body)' END ;
   (* a module's name begins with a capital: m9_mul_i64 is C's own *)
   IF Text.BLen (name) = 0 OR NOT ('A' <= Text.BAt (name, 0) AND Text.BAt (name, 0) <= 'Z') THEN RETURN name END ;
   at := Text.FindChar (name, '_') ;
@@ -957,18 +958,114 @@ BEGIN
   RETURN i
 END Named ;
 
+(* the name a key starts with: data of data[2].x *)
+PROCEDURE Root (RO key: STR) : STR =
+VAR
+  cs : SLICE OF CHAR ;
+  i : I64 ;
+BEGIN
+  cs := Text.Chars (key) ;
+  FOR i := 0 TO LEN (cs) - 1 DO
+    IF cs[i] = '.' OR cs[i] = '[' THEN RETURN UTF (SLICE (cs, 0, i)) END
+  END ;
+  RETURN key
+EXCEPT
+| IndexError, ValueRange : RETURN key
+END Root ;
+
+(* the name is an RO parameter of the call chosen, by its heading in the
+   source: PROCEDURE Draw (RO data: SLICE OF Figure.Data ; ...).  What an
+   RO parameter holds is not changed, its members neither. *)
+PROCEDURE ReadOnly (RO key: STR) : BOOL =
+VAR
+  scratch : POOL ;
+  text, proc, root, group, word : STR ;
+  groups, words : SLICE OF STR ;
+  at, close, i : I64 ;
+  ro : BOOL ;
+BEGIN
+  IF chosen >= nf THEN RETURN FALSE END ;
+  root := Root (key) ;
+  proc := frames[chosen].name ;
+  at := Text.FindChar (proc, '.') ;
+  IF at > 0 THEN proc := SLICE (proc, at + 1, Text.BLen (proc) - at - 1) END ;
+  text := Io.ReadFile (frames[chosen].path) ;
+  at := Text.Find (text, 'PROCEDURE ' + proc + ' (') ;
+  IF at < 0 THEN RETURN FALSE END ;
+  text := SLICE (text, at, Text.BLen (text) - at) ;
+  at := Text.FindChar (text, '(') ;
+  close := Text.FindChar (text, ')') ;
+  IF close < at THEN RETURN FALSE END ;
+  (* each group is modes, names, a colon and a type: RO KEPT a, b: T *)
+  groups := Text.Split (SLICE (text, at + 1, close - at - 1), ';') ;
+  FOR group IN groups DO
+    at := Text.FindChar (group, ':') ;
+    IF at > 0 THEN
+      ro := FALSE ;
+      words := Text.Split (Text.Replace (SLICE (group, 0, at), ',', ' '), ' ') ;
+      FOR word IN words DO
+        word := Text.Trim (word) ;
+        IF Text.Eq (word, 'RO') THEN ro := TRUE
+        ELSIF Text.Eq (word, root) THEN RETURN ro END
+      END
+    END
+  END ;
+  RETURN FALSE
+EXCEPT
+| IndexError, ValueRange, Io.IOError : RETURN FALSE
+END ReadOnly ;
+
+(* why row i is not changed: it has members, or it is RO; '' it can be *)
+PROCEDURE Fixed (i: I64) : STR =
+BEGIN
+  IF ReadOnly (vars[i].key) THEN RETURN Root (vars[i].key) + ' is an RO parameter' END ;
+  IF vars[i].ref > 0 THEN RETURN vars[i].key + ' has members: change them one by one' END ;
+  IF vars[i].parent = 0 THEN RETURN vars[i].key + ' cannot be changed' END ;
+  RETURN ''
+EXCEPT
+| IndexError : RETURN 'no such variable'
+END Fixed ;
+
 (* Tipped shows row i's value as the tip, and chooses it on the Variables
-   page: F2 changes it then, and so does a click on the tip *)
+   page: F2 changes it then, and so does a click on the tip.  A slice or
+   a record is opened first, and its tip lists its members. *)
 PROCEDURE Tipped (edit, i: I64) RAISES Gui.GuiError =
+CONST
+  TipMost = 12 ;                    (* the most members a tip lists *)
 VAR
   ui : MainUi.Ui ;
+  tip, why : STR ;
+  j, n : I64 ;
 BEGIN
   ui := MainUi.Get () ;
+  IF vars[i].ref > 0 AND NOT vars[i].open THEN
+    (* its members asked for; the tip comes with them (Seek again) *)
+    seekKey := Text.Keep (pool, vars[i].key) ;
+    seekEdit := edit ;
+    SendRef ('variables', $'{"variablesReference":${vars[i].ref}}', 'variables', i, vars[i].ref) ;
+    RETURN
+  END ;
   tipRow := i ;
-  Gui.SetString (edit, Gui.Prop.Tip, vars[i].key + ' = ' + vars[i].value + 0AC + '(F2 changes it)') ;
+  tip := vars[i].key + ' = ' + vars[i].value ;
+  Said ('tip ' + tip) ;
+  n := 0 ;
+  j := i + 1 ;
+  WHILE j < nv AND vars[j].depth > vars[i].depth DO
+    IF vars[j].depth = vars[i].depth + 1 THEN
+      IF n < TipMost THEN
+        tip := tip + 0AC + '  ' + vars[j].name + ' = ' + vars[j].value ;
+        Said ('tip|   ' + vars[j].name + ' = ' + vars[j].value)
+      END ;
+      n := n + 1
+    END ;
+    j := j + 1
+  END ;
+  IF n > TipMost THEN tip := tip + 0AC + $'  and ${n - TipMost} more' END ;
+  why := Fixed (i) ;
+  IF Text.Eq (why, '') THEN tip := tip + 0AC + '(F2 changes it)' END ;
+  Gui.SetString (edit, Gui.Prop.Tip, tip) ;
   Gui.SetNumber (ui.Below, Gui.Prop.ActivePage, ui.VarsPage) ;
-  Gui.SetNumber (ui.Vars, Gui.Prop.ItemIndex, i) ;
-  Said ('tip ' + vars[i].key + ' = ' + vars[i].value)
+  Gui.SetNumber (ui.Vars, Gui.Prop.ItemIndex, i)
 EXCEPT
 | IndexError : RETURN
 END Tipped ;
@@ -1018,9 +1115,12 @@ END Evaluated ;
 PROCEDURE Edit (i: I64) RAISES Gui.GuiError =
 VAR
   ui : MainUi.Ui ;
+  why : STR ;
 BEGIN
   ui := MainUi.Get () ;
-  IF i < 0 OR i >= nv OR vars[i].grp OR vars[i].parent = 0 THEN RETURN END ;
+  IF i < 0 OR i >= nv OR vars[i].grp THEN RETURN END ;
+  why := Fixed (i) ;
+  IF NOT Text.Eq (why, '') THEN Said ('not changed: ' + why) ; Work.Told ('not changed: ' + why) ; RETURN END ;
   editRow := i ;
   Gui.SetNumber (ui.Below, Gui.Prop.ActivePage, ui.VarsPage) ;
   Gui.SetNumber (ui.Vars, Gui.Prop.ItemIndex, i) ;

@@ -1,0 +1,27 @@
+resize 780 560
+until flock: began: 3000 birds, 3 hawks
+until flock: each hawk hunts alone
+click 512 99
+until flock: the pack is on
+until flock: the hawks close a ring around the flock
+shot
+until flock: the hawks strike together
+until flock: the hawks fly off and gather again
+click 760 70
+key End
+until flock: rules: 3000 birds, 12 hawks, cohesion 0.010, alignment 0.075, separation 1.4, spacing 12.5, neighbours 7, fear 170, speed 5.0
+click 640 30
+key Home
+until flock: rules: 100 birds, 12 hawks, cohesion 0.010, alignment 0.075, separation 1.4, spacing 12.5, neighbours 7, fear 170, speed 5.0
+click 640 302
+key End
+until flock: rules: 100 birds, 12 hawks, cohesion 0.010, alignment 0.075, separation 1.4, spacing 12.5, neighbours 16, fear 170, speed 5.0
+click 725 447
+until flock: the rules of m9's examples/flock
+click 512 411
+until flock: trails on
+click 634 447
+until flock: began again: 100 birds, 12 hawks
+click 544 447
+until flock: paused
+close

@@ -1,0 +1,231 @@
+(* A flock of sparrows at dusk, by the rules of m9's examples/flock,
+   and hawks that hunt them alone or as a pack.  The bars on the right
+   change how the birds fly while they fly.  Make the window larger:
+   the sky grows with it. *)
+form Flock
+  Caption = 'M9: a flock of sparrows'
+  ClientWidth = 1120
+  ClientHeight = 600
+  OnClose = FlockClose
+
+  Timer Clock
+    Interval = 33
+    OnTimer = ClockTimer
+  end
+  Panel Side
+    Align = Right
+    Width = 290
+    BevelOuter = None
+    Label BirdsLabel
+      Left = 12
+      Top = 20
+      Width = 128
+      Height = 18
+      Caption = 'Birds: 3000'
+    end
+    TrackBar BirdsBar
+      Left = 140
+      Top = 6
+      Width = 140
+      Height = 38
+      Min = 1
+      Max = 80
+      Position = 30
+      OnChange = BarChange
+    end
+    Label HawksLabel
+      Left = 12
+      Top = 60
+      Width = 128
+      Height = 18
+      Caption = 'Hawks: 3'
+    end
+    TrackBar HawksBar
+      Left = 140
+      Top = 46
+      Width = 140
+      Height = 38
+      Min = 0
+      Max = 12
+      Position = 3
+      OnChange = BarChange
+    end
+    CheckBox PackBox
+      Left = 12
+      Top = 88
+      Width = 266
+      Height = 22
+      Caption = 'The hawks hunt together'
+      OnClick = BoxClick
+    end
+    Label CohesionLabel
+      Left = 12
+      Top = 132
+      Width = 128
+      Height = 18
+      Caption = 'Cohesion'
+    end
+    TrackBar CohesionBar
+      Left = 140
+      Top = 118
+      Width = 140
+      Height = 38
+      Min = 0
+      Max = 40
+      Position = 10
+      OnChange = BarChange
+    end
+    Label AlignmentLabel
+      Left = 12
+      Top = 172
+      Width = 128
+      Height = 18
+      Caption = 'Alignment'
+    end
+    TrackBar AlignmentBar
+      Left = 140
+      Top = 158
+      Width = 140
+      Height = 38
+      Min = 0
+      Max = 40
+      Position = 15
+      OnChange = BarChange
+    end
+    Label SeparationLabel
+      Left = 12
+      Top = 212
+      Width = 128
+      Height = 18
+      Caption = 'Separation'
+    end
+    TrackBar SeparationBar
+      Left = 140
+      Top = 198
+      Width = 140
+      Height = 38
+      Min = 0
+      Max = 40
+      Position = 14
+      OnChange = BarChange
+    end
+    Label SpacingLabel
+      Left = 12
+      Top = 252
+      Width = 128
+      Height = 18
+      Caption = 'Spacing'
+    end
+    TrackBar SpacingBar
+      Left = 140
+      Top = 238
+      Width = 140
+      Height = 38
+      Min = 4
+      Max = 60
+      Position = 25
+      OnChange = BarChange
+    end
+    Label NearLabel
+      Left = 12
+      Top = 292
+      Width = 128
+      Height = 18
+      Caption = 'Neighbours'
+    end
+    TrackBar NearBar
+      Left = 140
+      Top = 278
+      Width = 140
+      Height = 38
+      Min = 1
+      Max = 16
+      Position = 7
+      OnChange = BarChange
+    end
+    Label FearLabel
+      Left = 12
+      Top = 332
+      Width = 128
+      Height = 18
+      Caption = 'Fear of hawks'
+    end
+    TrackBar FearBar
+      Left = 140
+      Top = 318
+      Width = 140
+      Height = 38
+      Min = 0
+      Max = 40
+      Position = 17
+      OnChange = BarChange
+    end
+    Label SpeedLabel
+      Left = 12
+      Top = 372
+      Width = 128
+      Height = 18
+      Caption = 'Speed'
+    end
+    TrackBar SpeedBar
+      Left = 140
+      Top = 358
+      Width = 140
+      Height = 38
+      Min = 20
+      Max = 100
+      Position = 50
+      OnChange = BarChange
+    end
+    CheckBox TrailsBox
+      Left = 12
+      Top = 400
+      Width = 266
+      Height = 22
+      Caption = 'Trails'
+      OnClick = BoxClick
+    end
+    Button PauseButton
+      Left = 12
+      Top = 432
+      Width = 84
+      Height = 30
+      Caption = 'Pause'
+      OnClick = ButtonClick
+    end
+    Button AgainButton
+      Left = 102
+      Top = 432
+      Width = 84
+      Height = 30
+      Caption = 'Start again'
+      OnClick = ButtonClick
+    end
+    Button DefaultsButton
+      Left = 192
+      Top = 432
+      Width = 86
+      Height = 30
+      Caption = 'Defaults'
+      OnClick = ButtonClick
+    end
+    Label Status
+      Left = 12
+      Top = 474
+      Width = 266
+      Height = 18
+      Caption = ''
+    end
+    Label Doing
+      Left = 12
+      Top = 496
+      Width = 266
+      Height = 40
+      Caption = ''
+    end
+  end
+  PaintBox Sky
+    Align = Client
+    OnPaint = SkyPaint
+  end
+end

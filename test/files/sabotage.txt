@@ -1,0 +1,5 @@
+# what~a text the failed run must show~file~text in it (once)~its replacement
+the folder not looked at~never said: tree: the folder changed~ide/Work.m9~  IF NOT Text.Eq (project, '') AND Moved () THEN~  IF FALSE THEN
+a new form not seen as a change~never said: tree: the folder changed~ide/Work.m9~    IF Text.EndsWith (name, '.m9') OR Text.EndsWith (name, '.form') OR~    IF Text.EndsWith (name, '.m9') OR
+the tree not made again~never said: checked Aa.form~ide/Work.m9~    Say ('tree: the folder changed') ;\n    Tree ()~    Say ('tree: the folder changed')
+the names listed not kept~it said what it must not: ^tree: the folder changed~ide/Work.m9~  listed := Text.Keep (pool, Listing (names)) ;~  listed := '' ;

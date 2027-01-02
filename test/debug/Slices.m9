@@ -1,0 +1,17 @@
+MODULE Slices ;
+
+(* Slices is the program test/ide/slices.steps debugs: a hover on r
+   lists its elements, and F2 changes neither r nor them (RO). *)
+IMPORT Io ;
+PROCEDURE Sum (RO r: SLICE OF I64 ; n: I64) : I64 =
+VAR
+  s, i : I64 ;
+BEGIN
+  s := 0 ;
+  FOR i := 0 TO n - 1 DO s := s + r[i] END ;
+  RETURN s
+END Sum ;
+
+BEGIN
+  Io.WriteLine ($'sum ${Sum ([1, 2, 3], 3)}')
+END Slices.

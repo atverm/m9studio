@@ -4,7 +4,7 @@ the breakpoints not given when it starts~never said: debug: frame Sample.Twice  
 the stopped line not shaded~never said: debug: shades Sample.m9: 13 breakpoint, 13 stopped~ide/Debug.m9~  IF stopped AND Text.Eq (stopPath, path) AND stopLine > 0 THEN\n    lines[n]~  IF FALSE THEN\n    lines[n]
 the breakpoint not shaded~never said: debug: shades Sample.m9: 13 breakpoint~ide/Debug.m9~    IF Text.Eq (breaks[i].path, path) THEN\n      lines[n]~    IF FALSE THEN\n      lines[n]
 the runtime's names shown~it said what it must not: ^debug: var (m9|err )~ide/Debug.m9~  IF Text.OneOf (name, Runtime) THEN RETURN TRUE END ;~  IF TRUE THEN RETURN FALSE END ;
-a call chosen not shown~never said: debug: at the module body Sample.m9:21~ide/Debug.m9~  IF stopped AND i >= 0 AND i < nf AND i # chosen THEN Choose (i) END~  IF FALSE THEN Choose (i) END
+a call chosen not shown~never said: debug: at Sample (the module body) Sample.m9:21~ide/Debug.m9~  IF stopped AND i >= 0 AND i < nf AND i # chosen THEN Choose (i) END~  IF FALSE THEN Choose (i) END
 a record not opened~never said: debug: var     a = 0~ide/Debug.m9~  ELSE\n    SendRef ('variables', $'{"variablesReference":${vars[i].ref}}', 'variables', i, vars[i].ref)~  ELSE\n    Said ('not opened')
 a breakpoint cleared and the debugger not told~never said: debug: stopped: step~ide/Debug.m9~  IF active THEN SendBreaks (path) END~  IF FALSE THEN SendBreaks (path) END
 step over as step into~never said: debug: next~ide/Debug.m9~  | Over : command := 'next'~  | Over : command := 'stepIn'
@@ -26,3 +26,6 @@ variables: a hover that stops after opening a part~never said: debug: tip q.a = 
 step into: gdb not told to step over the runtime~never said: debug: at Sample.Twice Sample.m9:14~ide/Debug.m9~    IF IsGdb () AND NOT intoC THEN Send ('evaluate', '{"expression":"skip -rfunction ^m9","context":"repl"}', 'skip', 0) END ;~
 step into: the expert's switch not heard~never said: debug: in C: m9_mul_i64~ide/Debug.m9~  intoC := on ;~  intoC := FALSE ;
 step into: C's names made M9's~never said: debug: in C: m9_mul_i64~ide/Debug.m9~  IF Text.BLen (name) = 0 OR NOT ('A' <= Text.BAt (name, 0) AND Text.BAt (name, 0) <= 'Z') THEN RETURN name END ;~
+a slice not opened for its tip~never said: debug: tip|   [0] = 1~ide/Debug.m9~  IF vars[i].ref > 0 AND NOT vars[i].open THEN\n    (* its members asked for~  IF FALSE THEN\n    (* its members asked for
+a slice's elements not in its tip~never said: debug: tip|   [0] = 1~ide/Debug.m9~      IF n < TipMost THEN~      IF FALSE THEN
+an RO parameter offered for a change~never said: debug: not changed: r is an RO parameter~ide/Debug.m9~  IF ReadOnly (vars[i].key) THEN RETURN Root (vars[i].key) + ' is an RO parameter' END ;~

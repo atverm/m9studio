@@ -1,0 +1,657 @@
+DEFINITION MODULE Birds ;
+
+(* Birds is the sky of the Flock example: sparrows that fly by the rules
+   of m9c's examples/flock (its Flock.Steer), with the numbers of those
+   rules made settable, and hawks that hunt alone or as a pack.
+
+   A tick moves every bird by what it heard at the tick's start: the
+   birds in its cell of air and in the eight around it, at most CellCap
+   of each cell.  So a tick comes out the same every time for the same
+   sky.  Then the hawks move, and a bird that a hunting hawk reaches is
+   caught.
+
+   Alone, a hawk chases the nearest bird it sees, and rests after a
+   catch.  As a pack, the hawks pick the densest part of the flock,
+   take places on a ring around it, out of the birds' sight, and dive
+   at it all at once when every hawk is in its place.  A hawk takes
+   one bird a dive. *)
+
+CONST
+  Wide = 1600 ;                 (* the sky, in units *)
+  High = 900 ;
+  Reach = 50 ;                  (* how far a bird hears: one cell *)
+  Cols = Wide DIV Reach ;
+  Rows = High DIV Reach ;
+  Cells = Cols * Rows ;
+  Starts = Cells + 1 ;
+  CellCap = 80 ;                (* birds of one cell that a bird hears *)
+  EarCap = 9 * CellCap ;
+  MaxBirds = 8000 ;
+  MaxHawks = 12 ;
+  MaxNear = 16 ;
+  RingAt = 290.0 ;              (* the pack's ring, from its target *)
+
+TYPE
+  Bird = RECORD
+    x, y : F64 ;                (* 0 <= x < Wide, 0 <= y < High *)
+    vx, vy : F64 ;              (* units a tick *)
+    seed : I64 ;                (* the bird's own generator *)
+    female : BOOL ;
+  END ;
+
+  (* Ears is what a bird heard this tick, itself among it. *)
+  Ears = RECORD
+    n : I64 ;
+    x, y, vx, vy : ARRAY EarCap OF F64 ;
+  END ;
+
+  (* Rules are the numbers a bird flies by; Defaults gives m9c's. *)
+  Rules = RECORD
+    near : I64 ;                (* the neighbours it steers by, 1 .. MaxNear *)
+    toCentre : F64 ;            (* cohesion: toward their centre *)
+    toHeading : F64 ;           (* alignment: onto their heading *)
+    away : F64 ;                (* separation: how hard it gives way *)
+    apart : F64 ;               (* ... to a bird closer than this *)
+    fear : F64 ;                (* a hawk is seen from this far *)
+    flee : F64 ;                (* and fled this hard *)
+    minSpeed, maxSpeed : F64 ;  (* units a tick *)
+    whim : F64 ;                (* a turn of its own, so no two fly as one *)
+  END ;
+
+  (* Hawks is where the hawks are, as the birds see them. *)
+  Hawks = RECORD
+    n : I64 ;
+    x, y : ARRAY MaxHawks OF F64 ;
+  END ;
+
+  Hawk = RECORD
+    x, y, vx, vy : F64 ;
+    rest : I64 ;                (* ticks until it hunts again *)
+    hunting : BOOL ;            (* a bird it reaches now is caught *)
+  END ;
+
+  (* what the pack is doing *)
+  Mode = (Seek, Ring, Strike, Rest) ;
+
+  Sky = RECORD
+    n : I64 ;                   (* birds *)
+    bird : ARRAY MaxBirds OF Bird ;
+    hawks : I64 ;
+    hawk : ARRAY MaxHawks OF Hawk ;
+    pack : BOOL ;               (* the hawks hunt together *)
+    mode : Mode ;
+    tx, ty : F64 ;              (* the pack's target *)
+    turn : F64 ;                (* the angle of the first hawk's place on the ring *)
+    timer : I64 ;               (* ticks in this mode *)
+    tick, caught, seed : I64 ;
+    (* the tick's snapshot, the birds by cell: cell c holds the birds
+       start[c] .. start[c + 1] - 1 *)
+    start : ARRAY Starts OF I64 ;
+    sx, sy, svx, svy : ARRAY MaxBirds OF F64 ;
+  END ;
+
+PROCEDURE Defaults (VAR r: Rules) ;
+  (* Defaults gives the rules of m9c's examples/flock. *)
+
+PROCEDURE Begin (VAR s: Sky ; birds, hawks: I64) RAISES ValueRange ;
+  (* Begin starts the sky again: the males as one flock in the west,
+     flying east, the females in the east flying west, as m9c's
+     Flock.Place has them, and the hawks along the top. *)
+
+PROCEDURE SetBirds (VAR s: Sky ; birds: I64) RAISES ValueRange ;
+  (* SetBirds makes the birds so many: new ones come in from the west
+     edge, or the last ones leave. *)
+
+PROCEDURE SetHawks (VAR s: Sky ; hawks: I64) RAISES ValueRange ;
+  (* SetHawks makes the hawks so many, 0 .. MaxHawks: a new one comes in
+     at the top. *)
+
+PROCEDURE Tick (VAR s: Sky ; RO r: Rules) RAISES IndexError, ValueRange ;
+  (* Tick moves the birds and then the hawks by one tick. *)
+
+PROCEDURE Steer (VAR b: Bird ; VAR e: Ears ; RO r: Rules ; RO h: Hawks) RAISES IndexError, ValueRange ;
+  (* Steer moves b by one tick, as m9c's Flock.Steer does with r's
+     numbers: toward the centre of its r.near nearest neighbours in e,
+     onto their heading, away from any too close, away from every hawk
+     in sight, back from the edge of the sky and toward the roost.  e is
+     read only; it is VAR so that it is not copied. *)
+
+PROCEDURE CellOf (x, y: F64) : I64 RAISES ValueRange ;
+  (* the cell of air a place is in, 0 .. Cells - 1 *)
+
+PROCEDURE Doing (RO s: Sky) : STR ;
+  (* what the hawks are doing, in words *)
+
+END Birds.
+
+
+IMPLEMENTATION MODULE Birds ;
+
+IMPORT Math ;
+
+CONST
+  Edge = 150.0 ;                (* the sky's edge is felt from here *)
+  Back = 0.010 ;
+  Home = 0.0004 ;               (* the roost under the middle of the sky *)
+  TwoPi = 6.283185307179586 ;
+  Sight = 380.0 ;               (* a hawk alone sees a bird from here *)
+  Catch = 8.0 ;                 (* a hunting hawk this close catches it *)
+  Cruise = 3.6 ;                (* a hawk's speeds, units a tick *)
+  Chase = 6.2 ;
+  Dive = 8.6 ;
+  Placed = 40.0 ;               (* a hawk this close to its place is in it *)
+  Gather = 160.0 ;              (* the target follows the birds this near *)
+  Eats = 110 ;                  (* ticks a hawk alone rests after a catch *)
+  RingMost = 520 ;              (* ticks the pack waits on its ring at most *)
+  DiveFor = 60 ;                (* ticks a dive lasts *)
+  RestFor = 120 ;
+
+PROCEDURE Draw (VAR seed: I64 ; n: I64) : I64 =
+  (* Draw answers 0 .. n - 1 from Park and Miller's generator, as
+     m9c's Flock does. *)
+BEGIN
+  seed := (seed * 48271) MOD 2147483647 ;
+  RETURN seed MOD n
+END Draw ;
+
+PROCEDURE Defaults (VAR r: Rules) =
+BEGIN
+  r.near := 7 ;
+  r.toCentre := 0.010 ;
+  r.toHeading := 0.075 ;
+  r.away := 1.4 ;
+  r.apart := 12.5 ;
+  r.fear := 170.0 ;
+  r.flee := 2.2 ;
+  r.minSpeed := 2.4 ;
+  r.maxSpeed := 5.0 ;
+  r.whim := 0.14
+END Defaults ;
+
+(* Place puts bird k of birds at its start, as m9c's Flock.Place does. *)
+PROCEDURE Place (k, birds: I64 ; VAR b: Bird) RAISES ValueRange =
+VAR
+  r, a, radius : F64 ;
+BEGIN
+  b.seed := k MOD 2147483646 + 1 ;
+  b.female := k MOD 2 = 1 ;
+  (* A flock is a disc that grows with the number of birds in it. *)
+  radius := 6.5 * Math.Sqrt (F64 (birds) / 2.0 + 1.0) ;
+  r := radius * Math.Sqrt (F64 (Draw (b.seed, 10000)) / 10000.0) ;
+  a := TwoPi * F64 (Draw (b.seed, 10000)) / 10000.0 ;
+  IF b.female THEN
+    b.x := 1270.0 + r * Math.Cos (a) ;
+    b.y := 560.0 + r * Math.Sin (a) ;
+    b.vx := -3.4 ;
+    b.vy := -0.5
+  ELSE
+    b.x := 330.0 + r * Math.Cos (a) ;
+    b.y := 340.0 + r * Math.Sin (a) ;
+    b.vx := 3.4 ;
+    b.vy := 0.5
+  END ;
+  b.x := Math.Clamp (b.x, 0.0, F64 (Wide) - 0.01) ;
+  b.y := Math.Clamp (b.y, 0.0, F64 (High) - 0.01)
+END Place ;
+
+(* a new hawk, number k, at the top of the sky *)
+PROCEDURE Enter (VAR h: Hawk ; k: I64) RAISES ValueRange =
+BEGIN
+  h.x := F64 (Wide) * (F64 (k) + 0.5) / F64 (MaxHawks) ;
+  h.y := 20.0 ;
+  h.vx := 0.0 ;
+  h.vy := 1.0 ;
+  h.rest := 60 ;
+  h.hunting := FALSE
+END Enter ;
+
+PROCEDURE Begin (VAR s: Sky ; birds, hawks: I64) RAISES ValueRange =
+VAR
+  k : I64 ;
+BEGIN
+  s.n := Math.ClampI64 (birds, 0, MaxBirds) ;
+  FOR k := 0 TO s.n - 1 DO Place (k, s.n, s.bird[k]) END ;
+  s.hawks := Math.ClampI64 (hawks, 0, MaxHawks) ;
+  FOR k := 0 TO s.hawks - 1 DO Enter (s.hawk[k], k) END ;
+  s.mode := Mode.Seek ;
+  s.timer := 0 ;
+  s.tick := 0 ;
+  s.caught := 0 ;
+  s.seed := 12345
+END Begin ;
+
+PROCEDURE SetBirds (VAR s: Sky ; birds: I64) RAISES ValueRange =
+VAR
+  k : I64 ;
+BEGIN
+  birds := Math.ClampI64 (birds, 0, MaxBirds) ;
+  FOR k := s.n TO birds - 1 DO
+    s.bird[k].seed := k MOD 2147483646 + 1 ;
+    s.bird[k].female := k MOD 2 = 1 ;
+    s.bird[k].x := 5.0 + F64 (Draw (s.seed, 60)) ;
+    s.bird[k].y := 200.0 + F64 (Draw (s.seed, 500)) ;
+    s.bird[k].vx := 3.4 ;
+    s.bird[k].vy := 0.0
+  END ;
+  s.n := birds
+END SetBirds ;
+
+PROCEDURE SetHawks (VAR s: Sky ; hawks: I64) RAISES ValueRange =
+VAR
+  k : I64 ;
+BEGIN
+  hawks := Math.ClampI64 (hawks, 0, MaxHawks) ;
+  FOR k := s.hawks TO hawks - 1 DO Enter (s.hawk[k], k) END ;
+  s.hawks := hawks ;
+  (* a pack of another size takes its places again *)
+  IF s.mode = Mode.Ring THEN s.timer := 0 END
+END SetHawks ;
+
+PROCEDURE CellOf (x, y: F64) : I64 RAISES ValueRange =
+VAR
+  c, r : I64 ;
+BEGIN
+  c := Math.ClampI64 (Math.Trunc (x) DIV Reach, 0, Cols - 1) ;
+  r := Math.ClampI64 (Math.Trunc (y) DIV Reach, 0, Rows - 1) ;
+  RETURN r * Cols + c
+END CellOf ;
+
+(* Around fills out with the cell and the cells that touch it, and
+   answers how many there are: 4 in a corner, 9 inside. *)
+PROCEDURE Around (cell: I64 ; VAR out: ARRAY 9 OF I64) : I64 RAISES IndexError =
+VAR
+  c, r, dc, dr, n : I64 ;
+BEGIN
+  c := cell MOD Cols ;
+  r := cell DIV Cols ;
+  n := 0 ;
+  FOR dr := -1 TO 1 DO
+    FOR dc := -1 TO 1 DO
+      IF r + dr >= 0 AND r + dr < Rows AND c + dc >= 0 AND c + dc < Cols THEN
+        out[n] := (r + dr) * Cols + c + dc ;
+        n := n + 1
+      END
+    END
+  END ;
+  RETURN n
+END Around ;
+
+PROCEDURE Steer (VAR b: Bird ; VAR e: Ears ; RO r: Rules ; RO h: Hawks) RAISES IndexError, ValueRange =
+VAR
+  best : ARRAY MaxNear OF F64 ; (* squared distances, nearest first *)
+  who : ARRAY MaxNear OF I64 ;
+  near, nb, i, j, at : I64 ;
+  dx, dy, d2, d, ax, ay, cx, cy, hvx, hvy, v, far : F64 ;
+BEGIN
+  near := Math.ClampI64 (r.near, 1, MaxNear) ;
+  (* The near nearest of what the bird heard, itself left out. *)
+  nb := 0 ;
+  far := F64 (Reach) * F64 (Reach) ;
+  FOR i := 0 TO e.n - 1 DO
+    dx := e.x[i] - b.x ;
+    dy := e.y[i] - b.y ;
+    d2 := dx * dx + dy * dy ;
+    IF d2 > 1.0E-9 AND d2 <= far AND (nb < near OR d2 < best[nb - 1]) THEN
+      IF nb < near THEN nb := nb + 1 END ;
+      at := nb - 1 ;
+      WHILE at > 0 AND best[at - 1] > d2 DO
+        best[at] := best[at - 1] ;
+        who[at] := who[at - 1] ;
+        at := at - 1
+      END ;
+      best[at] := d2 ;
+      who[at] := i
+    END
+  END ;
+  ax := 0.0 ;
+  ay := 0.0 ;
+  IF nb > 0 THEN
+    cx := 0.0 ; cy := 0.0 ; hvx := 0.0 ; hvy := 0.0 ;
+    FOR j := 0 TO nb - 1 DO
+      i := who[j] ;
+      cx := cx + e.x[i] ;
+      cy := cy + e.y[i] ;
+      hvx := hvx + e.vx[i] ;
+      hvy := hvy + e.vy[i] ;
+      IF best[j] < r.apart * r.apart THEN
+        d := Math.Sqrt (best[j]) ;
+        ax := ax + (b.x - e.x[i]) / d * (r.apart - d) / r.apart * r.away ;
+        ay := ay + (b.y - e.y[i]) / d * (r.apart - d) / r.apart * r.away
+      END
+    END ;
+    ax := ax + (cx / F64 (nb) - b.x) * r.toCentre + (hvx / F64 (nb) - b.vx) * r.toHeading ;
+    ay := ay + (cy / F64 (nb) - b.y) * r.toCentre + (hvy / F64 (nb) - b.vy) * r.toHeading
+  END ;
+  (* The hawks. *)
+  FOR j := 0 TO h.n - 1 DO
+    dx := b.x - h.x[j] ;
+    dy := b.y - h.y[j] ;
+    d2 := dx * dx + dy * dy ;
+    IF d2 < r.fear * r.fear AND d2 > 1.0E-9 THEN
+      d := Math.Sqrt (d2) ;
+      ax := ax + dx / d * (r.fear - d) / r.fear * r.flee ;
+      ay := ay + dy / d * (r.fear - d) / r.fear * r.flee
+    END
+  END ;
+  (* The edge of the sky. *)
+  IF b.x < Edge THEN ax := ax + (Edge - b.x) * Back END ;
+  IF b.x > F64 (Wide) - Edge THEN ax := ax - (b.x - (F64 (Wide) - Edge)) * Back END ;
+  IF b.y < Edge THEN ay := ay + (Edge - b.y) * Back END ;
+  IF b.y > F64 (High) - Edge THEN ay := ay - (b.y - (F64 (High) - Edge)) * Back END ;
+  (* The roost: a flock that has left the middle drifts back over it. *)
+  ax := ax + (F64 (Wide) / 2.0 - b.x) * Home ;
+  ay := ay + (F64 (High) / 2.0 - b.y) * Home ;
+  (* A whim of its own. *)
+  ax := ax + (F64 (Draw (b.seed, 1000)) / 1000.0 - 0.5) * r.whim ;
+  ay := ay + (F64 (Draw (b.seed, 1000)) / 1000.0 - 0.5) * r.whim ;
+  b.vx := b.vx + ax ;
+  b.vy := b.vy + ay ;
+  v := Math.Sqrt (b.vx * b.vx + b.vy * b.vy) ;
+  IF v < 1.0E-6 THEN
+    b.vx := r.minSpeed ;
+    b.vy := 0.0
+  ELSIF v < r.minSpeed THEN
+    b.vx := b.vx / v * r.minSpeed ;
+    b.vy := b.vy / v * r.minSpeed
+  ELSIF v > r.maxSpeed THEN
+    b.vx := b.vx / v * r.maxSpeed ;
+    b.vy := b.vy / v * r.maxSpeed
+  END ;
+  b.x := Math.Clamp (b.x + b.vx, 0.0, F64 (Wide) - 0.01) ;
+  b.y := Math.Clamp (b.y + b.vy, 0.0, F64 (High) - 0.01)
+END Steer ;
+
+(* Snap takes the tick's snapshot: the birds' places and speeds in the
+   order of their cells *)
+PROCEDURE Snap (VAR s: Sky) RAISES IndexError, ValueRange =
+VAR
+  fill : ARRAY Cells OF I64 ;
+  i, c, k : I64 ;
+BEGIN
+  FOR c := 0 TO Cells - 1 DO fill[c] := 0 END ;
+  FOR i := 0 TO s.n - 1 DO
+    c := CellOf (s.bird[i].x, s.bird[i].y) ;
+    fill[c] := fill[c] + 1
+  END ;
+  s.start[0] := 0 ;
+  FOR c := 0 TO Cells - 1 DO
+    s.start[c + 1] := s.start[c] + fill[c] ;
+    fill[c] := s.start[c]
+  END ;
+  FOR i := 0 TO s.n - 1 DO
+    c := CellOf (s.bird[i].x, s.bird[i].y) ;
+    k := fill[c] ;
+    fill[c] := k + 1 ;
+    s.sx[k] := s.bird[i].x ;
+    s.sy[k] := s.bird[i].y ;
+    s.svx[k] := s.bird[i].vx ;
+    s.svy[k] := s.bird[i].vy
+  END
+END Snap ;
+
+(* Listen fills e with what a bird at (x, y) hears of the snapshot.  s
+   is read only; it is VAR so that it is not copied, which an RO sky
+   that its caller holds VAR would be, at every bird *)
+PROCEDURE Listen (VAR s: Sky ; x, y: F64 ; VAR e: Ears) RAISES IndexError, ValueRange =
+VAR
+  around : ARRAY 9 OF I64 ;
+  m, j, c, k, last : I64 ;
+BEGIN
+  e.n := 0 ;
+  m := Around (CellOf (x, y), around) ;
+  FOR j := 0 TO m - 1 DO
+    c := around[j] ;
+    last := s.start[c + 1] - 1 ;
+    IF last - s.start[c] >= CellCap THEN last := s.start[c] + CellCap - 1 END ;
+    FOR k := s.start[c] TO last DO
+      e.x[e.n] := s.sx[k] ;
+      e.y[e.n] := s.sy[k] ;
+      e.vx[e.n] := s.svx[k] ;
+      e.vy[e.n] := s.svy[k] ;
+      e.n := e.n + 1
+    END
+  END
+END Listen ;
+
+(* Fly moves hawk h toward (px, py) at speed, turning by accel at most *)
+PROCEDURE Fly (VAR h: Hawk ; px, py, speed, accel: F64) RAISES ValueRange =
+VAR
+  dx, dy, d, wx, wy, ax, ay, a : F64 ;
+BEGIN
+  dx := px - h.x ;
+  dy := py - h.y ;
+  d := Math.Sqrt (dx * dx + dy * dy) ;
+  wx := 0.0 ;
+  wy := 0.0 ;
+  IF d > 1.0E-9 THEN
+    wx := dx / d * speed ;
+    wy := dy / d * speed
+  END ;
+  ax := wx - h.vx ;
+  ay := wy - h.vy ;
+  a := Math.Sqrt (ax * ax + ay * ay) ;
+  IF a > accel THEN
+    ax := ax / a * accel ;
+    ay := ay / a * accel
+  END ;
+  h.vx := h.vx + ax ;
+  h.vy := h.vy + ay ;
+  h.x := Math.Clamp (h.x + h.vx, 0.0, F64 (Wide) - 0.01) ;
+  h.y := Math.Clamp (h.y + h.vy, 0.0, F64 (High) - 0.01)
+END Fly ;
+
+(* Wander flies hawk k round the sky on a path of its own *)
+PROCEDURE Wander (VAR s: Sky ; k: I64) RAISES IndexError, ValueRange =
+VAR
+  t : F64 ;
+BEGIN
+  t := F64 (s.tick + 977 * k) ;
+  Fly (s.hawk[k], 800.0 + 620.0 * Math.Sin (t * 0.0113), 450.0 + 330.0 * Math.Sin (t * 0.0171 + 1.3), Cruise, 0.25) ;
+  s.hawk[k].hunting := FALSE
+END Wander ;
+
+(* Alone: each hawk chases the nearest bird it sees *)
+PROCEDURE Alone (VAR s: Sky) RAISES IndexError, ValueRange =
+VAR
+  k, i, prey : I64 ;
+  dx, dy, d2, best : F64 ;
+BEGIN
+  FOR k := 0 TO s.hawks - 1 DO
+    IF s.hawk[k].rest > 0 THEN
+      s.hawk[k].rest := s.hawk[k].rest - 1 ;
+      Wander (s, k)
+    ELSE
+      prey := -1 ;
+      best := Sight * Sight ;
+      FOR i := 0 TO s.n - 1 DO
+        dx := s.bird[i].x - s.hawk[k].x ;
+        dy := s.bird[i].y - s.hawk[k].y ;
+        d2 := dx * dx + dy * dy ;
+        IF d2 < best THEN best := d2 ; prey := i END
+      END ;
+      IF prey < 0 THEN Wander (s, k)
+      ELSE
+        Fly (s.hawk[k], s.bird[prey].x, s.bird[prey].y, Chase, 0.45) ;
+        s.hawk[k].hunting := TRUE
+      END
+    END
+  END
+END Alone ;
+
+(* Follow moves the pack's target to the centre of the birds near it;
+   FALSE when there are none *)
+PROCEDURE Follow (VAR s: Sky) : BOOL RAISES IndexError =
+VAR
+  i, m : I64 ;
+  dx, dy, cx, cy : F64 ;
+BEGIN
+  m := 0 ;
+  cx := 0.0 ;
+  cy := 0.0 ;
+  FOR i := 0 TO s.n - 1 DO
+    dx := s.bird[i].x - s.tx ;
+    dy := s.bird[i].y - s.ty ;
+    IF dx * dx + dy * dy < Gather * Gather THEN
+      cx := cx + s.bird[i].x ;
+      cy := cy + s.bird[i].y ;
+      m := m + 1
+    END
+  END ;
+  IF m = 0 THEN RETURN FALSE END ;
+  s.tx := cx / F64 (m) ;
+  s.ty := cy / F64 (m) ;
+  RETURN TRUE
+EXCEPT
+| ValueRange : RETURN FALSE
+END Follow ;
+
+(* Seek: the target is the densest cell of the snapshot, and the ring
+   starts on the pack's side of it *)
+PROCEDURE Seek (VAR s: Sky) RAISES IndexError, ValueRange =
+VAR
+  c, most, k : I64 ;
+  mx, my : F64 ;
+BEGIN
+  most := 0 ;
+  FOR c := 1 TO Cells - 1 DO
+    IF s.start[c + 1] - s.start[c] > s.start[most + 1] - s.start[most] THEN most := c END
+  END ;
+  IF s.start[most + 1] = s.start[most] THEN
+    FOR k := 0 TO s.hawks - 1 DO Wander (s, k) END ;
+    RETURN
+  END ;
+  s.tx := (F64 (most MOD Cols) + 0.5) * F64 (Reach) ;
+  s.ty := (F64 (most DIV Cols) + 0.5) * F64 (Reach) ;
+  IF NOT Follow (s) THEN RETURN END ;
+  mx := 0.0 ;
+  my := 0.0 ;
+  FOR k := 0 TO s.hawks - 1 DO
+    mx := mx + s.hawk[k].x ;
+    my := my + s.hawk[k].y
+  END ;
+  mx := mx / F64 (s.hawks) ;
+  my := my / F64 (s.hawks) ;
+  s.turn := Math.Atan2 (my - s.ty, mx - s.tx) ;
+  s.mode := Mode.Ring ;
+  s.timer := 0
+END Seek ;
+
+(* Together: the pack's hunt, one tick of it *)
+PROCEDURE Together (VAR s: Sky) RAISES IndexError, ValueRange =
+VAR
+  k : I64 ;
+  a, px, py, dx, dy : F64 ;
+  all : BOOL ;
+BEGIN
+  s.timer := s.timer + 1 ;
+  CASE s.mode OF
+  | Seek :
+    FOR k := 0 TO s.hawks - 1 DO s.hawk[k].rest := 0 END ;
+    Seek (s)
+  | Ring :
+    IF NOT Follow (s) THEN s.mode := Mode.Seek ; RETURN END ;
+    s.turn := s.turn + 0.004 ;
+    all := TRUE ;
+    FOR k := 0 TO s.hawks - 1 DO
+      a := s.turn + TwoPi * F64 (k) / F64 (s.hawks) ;
+      px := Math.Clamp (s.tx + RingAt * Math.Cos (a), 10.0, F64 (Wide) - 10.0) ;
+      py := Math.Clamp (s.ty + RingAt * Math.Sin (a), 10.0, F64 (High) - 10.0) ;
+      Fly (s.hawk[k], px, py, Chase, 0.35) ;
+      s.hawk[k].hunting := FALSE ;
+      dx := s.hawk[k].x - px ;
+      dy := s.hawk[k].y - py ;
+      IF dx * dx + dy * dy > Placed * Placed THEN all := FALSE END
+    END ;
+    IF all OR s.timer > RingMost THEN s.mode := Mode.Strike ; s.timer := 0 END
+  | Strike :
+    IF NOT Follow (s) THEN s.mode := Mode.Rest ; s.timer := 0 ; RETURN END ;
+    FOR k := 0 TO s.hawks - 1 DO
+      Fly (s.hawk[k], s.tx, s.ty, Dive, 0.9) ;
+      s.hawk[k].hunting := s.hawk[k].rest = 0
+    END ;
+    IF s.timer > DiveFor THEN s.mode := Mode.Rest ; s.timer := 0 END
+  | Rest :
+    (* each flies on, away from where they struck *)
+    FOR k := 0 TO s.hawks - 1 DO
+      Fly (s.hawk[k], 2.0 * s.hawk[k].x - s.tx, 2.0 * s.hawk[k].y - s.ty, Cruise, 0.2) ;
+      s.hawk[k].hunting := FALSE
+    END ;
+    IF s.timer > RestFor THEN s.mode := Mode.Seek ; s.timer := 0 END
+  END
+END Together ;
+
+(* Caught takes away the bird a hunting hawk reaches, one a hawk. *)
+PROCEDURE Caught (VAR s: Sky) RAISES IndexError =
+VAR
+  k, i, j : I64 ;
+  dx, dy : F64 ;
+  gone : BOOL ;
+BEGIN
+  gone := FALSE ;
+  FOR k := 0 TO s.hawks - 1 DO
+    IF s.hawk[k].hunting THEN
+      i := 0 ;
+      WHILE i < s.n AND s.hawk[k].hunting DO
+        dx := s.bird[i].x - s.hawk[k].x ;
+        dy := s.bird[i].y - s.hawk[k].y ;
+        IF s.bird[i].x >= 0.0 AND dx * dx + dy * dy < Catch * Catch THEN
+          s.bird[i].x := -1.0 ;         (* marked; taken away below *)
+          gone := TRUE ;
+          (* one bird a hawk: alone it rests to eat; in a pack it
+             dives on without striking again *)
+          s.hawk[k].rest := Eats ;
+          s.hawk[k].hunting := FALSE
+        END ;
+        i := i + 1
+      END
+    END
+  END ;
+  IF NOT gone THEN RETURN END ;
+  j := 0 ;
+  FOR i := 0 TO s.n - 1 DO
+    IF s.bird[i].x >= 0.0 THEN
+      s.bird[j] := s.bird[i] ;
+      j := j + 1
+    END
+  END ;
+  s.caught := s.caught + s.n - j ;
+  s.n := j
+END Caught ;
+
+PROCEDURE Tick (VAR s: Sky ; RO r: Rules) RAISES IndexError, ValueRange =
+VAR
+  e : Ears ;
+  h : Hawks ;
+  i, k : I64 ;
+BEGIN
+  Snap (s) ;
+  h.n := s.hawks ;
+  FOR k := 0 TO s.hawks - 1 DO
+    h.x[k] := s.hawk[k].x ;
+    h.y[k] := s.hawk[k].y
+  END ;
+  FOR i := 0 TO s.n - 1 DO
+    Listen (s, s.bird[i].x, s.bird[i].y, e) ;
+    Steer (s.bird[i], e, r, h)
+  END ;
+  IF s.hawks > 0 THEN
+    IF s.pack THEN Together (s) ELSE Alone (s) END ;
+    Caught (s)
+  END ;
+  s.tick := s.tick + 1
+END Tick ;
+
+PROCEDURE Doing (RO s: Sky) : STR =
+BEGIN
+  IF s.hawks = 0 THEN RETURN 'no hawks' END ;
+  IF NOT s.pack THEN RETURN 'each hawk hunts alone' END ;
+  CASE s.mode OF
+  | Seek : RETURN 'the hawks look for the flock'
+  | Ring : RETURN 'the hawks close a ring around the flock'
+  | Strike : RETURN 'the hawks strike together'
+  | Rest : RETURN 'the hawks fly off and gather again'
+  END
+END Doing ;
+
+BEGIN
+END Birds.
