@@ -37,9 +37,9 @@ files to run without building, for Linux x86_64 and arm64, macOS arm64
 and Windows x86_64:
 
 - `m9studio-apps-PLATFORM-VERSION`: the examples (Notes, Mean, GuiMean,
-  Grid, Curve) as programs, a folder each. They need no compiler.
-- `m9studio-web-VERSION`: the same examples as web pages, for any web
-  server. Curve's page is served by CurveServer, from the apps.
+  Grid, Curve, Flock) as programs, a folder each. They need no compiler.
+- `m9studio-web-VERSION`: the same examples as web pages, Grid's aside,
+  for any web server. Curve's page is served by CurveServer, from the apps.
 - `m9studio-ide-PLATFORM-VERSION`: the Studio with the IDE built. Unpack
   it and run `sh ide.sh` (`m9ide.cmd` on Windows); it needs m9c to build
   programs.

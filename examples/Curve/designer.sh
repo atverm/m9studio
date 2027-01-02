@@ -2,7 +2,7 @@
 # designer.sh [PORT] opens the Curve demo in the Studio's designer, ready
 # for Run.  Its modules are all beside the form (m9curve's, copied:
 # ORIGIN.md), and its data is read from the ICOS ObsPack zarr store the
-# first time it is asked for (CurveFetch).  The map's picture and finer
+# first time it is asked for, and when it is over a day old (CurveFetch).  The map's picture and finer
 # lines come from the viewer kit when there is a checkout of it
 # (tools/mapdata.sh); without one the map draws without them.
 #

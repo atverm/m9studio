@@ -89,7 +89,10 @@ saved () {
       .then ((r) => console.log (JSON.stringify (r)))' "$A" "$T"
 }
 [ "$(saved)" = '{"saved":true,"verdict":""}' ] || fail "Mean.form is opened and saved"
-diff -r -x Curve -x Grid examples "$W/mean" > "$W/d" || fail "and nothing has changed" "$W/d"
+# the files at the top of examples, which were copied: not its folders (Curve, Grid, Flock, Setup, ...)
+X=; for d in examples/*/; do X="$X -x $(basename "$d")"; done
+# shellcheck disable=SC2086 (folder names without blanks)
+diff -r $X examples "$W/mean" > "$W/d" || fail "and nothing has changed" "$W/d"
 echo 'MODULE Mean ; END Mean.' > "$W/mean/Mean.m9"
 saved | grep -q 'was not generated' || fail "a program that is not ours is refused"
 [ "$(cat "$W/mean/Mean.m9")" = 'MODULE Mean ; END Mean.' ] || fail "a program that is not ours is kept"
@@ -107,6 +110,9 @@ sh test/numbers.sh > "$W/numbers" 2>&1 || fail "numbers under a comma locale" "$
 sh test/keywords.sh > "$W/keywords" 2>&1 || fail "the IDE's keyword help against the language report" "$W/keywords"
 sh test/figure.sh > "$W/figure" 2>&1 || fail "a chart's figure spec against Python's json, and its figure" "$W/figure"
 sh test/curvespec.sh > "$W/curvespec" 2>&1 || fail "Curve's figure from its spec against Curve's own" "$W/curvespec"
+sh test/curvetail.sh > "$W/curvetail" 2>&1 || fail "Curve's new hours against a full download by m9curve's modules" "$W/curvetail"
+rc=0; sh test/curvefetch.sh > "$W/curvefetch" 2>&1 || rc=$?
+[ $rc = 0 ] || [ $rc = 77 ] || fail "when Curve reads its data again" "$W/curvefetch"
 sh test/chartdata.sh > "$W/chartdata" 2>&1 || fail "the chart editor's table of values against chartdata.py" "$W/chartdata"
 rc=0; sh test/globe.sh > "$W/globe" 2>&1 || rc=$?
 [ $rc = 0 ] || [ $rc = 77 ] || fail "the map's globe against PROJ" "$W/globe"
@@ -116,4 +122,4 @@ rc=0; sh test/grid.sh > "$W/grid" 2>&1 || rc=$?
 [ $rc = 0 ] || [ $rc = 77 ] || fail "the Grid example's reader against Python's zarr" "$W/grid"
 rc=0; sh test/scatter.sh > "$W/scatter" 2>&1 || rc=$?
 [ $rc = 0 ] || [ $rc = 77 ] || fail "a figure's regressions and Taylor diagram against scipy and numpy" "$W/scatter"
-echo "stage2: the door, the files, and a form drawn, one of every control, run on both sides and edited by hand; $(tail -1 "$W/numbers" | sed 's/^numbers: //'); $(tail -1 "$W/keywords" | sed 's/^keywords: //'); $(head -1 "$W/figure" | sed 's/^figure: //'); $(tail -1 "$W/curvespec" | sed 's/^curvespec: //'); $(tail -1 "$W/chartdata" | sed 's/^chartdata: //'); $(tail -1 "$W/globe" | sed 's/^globe: //'); $(tail -1 "$W/heat" | sed 's/^heat: //'); $(tail -1 "$W/grid" | sed 's/^grid: //'); $(tail -1 "$W/scatter" | sed 's/^scatter: //'), as expected"
+echo "stage2: the door, the files, and a form drawn, one of every control, run on both sides and edited by hand; $(tail -1 "$W/numbers" | sed 's/^numbers: //'); $(tail -1 "$W/keywords" | sed 's/^keywords: //'); $(head -1 "$W/figure" | sed 's/^figure: //'); $(tail -1 "$W/curvespec" | sed 's/^curvespec: //'); $(tail -1 "$W/curvetail"); $(tail -1 "$W/curvefetch"); $(tail -1 "$W/chartdata" | sed 's/^chartdata: //'); $(tail -1 "$W/globe" | sed 's/^globe: //'); $(tail -1 "$W/heat" | sed 's/^heat: //'); $(tail -1 "$W/grid" | sed 's/^grid: //'); $(tail -1 "$W/scatter" | sed 's/^scatter: //'), as expected"

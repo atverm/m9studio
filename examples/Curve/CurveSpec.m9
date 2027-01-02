@@ -16,7 +16,11 @@ DEFINITION MODULE CurveSpec ;
      the stations   by their ids, each in its slot (s1 .. s6), with markers
                     and its site at the line's end
    The readout's headings are months ('mmm yyyy'), with the gas's
-   decimals and unit. *)
+   decimals and unit.
+
+   The figure the window and the page draw also names its source under
+   the title (Credited): ICOS RI, the licence and the DOI the store gives
+   for the gas. *)
 
 IMPORT Figure ;
 IMPORT Product ;
@@ -26,6 +30,16 @@ PROCEDURE Spec (VAR pool: POOL ; RO dir: STR ; RO q: View.Query ; VAR data: SLIC
   RAISES Product.Error, ValueRange, Overflow, Figure.BadPath ;
   (* Spec answers the spec of request q on the product files in dir, and
      sets data to the series' values, in pool *)
+
+PROCEDURE Credit (RO dir, gas: STR ; width: I64) : STR ;
+  (* the line under the title that names the data's source: ICOS RI, the
+     licence and the gas's DOI (else the release's), as the store's
+     attributes in dir (Attrs, which the update keeps) say.  A figure too
+     narrow for it gets a shorter one.  Without the attributes it names
+     ICOS RI and CC BY 4.0, which every ICOS ObsPack release has. *)
+
+PROCEDURE Credited (RO spec, dir: STR ; RO q: View.Query) : STR RAISES Figure.BadPath ;
+  (* spec with its source under the title: SubTitle.Text is Credit's *)
 
 PROCEDURE DataText (RO data: SLICE OF Figure.Data) : STR RAISES ValueRange ;
   (* the values as JSON, as the window takes them (CurveReply): an array
@@ -38,6 +52,7 @@ END CurveSpec.
 IMPLEMENTATION MODULE CurveSpec ;
 
 IMPORT Fmt ;
+IMPORT Io ;
 IMPORT Json ;
 IMPORT Math ;
 IMPORT Obs ;
@@ -53,6 +68,8 @@ CONST
   Gray = 'grey' ;
   Ink = 'ink' ;
   Stations = ['s1', 's2', 's3', 's4', 's5', 's6'] ;
+  Attrs = 'obspack.zattrs' ;   (* CurveTail.Attrs: the store's attributes, in dir *)
+  DoiUrl = 'https://doi.org/' ;
 
 (* ---- as View's ---- *)
 
@@ -361,5 +378,53 @@ BEGIN
 EXCEPT
 | IndexError : RAISE ValueRange
 END Spec ;
+
+(* ---- the source ---- *)
+
+(* the first of the texts that fits a figure width pixels wide, at about 7
+   pixels a character, as View's title is fitted; the last when none does *)
+PROCEDURE Fits (RO texts: SLICE OF STR ; width: I64) : STR =
+VAR
+  i : I64 ;
+BEGIN
+  FOR i := 0 TO LEN (texts) - 2 DO
+    IF 7 * Text.CpCount (texts[i]) < width - 80 THEN RETURN texts[i] END
+  END ;
+  RETURN texts[LEN (texts) - 1]
+EXCEPT
+| IndexError : RETURN ''
+END Fits ;
+
+PROCEDURE Credit (RO dir, gas: STR ; width: I64) : STR =
+VAR
+  pool : POOL ;
+  attrs : PTR Json.Node IN pool ;
+  licence, doi, short : STR ;
+BEGIN
+  licence := 'CC BY 4.0' ;
+  doi := '' ;
+  IF Io.Exists (dir + '/' + Attrs) THEN
+    attrs := Json.ParseIn (pool, Io.ReadFile (dir + '/' + Attrs)) ;
+    licence := Text.Replace (Json.PathStr (attrs, '$.license', 'CC-BY-4.0'), '-', ' ') ;
+    doi := Json.PathStr (attrs, '$.gas_dois.' + gas, Json.PathStr (attrs, '$.release_doi', ''))
+  END ;
+  IF Text.Eq (doi, '') THEN
+    RETURN Fits (['Data: ICOS RI atmosphere stations (ICOS ObsPack), ' + licence,
+                  'Data: ICOS RI, ' + licence], width)
+  END ;
+  short := doi ;
+  IF Text.StartsWith (doi, DoiUrl) THEN short := 'doi:' + SLICE (doi, Text.BLen (DoiUrl), Text.BLen (doi) - Text.BLen (DoiUrl)) END ;
+  RETURN Fits (['Data: ICOS RI, ICOS ObsPack, ' + licence + ', ' + doi,
+                'Data: ICOS RI, ' + licence + ', ' + short,
+                'Data: ICOS RI, ' + licence], width)
+EXCEPT
+| Io.IOError, Json.ParseError, ValueRange, IndexError :
+    RETURN Fits (['Data: ICOS RI atmosphere stations (ICOS ObsPack), CC BY 4.0', 'Data: ICOS RI, CC BY 4.0'], width)
+END Credit ;
+
+PROCEDURE Credited (RO spec, dir: STR ; RO q: View.Query) : STR RAISES Figure.BadPath =
+BEGIN
+  RETURN Figure.PutStr (spec, 'SubTitle.Text', Credit (dir, q.gas, q.width))
+END Credited ;
 
 END CurveSpec.

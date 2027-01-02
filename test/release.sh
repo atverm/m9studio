@@ -169,9 +169,9 @@ esac
 A=$R/m9studio-apps-$P-$VERSION.tar.gz
 [ -f "$A" ] || fail "no examples built for $P"
 mkdir "$W/apps"; tar -C "$W/apps" -xzf "$A"; E=$W/apps/m9studio-apps-$VERSION
-for n in Notes Mean GuiMean Grid Curve CurveServer; do [ -x "$E/$n/$n" ] || fail "the examples for $P have no $n/$n"; done
+for n in Notes Mean GuiMean Grid Curve Flock CurveServer; do [ -x "$E/$n/$n" ] || fail "the examples for $P have no $n/$n"; done
 found "$E"/*/* > "$W/f" 2>&1 || fail "a library of the examples is missing" "$W/f"
-said="$said; the examples Notes, Mean, GuiMean, Grid, Curve and CurveServer there, their libraries found"
+said="$said; the examples Notes, Mean, GuiMean, Grid, Curve, Flock and CurveServer there, their libraries found"
 case $P in
 linux-*)
   for n in Mean GuiMean Notes; do
@@ -184,8 +184,8 @@ esac
 B=$R/m9studio-web-$VERSION.tar.gz
 [ -f "$B" ] || fail "no pages"
 mkdir "$W/web"; tar -C "$W/web" -xzf "$B"; G=$W/web/m9studio-web-$VERSION
-for n in Notes Mean GuiMean Curve; do [ -f "$G/$n/index.html" ] && [ -f "$G/$n/$n.wasm" ] || fail "the pages have no $n"; done
-said="$said; the pages Notes, Mean, GuiMean and Curve there"
+for n in Notes Mean GuiMean Curve Flock; do [ -f "$G/$n/index.html" ] && [ -f "$G/$n/$n.wasm" ] || fail "the pages have no $n"; done
+said="$said; the pages Notes, Mean, GuiMean, Curve and Flock there"
 if command -v node > /dev/null && [ -n "${PLAYWRIGHT:-}" ]; then
   for n in Mean GuiMean Notes; do
     node test/browser.mjs "$G/$n" "test/$n.steps" > "$W/$n.web" 2> "$W/$n.werr" || fail "the page $n" "$W/$n.werr"

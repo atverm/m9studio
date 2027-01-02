@@ -1,0 +1,27 @@
+{
+ "gas_dois": {
+  "14co2": "https://doi.org/10.18160/CNQ6-XX71",
+  "14co2_flask": "https://doi.org/10.18160/CNQ6-XX71",
+  "14co2_int": "https://doi.org/10.18160/CNQ6-XX71",
+  "ch4": "https://doi.org/10.18160/RH9Z-T7KW",
+  "co": "https://doi.org/10.18160/RYSF-J0MS",
+  "co2": "https://doi.org/10.18160/4V8K-7AJP",
+  "mto": "https://doi.org/10.18160/QKPA-SZZJ",
+  "n2o": "https://doi.org/10.18160/FSCX-BTVD",
+  "rn": "https://doi.org/10.18160/JN6Z-KCQ6"
+ },
+ "gas_release_names": {
+  "14co2": "obspack_14co2_466_ICOSFT2026.3_20261202",
+  "ch4": "obspack_ch4_466_ICOSFT2026.3_20261202",
+  "co": "obspack_co_466_ICOSFT2026.3_20261202",
+  "co2": "obspack_co2_466_ICOSFT2026.3_20261202",
+  "n2o": "obspack_n2o_466_ICOSFT2026.3_20261202",
+  "rn": "obspack_rn_466_ICOSFT2026.3_20261202"
+ },
+ "institution": "ICOS ERIC — Carbon Portal",
+ "license": "CC-BY-4.0",
+ "license_url": "https://creativecommons.org/licenses/by/4.0/",
+ "release_citation": "ICOS RI, Adame, J., Apadula, F., Arnold, S., Arriga, N., Baráth, B.Á., Bergamaschi, P., Biermann, T., Bindschedler, F., Blandin, E., Blessing, C., Bogeat Sanchez-Piqueras, J.A., Bracci, A., Busetto, M., Bán, S., Bäni, L., Calzolari, F., Charrondière, C., Chen, H., Colomb, A., Conen, F., Conil, S., Couret, C., Cristofanelli, P., Crotti, I., De Mazière, M., Delmotte, M., Di Iorio, T., Elsasser, M., Emmenegger, L., Forster, G., Fratticioli, C., Friedli, J., Frumau, A., Fuente-Lastra, M., Gest, L., Grossmann, J., Hager, M., Hanuš, V., Harris, E., Haszpra, L., Hatakka, J., Heliasz, M., Helle, J., Heltai, D., Hensen, A., Hermans, C., Hermansen, O., Hilland, R., Hoheisel, A., Hurtado, A.P., Kazan, V., Keronen, P., Kneuer, T., Kolari, P., Komínková, K., Kubistin, D., Kumps, N., Laitinen, A., Langrene, L., Lanza, A., Larmanou, E., Laurent, O., Laurila, T., Legendre, V., Lehner, I., Lehtinen, K., Leskinen, A., Leuenberger, M., Levula, J., Lindauer, M., Lopez, D., Lopez, M., Lund Myhre, C., Lunder, C., Mammarella, I., Manca, G., Mandrick, Z., Manning, A., Marek, M.V., Marklund, P., Martin, D., Meinhardt, F., Metzger, J.-M., Miettinen, P., Molder, M., Molnár, M., Montaguti, S., Müller-Williams, J., O'Doherty, S., Ottosson-Löfvenius, M., Piacentino, S., Pichon, J.-M., Pitt, J., Platt, S.M., Plaß-Dülmer, C., Ramonet, M., Rigouleau, L.-J., Rivas-Soriano, P., Roulet, Y.-A., Scheeren, B., Schmidt, M., Schreiber, M., Schumacher, M., Segato, D., Sferlazzo, D., Sha, M.K., Smith, P., Stanley, K., Steger, D., Steinbacher, M., Sørensen, L.L., Taipale, R., Trisolino, P., Vermeulen, A., Vítková, G., Weyrauch, D., Yela, M., Ylisirniö, A., Yver-Kwok, C., Zazzeri, G., Zwerschke, E., di Sarra, A., van den Bulk, P., Álvarez-Hernández, A., ICOS Atmosphere Thematic Centre, ICOS Carbon Portal, ICOS Central Radiocarbon Laboratory, ICOS Flask And Calibration Laboratory, 2026. European Obspack compilation of atmospheric carbon dioxide, methane, nitrous oxide, carbon monoxide, delta 14C in carbon dioxide and 222Radon data from ICOS stations for the period 1972-2026; obspack_466_ICOSFT2026.3_20261202. https://doi.org/10.18160/MD10-E1BJ",
+ "release_doi": "https://doi.org/10.18160/MD10-E1BJ",
+ "title": "ICOS Atmosphere (ObsPack) greenhouse-gas mole fractions"
+}

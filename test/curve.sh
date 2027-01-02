@@ -14,8 +14,10 @@
 #   window     Curve.form, driven by test/curve/Curve.steps, prints
 #              test/curve/Curve.expect, and for each request it shows
 #              the very summary and figure CurveLines gives for it, and
-#              m9curve's own figure (View.Figure, drawn by m9c's
-#              Plot.Chart), held by its SHA-256 (demo-plan gate 3)
+#              m9curve's own figure with the data's source under its
+#              title (CurveLines picture: test/curvespec.sh holds it to
+#              View.Figure, drawn by m9c's Plot.Chart), by its SHA-256
+#              (demo-plan gate 3)
 #   windows    the same steps on Windows print the same lines: the cross
 #              build run on the machine M9_WINVM names
 #   page       the same steps in Chromium print the same lines, the
@@ -95,13 +97,14 @@ grep -n '^query ' "$W/window.out" | while IFS=: read -r at line; do
   q=${line#query }
   # and the figure it was given is m9curve's own for the request, at the
   # window's size: its spec and values (CurveSpec) draw View.Figure's
-  # document without its stylesheet, by its SHA-256
-  { lines stats "$q"; lines figure "$q"; echo "figure $(lines svg "$q&w=540&h=380" | sha)"; } > "$W/want.$at"
+  # document without its stylesheet (test/curvespec.sh), here with the
+  # data's source under the title, by its SHA-256
+  { lines stats "$q"; lines figure "$q"; echo "figure $(lines picture "$q&w=540&h=380" | sha)"; } > "$W/want.$at"
   tail -n +$((at + 1)) "$W/window.out" | awk '/^(query|stations|map) /{exit} {print}' > "$W/got.$at"
   cmp -s "$W/want.$at" "$W/got.$at" || { diff "$W/want.$at" "$W/got.$at" > "$W/block.diff" || :; fail "the window showed other numbers than CurveLines for $q" "$W/block.diff"; }
 done
 b=$(grep -c '^query ' "$W/window.out")
-echo "curve: the window printed Curve.expect; its $b requests show CurveLines' summary and figure, and m9curve's own figure (View.Figure) by its SHA-256"
+echo "curve: the window printed Curve.expect; its $b requests show CurveLines' summary and figure, and m9curve's own figure (View.Figure) with the data's source under its title, by its SHA-256"
 # the chart's settings changed by its user (test/curve/edits.steps): a title
 # kept across requests, the dates and the band set from the settings, the
 # hourly points asked for

@@ -15,6 +15,12 @@
 #              away, Uninstall, Close: the home is as it was but for the
 #              projects and the data folder
 #   cancel     Cancel on the first page: nothing is written
+#   open       the wizard again, in a home of its own, "Open M9 Studio now"
+#              left ticked: the launcher it starts is given the Flock
+#              example (examples/Flock/FlockForm.m9) of the projects
+#              folder, and the installed launcher hands its arguments to
+#              the IDE.  The launcher is swapped for one that writes them
+#              down, so that no IDE outlives the display.
 # Linux only: on a Mac the windows would take the screen, and Windows has
 # its own drive (test/wizardwin.sh).
 set -e
@@ -131,4 +137,31 @@ snap "$H" "$W/after3"
 desk () { grep -v -e '^\./\.config/ibus' -e '^\./\.local/share/gvfs-metadata' -e '^\./\.cache' "$1"; }    # the desktop's own, masked
 desk "$W/before3" > "$W/b3"; desk "$W/after3" > "$W/a3"
 diff "$W/b3" "$W/a3" > "$W/d3" || fail "Cancel wrote something" "$W/d3"
-echo "wizard: the programs $from; $said; Cancel on the first page wrote nothing (masked: ~/.config/ibus, ~/.local/share/gvfs-metadata, ~/.cache, the desktop's own)"
+said="$said; Cancel on the first page wrote nothing (masked: ~/.config/ibus, ~/.local/share/gvfs-metadata, ~/.cache, the desktop's own)"
+
+# ---- open
+H=$W/home4; mkdir -p "$H/Desktop" "$H/Documents" "$H/.config" "$H/.local/share"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$HOME/launched"\n' > "$W/launch.sh"
+cat > "$W/open.steps" << 'EOF'
+until wizard: page Welcome
+click 441 383
+until wizard: page Folders
+click 441 383
+until wizard: page What else
+click 441 383
+until wizard: page Installing
+until wizard: SetupCmd ended with 0
+click 441 383
+until wizard: page Done
+shell grep -qF "/build/native/Ide' \"\$@\"" "$HOME/.local/share/m9studio/launch.sh" || { echo "the launcher does not hand its arguments to the IDE"; exit 1; }
+shell cp launch.sh "$HOME/.local/share/m9studio/launch.sh"
+click 441 383
+EOF
+drive "$H" "$W/open.steps" "$L/Setup" --from "$R" > "$W/open.out" 2> "$W/open.err" || fail "the wizard, Open M9 Studio now ticked" "$W/open.err"
+first=$H/Documents/M9Studio/examples/Flock/FlockForm.m9
+grep -qxF "wizard: M9 Studio started on $first" "$W/open.out" || fail "the IDE was not started on the Flock example" "$W/open.out"
+[ -f "$first" ] || fail "the Flock example is not among the examples installed: $first" "$W/open.out"
+i=0; until [ -f "$H/launched" ] || [ $i = 50 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(cat "$H/launched" 2> /dev/null)" = "$first" ] || { echo "launched: $(cat "$H/launched" 2> /dev/null)" >> "$W/open.out"; fail "the launcher was not given the Flock example alone" "$W/open.out"; }
+
+echo "wizard: the programs $from; $said; Open M9 Studio now ticked: the launcher given $(echo "$first" | sed "s|$H/||"), and it hands it to the IDE"

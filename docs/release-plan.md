@@ -29,8 +29,8 @@ can be run without building:
 | File | What it is |
 |---|---|
 | `m9studio-ide-PLATFORM-VERSION.tar.gz` (`.zip` for Windows) | The Studio ready to run: the sources, the libraries, and the IDE, ClaudeTools and m9form built.  `ide.sh` starts it, `m9ide.cmd` on Windows.  It needs m9c to build programs, not Free Pascal. |
-| `m9studio-apps-PLATFORM-VERSION.tar.gz` (`.zip` for Windows) | The examples as programs: Notes, Mean, GuiMean, Grid and Curve, a folder each with its library, and CurveServer, the server of Curve's page.  They need no compiler. |
-| `m9studio-web-VERSION.tar.gz` | The examples Notes, Mean, GuiMean and Curve as pages, for any web server; Curve's needs its CurveServer.  Grid has no page: its data module reaches the network, which a page cannot. |
+| `m9studio-apps-PLATFORM-VERSION.tar.gz` (`.zip` for Windows) | The examples as programs: Notes, Mean, GuiMean, Grid, Curve and Flock, a folder each with its library, and CurveServer, the server of Curve's page.  They need no compiler. |
+| `m9studio-web-VERSION.tar.gz` | The examples Notes, Mean, GuiMean, Curve and Flock as pages, for any web server; Curve's needs its CurveServer.  Grid has no page: its data module reaches the network, which a page cannot. |
 
 PLATFORM is linux-x86_64, linux-arm64, macos-arm64 and windows-x86_64.
 Each system builds its own (`tools/release.sh ide apps`), Windows' on

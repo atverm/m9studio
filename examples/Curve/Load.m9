@@ -23,7 +23,8 @@ PROCEDURE Answer (VAR pool: POOL ; RO dir, web: STR ; today: I64 ; RO request: S
      a request in m9curve's words, or '' for no figure; w and h, the
      size of the figure: it is sent as spec, m9curve's figure as a figure
      spec (CurveSpec), with data, its series' values, and sha, the SHA-256
-     of the figure they draw at that size (View.Figure's own).  web is
+     of the figure they draw at that size (View.Figure's own, with the
+     data's source under the title: CurveSpec.Credited).  web is
      m9curve's web folder, whose page has the About text. *)
 
 PROCEDURE Day (d: I64) : STR RAISES ValueRange ;
@@ -56,6 +57,8 @@ IMPORT View ;
 
 CONST
   Nl = 0AC ;
+  (* the data's source, when the page that says it is not there *)
+  Source = "The observations are ICOS RI's, from the ICOS atmosphere stations: the ICOS ObsPack release each figure names under its title, with its DOI, under the licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).  NOAA GML's global means are NOAA's (https://gml.noaa.gov/ccgg/trends/global.html)." ;
   Entities = ['&ldquo;', '&rdquo;', '&lsquo;', '&rsquo;', '&gt;', '&lt;', '&amp;', '&nbsp;',
               '&middot;', '&hellip;', '&ndash;', '&mdash;', '&quot;'] ;
   Chars = ['“', '”', '‘', '’', '>', '<', '&', ' ', '·', '…', '–', '—', '"'] ;
@@ -82,10 +85,10 @@ VAR
   c : BYTE ;
   gap : BOOL ;
 BEGIN
-  IF NOT Io.Exists (page) THEN RETURN Text.Keep (pool, "The About text is m9curve's, in its page " + page + ', which is not there.') END ;
+  IF NOT Io.Exists (page) THEN RETURN Text.Keep (pool, "The About text is m9curve's, in its page " + page + ', which is not there.' + Nl + Nl + Source) END ;
   text := Io.ReadFile (page) ;
   a := Text.Find (text, 'id="panel-about"') ;
-  IF a < 0 THEN RETURN Text.Keep (pool, page + ' has no About panel.') END ;
+  IF a < 0 THEN RETURN Text.Keep (pool, page + ' has no About panel.' + Nl + Nl + Source) END ;
   sec := SLICE (text, a, Text.BLen (text) - a) ;
   b := Text.Find (sec, '</section>') ;
   IF b < 0 THEN b := Text.BLen (sec) END ;
@@ -182,9 +185,10 @@ BEGIN
     (* as a figure spec and its values (CurveSpec), which the window's
        chart draws itself and its user can change; and the SHA-256 of the
        figure they draw at that size, which the window prints: the very
-       document View.Figure draws (test/curvespec.sh), and a page cannot
-       work one out *)
-    spec := CurveSpec.Spec (scratch, dir, fq, data) ;
+       document View.Figure draws (test/curvespec.sh) with the data's
+       source under the title, and a page cannot work one out *)
+    (* with its source under the title (CurveSpec.Credited) *)
+    spec := CurveSpec.Credited (CurveSpec.Spec (scratch, dir, fq, data), dir, fq) ;
     figure := Figure.Picture (spec, data, fq.width, fq.height, by) ;
     drawn := ',"spec":' + Json.Quote (spec) + ',"data":' + CurveSpec.DataText (data)
            + ',"sha":' + Json.Quote (Hash.Hex (Hash.Sha256Of (OCTETS (figure))))

@@ -15,3 +15,4 @@ gas=co2&stations=JFJ13&start=2016-05-01&end=2021-03-01&mlo=1&w=2400&h=1600
 gas=ch4&start=2015-01-01&end=2020-06-01&band=gray&w=320&h=240
 gas=co2&stations=CBW207,SSL12&start=2024-02-01&end=2024-03-01&hourly=1&mlo=1
 gas=co2&stations=CBW207&start=2024-02-10&end=2024-02-13&hourly=1&band=gray
+gas=co2&stations=CBW207&start=2024-01-01&end=2025-06-16&w=540&h=380

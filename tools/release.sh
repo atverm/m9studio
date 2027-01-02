@@ -40,8 +40,8 @@ R=$HERE/build/release/$VERSION
 mkdir -p "$R"
 # the examples given as programs, and as pages (Grid's page is not built:
 # its data module reaches the network, which a page cannot)
-APPS="examples/Notes.project examples/Mean.form examples/GuiMean.m9 examples/Grid/Grid.form examples/Curve/Curve.form"
-PAGES="examples/Notes.project examples/Mean.form examples/GuiMean.m9 examples/Curve/Curve.form"
+APPS="examples/Notes.project examples/Mean.form examples/GuiMean.m9 examples/Grid/Grid.form examples/Curve/Curve.form examples/Flock/Flock.form"
+PAGES="examples/Notes.project examples/Mean.form examples/GuiMean.m9 examples/Curve/Curve.form examples/Flock/Flock.form"
 name () { _n=$(basename "$1"); echo "${_n%.*}"; }
 say () { echo "release: $*"; }
 

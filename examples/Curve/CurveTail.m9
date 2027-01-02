@@ -1,0 +1,607 @@
+DEFINITION MODULE CurveTail ;
+
+(* CurveTail brings Curve's products up to date and downloads only what is
+   new.  It keeps the stations' raw hours in DIR/store, a zarr store of its
+   own, adds the newest hours to them, and has m9curve's update
+   (Update.Gas) work the products out from there.  m9curve's modules are
+   used as they are.
+
+   The newest hours come from the store's query service, one request for
+   each gas: everything from Overlap days before the last update on.  The
+   overlap is there because the store corrects its last hours (between
+   2026-12-27 and 2027-01-01 it changed the last hour of some stations, and
+   no older one).
+
+   A station is downloaded whole in three cases:
+     - it is not in DIR/store yet: the first time, all of them;
+     - ICOS made a new release, or the store has another number of
+       stations: a release works the older years out again, so all of them;
+     - its hours are not the store's after the new ones were added: hours
+       came late, or some were taken away.
+
+   The query service leaves out the hours that have no value, and the store
+   has them, flagged N.  So where the two numbers of hours differ, the
+   station's times are read from the store (a few KB) and the empty hours
+   put in.  The products do not use them.
+
+   The store's attributes, which say how its data are to be cited (the
+   release, its DOI and each gas's, the licence), are kept as they come in
+   DIR/Attrs: the figure names its source from them (CurveSpec.Credit). *)
+
+CONST
+  Attrs = 'obspack.zattrs' ;   (* in DIR: the store's .zattrs *)
+  QueryUrl = 'https://zarr.icos-cp.eu/query' ;
+  Overlap = 14 ;              (* days *)
+
+PROCEDURE Run (RO storeUrl, queryUrl, dir: STR ; RO gases: SLICE OF STR) : I64 ;
+  (* everything, for each gas named; answers how many parts failed, as
+     Update.Run does.  While another Curve updates dir it does nothing. *)
+
+END CurveTail.
+
+
+IMPLEMENTATION MODULE CurveTail ;
+
+IMPORT Fmt ;
+IMPORT Http ;
+IMPORT Io ;
+IMPORT Json ;
+IMPORT Obs ;
+IMPORT Seq ;
+IMPORT Text ;
+IMPORT Time ;
+IMPORT Update ;
+IMPORT ZarrStore ;
+
+CONST
+  Nl = 0AC ;
+  Cap = 67108864 ;            (* bytes in one answer *)
+  Attempts = 3 ;
+  LockAge = 3600 ;            (* seconds: CurveFetch stops an update by then *)
+
+TYPE
+  (* a station's hours of one gas, as the store's arrays hold them *)
+  Hours = RECORD
+    t, v, q : SLICE OF BYTE ;   (* <i4 seconds, <f4 value, |S1 flag *)
+  END ;
+
+  (* the newest hours of every station, in the order they came *)
+  Tail = RECORD
+    id, flag : SLICE OF STR ;
+    t : SLICE OF I64 ;
+    v : SLICE OF F64 ;
+    cut : I64 ;                 (* every hour from this second on is here *)
+    whole : BOOL ;              (* the service did not cut the answer short *)
+  END ;
+
+EXCEPTION
+  Failed (RO why: STR) ;
+
+(* ---- the store on this machine ---- *)
+
+PROCEDURE PutI32 (b: SLICE OF BYTE ; at, x: I64) RAISES ValueRange =
+VAR
+  i : I64 ;
+BEGIN
+  IF x < 0 OR x > 2147483647 THEN RAISE ValueRange END ;
+  FOR i := 0 TO 3 DO
+    b[at + i] := BYTE (x MOD 256) ;
+    x := x DIV 256
+  END
+END PutI32 ;
+
+PROCEDURE GetI32 (RO b: SLICE OF BYTE ; at: I64) : I64 =
+BEGIN
+  RETURN I64 (b[at]) + 256 * (I64 (b[at + 1]) + 256 * (I64 (b[at + 2]) + 256 * I64 (b[at + 3])))
+END GetI32 ;
+
+PROCEDURE Room (VAR pool: POOL ; n: I64) : Hours =
+VAR
+  h : Hours ;
+BEGIN
+  h.t := NEW (pool, BYTE, 4 * n) ;
+  h.v := NEW (pool, BYTE, 4 * n) ;
+  h.q := NEW (pool, BYTE, n) ;
+  RETURN h
+END Room ;
+
+(* one array of n items: a chunk as long as the array, not compressed *)
+PROCEDURE PutArray (RO path, dtype: STR ; n: I64 ; RO b: SLICE OF BYTE) RAISES Io.IOError, ValueRange =
+BEGIN
+  Io.MkDirs (path) ;
+  Io.WriteFileBytes (path + '/0', b) ;
+  Io.WriteFile (path + '/.zarray',
+    $'{"zarr_format":2,"shape":[${n}],"chunks":[${n}],"dtype":' + Json.Quote (dtype)
+    + ',"compressor":null,"fill_value":null,"order":"C","filters":null}')
+END PutArray ;
+
+(* A station is marked while its files are written, so that one an update
+   left half written is downloaded whole by the next. *)
+PROCEDURE Save (RO store, id, gas: STR ; RO h: Hours) RAISES Io.IOError, ValueRange =
+VAR
+  at, mark : STR ;
+  n : I64 ;
+  gone : BOOL ;
+BEGIN
+  at := store + '/' + id ;
+  mark := at + '/' + gas + '.partial' ;
+  n := LEN (h.q) ;
+  Io.MkDirs (at) ;
+  Io.WriteFile (mark, '') ;
+  PutArray (at + '/time_' + gas, '<i4', n, h.t) ;
+  PutArray (at + '/' + gas, '<f4', n, h.v) ;
+  PutArray (at + '/' + gas + '_qc_flag', '|S1', n, h.q) ;
+  gone := Io.Remove (mark)
+END Save ;
+
+(* FALSE when the station is not here, or not whole *)
+PROCEDURE Saved (VAR pool: POOL ; RO store, id, gas: STR ; VAR h: Hours) : BOOL =
+VAR
+  at : STR ;
+BEGIN
+  at := store + '/' + id + '/' ;
+  IF Io.Exists (at + gas + '.partial') OR NOT Io.Exists (at + gas + '_qc_flag/0') THEN RETURN FALSE END ;
+  h.t := Io.ReadFileBytes (pool, at + 'time_' + gas + '/0') ;
+  h.v := Io.ReadFileBytes (pool, at + gas + '/0') ;
+  h.q := Io.ReadFileBytes (pool, at + gas + '_qc_flag/0') ;
+  RETURN LEN (h.q) > 0 AND LEN (h.t) = 4 * LEN (h.q) AND LEN (h.v) = 4 * LEN (h.q)
+EXCEPT
+| Io.IOError (p) : RETURN FALSE
+| ValueRange : RETURN FALSE
+END Saved ;
+
+(* ---- what is asked of the store ---- *)
+
+PROCEDURE Get (VAR pool: POOL ; VAR client: PTR Http.Client ; RO url: STR ; VAR headers: STR) : STR RAISES Failed =
+VAR
+  status, attempt : I64 ;
+  b : SLICE OF BYTE ;
+  none : SLICE OF BYTE ;
+  why : STR ;
+BEGIN
+  none := NEW (pool, BYTE, 0) ;
+  attempt := 1 ;
+  LOOP
+    BEGIN
+      status := 0 ;
+      b := Http.Send (pool, client, 'GET', url, '', none, Cap, status, headers) ;
+      IF status = 200 THEN RETURN UTF (pool, b) END ;
+      why := $'it answered ${status}'
+    EXCEPT
+    | Http.TransportError (m) : why := Text.Keep (pool, m)
+    | ValueRange : why := 'the answer is not text'
+    END ;
+    IF attempt >= Attempts THEN RAISE Failed (url + ': ' + why) END ;
+    Time.Sleep (2000 * attempt) ;
+    attempt := attempt + 1
+  END
+END Get ;
+
+(* what a change of means that the older years changed: the releases, and
+   how many stations there are *)
+PROCEDURE Release (VAR pool: POOL ; VAR client: PTR Http.Client ; RO storeUrl, dir: STR) : STR RAISES Failed =
+VAR
+  doc : PTR Json.Node IN pool ;
+  text, headers : STR ;
+BEGIN
+  text := Get (pool, client, storeUrl + '/.zattrs', headers) ;
+  doc := Json.ParseIn (pool, text) ;
+  Io.WriteFile (dir + '/' + Attrs, text) ;        (* how the data are cited *)
+  IF Json.Field (doc, 'gas_release_names') IS SOME names THEN
+    IF Json.Path (doc, '$._build_manifest.store.entity_groups') IS SOME groups THEN
+      RETURN Text.Keep (pool, Json.CompactSorted (names) + ' ' + Json.NumText (groups))
+    END
+  END ;
+  RAISE Failed ('the store does not say which release it holds')
+EXCEPT
+| Json.ParseError (m, l, c) : RAISE Failed ("the store's attributes are not JSON")
+| Json.TypeMismatch, ValueRange, IndexError : RAISE Failed ("the store's attributes are not the shape expected")
+| Io.IOError (p) : RAISE Failed ('cannot keep ' + p)
+END Release ;
+
+(* the store's consolidated metadata, kept on this machine for as long as
+   the release stays the same *)
+PROCEDURE Catalog (VAR pool: POOL ; VAR client: PTR Http.Client ; RO storeUrl, store, release: STR) : PTR Json.Node IN pool
+  RAISES Failed =
+VAR
+  file, mark, text, headers : STR ;
+BEGIN
+  file := store + '/metadata.json' ;
+  mark := store + '/metadata.release' ;
+  IF Io.Exists (file) AND Text.Eq (Line (mark, 0), release) THEN text := Text.Keep (pool, Io.ReadFile (file))
+  ELSE
+    text := Get (pool, client, storeUrl + '/.zmetadata', headers) ;
+    Io.WriteFile (mark, '') ;
+    Io.WriteFile (file, text) ;
+    Io.WriteFile (mark, release)
+  END ;
+  RETURN Json.ParseIn (pool, text)
+EXCEPT
+| Json.ParseError (m, l, c) : RAISE Failed ('the consolidated metadata is not JSON')
+| Io.IOError (p) : RAISE Failed ('cannot keep ' + p)
+| ValueRange : RAISE Failed ('the consolidated metadata is not text')
+END Catalog ;
+
+(* line k of a small file, '' when there is none *)
+PROCEDURE Line (RO path: STR ; k: I64) : STR =
+VAR
+  lines : SLICE OF STR ;
+BEGIN
+  IF NOT Io.Exists (path) THEN RETURN '' END ;
+  lines := Text.Split (Io.ReadFile (path), Nl) ;
+  IF k >= LEN (lines) THEN RETURN '' END ;
+  RETURN lines[k]
+EXCEPT
+| Io.IOError (p) : RETURN ''
+| ValueRange : RETURN ''
+END Line ;
+
+(* how many hours the store has of a station now *)
+PROCEDURE Extent (VAR client: PTR Http.Client ; RO storeUrl, id, gas: STR) : I64 RAISES Failed =
+VAR
+  scratch : POOL ;
+  doc : PTR Json.Node IN scratch ;
+  headers : STR ;
+BEGIN
+  doc := Json.ParseIn (scratch, Get (scratch, client, storeUrl + '/' + id + '/' + gas + '/.zarray', headers)) ;
+  IF Json.Path (doc, '$.shape[0]') IS SOME n THEN RETURN Json.AsI64 (n) END ;
+  RAISE Failed (id + ' ' + gas + ' has no shape')
+EXCEPT
+| Json.ParseError (m, l, c) : RAISE Failed (id + ' ' + gas + ': its shape is not JSON')
+| Json.TypeMismatch, ValueRange : RAISE Failed (id + ' ' + gas + ': its shape is not a number')
+END Extent ;
+
+(* all of a station's hours, from the store's own arrays *)
+PROCEDURE Whole (VAR pool: POOL ; RO storeUrl, id, gas: STR) : Hours RAISES Failed =
+VAR
+  attempt : I64 ;
+BEGIN
+  attempt := 1 ;
+  LOOP
+    BEGIN
+      RETURN Arrays (pool, storeUrl, id, gas)
+    EXCEPT
+    | Failed (why) : IF attempt >= Attempts THEN RAISE Failed (id + ' ' + gas + ': ' + why) END
+    END ;
+    Time.Sleep (2000 * attempt) ;
+    attempt := attempt + 1
+  END
+END Whole ;
+
+PROCEDURE Arrays (VAR pool: POOL ; RO storeUrl, id, gas: STR) : Hours RAISES Failed =
+VAR
+  st : SHARED PTR ZarrStore.Store ;
+  av, at, aq : PTR ZarrStore.Array ;
+  ix : ARRAY 1 OF I64 ;
+  h : Hours ;
+  n, i : I64 ;
+BEGIN
+  st := ZarrStore.Open (storeUrl) ;
+  av := ZarrStore.OpenArray (st, id + '/' + gas) ;
+  at := ZarrStore.OpenArray (st, id + '/time_' + gas) ;
+  aq := ZarrStore.OpenArray (st, id + '/' + gas + '_qc_flag') ;
+  n := ZarrStore.Extent (av, 0) ;
+  IF ZarrStore.Extent (at, 0) # n OR ZarrStore.Extent (aq, 0) # n THEN
+    RAISE Failed ('the value, time and flag arrays differ in length')
+  END ;
+  h := Room (pool, n) ;
+  FOR i := 0 TO n - 1 DO
+    ix[0] := i ;
+    PutI32 (h.t, 4 * i, ZarrStore.GetI64 (at, ix)) ;
+    F32.ToBytesLE (F32 (ZarrStore.GetF64 (av, ix)), SLICE (h.v, 4 * i, 4)) ;
+    h.q[i] := BYTE (ZarrStore.GetI64 (aq, ix))
+  END ;
+  ZarrStore.CloseArray (av) ;
+  ZarrStore.CloseArray (at) ;
+  ZarrStore.CloseArray (aq) ;
+  RETURN h
+EXCEPT
+| ZarrStore.StoreError, ZarrStore.FormatError (m) : RAISE Failed (m)
+| ValueRange : RAISE Failed ('a time, value or flag out of range')
+END Arrays ;
+
+PROCEDURE Bare (RO s: STR) : STR =
+BEGIN
+  RETURN Text.Replace (s, '"', '')
+END Bare ;
+
+(* '2026-12-25 00:30:00.000000000' as seconds since the epoch *)
+PROCEDURE Seconds (RO s: STR) : I64 RAISES ValueRange =
+BEGIN
+  IF Text.BLen (s) < 19 THEN RAISE ValueRange END ;
+  RETURN 86400 * Time.DaysFromCivil (Io.ParseI64 (SLICE (s, 0, 4)), Io.ParseI64 (SLICE (s, 5, 2)), Io.ParseI64 (SLICE (s, 8, 2)))
+         + 3600 * Io.ParseI64 (SLICE (s, 11, 2)) + 60 * Io.ParseI64 (SLICE (s, 14, 2)) + Io.ParseI64 (SLICE (s, 17, 2))
+END Seconds ;
+
+PROCEDURE DayText (d: I64) : STR =
+VAR
+  y, m, dd : I64 ;
+BEGIN
+  Time.CivilFromDays (d, y, m, dd) ;
+  RETURN $'${y:04}-${m:02}-${dd:02}'
+END DayText ;
+
+(* the hours of the stations named from day on, by the query service *)
+PROCEDURE Newest (VAR pool: POOL ; VAR client: PTR Http.Client ; RO queryUrl, gas: STR ; RO ids: SLICE OF STR ;
+                  day, today: I64) : Tail RAISES Failed =
+VAR
+  r : Tail ;
+  text, headers : STR ;
+  lines, f : SLICE OF STR ;
+  i, n, id, t, v, q, most : I64 ;
+BEGIN
+  text := Get (pool, client, queryUrl + '?id=icos-obspack.' + gas + '.' + gas + '&format=csv&start=' + DayText (day)
+                             + '&end=' + DayText (today + 2) + '&station=' + Text.Join (ids, ','), headers) ;
+  r.whole := Text.Eq (Http.Header (headers, 'x-data-truncated'), '') ;
+  r.cut := 86400 * day ;
+  lines := Text.Split (text, Nl) ;
+  f := Text.Split (Bare (Text.Trim (lines[0])), ',') ;
+  id := Text.IndexOf (f, 'station') ;
+  t := Text.IndexOf (f, 'time_' + gas) ;
+  v := Text.IndexOf (f, gas) ;
+  q := Text.IndexOf (f, gas + '_qc_flag') ;
+  IF id < 0 OR t < 0 OR v < 0 OR q < 0 THEN RAISE Failed ('the query service names other columns for ' + gas) END ;
+  most := LEN (f) ;
+  r.id := NEW (pool, STR, LEN (lines)) ;
+  r.flag := NEW (pool, STR, LEN (lines)) ;
+  r.t := NEW (pool, I64, LEN (lines)) ;
+  r.v := NEW (pool, F64, LEN (lines)) ;
+  n := 0 ;
+  FOR i := 1 TO LEN (lines) - 1 DO
+    f := Text.Split (Text.Trim (lines[i]), ',') ;
+    IF LEN (f) = most THEN
+      r.id[n] := Text.Keep (pool, Bare (f[id])) ;
+      r.flag[n] := Text.Keep (pool, Bare (f[q])) ;
+      r.t[n] := Seconds (f[t]) ;
+      IF Text.BLen (f[v]) = 0 THEN r.v[n] := 0.0 / 0.0 ELSE r.v[n] := Fmt.ParseF64 (f[v]) END ;
+      n := n + 1
+    ELSIF Text.BLen (Text.Trim (lines[i])) > 0 THEN
+      RAISE Failed ($'line ${i} of the newest ' + gas + ' is not a row')
+    END
+  END ;
+  r.id := SLICE (r.id, 0, n) ;
+  r.flag := SLICE (r.flag, 0, n) ;
+  r.t := SLICE (r.t, 0, n) ;
+  r.v := SLICE (r.v, 0, n) ;
+  RETURN r
+EXCEPT
+| ValueRange, IndexError : RAISE Failed ('the newest ' + gas + ' could not be read')
+END Newest ;
+
+(* ---- the two together ---- *)
+
+(* the hours of h before the tail's, then the tail's of station id;
+   added: how many more there are than before *)
+PROCEDURE Joined (VAR pool: POOL ; RO h: Hours ; RO tail: Tail ; RO id: STR ; VAR added: I64) : Hours
+  RAISES Failed =
+VAR
+  out : Hours ;
+  i, k, n, before : I64 ;
+BEGIN
+  k := LEN (h.q) ;
+  WHILE k > 0 AND GetI32 (h.t, 4 * (k - 1)) >= tail.cut DO k := k - 1 END ;
+  n := 0 ;
+  FOR i := 0 TO LEN (tail.id) - 1 DO
+    IF Text.Eq (tail.id[i], id) THEN n := n + 1 END
+  END ;
+  out := Room (pool, k + n) ;
+  FOR i := 0 TO 4 * k - 1 DO
+    out.t[i] := h.t[i] ;
+    out.v[i] := h.v[i]
+  END ;
+  FOR i := 0 TO k - 1 DO out.q[i] := h.q[i] END ;
+  before := tail.cut - 1 ;
+  FOR i := 0 TO LEN (tail.id) - 1 DO
+    IF Text.Eq (tail.id[i], id) THEN
+      IF tail.t[i] <= before THEN RAISE Failed (id + ': the newest hours are not in the order of time') END ;
+      before := tail.t[i] ;
+      PutI32 (out.t, 4 * k, tail.t[i]) ;
+      F32.ToBytesLE (F32 (tail.v[i]), SLICE (out.v, 4 * k, 4)) ;
+      IF Text.BLen (tail.flag[i]) > 0 THEN out.q[k] := Text.BAt (tail.flag[i], 0) END ;
+      k := k + 1
+    END
+  END ;
+  added := k - LEN (h.q) ;
+  RETURN out
+EXCEPT
+| ValueRange : RAISE Failed (id + ': a new hour is out of range')
+END Joined ;
+
+(* the stations Update.Gas reads: the gas's own, and the intakes their
+   gaps are filled from *)
+PROCEDURE Wanted (VAR pool: POOL ; catalog: PTR Json.Node ; RO gas: STR) : SLICE OF STR RAISES Obs.Error =
+VAR
+  st : SLICE OF Obs.Station ;
+  others : SLICE OF STR ;
+  ids : Seq.Strs ;
+  i, j : I64 ;
+BEGIN
+  st := Obs.Roster (pool, catalog, gas) ;
+  FOR i := 0 TO LEN (st) - 1 DO
+    Seq.AddStr (pool, ids, st[i].id) ;
+    others := Obs.Others (pool, catalog, gas, st[i].site, st[i].height) ;
+    FOR j := 0 TO LEN (others) - 1 DO Seq.AddStr (pool, ids, others[j]) END
+  END ;
+  RETURN Seq.Distinct (pool, Seq.StrsOf (pool, ids))
+END Wanted ;
+
+(* the number of hours in the catalog, which the station list carries *)
+PROCEDURE SetExtent (VAR pool: POOL ; KEPT catalog: PTR Json.Node ; RO id, gas: STR ; n: I64) =
+VAR
+  shape : PTR Json.Node IN pool ;
+  one : PTR Json.Node IN pool ;
+BEGIN
+  IF Json.Field (catalog, 'metadata') IS SOME md THEN
+    IF Json.Field (md, id + '/' + gas + '/.zarray') IS SOME za THEN
+      shape := Json.NewArrIn (pool) ;
+      one := Json.NewI64In (pool, n) ;
+      Json.Add (shape, one) ;
+      Json.Set (za, 'shape', shape)
+    END
+  END
+EXCEPT
+| Json.TypeMismatch :
+END SetExtent ;
+
+(* one gas's stations in the store on this machine, up to date *)
+PROCEDURE Refresh (VAR client: PTR Http.Client ; VAR pool: POOL ; KEPT catalog: PTR Json.Node ;
+                   RO storeUrl, queryUrl, store, gas, release: STR) RAISES Failed, Obs.Error =
+VAR
+  ids : SLICE OF STR ;
+  tail : Tail ;
+  state : STR ;
+  today, i, n, added, hours, whole : I64 ;
+  known : BOOL ;
+BEGIN
+  today := I64 (Time.Now ().t) DIV 86400 ;
+  state := store + '/' + gas + '.state' ;       (* the release, and the day of the last update *)
+  ids := Wanted (pool, catalog, gas) ;
+  known := Text.Eq (Line (state, 0), release) ;
+  IF known THEN
+    tail := Newest (pool, client, queryUrl, gas, ids, Io.ParseI64 (Line (state, 1)) - Overlap, today) ;
+    known := tail.whole
+  END ;
+  hours := 0 ;
+  whole := 0 ;
+  FOR i := 0 TO LEN (ids) - 1 DO
+    added := 0 ;
+    IF known AND Added (client, storeUrl, store, ids[i], gas, tail, n, added) THEN hours := hours + added
+    ELSE
+      n := Fetched (storeUrl, store, ids[i], gas) ;
+      whole := whole + 1
+    END ;
+    SetExtent (pool, catalog, ids[i], gas, n)
+  END ;
+  Io.WriteFile (state, release + Nl + Fmt.I64Str (today)) ;
+  Io.WriteLine (gas + $': ${LEN (ids) - whole} stations had ${hours} hours added, ${whole} were downloaded whole')
+EXCEPT
+| Io.IOError (p) : RAISE Failed ('cannot write ' + p)
+| ValueRange : RAISE Failed (gas + ': a value out of range')
+END Refresh ;
+
+(* h with the store's hours from cut on that it lacks, as hours without a
+   value.  FALSE when the two differ in any other way: an older hour, or
+   one the store does not have. *)
+PROCEDURE Emptied (VAR pool: POOL ; RO storeUrl, id, gas: STR ; cut: I64 ; VAR h: Hours) : BOOL =
+VAR
+  st : SHARED PTR ZarrStore.Store ;
+  at : PTR ZarrStore.Array ;
+  ix : ARRAY 1 OF I64 ;
+  out : Hours ;
+  i, j, k, n, s : I64 ;
+BEGIN
+  st := ZarrStore.Open (storeUrl) ;
+  at := ZarrStore.OpenArray (st, id + '/time_' + gas) ;
+  n := ZarrStore.Extent (at, 0) ;
+  out := Room (pool, n) ;
+  k := 0 ;                                 (* the next hour of h *)
+  FOR i := 0 TO n - 1 DO
+    ix[0] := i ;
+    s := ZarrStore.GetI64 (at, ix) ;
+    PutI32 (out.t, 4 * i, s) ;
+    IF k < LEN (h.q) AND GetI32 (h.t, 4 * k) = s THEN
+      FOR j := 0 TO 3 DO out.v[4 * i + j] := h.v[4 * k + j] END ;
+      out.q[i] := h.q[k] ;
+      k := k + 1
+    ELSIF s < cut THEN RETURN FALSE
+    ELSE
+      F32.ToBytesLE (F32 (0.0 / 0.0), SLICE (out.v, 4 * i, 4)) ;
+      out.q[i] := BYTE (ORD ('N'))
+    END
+  END ;
+  ZarrStore.CloseArray (at) ;
+  IF k < LEN (h.q) THEN RETURN FALSE END ;
+  h := out ;
+  RETURN TRUE
+EXCEPT
+| ZarrStore.StoreError, ZarrStore.FormatError (m) : RETURN FALSE
+| ValueRange : RETURN FALSE
+END Emptied ;
+
+(* the new hours added to a station; FALSE when it has to be downloaded
+   whole.  n: its number of hours *)
+PROCEDURE Added (VAR client: PTR Http.Client ; RO storeUrl, store, id, gas: STR ; RO tail: Tail ; VAR n, added: I64) : BOOL
+  RAISES Failed, Io.IOError, ValueRange =
+VAR
+  scratch : POOL ;
+  h : Hours ;
+BEGIN
+  IF NOT Saved (scratch, store, id, gas, h) THEN RETURN FALSE END ;
+  h := Joined (scratch, h, tail, id, added) ;
+  IF LEN (h.q) # Extent (client, storeUrl, id, gas) AND NOT Emptied (scratch, storeUrl, id, gas, tail.cut, h) THEN
+    RETURN FALSE
+  END ;
+  n := LEN (h.q) ;
+  Save (store, id, gas, h) ;
+  RETURN TRUE
+END Added ;
+
+PROCEDURE Fetched (RO storeUrl, store, id, gas: STR) : I64 RAISES Failed, Io.IOError, ValueRange =
+VAR
+  scratch : POOL ;
+  h : Hours ;
+BEGIN
+  h := Whole (scratch, storeUrl, id, gas) ;
+  Save (store, id, gas, h) ;
+  RETURN LEN (h.q)
+END Fetched ;
+
+PROCEDURE One (VAR client: PTR Http.Client ; RO storeUrl, queryUrl, dir, store, gas, release: STR) : BOOL =
+VAR
+  pool : POOL ;
+  catalog : PTR Json.Node IN pool ;
+BEGIN
+  catalog := Catalog (pool, client, storeUrl, store, release) ;
+  Refresh (client, pool, catalog, storeUrl, queryUrl, store, gas, release) ;
+  RETURN Update.Gas (store, dir, gas, catalog)
+EXCEPT
+| Failed, Obs.Error (why) : Io.ErrLine (gas + ' FAILED: ' + why) ; RETURN FALSE
+END One ;
+
+PROCEDURE All (RO storeUrl, queryUrl, dir, store: STR ; RO gases: SLICE OF STR) : I64 =
+VAR
+  pool : POOL ;
+  client : PTR Http.Client IN pool ;
+  release : STR ;
+  failed, i : I64 ;
+BEGIN
+  failed := 0 ;
+  FOR i := 0 TO LEN (gases) - 1 DO
+    IF NOT Update.Lines (dir, gases[i]) THEN failed := failed + 1 END
+  END ;
+  client := Http.NewClient (pool) ;
+  Http.SetTimeout (client, 30000, 120000) ;
+  release := Release (pool, client, storeUrl, dir) ;
+  FOR i := 0 TO LEN (gases) - 1 DO
+    IF NOT One (client, storeUrl, queryUrl, dir, store, gases[i], release) THEN failed := failed + 1 END
+  END ;
+  Http.CloseClient (client) ;
+  RETURN failed
+EXCEPT
+| Failed (why) : Io.ErrLine ('FAILED: ' + why) ; RETURN failed + LEN (gases)
+| ValueRange : RETURN failed + LEN (gases)
+END All ;
+
+PROCEDURE Run (RO storeUrl, queryUrl, dir: STR ; RO gases: SLICE OF STR) : I64 =
+VAR
+  store, lock : STR ;
+  failed : I64 ;
+  gone : BOOL ;
+BEGIN
+  store := dir + '/store' ;
+  lock := store + '/lock' ;
+  Io.MkDirs (store) ;
+  IF Io.Exists (lock) AND I64 (Time.Now ().t) - Io.ModTime (lock) < LockAge THEN
+    Io.ErrLine ('Curve: another Curve is updating ' + dir) ;
+    RETURN 0
+  END ;
+  Io.WriteFile (lock, '') ;
+  failed := All (storeUrl, queryUrl, dir, store, gases) ;
+  gone := Io.Remove (lock) ;
+  RETURN failed
+EXCEPT
+| Io.IOError (p) : Io.ErrLine ('Curve: cannot write ' + p) ; RETURN LEN (gases)
+| ValueRange : Io.ErrLine ('Curve: not a folder: ' + dir) ; RETURN LEN (gases)
+END Run ;
+
+END CurveTail.

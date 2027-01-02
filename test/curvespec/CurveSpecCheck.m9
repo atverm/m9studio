@@ -7,7 +7,10 @@ MODULE CurveSpecCheck ;
    PlotSpec.Render's (not a refusal).  It prints "same BYTES", "differs
    at OFFSET" or "drawn by WHO" a line each, and writes both documents and the
    spec of a request that differs into OUT (want-N.svg, got-N.svg,
-   spec-N.json), and the spec of the first request to OUT/spec-1.json. *)
+   spec-N.json), and the spec of the first request to OUT/spec-1.json.
+   Then the figure the window draws, with the data's source under the
+   title (CurveSpec.Credited): "credit TEXT" when PlotSpec drew it with
+   that line in it, else "no credit". *)
 
 IMPORT CurveSpec ;
 IMPORT Figure ;
@@ -19,7 +22,7 @@ IMPORT View ;
 
 VAR
   pool : POOL ;
-  dir, out, want, got, spec, by : STR ;
+  dir, out, want, got, spec, by, credit, drawn : STR ;
   reqs : SLICE OF STR ;
   data : SLICE OF Figure.Data ;
   today, i, k, n, bad, nreq : I64 ;
@@ -70,6 +73,15 @@ BEGIN
         Io.WriteFile (out + '/want-' + Fmt.I64Str (n) + '.svg', want) ;
         Io.WriteFile (out + '/got-' + Fmt.I64Str (n) + '.svg', got) ;
         Io.WriteFile (out + '/spec-' + Fmt.I64Str (n) + '.json', Figure.Pretty (spec))
+      END ;
+      credit := CurveSpec.Credit (dir, q.gas, q.width) ;
+      drawn := Figure.Picture (CurveSpec.Credited (spec, dir, q), data, q.width, q.height, by) ;
+      IF Text.Eq (by, 'PlotSpec') AND Text.Contains (drawn, '>' + credit + '</text>') THEN
+        Io.WriteLine ($'credit ${credit}')
+      ELSE
+        bad := bad + 1 ;
+        Io.WriteLine ($'no credit (${by}): ${reqs[i]}') ;
+        Io.WriteFile (out + '/credited-' + Fmt.I64Str (nreq) + '.svg', drawn)
       END
     END
   END ;

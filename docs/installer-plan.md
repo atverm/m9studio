@@ -87,7 +87,9 @@ The pages:
 4. **Installing**: each step and its outcome in a list, as the scripts
    print them. Every file fetched is held to the release's SHA-256
    sums, and one that differs stops the install with nothing installed.
-5. **Done**: open the IDE now, or not.
+5. **Done**: open the IDE now, or not.  Opened now, it opens on the Flock
+   example (`examples/Flock/FlockForm.m9` in the projects folder), when the
+   examples are there.
 
 It installs the ready-built Studio of the release
 (`m9studio-ide-PLATFORM-VERSION`), so there is no wait for the IDE to

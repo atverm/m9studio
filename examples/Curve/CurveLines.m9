@@ -12,6 +12,8 @@ MODULE CurveLines ;
               page (its web/index.html)
      svg      m9curve's figure without its stylesheet (View.Figure),
               QUERY with its w and h, as the window asks for it
+     picture  the figure the window draws: CurveSpec's, which is svg's,
+              with its source under the title (CurveSpec.Credited)
      answer   the reply of the program's computing half (Load.Answer)
               to QUERY, a request of the window; m9curve's web folder
               is ./web
@@ -20,6 +22,8 @@ MODULE CurveLines ;
    test/curve.sh holds stats and table to m9curve's references. *)
 
 IMPORT CurveReply ;
+IMPORT CurveSpec ;
+IMPORT Figure ;
 IMPORT Fmt ;
 IMPORT Io ;
 IMPORT Load ;
@@ -67,6 +71,9 @@ VAR
   args : SLICE OF STR ;
   today : I64 ;
   f : CurveReply.Figure ;
+  q : View.Query ;
+  spec, by : STR ;
+  data : SLICE OF Figure.Data ;
 BEGIN
   args := System.Positional (pool) ;
   IF LEN (args) # 4 OR NOT View.ParseDay (args[1], today) THEN
@@ -75,6 +82,12 @@ BEGIN
   IF Text.Eq (args[2], 'about') THEN Io.WriteLine (Load.About (pool, args[3])) ; RETURN END ;
   IF Text.Eq (args[2], 'answer') THEN Io.WriteLine (Load.Answer (pool, args[0], 'web', today, args[3])) ; RETURN END ;
   IF Text.Eq (args[2], 'svg') THEN Io.Write (View.Figure (args[0], View.Parse (pool, args[3], today), FALSE)) ; RETURN END ;
+  IF Text.Eq (args[2], 'picture') THEN
+    q := View.Parse (pool, args[3], today) ;
+    spec := CurveSpec.Credited (CurveSpec.Spec (pool, args[0], q, data), args[0], q) ;
+    Io.Write (Figure.Picture (spec, data, q.width, q.height, by)) ;
+    RETURN
+  END ;
   f := Load.Of (pool, args[0], args[3], today) ;
   IF Text.Eq (args[2], 'stats') THEN Io.WriteLine (f.stats)
   ELSIF Text.Eq (args[2], 'table') THEN Io.Write (f.table)
@@ -83,4 +96,5 @@ EXCEPT
 | View.BadRequest (m) : Io.ErrLine ('CurveLines: ' + m) ; Io.Halt (1)
 | Product.Error (m2) : Io.ErrLine ('CurveLines: ' + m2) ; Io.Halt (1)
 | ValueRange, IndexError, Overflow : Io.ErrLine ('CurveLines: a value out of range') ; Io.Halt (1)
+| Figure.BadPath (path, what) : Io.ErrLine ('CurveLines: the figure spec: ' + path + ': ' + what) ; Io.Halt (1)
 END CurveLines.

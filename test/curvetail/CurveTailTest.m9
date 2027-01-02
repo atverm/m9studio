@@ -1,0 +1,38 @@
+MODULE CurveTailTest ;
+
+(* CurveTailTest full STORE QUERY DIR GAS.. works the products out from a
+   full download, by m9curve's own modules alone: the reference.
+   CurveTailTest tail STORE QUERY DIR GAS.. does it by CurveTail.
+   test/curvetail.sh compares the two. *)
+
+IMPORT CurveTail ;
+IMPORT Io ;
+IMPORT Json ;
+IMPORT Obs ;
+IMPORT System ;
+IMPORT Text ;
+IMPORT Update ;
+
+VAR
+  pool : POOL ;
+  args, gases : SLICE OF STR ;
+  catalog : PTR Json.Node IN pool ;
+  i, failed : I64 ;
+
+BEGIN
+  args := System.Positional (pool) ;
+  gases := SLICE (args, 4, LEN (args) - 4) ;
+  failed := 0 ;
+  IF Text.Eq (args[0], 'full') THEN
+    Io.MkDirs (args[3]) ;
+    catalog := Obs.Catalog (pool, args[1]) ;
+    FOR i := 0 TO LEN (gases) - 1 DO
+      IF NOT Update.Gas (args[1], args[3], gases[i], catalog) THEN failed := failed + 1 END
+    END
+  ELSE failed := CurveTail.Run (args[1], args[2], args[3], gases) END ;
+  Io.WriteLine ($'failed ${failed}')
+EXCEPT
+| Obs.Error (why) : Io.ErrLine ('FAILED: ' + why) ; Io.Halt (1)
+| Io.IOError (p) : Io.ErrLine ('FAILED: ' + p) ; Io.Halt (1)
+| IndexError, ValueRange : Io.ErrLine ('CurveTailTest: run it by test/curvetail.sh') ; Io.Halt (1)
+END CurveTailTest.

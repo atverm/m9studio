@@ -1,0 +1,83 @@
+MODULE CurveFetchTest ;
+
+(* CurveFetchTest ROOT holds CurveFetch to its rule: the products in the
+   user's cache are read again when one is missing or older than a day.
+   test/curvefetch.sh makes ROOT, sets the files' times with touch, points
+   XDG_CACHE_HOME at ROOT/cache, and runs this without a network, so that
+   the update it starts fails at once. *)
+
+IMPORT Check ;
+IMPORT CurveFetch ;
+IMPORT Io ;
+IMPORT System ;
+IMPORT Text ;
+IMPORT Time ;
+
+CONST
+  Day = 86400 ;
+  Hour = 3600 ;
+
+VAR
+  pool : POOL ;
+  t : Check.T ;
+  args : SLICE OF STR ;
+  root, cache : STR ;
+  now, wrote, turns : I64 ;
+
+(* wait for the update to end, two minutes at most *)
+PROCEDURE Settle () =
+BEGIN
+  turns := 0 ;
+  WHILE CurveFetch.Reading () AND turns < 1200 DO
+    Time.Sleep (100) ;
+    turns := turns + 1
+  END
+END Settle ;
+
+BEGIN
+  args := System.Positional (pool) ;
+  root := args[0] ;
+  now := I64 (Time.Now ().t) ;
+
+  (* the rule, on folders whose times touch has set *)
+  Check.EqBool (t, 'an hour old is kept', CurveFetch.Due (root + '/fresh', now), FALSE) ;
+  Check.EqBool (t, '25 hours old is due', CurveFetch.Due (root + '/old', now), TRUE) ;
+  Check.EqBool (t, 'co2 alone old is due', CurveFetch.Due (root + '/co2old', now), TRUE) ;
+  Check.EqBool (t, 'ch4 alone old is due', CurveFetch.Due (root + '/ch4old', now), TRUE) ;
+  Check.EqBool (t, 'n2o alone old is due', CurveFetch.Due (root + '/n2oold', now), TRUE) ;
+  Check.EqBool (t, 'n2o missing is due', CurveFetch.Due (root + '/missing', now), TRUE) ;
+
+  (* the limit itself *)
+  cache := CurveFetch.Folder () ;
+  Check.EqStr (t, 'the cache is the test folder', cache, root + '/cache/m9studio/curve') ;
+  wrote := Io.ModTime (cache + '/co2_monthly.csv') ;
+  Check.EqBool (t, 'a day old to the second is kept', CurveFetch.Due (cache, wrote + Day), FALSE) ;
+  Check.EqBool (t, 'a second more is due', CurveFetch.Due (cache, wrote + Day + 1), TRUE) ;
+
+  (* what starts an update *)
+  CurveFetch.NeedAt (root + '/old', now) ;
+  Check.EqBool (t, 'a folder that is not the cache is left alone', CurveFetch.Reading (), FALSE) ;
+  CurveFetch.NeedAt (cache, wrote + Hour) ;
+  Check.EqBool (t, 'a fresh cache starts nothing', CurveFetch.Reading (), FALSE) ;
+  CurveFetch.NeedAt (cache, now) ;
+  Check.EqBool (t, 'an old cache starts the update', CurveFetch.Reading (), TRUE) ;
+  CurveFetch.NeedAt (cache, now) ;        (* curvefetch.sh counts the starts *)
+  Check.EqStr (t, 'the old numbers are answered meanwhile', CurveFetch.Told ('{"stats":"x"}'), '{"stats":"x"}') ;
+  Check.That (t, 'a missing product is told as being read',
+              Text.Contains (CurveFetch.Told ('{"error":"run the update first"}'), CurveFetch.Wait)) ;
+
+  (* an update that failed is tried again, an hour later *)
+  Settle () ;
+  Check.EqBool (t, 'the update ended', CurveFetch.Reading (), FALSE) ;
+  Check.EqBool (t, 'without a network it failed', CurveFetch.Failed (), TRUE) ;
+  Check.EqI64 (t, 'the old table is still there', Io.ModTime (cache + '/co2_monthly.csv'), wrote) ;
+  now := I64 (Time.Now ().t) ;
+  CurveFetch.NeedAt (cache, now + 60) ;
+  Check.EqBool (t, 'a minute after a failure it waits', CurveFetch.Reading (), FALSE) ;
+  CurveFetch.NeedAt (cache, now + Hour + 60) ;
+  Check.EqBool (t, 'an hour after a failure it tries again', CurveFetch.Reading (), TRUE) ;
+  Settle () ;
+  Io.Halt (Check.Done (t, 'CurveFetch'))
+EXCEPT
+| ValueRange, IndexError : Io.ErrLine ('CurveFetchTest: run it by test/curvefetch.sh') ; Io.Halt (1)
+END CurveFetchTest.

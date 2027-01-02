@@ -8,7 +8,7 @@ MODULE CurveServer ;
 
    The products are in CurveFetch.Folder (CURVE_DATA, else the user's
    cache), read from the ICOS ObsPack zarr store the first time they are
-   asked for; CURVE_WEB is the folder of the page with the About text
+   asked for, and brought up to date when they are older than a day; CURVE_WEB is the folder of the page with the About text
    (web), and CURVE_TODAY the day it is (YYYY-MM-DD; today). *)
 
 IMPORT CurveFetch ;

@@ -10,7 +10,8 @@ STATEFUL DEFINITION MODULE WizardForm ;
                    as it is typed
      3 Installing  SetupCmd, beside this program, run as a process with the
                    choices; its lines are shown as they come, and printed
-     4 Done        open M9 Studio now, or not
+     4 Done        open M9 Studio now, or not; it opens on the Flock
+                   example (First), when the examples are there
 
    Nothing is changed before Install, on page 2.  The program takes
    --from ADDRESS-OR-FOLDER, where the release's files are, which it gives
@@ -59,6 +60,7 @@ CONST
             "The parts of it that end up in the programs you build carry an exception, as m9c's runtime does: your programs may carry any licence you choose." + 0AC + 0AC +
             "On the desktop it uses Lazarus' LCL, under its modified LGPL." + 0AC + 0AC +
             "It comes with no warranty." ;
+  First = 'examples/Flock/FlockForm.m9' ;   (* in the projects folder: what the Studio opens on when it is started here *)
 
 PROCEDURE Windows () : BOOL =
 BEGIN
@@ -213,7 +215,7 @@ END BackClick ;
 PROCEDURE NextClick (VAR f: Form ; sender: WizardUi.Control) RAISES Gui.GuiError =
 VAR
   scratch : POOL ;
-  launch : STR ;
+  launch, first : STR ;
 BEGIN
   Gui.SetText (f.ui.Note, '') ;
   CASE f.page OF
@@ -231,16 +233,31 @@ BEGIN
   | 4 :
     IF Gui.GetOn (f.ui.StartBox, Gui.Prop.Checked) THEN
       launch := Folder (Gui.GetText (f.ui.InstallEdit)) ;
+      (* the Studio opens on the Flock example; examples kept from an
+         earlier install may not have it, and then it opens on nothing *)
+      first := Folder (Gui.GetText (f.ui.ProjectsEdit)) + '/' + First ;
+      IF NOT Io.Exists (first) THEN first := '' END ;
       (* the IDE is started apart, so that it stays when this window goes *)
       IF Windows () THEN
         Gui.SetString (f.ui.Starter, Gui.Prop.Executable, 'cmd.exe') ;
-        Gui.SetString (f.ui.Starter, Gui.Prop.Parameters, '/c' + 0AC + Text.Replace (launch, '/', '\') + '\launch.cmd')
+        IF Text.Eq (first, '') THEN
+          Gui.SetString (f.ui.Starter, Gui.Prop.Parameters, '/c' + 0AC + Text.Replace (launch, '/', '\') + '\launch.cmd')
+        ELSE
+          Gui.SetString (f.ui.Starter, Gui.Prop.Parameters, '/c' + 0AC + Text.Replace (launch, '/', '\') + '\launch.cmd' + 0AC +
+                                                            Text.Replace (first, '/', '\'))
+        END
       ELSE
         Gui.SetString (f.ui.Starter, Gui.Prop.Executable, '/bin/sh') ;
-        Gui.SetString (f.ui.Starter, Gui.Prop.Parameters, '-c' + 0AC + 'nohup "$0" > /dev/null 2>&1 &' + 0AC + launch + '/launch.sh')
+        IF Text.Eq (first, '') THEN
+          Gui.SetString (f.ui.Starter, Gui.Prop.Parameters, '-c' + 0AC + 'nohup "$0" > /dev/null 2>&1 &' + 0AC + launch + '/launch.sh')
+        ELSE
+          Gui.SetString (f.ui.Starter, Gui.Prop.Parameters, '-c' + 0AC + 'nohup "$0" "$1" > /dev/null 2>&1 &' + 0AC + launch + '/launch.sh' + 0AC + first)
+        END
       END ;
       Gui.Start (f.ui.Starter) ;
-      Io.WriteLine ('wizard: M9 Studio started') ; Io.Flush ()
+      IF Text.Eq (first, '') THEN Io.WriteLine ('wizard: M9 Studio started')
+      ELSE Io.WriteLine ('wizard: M9 Studio started on ' + first) END ;
+      Io.Flush ()
     END ;
     Gui.Close (f.ui.Wizard)
   ELSE

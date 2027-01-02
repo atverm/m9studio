@@ -2,16 +2,18 @@ STATEFUL DEFINITION MODULE CurveFetch ;
 
 (* CurveFetch keeps Curve's data: m9curve's products (Product.m9 says
    what they are), read from the ICOS ObsPack zarr store and NOAA's
-   monthly means by m9curve's own update (Update.Run).  The folder is in
-   the user's cache, and is filled the first time Curve needs it, while
-   the window or the server goes on: that takes a few minutes, CO2 first,
-   then CH4 and N2O.  Nothing of the data is in the Studio's repository.
+   monthly means.  The folder is in the user's cache.  It is filled the
+   first time Curve needs it: that takes a few minutes, CO2 first, then
+   CH4 and N2O.  When Curve needs it and it is older than a day, the hours
+   that are new are downloaded and added (CurveTail).  The window or the
+   server goes on meanwhile, and the old products are answered until the
+   new ones are there.  Nothing of the data is in the Studio's repository.
    The update is another process, the program itself run with
    --curve-update=DIR, which this module's body takes before anything
    else: m9curve's modules keep state of their own, and the window reads
    through them while the update writes (a thread did, and an answer came
    out broken).  A thread here only waits for that process.
-   STATEFUL for the one update a program runs. *)
+   STATEFUL for the one update a program runs at a time. *)
 
 PROCEDURE Folder () : STR ;
   (* the folder of the products: CURVE_DATA, else m9studio/curve in the
@@ -20,20 +22,29 @@ PROCEDURE Folder () : STR ;
 PROCEDURE Have (RO dir: STR) : BOOL ;
   (* every gas's monthly table is in dir *)
 
-PROCEDURE Start (RO dir: STR) ;
-  (* Start begins reading the products into dir, once: it does nothing
-     when they are being read already, or were. *)
+PROCEDURE Due (RO dir: STR ; now: I64) : BOOL ;
+  (* some gas's monthly table in dir is missing, or was written more than
+     a day before now (seconds since the epoch).  The update writes that
+     table last, so one it could not finish stays due. *)
+
+PROCEDURE Start (RO dir: STR ; now: I64) ;
+  (* Start begins reading the products into dir.  It does nothing while
+     they are being read, and for an hour after an update ended: a store
+     that does not answer is not asked at every request. *)
 
 PROCEDURE Reading () : BOOL ;
   (* the update is running *)
 
 PROCEDURE Failed () : BOOL ;
-  (* the update ended and some part of it could not be read *)
+  (* the last update ended and some part of it could not be read *)
 
 PROCEDURE Need (RO dir: STR) ;
   (* Need starts the update when dir is the folder in the user's cache and
-     does not have the products.  A folder that CURVE_DATA or Curve's
-     argument names is used as it is: it is never written. *)
+     does not have the products, or has old ones (Due).  A folder
+     that CURVE_DATA or Curve's argument names is used as it is: it is never written. *)
+
+PROCEDURE NeedAt (RO dir: STR ; now: I64) ;
+  (* Need, with the time given: for the test *)
 
 PROCEDURE Told (RO reply: STR) : STR ;
   (* Told answers reply, Load.Answer's, or while the update runs and the
@@ -48,15 +59,21 @@ END CurveFetch.
 
 IMPLEMENTATION MODULE CurveFetch ;
 
+IMPORT CurveTail ;
 IMPORT Io ;
 IMPORT Obs ;
 IMPORT System ;
 IMPORT Text ;
-IMPORT Update ;
+IMPORT Time ;
+
+CONST
+  MaxAge = 86400 ;            (* seconds: a day *)
+  RetryAfter = 3600 ;         (* seconds from the end of one update to the next *)
 
 TYPE
   Done = MONITOR RECORD
-    started, ended, bad : BOOL ;
+    running, ended, bad : BOOL ;
+    at : I64 ;                (* when the last update ended *)
   END ;
   (* written once by Start before the thread exists, only read after *)
   Job = RECORD
@@ -67,28 +84,38 @@ VAR
   pool : POOL ;
   done : Done ;
 
-PROCEDURE Begin (VAR d: Done) : BOOL =
+PROCEDURE Begin (VAR d: Done ; now: I64) : BOOL =
 BEGIN
-  IF d.started THEN RETURN FALSE END ;
-  d.started := TRUE ;
+  IF d.running THEN RETURN FALSE END ;
+  IF d.ended AND now - d.at < RetryAfter THEN RETURN FALSE END ;
+  d.running := TRUE ;
   RETURN TRUE
 END Begin ;
 
-PROCEDURE Ended (VAR d: Done ; bad: BOOL) =
+PROCEDURE Ended (VAR d: Done ; bad: BOOL ; now: I64) =
 BEGIN
+  d.running := FALSE ;
+  d.at := now ;
   d.ended := TRUE ;
   d.bad := bad
 END Ended ;
 
 PROCEDURE Running (VAR d: Done) : BOOL =
 BEGIN
-  RETURN d.started AND NOT d.ended
+  RETURN d.running
 END Running ;
 
 PROCEDURE WentBad (VAR d: Done) : BOOL =
 BEGIN
   RETURN d.ended AND d.bad
 END WentBad ;
+
+PROCEDURE Now () : I64 =
+BEGIN
+  RETURN I64 (Time.Now ().t)
+EXCEPT
+| ValueRange : RETURN 0
+END Now ;
 
 PROCEDURE Folder () : STR =
 VAR
@@ -122,6 +149,23 @@ EXCEPT
 | ValueRange : RETURN FALSE
 END Have ;
 
+(* gas's monthly table in dir is missing, or too old at now *)
+PROCEDURE TooOld (RO dir, gas: STR ; now: I64) : BOOL =
+VAR
+  wrote : I64 ;
+BEGIN
+  wrote := Io.ModTime (dir + '/' + gas + '_monthly.csv') ;
+  IF wrote < 0 THEN RETURN TRUE END ;
+  RETURN now - wrote > MaxAge
+EXCEPT
+| ValueRange : RETURN TRUE
+END TooOld ;
+
+PROCEDURE Due (RO dir: STR ; now: I64) : BOOL =
+BEGIN
+  RETURN TooOld (dir, 'co2', now) OR TooOld (dir, 'ch4', now) OR TooOld (dir, 'n2o', now)
+END Due ;
+
 (* the update itself, in the process --curve-update starts: every gas,
    CO2 first, which the window shows first *)
 PROCEDURE Update1 (RO dir: STR) : I64 =
@@ -133,7 +177,7 @@ BEGIN
   gases[0] := 'co2' ;
   gases[1] := 'ch4' ;
   gases[2] := 'n2o' ;
-  RETURN Update.Run (Obs.StoreUrl, dir, gases)
+  RETURN CurveTail.Run (Obs.StoreUrl, CurveTail.QueryUrl, dir, gases)
 END Update1 ;
 
 (* the thread: it waits for the process that updates *)
@@ -148,26 +192,26 @@ BEGIN
   env := NEW (scratch, STR, 0) ;
   r := System.ExecWithin (scratch, j.exe, args, '', env, 3600.0) ;
   Io.ErrLine (Text.Trim (r.err)) ;
-  Ended (done, r.status # 0 OR r.stopped)
+  Ended (done, r.status # 0 OR r.stopped, Now ())
 EXCEPT
-| Io.IOError (p) : Ended (done, TRUE) ; Io.ErrLine ('Curve: the update could not be started: ' + p)
-| ValueRange : Ended (done, TRUE)
+| Io.IOError (p) : Ended (done, TRUE, Now ()) ; Io.ErrLine ('Curve: the update could not be started: ' + p)
+| ValueRange : Ended (done, TRUE, Now ())
 END Run ;
 
-PROCEDURE Start (RO dir: STR) =
+PROCEDURE Start (RO dir: STR ; now: I64) =
 VAR
   j : PTR Job IN pool ;
 BEGIN
-  IF NOT Begin (done) THEN RETURN END ;
+  IF NOT Begin (done, now) THEN RETURN END ;
   Io.MkDirs (dir) ;
   j := NEW (pool, Job) ;
   j.dir := Text.Keep (pool, dir) ;
   j.exe := System.Executable (pool) ;
-  Io.ErrLine ('Curve: reading the ICOS ObsPack zarr store into ' + dir + ' (a few minutes, once)') ;
+  Io.ErrLine ('Curve: reading the ICOS ObsPack zarr store into ' + dir + ' (a few minutes)') ;
   THREAD (Run, j)
 EXCEPT
-| Io.IOError (p) : Ended (done, TRUE) ; Io.ErrLine ('Curve: cannot make ' + p)
-| ValueRange : Ended (done, TRUE)
+| Io.IOError (p) : Ended (done, TRUE, Now ()) ; Io.ErrLine ('Curve: cannot make ' + p)
+| ValueRange : Ended (done, TRUE, Now ())
 END Start ;
 
 PROCEDURE Reading () : BOOL =
@@ -182,8 +226,13 @@ END Failed ;
 
 PROCEDURE Need (RO dir: STR) =
 BEGIN
-  IF Text.Eq (dir, Cache ()) AND NOT Text.Eq (dir, '') AND NOT Have (dir) THEN Start (dir) END
+  NeedAt (dir, Now ())
 END Need ;
+
+PROCEDURE NeedAt (RO dir: STR ; now: I64) =
+BEGIN
+  IF Text.Eq (dir, Cache ()) AND NOT Text.Eq (dir, '') AND Due (dir, now) THEN Start (dir, now) END
+END NeedAt ;
 
 (* Only a product that is not there yet (Product's 'run the update first')
    is told as being read: any other error, and the gases already read,

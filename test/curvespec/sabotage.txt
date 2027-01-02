@@ -3,3 +3,7 @@ the median as thin as the rest~differs at~examples/Curve/CurveSpec.m9~  spec := 
 the program's values not given to PlotSpec~differs at~src/Figure.m9~    ELSE PlotSpec.SetData (ps, data[i].name, data[i].x, data[i].y) END~    ELSE END
 a band's edges given as values~drawn by refused~src/Figure.m9~    IF LEN (data[i].low) > 0 THEN PlotSpec.SetBand (ps, data[i].name, data[i].x, data[i].low, data[i].high)~    IF LEN (data[i].low) > 0 THEN PlotSpec.SetData (ps, data[i].name, data[i].x, data[i].low)
 PlotSpec's figure not taken~drawn by refused: planted~src/Figure.m9~  by := 'PlotSpec' ;\n  RETURN svg~  by := 'refused: planted' ;\n  RETURN Refused ('planted', width, height)
+the source not under the figure~no credit (PlotSpec)~examples/Curve/CurveSpec.m9~  RETURN Figure.PutStr (spec, 'SubTitle.Text', Credit (dir, q.gas, q.width))~  RETURN spec
+the gas's own DOI not read~were to name their source as: Data: ICOS RI, ICOS ObsPack, CC BY 4.0, https://doi.org/10.18160/4V8K-7AJP~examples/Curve/CurveSpec.m9~Json.PathStr (attrs, '$.gas_dois.' + gas,~Json.PathStr (attrs, '$.gas_doi.' + gas,
+the store's attributes not read~were to name their source as: Data: ICOS RI, ICOS ObsPack~examples/Curve/CurveSpec.m9~  IF Io.Exists (dir + '/' + Attrs) THEN~  IF FALSE THEN
+a narrow figure given the long line~14 figures were to name their source as: Data: ICOS RI atmosphere stations~examples/Curve/CurveSpec.m9~    IF 7 * Text.CpCount (texts[i]) < width - 80 THEN RETURN texts[i] END~    RETURN texts[i]
